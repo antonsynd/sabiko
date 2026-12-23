@@ -2046,8 +2046,7 @@ impl Resolver<'_> {
         self.resolve_type(&imp.self_ty, true);
         self.impl_scope = ImplScope::Outside;
         self.ty_params.clear();
-        self.record_impl_prim(imp_def, &imp.self_ty);
-        let prim = self.impl_prims.get(&imp_def).copied();
+        let prim = self.record_impl_prim(imp_def, &imp.self_ty);
         for member in &imp.items {
             let Some(ident) = member.name() else {
                 continue;
@@ -2377,14 +2376,16 @@ impl Resolver<'_> {
     }
 
     /// Records the primitive type the header type `ty` of the `impl` block `imp` names,
-    /// once it is resolved, if it names one.
-    fn record_impl_prim(&mut self, imp: DefId, ty: &Type) {
+    /// once it is resolved, if it names one, and returns it.
+    fn record_impl_prim(&mut self, imp: DefId, ty: &Type) -> Option<PrimTy> {
         if !matches!(ty.kind, TypeKind::Path(_)) {
-            return;
+            return None;
         }
-        if let Res::Prim(prim) = self.results.res(ty.id) {
-            self.impl_prims.insert(imp, prim);
-        }
+        let Res::Prim(prim) = self.results.res(ty.id) else {
+            return None;
+        };
+        self.impl_prims.insert(imp, prim);
+        Some(prim)
     }
 
     /// The struct or enum the type of an `impl` header names, once it is resolved; `None`
