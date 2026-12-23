@@ -1,0 +1,16 @@
+// The error type of a `?` operand that nothing decides (`Ok(1)?`) is an ambiguity with an
+// unknown `Self`, though the function's error type is known: reported only when it is the
+// body's first (rustc reports one E0282 per body).
+fn Twice() -> Result<i32, i64> {
+    let x = Ok(1)?; //~ ERROR E0313 type annotations needed
+    let y = Ok(2)?;
+    Ok(x + y)
+}
+
+fn AfterALocal() -> Result<i32, i64> {
+    let a; //~ ERROR E0313 type annotations needed
+    let x = Ok(1)?;
+    Ok(x)
+}
+
+fn Main() {}

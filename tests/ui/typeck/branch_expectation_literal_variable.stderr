@@ -1,0 +1,21 @@
+[E0300] Error: mismatched types
+   ╭─[ tests/ui/typeck/branch_expectation_literal_variable.sabi:6:16 ]
+   │
+ 6 │     x = if c { 'a' } else { 3 }; //~ ERROR E0300 mismatched types
+   │                ─┬─  
+   │                 ╰─── expected `{integer}`, found `char`
+───╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/branch_expectation_literal_variable.sabi:13:18 ]
+    │
+ 13 │         false => true, //~ ERROR E0300 mismatched types
+    │                  ──┬─  
+    │                    ╰─── expected `{float}`, found `bool`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/branch_expectation_literal_variable.sabi:19:27 ]
+    │
+ 19 │     x = if c { k } else { j }; //~ ERROR E0300 mismatched types
+    │                           ┬  
+    │                           ╰── expected `u8`, found `i8`
+────╯

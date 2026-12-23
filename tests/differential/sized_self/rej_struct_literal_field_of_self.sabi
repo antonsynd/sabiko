@@ -1,0 +1,13 @@
+// A struct literal's argument is sized: a field of type `T = Self` needs `Self: Sized`.
+//@ rustc: E0277
+//@ sabiko: E0208
+struct W<T> {
+    V: T,
+}
+
+trait Tr {
+    fn A(&self) -> i32 {
+        W { V: *self };
+        1
+    }
+}

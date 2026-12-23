@@ -1,0 +1,9 @@
+// `take` needs `&mut self`, which a shared reference to the option does not give.
+fn Empty(o: &Option<i32>) -> Option<i32> {
+    o.take()
+}
+
+fn Main() {
+    let mut o = Some(3);
+    PrintLine(Empty(&o).is_some());
+}

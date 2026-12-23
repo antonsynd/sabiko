@@ -194,13 +194,6 @@ pub struct BodyTypes {
     /// How many references an index expression's base looks through to reach the array
     /// or slice (`r[1]` for `r: &[T; 2]`), keyed by the `ExprKind::Index` node.
     pub index_derefs: HashMap<NodeId, usize>,
-    /// The scrutinees of matches, and the initialisers of irrefutable `let`s and the right
-    /// sides of destructuring assignments, whose patterns are exhaustive only by leaving
-    /// out an uninhabited constructor of a valid place (`match o { None => 1 }` for `o:
-    /// Option<Void>`), keyed by the expression; filled in by exhaustiveness checking
-    /// (`crate::patterns`, decision 106). MIR building reads such a scrutinee before its
-    /// tests, as rustc does in the `otherwise` block of the switch that leaves it out.
-    pub omits_empty: HashSet<NodeId>,
     /// `e.len()` on an array or slice, with how many references `e` looks through first,
     /// keyed by the `ExprKind::MethodCall` node.
     pub len_calls: HashMap<NodeId, usize>,
@@ -217,7 +210,11 @@ pub struct BodyTypes {
     pub try_exprs: HashMap<NodeId, CoreItem>,
     /// The error conversion of each `e?` on a `Result`, keyed by the `ExprKind::Try`
     /// node: `From::from` and its generic arguments, the function's error type and the
-    /// operand's (decision 95).
+    /// operand's (decision 95). Unlike the tables of types above, the two are recorded as
+    /// inference left them: in a body with errors either may be an error type or still
+    /// unknown. MIR building, the only reader, does not run for such a body; and the
+    /// first is in the function's signature, the second in the operand's type in
+    /// `expr_types`, both of which decision 94's check covers.
     pub try_conversions: HashMap<NodeId, (DefId, Vec<Ty>)>,
     /// `true` when at least one error was reported inside this body.
     pub has_errors: bool,
@@ -299,19 +296,14 @@ struct IntLit {
     ty: Ty,
 }
 
-/// `e?`, judged in `finish` once its types are known: its value type must have lowered,
-/// and on a `Result<_, E1>` in a function returning `Result<_, E2>` (`from`, `to`; both
-/// `()` on an `Option`) `E2: From<E1>` is an obligation (decision 95).
+/// `e?` on a `Result<_, E1>` in a function returning `Result<_, E2>` (`from`, `to`), whose
+/// error conversion is recorded in `finish` once its types are known: `E2: From<E1>` is
+/// an obligation (decision 95).
 struct PendingTry {
     /// The `ExprKind::Try` node.
     node: NodeId,
-    value: Ty,
     from: Ty,
     to: Ty,
-    /// The `?`.
-    span: Span,
-    /// The operand.
-    operand_span: Span,
 }
 
 struct PendingCast {
@@ -3461,12 +3453,9 @@ impl<'a> FnCtxt<'a> {
         };
         match ret_kind {
             Some((ret_kind, ret_args)) if ret_kind == kind => {
-                let (from, to) = match kind {
-                    CoreItem::Result => (args[1].clone(), ret_args[1].clone()),
-                    _ => (Ty::Unit, Ty::Unit),
-                };
                 let from_trait = self.resolve.core_item(CoreItem::From);
                 if let (CoreItem::Result, Some(tr)) = (kind, from_trait) {
+                    let (from, to) = (args[1].clone(), ret_args[1].clone());
                     self.try_roots.insert(question, from.clone());
                     // `Err(From::from(e))`: the function's error type must implement
                     // `From<E>` (decision 95).
@@ -3482,15 +3471,12 @@ impl<'a> FnCtxt<'a> {
                         depth: 0,
                         seq: 0,
                     });
+                    self.pending_tries.push(PendingTry {
+                        node: expr.id,
+                        from,
+                        to,
+                    });
                 }
-                self.pending_tries.push(PendingTry {
-                    node: expr.id,
-                    value: value.clone(),
-                    from,
-                    to,
-                    span: question,
-                    operand_span: operand.span,
-                });
                 self.try_exprs.insert(expr.id, kind);
                 value
             }
@@ -3539,10 +3525,12 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
-    /// The types of each `?` once inference is done: a `?` on a `Result` whose types
-    /// lowered records its error conversion, `<To as From<E>>::from` (decision 95), whose
-    /// obligation `check_obligations` judged. Without the prelude's `From` the error moves
-    /// unconverted, which the error types then must allow (`try_exprs` alone).
+    /// The error conversion of each `?` on a `Result`, once inference is done: `<To as
+    /// From<E>>::from` (decision 95), whose obligation `check_obligations` judged. A type
+    /// that is an error type or still unknown here is reported by the end of `finish`
+    /// (decision 94; an unknown one with its expression at the latest,
+    /// `report_unknown_exprs`): no later stage runs, so what is recorded for such a `?`
+    /// is never read (see [`BodyTypes::try_conversions`]).
     fn check_pending_tries(&mut self) -> HashMap<NodeId, (DefId, Vec<Ty>)> {
         let mut conversions = HashMap::default();
         let from_fn = self
@@ -3550,48 +3538,18 @@ impl<'a> FnCtxt<'a> {
             .core_item(CoreItem::From)
             .and_then(|tr| self.resolve.trait_item(tr, "from"));
         for t in std::mem::take(&mut self.pending_tries) {
-            let value = self.infer.resolve_with_defaults(&t.value);
             let from = self.infer.resolve_with_defaults(&t.from);
             let to = self.infer.resolve_with_defaults(&t.to);
-            if value.references_error() || from.references_error() || to.references_error() {
-                // Reported already: an error type implies a reported error (decision 94),
-                // which `typeck` checks before any `?` is lowered.
+            // The same concrete type: the reflexive impl, the only one coherence lets
+            // match, is the identity, so the error moves as it is (rustc inlines it).
+            // In a generic body (`E` a type parameter) the call stays, and
+            // monomorphisation resolves it.
+            if from == to && !from.has_param() {
                 continue;
             }
-            if self.try_exprs.get(&t.node) != Some(&CoreItem::Result) {
-                continue;
-            }
-            match from_fn {
-                // The same concrete type: the reflexive impl, the only one coherence lets
-                // match, is the identity, so the error moves as it is (rustc inlines it).
-                // In a generic body (`E` a type parameter) the call stays, and
-                // monomorphisation resolves it.
-                Some(_) if from == to && !from.has_param() => {}
-                Some(f) if !from.has_infer() && !to.has_infer() => {
-                    conversions.insert(t.node, (f, vec![to, from]));
-                }
-                None if from != to => {
-                    // No prelude: nothing converts (only harnesses without one get here).
-                    let (from_s, to_s) = (self.ty_str(&from), self.ty_str(&to));
-                    self.error(
-                        Diagnostic::error(
-                            ErrorCode::TRY_ERROR_CONVERSION,
-                            format!("`?` couldn't convert the error to `{to_s}`"),
-                        )
-                        .with_label(
-                            t.span,
-                            format!("the trait `From<{from_s}>` is not implemented for `{to_s}`"),
-                        )
-                        .with_label(
-                            t.operand_span,
-                            format!(
-                                "this can't be annotated with `?` because it has type `Result<_, {from_s}>`"
-                            ),
-                        ),
-                    );
-                }
-                _ => {}
-            }
+            // A `?` is pending only where `From` is (`check_try`).
+            let from_fn = from_fn.expect("the prelude's `From` has `from`");
+            conversions.insert(t.node, (from_fn, vec![to, from]));
         }
         conversions
     }
@@ -3752,12 +3710,9 @@ impl<'a> FnCtxt<'a> {
                     // `(1, 2) == (1, 2, 3)`: the mismatch is the problem worth reporting.
                     return Ty::BOOL;
                 }
-                if let Ty::Infer(v) = resolved {
-                    if self.infer.kind(v) == VarKind::General {
-                        // Judged once the variable is known (`finish`).
-                        self.pending_comparisons.push((op, l.clone(), span));
-                    }
-                } else if !is_comparable(&resolved) {
+                // A left type that is still a variable is a literal's here (an open one
+                // returned above), which is comparable.
+                if !is_comparable(&resolved) {
                     self.binary_op_error(op, &resolved, span);
                 }
                 Ty::BOOL
@@ -4050,27 +4005,25 @@ impl<'a> FnCtxt<'a> {
             self.select_obligations();
             let ops = self.judge_open_operations(defaults);
             let indexes = self.judge_open_indexes();
-            let prints = self.check_known_prints();
-            if !ops && !indexes && !prints {
+            // A printed value only reports: it decides nothing to select again for.
+            self.check_known_prints();
+            if !ops && !indexes {
                 return;
             }
         }
     }
 
     /// Checks the `Print`/`PrintLine` arguments recorded while their type was open whose
-    /// type is known now. Returns whether one was.
-    fn check_known_prints(&mut self) -> bool {
-        let mut checked = false;
+    /// type is known now.
+    fn check_known_prints(&mut self) {
         for (builtin, span, ty) in std::mem::take(&mut self.pending_prints) {
             let t = self.infer.resolve(&ty);
             if self.printability_known(&t) {
-                checked = true;
                 self.check_printable(builtin, span, &t);
             } else {
                 self.pending_prints.push((builtin, span, ty));
             }
         }
-        checked
     }
 
     /// The open operations ([`Self::open_operation`]) left when the body is done: no use
@@ -4596,9 +4549,10 @@ impl<'a> FnCtxt<'a> {
         if by_trait || self_ty.is_error() {
             let tr = self.resolve.def(def).parent.expect("a trait member");
             let n = self.items.trait_param_count(tr);
-            let written = path
-                .args_of(0)
-                .filter(|a| by_trait && path.segments.len() > 1 && a.args.len() <= n);
+            // `Trait::Name` is the only path the resolver gives a trait as `Self` for: the
+            // arguments after its first segment are the trait's. More of them than the
+            // trait has parameters are the resolver's error; none is taken.
+            let written = path.args_of(0).filter(|a| by_trait && a.args.len() <= n);
             let mut args = vec![self_ty];
             if let Some(written) = written {
                 args.extend(written.args.iter().map(|t| self.lower_type(t)));
@@ -4855,21 +4809,6 @@ impl<'a> FnCtxt<'a> {
         })
     }
 
-    /// Whether an obligation that mentions the unknown type `ty` is an ambiguity rustc
-    /// would not report: some error was reported already, or blocks reported as
-    /// overlapping or overflowing (E0215, E0353) leave it open.
-    fn tied_to_reported_impl(&mut self, ty: &Ty) -> bool {
-        let obligations = self.obligations.clone();
-        obligations.iter().any(|o| {
-            let (oty, args) = (self.infer.resolve(&o.ty), self.resolve_all(&o.args));
-            let mentions = std::iter::once(&oty)
-                .chain(&args)
-                .any(|t| ty_has_var_of(t, ty));
-            mentions
-                && (self.ambiguity_tainted() || self.involves_reported_impl(&oty, o.trait_, &args))
-        })
-    }
-
     /// Whether a pending obligation or an open operation mentions the inference variable
     /// `var` (resolved).
     fn obligation_mentions(&mut self, var: &Ty) -> bool {
@@ -5046,14 +4985,7 @@ impl<'a> FnCtxt<'a> {
                             .unify(&pat.subst(&imp.generics, &fresh), t)
                             .is_ok()
                     });
-                // `Copy` and `Clone` are judged at the end, so their block's header only
-                // teaches inference what it can: its fresh parameters join under the
-                // obligation's variables, which wakes nothing.
-                let builtin = matches!(
-                    items.lang_of(ob.trait_),
-                    Some(LangItem::Copy | LangItem::Clone)
-                );
-                if unified && !builtin {
+                if unified {
                     // Confirmed: the block's bounds replace the obligation.
                     let required_for = RequiredFor {
                         ty: ty.clone(),
@@ -5150,11 +5082,6 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
-    /// Each of `tys`, with what inference knows of it.
-    fn resolve_all(&mut self, tys: &[Ty]) -> Vec<Ty> {
-        tys.iter().map(|t| self.infer.resolve(t)).collect()
-    }
-
     /// E0342 (rustc's E0034): several traits' methods named `name` apply to `shown`.
     fn ambiguous(&mut self, span: Span, name: &str, candidates: &[DefId], shown: &str) {
         let mut d = Diagnostic::error(
@@ -5218,26 +5145,17 @@ impl<'a> FnCtxt<'a> {
         span: Span,
     ) -> Ty {
         let target = strip_parens(callee);
-        let callee_ty = if let ExprKind::Path(_) = &target.kind {
+        let callee_ty = if let ExprKind::Path(path) = &target.kind {
             let t = self.check_path(target, true);
             self.record(target, t.clone());
             if !std::ptr::eq(target, callee) {
                 self.record(callee, t.clone());
             }
-            t
-        } else {
-            self.check_expr(callee, None)
-        };
-        let def = match self.shallow(&callee_ty) {
-            Ty::FnDef(d) => d,
-            Ty::Adt(..)
-                if strip_parens(callee).id == target.id
-                    && self.variant_exprs.contains_key(&target.id) =>
-            {
+            // Only here does an entry of `variant_exprs` mean a unit variant's name: the
+            // table also holds constructor calls (`E::V(..)`) and variant literals
+            // (`E::V { .. }`), which as callees are values of the enum like any other.
+            if self.variant_exprs.contains_key(&target.id) {
                 // `E::Unit()`: a unit variant is a value, not a constructor.
-                let ExprKind::Path(path) = &target.kind else {
-                    unreachable!("recorded for a path")
-                };
                 let name = path
                     .segments
                     .iter()
@@ -5256,21 +5174,26 @@ impl<'a> FnCtxt<'a> {
                 }
                 return Ty::Error;
             }
-            Ty::Error => {
-                for a in args {
-                    self.check_expr(a, None);
-                }
-                return Ty::Error;
-            }
+            t
+        } else {
+            self.check_expr(callee, None)
+        };
+        let def = match self.shallow(&callee_ty) {
+            Ty::FnDef(d) => d,
             other => {
-                let s = self.ty_str(&other);
-                self.error(
-                    Diagnostic::error(
-                        ErrorCode::NOT_CALLABLE,
-                        format!("expected function, found `{s}`"),
-                    )
-                    .with_label(callee.span, "call expression requires function"),
-                );
+                // A callee whose type holds an error has been reported already
+                // (`(undefined, 1)()`, `Some(1)(2)(3)`): rustc says nothing more.
+                let other = self.infer.resolve(&other);
+                if !other.references_error() {
+                    let s = self.ty_str(&other);
+                    self.error(
+                        Diagnostic::error(
+                            ErrorCode::NOT_CALLABLE,
+                            format!("expected function, found `{s}`"),
+                        )
+                        .with_label(callee.span, "call expression requires function"),
+                    );
+                }
                 for a in args {
                     self.check_expr(a, None);
                 }
@@ -5345,11 +5268,9 @@ impl<'a> FnCtxt<'a> {
         if sig.output.is_never() {
             self.diverges = true;
         }
+        self.self_call(def, id, span, false);
         if self.unsized_self.is_some() {
             let declared = self.items.fn_sig(def).clone();
-            if self.returns_trait_self(def) {
-                self.self_calls.push((id, span, false));
-            }
             self.sized_use(
                 def,
                 &generic_args,
@@ -5390,6 +5311,15 @@ impl<'a> FnCtxt<'a> {
     fn sized_path(&mut self, adt: DefId, args: &[Ty], at: Span, ty: &Ty) {
         if self.unsized_self.is_some() {
             self.sized_use(adt, args, std::iter::empty(), at, Some((at, ty.clone())));
+        }
+    }
+
+    /// Records the call `id` of `def`, by a path or by a method, when `def` returns its
+    /// trait's `Self`. Every body records them, without asking whether it is a provided
+    /// method's: `check_self_sized` alone reads `self_calls`, and it runs only there.
+    fn self_call(&mut self, def: DefId, id: NodeId, span: Span, method: bool) {
+        if self.returns_trait_self(def) {
+            self.self_calls.push((id, span, method));
         }
     }
 
@@ -5513,9 +5443,7 @@ impl<'a> FnCtxt<'a> {
             return Ty::Error;
         }
         let mut sig = self.items.fn_sig(callee.def).clone();
-        if self.unsized_self.is_some() && self.returns_trait_self(callee.def) {
-            self.self_calls.push((expr.id, expr.span, true));
-        }
+        self.self_call(callee.def, expr.id, expr.span, true);
         // The arguments of the method's type (decision 83) are the receiver's own, a trait
         // method's is its `Self` (decision 84); a turbofish gives the method's.
         let parent = self.resolve.parent_generic_count(callee.def);
@@ -5743,12 +5671,14 @@ impl<'a> FnCtxt<'a> {
 
     /// The inherent method `name` of `base` taking a receiver (`self`, `&self`, ...), with
     /// its receiver type and the generic arguments of its block: a struct's or enum's at
-    /// the type's arguments, or for a slice the prelude's `impl<T> [T]` at its element
-    /// type (decision 93).
+    /// the type's arguments, for a slice the prelude's `impl<T> [T]` at its element
+    /// type (decision 93), for a primitive type the prelude's block for it (`impl i32`,
+    /// decision 117).
     fn inherent_method(&self, base: &Ty, name: &str) -> Option<(DefId, Ty, Vec<Ty>)> {
         let (def, args) = match base {
             Ty::Adt(adt, base_args) => (self.resolve.assoc_fn(*adt, name)?, base_args.to_vec()),
             Ty::Slice(elem) => (self.resolve.slice_method(name)?, vec![(**elem).clone()]),
+            Ty::Prim(prim) => (self.resolve.prim_method(*prim, name)?, Vec::new()),
             _ => return None,
         };
         let sig = self.items.fn_sig(def);
@@ -5830,6 +5760,24 @@ impl<'a> FnCtxt<'a> {
             return;
         }
         let shown = self.ty_str(recv_ty);
+        if let Some(example) = self.ambiguous_numeric_receiver(recv_ty, &name.name) {
+            // rustc's E0689: some integer or float type, or a trait, has the method, but
+            // which type the receiver is has not been decided where it is called.
+            self.error(
+                Diagnostic::error(
+                    ErrorCode::UNKNOWN_METHOD,
+                    format!(
+                        "can't call method `{}` on ambiguous numeric type `{shown}`",
+                        name.name
+                    ),
+                )
+                .with_label(name.span, "the receiver's type must be known here")
+                .with_note(format!(
+                    "specify a concrete type for the number, like `{example}`: as a suffix of the literal or as the type of the binding"
+                )),
+            );
+            return;
+        }
         let mut base = self.infer.resolve(recv_ty);
         while let Ty::Ref(_, inner) = base {
             base = *inner;
@@ -5871,10 +5819,31 @@ impl<'a> FnCtxt<'a> {
             });
         } else if adt.is_none() {
             d = d.with_note(
-                "methods come from inherent `impl` blocks of structs and enums, and from traits",
+                "methods come from inherent `impl` blocks of structs and enums, from the prelude's `impl` blocks of built-in types, and from traits",
             );
         }
         self.error(d);
+    }
+
+    /// Whether a method `name` nothing matched was called on a number whose type is
+    /// still open (`{integer}`, `{float}`, not a reference to one) while a primitive
+    /// type's inherent block or any trait has an item of that name: what rustc reports
+    /// as E0689 rather than as a missing method. `Some` of the type such a number
+    /// defaults to then, to name in the advice.
+    fn ambiguous_numeric_receiver(&mut self, recv_ty: &Ty, name: &str) -> Option<&'static str> {
+        let Ty::Infer(v) = self.shallow(recv_ty) else {
+            return None;
+        };
+        let example = match self.infer.kind(v) {
+            VarKind::Int => "i32",
+            VarKind::Float => "f64",
+            VarKind::General => return None,
+        };
+        let known = PrimTy::ALL
+            .iter()
+            .any(|&p| self.resolve.prim_method(p, name).is_some())
+            || !self.resolve.trait_items_named(name).is_empty();
+        known.then_some(example)
     }
 
     fn wrong_arg_count(what: &str, expected: usize, found: usize, span: Span) -> Diagnostic {
@@ -6049,19 +6018,8 @@ impl<'a> FnCtxt<'a> {
                     adt.fields.iter().map(|f| format!("`{}`", f.name)).collect();
                 // The type as written, references included (`&P`), as rustc reports it.
                 let shown = self.ty_str(base_ty);
-                let is_method = self
-                    .resolve
-                    .assoc_fn(d, name)
-                    .is_some_and(|m| self.items.fn_sig(m).self_kind.is_some());
-                if is_method {
-                    self.error(
-                        Diagnostic::error(
-                            ErrorCode::METHOD_AS_FIELD,
-                            format!("attempted to take value of method `{name}` on type `{shown}`"),
-                        )
-                        .with_label(name_span, "method, not a field")
-                        .with_note(format!("use parentheses to call the method: `{name}(..)`")),
-                    );
+                if self.takes_self(self.resolve.assoc_fn(d, name)) {
+                    self.method_as_field(name, name_span, &shown, "(..)");
                     return Ty::Error;
                 }
                 let mut d = Diagnostic::error(
@@ -6105,14 +6063,14 @@ impl<'a> FnCtxt<'a> {
             Ty::Error => Ty::Error,
             Ty::Array(..) | Ty::Slice(_) if name == "len" => {
                 let shown = self.ty_str(base_ty);
-                self.error(
-                    Diagnostic::error(
-                        ErrorCode::METHOD_AS_FIELD,
-                        format!("attempted to take value of method `len` on type `{shown}`"),
-                    )
-                    .with_label(name_span, "method, not a field")
-                    .with_note("use parentheses to call the method: `len()`"),
-                );
+                self.method_as_field(name, name_span, &shown, "()");
+                Ty::Error
+            }
+            // A method of the prelude's block for the primitive type (`x.pow`, decision
+            // 117), as for a struct's: rustc's E0615, with the type as written.
+            Ty::Prim(prim) if self.takes_self(self.resolve.prim_method(prim, name)) => {
+                let shown = self.ty_str(base_ty);
+                self.method_as_field(name, name_span, &shown, "(..)");
                 Ty::Error
             }
             // `!` has no fields (rustc's E0609); `loop {}.Y` must not reach MIR building
@@ -6129,6 +6087,26 @@ impl<'a> FnCtxt<'a> {
                 Ty::Error
             }
         }
+    }
+
+    /// Whether the inherent function found for a name, if any, is a method.
+    fn takes_self(&self, func: Option<DefId>) -> bool {
+        func.is_some_and(|m| self.items.fn_sig(m).self_kind.is_some())
+    }
+
+    /// E0320 (rustc's E0615): `name`, read as a field of a value of the type shown as
+    /// `shown`, is a method of the type; `args` is how the advice writes its call.
+    fn method_as_field(&mut self, name: &str, name_span: Span, shown: &str, args: &str) {
+        self.error(
+            Diagnostic::error(
+                ErrorCode::METHOD_AS_FIELD,
+                format!("attempted to take value of method `{name}` on type `{shown}`"),
+            )
+            .with_label(name_span, "method, not a field")
+            .with_note(format!(
+                "use parentheses to call the method: `{name}{args}`"
+            )),
+        );
     }
 
     fn check_if(
@@ -6198,33 +6176,26 @@ impl<'a> FnCtxt<'a> {
         }
         let then_r = self.shallow(&then_ty);
         let els_r = self.shallow(&els_ty);
-        match (&then_r, &els_r) {
+        if then_r.is_never() {
             // The `!` branch is coerced to the other's type too: a variable there is
             // diverging (`if c { return } else { Mk() }`, #151).
-            (Ty::Never, _) => {
-                let _ = self.try_coerce(&then_r, &els_r);
-                els_ty
-            }
-            (_, Ty::Never) => {
-                let _ = self.try_coerce(&els_r, &then_r);
-                then_ty
-            }
-            _ => {
-                if self.try_coerce(&els_r, &then_r).is_err() {
-                    let (t, e) = (self.ty_str(&then_r), self.ty_str(&els_r));
-                    self.error(
-                        Diagnostic::error(
-                            ErrorCode::TYPE_MISMATCH,
-                            "`if` and `else` have incompatible types",
-                        )
-                        .with_label(els.span, format!("expected `{t}`, found `{e}`"))
-                        .with_label(span, "`if` and `else` have incompatible types"),
-                    );
-                    return Ty::Error;
-                }
-                then_ty
-            }
+            let _ = self.try_coerce(&then_r, &els_r);
+            return els_ty;
         }
+        // An `else` of type `!` coerces to the `then` branch's type here, likewise.
+        if self.try_coerce(&els_r, &then_r).is_err() {
+            let (t, e) = (self.ty_str(&then_r), self.ty_str(&els_r));
+            self.error(
+                Diagnostic::error(
+                    ErrorCode::TYPE_MISMATCH,
+                    "`if` and `else` have incompatible types",
+                )
+                .with_label(els.span, format!("expected `{t}`, found `{e}`"))
+                .with_label(span, "`if` and `else` have incompatible types"),
+            );
+            return Ty::Error;
+        }
+        then_ty
     }
 
     fn check_break(&mut self, value: Option<&Expr>, span: Span) {
@@ -6640,33 +6611,30 @@ impl<'a> FnCtxt<'a> {
     /// not hold. When exactly one block's header matches it, the error is that block's
     /// first bound that fails, required for it (rustc's confirmation of the one candidate
     /// and its nested obligation), recursively; the root cause (`?` or a bound) stays.
+    /// Of `ob` only the trait and what it is required for follow the nested bound: its
+    /// type and arguments are `ty` and `args`.
     fn unsatisfied_nested(&mut self, ob: Obligation, ty: Ty, args: Vec<Ty>, trait_name: String) {
         let (mut ob, mut ty, mut args, mut trait_name) = (ob, ty, args, trait_name);
         let items = self.items;
-        while ob.depth < DEPTH_LIMIT {
+        // Each nested bound is one confirmation deeper, and one at the recursion limit
+        // overflows.
+        for depth in ob.depth + 1..=DEPTH_LIMIT {
             let candidates = items.matching_impls(ob.trait_, &ty, &args);
             let [(imp, impl_args)] = candidates.as_slice() else {
                 break;
             };
             let Some((pty, ptr, pargs, solution)) =
-                items.failing_bound(imp, impl_args, &self.env, ob.depth + 1)
+                items.failing_bound(imp, impl_args, &self.env, depth)
             else {
                 break;
             };
-            let required_for = RequiredFor {
-                ty: ty.clone(),
+            ob.required_for = Some(RequiredFor {
+                ty,
                 trait_: ob.trait_,
-                args: args.clone(),
-            };
+                args,
+            });
+            ob.trait_ = ptr;
             trait_name = trait_ref_str(self.resolve, ptr, &pargs);
-            ob = Obligation {
-                ty: pty.clone(),
-                trait_: ptr,
-                args: pargs.clone(),
-                required_for: Some(required_for),
-                depth: ob.depth + 1,
-                ..ob
-            };
             (ty, args) = (pty, pargs);
             if solution == Solution::Overflow {
                 let shown = self.ty_str(&ty);
@@ -6937,20 +6905,20 @@ impl<'a> FnCtxt<'a> {
             unknown.insert(id);
             let name = self.resolve.local(id).name.clone();
             let span = self.local_spans[&id];
-            // Blocks reported as overlapping or overflowing may be what leaves it open.
-            let report = (!self.tied_to_reported_impl(&t)).then(|| {
-                Diagnostic::error(
-                    ErrorCode::TYPE_ANNOTATIONS_NEEDED,
-                    "type annotations needed",
-                )
-                .with_label(span, format!("consider giving `{name}` an explicit type"))
-            });
+            // Not reported in a body with errors, or with an obligation of a trait with
+            // blocks reported as overlapping or overflowing, which may be what leaves it
+            // open: `report_ambiguities` is told so (`tainted`).
+            let report = Diagnostic::error(
+                ErrorCode::TYPE_ANNOTATIONS_NEEDED,
+                "type annotations needed",
+            )
+            .with_label(span, format!("consider giving `{name}` an explicit type"));
             self.ambiguities.push(Ambiguity {
                 at: span,
                 known_self: false,
                 local: true,
                 tys: vec![t],
-                report,
+                report: Some(report),
             });
         }
         for (ty, span, annotated, bound) in std::mem::take(&mut self.let_decls) {
@@ -7076,7 +7044,8 @@ impl<'a> FnCtxt<'a> {
         // gets no impl from them (`1 == x; x == return`, #183).
         let mut never_operands = std::mem::take(&mut self.never_operands);
         for n in &mut never_operands {
-            if n.op.is_comparison() && !n.compound {
+            // A comparison is never a compound assignment's.
+            if n.op.is_comparison() {
                 n.fallback = self.comparison_decided(n.op, &n.lhs) != Some(true);
             }
         }
@@ -7184,7 +7153,6 @@ impl<'a> FnCtxt<'a> {
             variant_exprs: self.variant_exprs,
             pat_consts: HashMap::default(),
             index_derefs: self.index_derefs,
-            omits_empty: HashSet::default(),
             len_calls: self.len_calls,
             coercions: Self::resolved_coercions(&mut self.infer, self.coercions),
             repeat_counts: self.repeat_counts,
@@ -7363,17 +7331,6 @@ impl<'a> FnCtxt<'a> {
     }
 }
 
-/// Whether `ty` holds one of the inference variables in `vars`.
-fn ty_has_var_of(ty: &Ty, vars: &Ty) -> bool {
-    match vars {
-        Ty::Infer(_) => contains_ty(ty, vars),
-        Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => ty_has_var_of(ty, inner),
-        Ty::Tuple(elems) => elems.iter().any(|e| ty_has_var_of(ty, e)),
-        Ty::Adt(_, args) => args.iter().any(|a| ty_has_var_of(ty, a)),
-        _ => false,
-    }
-}
-
 /// Pushes the inference variables of the resolved `ty` onto `out`.
 fn infer_vars(ty: &Ty, out: &mut Vec<TyVid>) {
     match ty {
@@ -7398,8 +7355,6 @@ fn contains_ty(ty: &Ty, needle: &Ty) -> bool {
         }
 }
 
-/// Whether `==`, `<` and the other comparisons apply to values of type `ty` (resolved at
-/// the top level): the primitives but `str`, and `()`.
 /// Which nodes of the graph whose successors `next` lists lie on a cycle: a node with an
 /// edge to itself, or in a strongly connected component of more than one (Kosaraju's
 /// algorithm, iterative: a body may hold thousands of nodes in a chain).
@@ -7459,6 +7414,8 @@ fn on_cycles(next: &[Vec<usize>]) -> Vec<bool> {
         .collect()
 }
 
+/// Whether `==`, `<` and the other comparisons apply to values of type `ty` (resolved at
+/// the top level): the primitives but `str`, and `()`.
 fn is_comparable(ty: &Ty) -> bool {
     // `str` is compared behind its reference (#10): `s == t` for `s, t: &str`.
     matches!(

@@ -4,7 +4,9 @@
 //! Sabiko programs are compiled in debug mode, like rustc's default, so overflow panics
 //! must agree too: when both exit with 101 the panic reports must match, message and
 //! location (`thread 'main' panicked at FILE:LINE:COL:` with the file names normalised to
-//! each compiler's own input), and after a clean exit neither may have written to stderr.
+//! each compiler's own input; for a panic inside a library function, an overflow in `pow`,
+//! both locations must be in the compiler's own library and the messages match), and
+//! after a clean exit neither may have written to stderr.
 //! A panic in a destructor during unwinding aborts both (exit 134 on every platform, see
 //! `common::exit_code`); the first panic's report must match then too.
 //! The prelude goes after the program, so that line numbers agree.
@@ -137,6 +139,32 @@ fn panic_reports_are_compared_exactly() {
         "add.sabi",
     );
     assert!(common::compare_panics(&rust, &unlocated).is_err());
+
+    // A panic in a library function: each compiler names its own library's source, so
+    // only the messages are compared, and a location in the program does not agree with
+    // one in the library, either way round.
+    let in_core = run(
+        "\nthread 'main' (7) panicked at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/num/mod.rs:429:5:\n\
+         attempt to exponentiate with overflow\n",
+        "prog.rs",
+    );
+    let in_prelude = sabiko(
+        "library/core/num.sabi:75:20",
+        "attempt to exponentiate with overflow",
+    );
+    assert_eq!(common::compare_panics(&in_core, &in_prelude), Ok(()));
+    let other_message = sabiko(
+        "library/core/num.sabi:75:20",
+        "attempt to add with overflow",
+    );
+    assert!(common::compare_panics(&in_core, &other_message).is_err());
+    let in_program = sabiko("/c/add.sabi:429:5", "attempt to exponentiate with overflow");
+    assert!(common::compare_panics(&in_core, &in_program).is_err());
+    let rust_in_program = run(
+        "\nthread 'main' (7) panicked at /tmp/x/prog.rs:75:20:\nattempt to exponentiate with overflow\n",
+        "prog.rs",
+    );
+    assert!(common::compare_panics(&rust_in_program, &in_prelude).is_err());
 
     let (lints, items) = common::prelude_parts(RUSTC_PRELUDE);
     assert_eq!(lints, ["nonstandard_style", "unused", "dead_code"]);

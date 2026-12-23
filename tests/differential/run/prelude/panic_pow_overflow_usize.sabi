@@ -1,0 +1,12 @@
+// `usize::pow` panics with "attempt to exponentiate with overflow" in a debug build,
+// as rustc's does, when the power does not fit: `2^64` is one more than `usize::MAX`.
+fn Power(base: usize, exp: u32) -> usize {
+    base.pow(exp)
+}
+
+fn Main() {
+    PrintLine(Power(2, 63));
+    PrintLine(usize::MAX.pow(1));
+    PrintLine(Power(2, 64));
+    PrintLine("unreachable");
+}

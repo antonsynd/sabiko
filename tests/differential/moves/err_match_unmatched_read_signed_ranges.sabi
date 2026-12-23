@@ -1,0 +1,17 @@
+// Ranges and a constant that cover `i8` between them: the last range is tested where the
+// switch on 0 failed, and its failure reaches the read of the partly moved scrutinee
+// (#201).
+struct N { A: i32 }
+
+fn Take(n: N) {}
+
+fn F(t: (N, i8)) -> i32 {
+    Take(t.0);
+    match t {
+        (_, -128..=-1) => 1,
+        (_, 0) => 2,
+        (_, 1..) => 3,
+    }
+}
+
+fn Main() {}

@@ -1,0 +1,27 @@
+// A half-open float range covers the literals and ranges inside it like a closed one:
+// the arms after `1.0..`, `..1.0` and `..=1.0` that it covers are unreachable, as in
+// rustc, and those outside it are not.
+fn F(x: f64) -> i32 {
+    let a = match x {
+        1.0.. => 1,
+        2.0 => 2, //~ WARN unreachable pattern
+        1.5..=3.0 => 3, //~ WARN unreachable pattern
+        0.5 => 4,
+        _ => 0,
+    };
+    let b = match x {
+        ..1.0 => 1,
+        0.5 => 2, //~ WARN unreachable pattern
+        -2.0..0.0 => 3, //~ WARN unreachable pattern
+        1.0 => 4,
+        _ => 0,
+    };
+    let c = match x {
+        ..=1.0 => 1,
+        1.0 => 2, //~ WARN unreachable pattern
+        _ => 0,
+    };
+    a + b + c
+}
+
+fn Main() {}

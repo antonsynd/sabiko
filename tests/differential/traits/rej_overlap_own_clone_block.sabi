@@ -1,0 +1,21 @@
+// A struct with its own `impl Clone` block and no derive is `Clone`: a blanket block
+// bounded on `Clone` overlaps a block for it.
+//@ rustc: E0119
+//@ sabiko: E0215
+trait Loud {}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> Clone for W<T> {
+    fn clone(&self) -> W<T> {
+        loop {}
+    }
+}
+
+impl<T: Clone> Loud for T {}
+
+impl<U> Loud for W<U> {}
+
+fn Main() {}

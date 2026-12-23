@@ -1,0 +1,9 @@
+//@ release
+// Release builds wrap an overflowing `pow` (see `panics/pow_overflow.sabi` for the
+// checked build): 46341 squared is 2^31 + 4633.
+fn Main() {
+    let base: i32 = 46341;
+    PrintLine(base.pow(2));
+    PrintLine(2u8.pow(8));
+    PrintLine((-2i64).pow(65));
+}

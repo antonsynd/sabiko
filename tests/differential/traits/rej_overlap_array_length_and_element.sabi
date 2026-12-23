@@ -1,0 +1,15 @@
+// An array of the same length whose element unifies is the same type: `W<[U; 2]>`
+// overlaps `W<[i32; 2]>`.
+//@ rustc: E0119
+//@ sabiko: E0215
+trait Tr {}
+
+struct W<T> {
+    V: T,
+}
+
+impl Tr for W<[i32; 2]> {}
+
+impl<U> Tr for W<[U; 2]> {}
+
+fn Main() {}

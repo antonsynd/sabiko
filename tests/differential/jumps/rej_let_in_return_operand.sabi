@@ -1,0 +1,6 @@
+// `let` is an expression of the condition's `&&` chain, not of a `return` operand in it.
+//@ rustc: "expected expression, found `let` statement"
+//@ sabiko: E0102
+fn F(o: Option<i32>) {
+    if return (let Some(_) = o) {}
+}

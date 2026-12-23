@@ -1,0 +1,23 @@
+// As its neighbour with the guarded arms the other way round: the tested arm's guard
+// moves first, then the catch-all's (#201).
+enum Void {}
+
+struct N { A: i32 }
+
+enum E { A(N), B(Void) }
+
+fn Take(n: N) {}
+
+fn Mv(n: N) -> bool {
+    false
+}
+
+fn F(t: (N, N, E), c: bool) -> i32 {
+    match t {
+        (_, _, E::A(_)) if Mv(t.1) => 2,
+        (_, _, _) if { Take(t.0); c } => 1,
+        (_, _, E::A(_)) => 3,
+    }
+}
+
+fn Main() {}

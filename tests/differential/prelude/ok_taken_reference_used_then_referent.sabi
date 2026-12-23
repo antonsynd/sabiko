@@ -1,0 +1,9 @@
+// The `&mut` taken out of an option is the only way to the local until its last use.
+fn Main() {
+    let mut x = 1;
+    let mut o = Some(&mut x);
+    let r = o.take();
+    *r.unwrap() += 1;
+    PrintLine(o.is_none());
+    PrintLine(x);
+}

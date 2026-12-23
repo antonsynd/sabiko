@@ -1,0 +1,10 @@
+// An error of the module itself, found after its instances were lowered, is not labelled
+// with the last instance's "instantiated here" (decision 112).
+
+fn Id<T>(x: T) -> T {
+    x
+}
+
+fn Main(code: i32) { //~ ERROR E0501 `Main` must take no parameters and return `()`
+    let _ = Id(Some(code));
+}

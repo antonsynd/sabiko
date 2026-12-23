@@ -5,12 +5,12 @@ fn LoopCondition() {
 }
 
 fn ReturnCondition(x: i32) -> i32 {
-    if return x {} else {};
+    if (return x) {} else {};
     0
 }
 
 fn WhileCondition() {
-    while return {}
+    while (return) {}
 }
 
 fn Logical(flag: bool) -> bool {

@@ -1,0 +1,14 @@
+// `i32::pow` panics with "attempt to exponentiate with overflow" in a debug build,
+// as rustc's does, when the power does not fit: `2^31` is one more than `i32::MAX`,
+// while `(-2)^31` is `i32::MIN`.
+fn Power(base: i32, exp: u32) -> i32 {
+    base.pow(exp)
+}
+
+fn Main() {
+    PrintLine(Power(2, 30));
+    PrintLine(Power(-2, 31));
+    PrintLine(i32::MAX.pow(1));
+    PrintLine(Power(2, 31));
+    PrintLine("unreachable");
+}

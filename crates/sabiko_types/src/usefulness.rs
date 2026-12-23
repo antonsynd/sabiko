@@ -189,9 +189,6 @@ pub struct Report {
     /// Witnesses of non-exhaustiveness (empty when exhaustive), formatted and ordered as
     /// rustc prints them in E0004/E0005.
     pub witnesses: Vec<String>,
-    /// Whether an uninhabited constructor was left out of a column because its place is
-    /// known valid: a precondition of [`omits_empty`], which is costly to decide.
-    pub left_out_empty: bool,
 }
 
 /// Checks a `match` whose scrutinee place is known to hold a valid value: anything but a
@@ -202,20 +199,6 @@ pub struct Report {
 #[must_use]
 pub fn check_match(cx: &dyn PatCx, scrut_ty: &Ty, arms: &[Arm]) -> Report {
     check_match_with_validity(cx, scrut_ty, arms, true)
-}
-
-/// Whether `arms`, exhaustive on a valid scrutinee place (with `report`), are so only because an
-/// uninhabited constructor of a valid place may be left out (decision 106): they are not
-/// exhaustive on a place that may be invalid, where every constructor counts. rustc's MIR
-/// switches on such a place with an `otherwise` edge for the constructor left out, and
-/// reads the scrutinee there (`FakeRead(ForMatchedPlace)`).
-#[must_use]
-pub fn omits_empty(cx: &dyn PatCx, scrut_ty: &Ty, arms: &[Arm], report: &Report) -> bool {
-    report.witnesses.is_empty()
-        && report.left_out_empty
-        && !check_match_with_validity(cx, scrut_ty, arms, false)
-            .witnesses
-            .is_empty()
 }
 
 /// [`check_match`], saying whether the scrutinee place is known to hold a valid value.
@@ -286,7 +269,6 @@ pub fn check_match_with_validity(
     Report {
         unreachable,
         witnesses,
-        left_out_empty: checker.left_out_empty,
     }
 }
 
@@ -829,8 +811,6 @@ struct Checker<'a> {
     useful: Vec<bool>,
     next_opaque: u32,
     saw_error: bool,
-    /// For [`Report::left_out_empty`].
-    left_out_empty: bool,
 }
 
 impl<'a> Checker<'a> {
@@ -847,7 +827,6 @@ impl<'a> Checker<'a> {
             useful: Vec::new(),
             next_opaque: 0,
             saw_error: false,
-            left_out_empty: false,
         }
     }
 
@@ -1243,8 +1222,6 @@ impl<'a> Checker<'a> {
         let mut missing_ctors = split.missing;
         if !can_omit_empty_arms {
             missing_ctors.extend(split.missing_empty);
-        } else if place.valid && !split.missing_empty.is_empty() {
-            self.left_out_empty = true;
         }
         // List the missing constructors at the scrutinee and next to present ones;
         // elsewhere a column that mentions nothing is reported as `_`.
@@ -1596,13 +1573,13 @@ mod tests {
         fn generics(&self, def: DefId) -> Vec<DefId> {
             match NAMES[def.0 as usize] {
                 "Res" => vec![PARAM_T, PARAM_E],
-                "Wrap" => vec![PARAM_T],
+                "Wrap" | "Both" => vec![PARAM_T],
                 _ => Vec::new(),
             }
         }
     }
 
-    /// The type parameters of the generic test types `Res<T, E>` and `Wrap<T>`.
+    /// The type parameters of the generic test types `Res<T, E>`, `Wrap<T>` and `Both<T>`.
     const PARAM_T: DefId = DefId(1000);
     const PARAM_E: DefId = DefId(1001);
 
@@ -1672,7 +1649,7 @@ mod tests {
         }
     }
 
-    const NAMES: [&str; 22] = [
+    const NAMES: [&str; 23] = [
         "Light",
         "Cell",
         "Shape",
@@ -1695,6 +1672,7 @@ mod tests {
         "Res",
         "Wrap",
         "Void2",
+        "Both",
     ];
 
     fn adt(name: &str) -> Ty {
@@ -1708,6 +1686,17 @@ mod tests {
 
     fn prim(p: PrimTy) -> Ty {
         Ty::Prim(p)
+    }
+
+    /// `struct Both<T> { A: T, B: Wrap<(T, .., T)> }`, the tuple of 24 elements: an
+    /// instance much smaller than its second field's.
+    fn both_shape() -> AdtShape {
+        let wide = tup(&vec![Ty::Param(PARAM_T); 24]);
+        struct_shape(
+            "Both",
+            VariantKind::Named,
+            fields(&[("A", Ty::Param(PARAM_T)), ("B", adt_at("Wrap", &[wide]))]),
+        )
     }
 
     fn cx() -> FakeCx {
@@ -1805,6 +1794,7 @@ mod tests {
                     tuple_variant("B", &[adt("Never"), Ty::I32]),
                 ],
             ),
+            both_shape(),
         ];
         assert_eq!(adts.len(), NAMES.len());
         FakeCx { adts }
@@ -3022,6 +3012,84 @@ mod tests {
             &[],
             &[],
         );
+    }
+
+    /// `ty_size` counts every node of a type, up to its limit.
+    #[test]
+    fn type_sizes_up_to_a_limit() {
+        let pair = tup(&[Ty::I32, Ty::Never]);
+        let wrap = |t: Ty| adt_at("Wrap", &[t]);
+        assert_eq!(ty_size(&Ty::I32, 9), 1);
+        assert_eq!(ty_size(&pair, 9), 3);
+        assert_eq!(ty_size(&wrap(pair.clone()), 9), 4);
+        assert_eq!(ty_size(&Ty::shared_ref(pair.clone()), 9), 4);
+        assert_eq!(ty_size(&Ty::Array(Box::new(pair.clone()), 5), 9), 4);
+        assert_eq!(ty_size(&Ty::Slice(Box::new(pair.clone())), 9), 4);
+        let nested = adt_at("Res", &[wrap(Ty::mut_ref(pair.clone())), pair]);
+        assert_eq!(ty_size(&nested, 20), 9);
+        // Counting stops at the limit.
+        assert_eq!(ty_size(&nested, 9), 9);
+        assert_eq!(ty_size(&nested, 8), 8);
+        assert_eq!(ty_size(&nested, 1), 1);
+        assert_eq!(ty_size(&nested, 0), 0);
+    }
+
+    /// An instance of more than `MAX_INSTANCE_SIZE` nodes is not decided but taken as
+    /// inhabited (decision 106): one of exactly that size is decided, one node more is
+    /// not, wherever the nodes are (behind an array or a reference too).
+    #[test]
+    fn large_instances_are_not_decided() {
+        // `Wrap<(!, i32, ..)>` with `elems` elements has `elems + 2` nodes.
+        let wrapped = |elems: usize| {
+            let mut tys = vec![Ty::Never];
+            tys.resize(elems, Ty::I32);
+            adt_at("Wrap", &[tup(&tys)])
+        };
+        let largest = wrapped(MAX_INSTANCE_SIZE - 2);
+        assert_eq!(ty_size(&largest, usize::MAX), MAX_INSTANCE_SIZE);
+        check(&largest, &[], &[], &[]);
+        let (witnesses, _) = run_with(&wrapped(MAX_INSTANCE_SIZE - 1), &[], true);
+        assert_eq!(witnesses.len(), 1, "{witnesses:?}");
+        // `Wrap<[(!, i32, ..); 1]>` has one node more than its tuple's `Wrap`.
+        let in_array = |elems: usize| {
+            let Ty::Adt(def, args) = wrapped(elems) else {
+                unreachable!()
+            };
+            let array = Ty::Array(Box::new(args[0].clone()), 1);
+            Ty::Adt(def, vec![array].into())
+        };
+        check(&in_array(MAX_INSTANCE_SIZE - 3), &[], &[], &[]);
+        let (witnesses, _) = run_with(&in_array(MAX_INSTANCE_SIZE - 2), &[], true);
+        assert_eq!(witnesses.len(), 1, "{witnesses:?}");
+    }
+
+    /// What is decided through an instance that an earlier part of the same query cut
+    /// off is itself kept for that query only (decision 106). `Res<Wrap^21<!>, !>` is
+    /// empty; reached below a `Res` whose first variant nested `Wrap` past the limit, its
+    /// `Wrap^21<!>` is the one that query took as inhabited, and so is the next
+    /// instance's `Wrap^22<!>`. Asked on its own afterwards, it is decided in full.
+    #[test]
+    fn instances_decided_through_a_cut_off_are_decided_again() {
+        let res = |t: Ty, e: Ty| adt_at("Res", &[t, e]);
+        let wraps = |n: usize| (0..n).fold(Ty::Never, |t, _| adt_at("Wrap", &[t]));
+        let empty = |n: usize| res(wraps(n), Ty::Never);
+        check(&empty(21), &[], &[], &[]);
+        let deep = res(
+            wraps(MAX_SELF_NESTING + 10),
+            tup(&[empty(21), empty(22), Ty::I32]),
+        );
+        // The first column is taken as inhabited, the second is empty: so is the tuple.
+        check(&tup(&[deep.clone(), empty(21)]), &[], &[], &[]);
+        check(&tup(&[deep.clone(), empty(22)]), &[], &[], &[]);
+        // On its own, the deep instance needs both arms.
+        check(&deep, &["Res::Ok(_)"], &["Res::Err(_)"], &[]);
+        check(&deep, &["Res::Err(_)"], &["Res::Ok(_)"], &[]);
+        // An instance taken from that query counts like a cut-off of its own, and does
+        // not cancel one: `Both<Wrap^21<!>>` meets it in its first field and an instance
+        // too large to decide in its second, and is still empty asked on its own.
+        let both = adt_at("Both", &[wraps(21)]);
+        let deep = res(wraps(MAX_SELF_NESTING + 10), both.clone());
+        check(&tup(&[deep, both]), &[], &[], &[]);
     }
 
     // --- references, strings and floats ------------------------------------------------

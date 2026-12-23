@@ -1,0 +1,83 @@
+// A type parameter of a trait `impl` block that the header does not name is unconstrained
+// (E0352) also where the header's only error is an array length that fails to evaluate:
+// all but the length of that array is known, as in rustc (E0207 next to the length's
+// error). The lowered header cannot tell that array from an unresolved type (both are the
+// error type), so the header is asked as written.
+trait Tr {}
+
+trait Conv<T> {}
+
+trait Dflt<A = W<Gone>, B = W<[i32; Gone]>> {}
+//~^ ERROR E0201 cannot find type `Gone` in this scope
+//~^^ ERROR E0202 cannot find value `Gone` in this scope
+
+trait Own<T = Self> {}
+
+struct W<T> {
+    V: T,
+}
+
+struct P<A, B> {
+    X: A,
+    Y: B,
+}
+
+struct S;
+
+// Each way a length fails, nested in the type or in the trait's argument.
+impl<T> Tr for W<[i32; Missing]> {} //~ ERROR E0352 the type parameter `T` is not constrained
+//~^ ERROR E0202 cannot find value `Missing` in this scope
+
+impl<T> Tr for W<[i32; 1 / 0]> {} //~ ERROR E0352 the type parameter `T` is not constrained
+//~^ ERROR E0316 attempt to divide by zero
+
+impl<T> Tr for W<[bool; true]> {} //~ ERROR E0352 the type parameter `T` is not constrained
+//~^ ERROR E0300 mismatched types
+
+impl<T> Conv<(i32, [[S; Missing]; 2])> for S {} //~ ERROR E0352 the type parameter `T` is not constrained
+//~^ ERROR E0202 cannot find value `Missing` in this scope
+
+// Only the parameter the header does not name, and the block that has one.
+impl<T, U> Tr for P<[i32; Missing], T> {} //~ ERROR E0352 the type parameter `U` is not constrained
+//~^ ERROR E0202 cannot find value `Missing` in this scope
+
+impl Tr for P<[i32; Missing], S> {} //~ ERROR E0202 cannot find value `Missing` in this scope
+
+// A default that is used counts as written: `B`'s (a failed length) here, where `A` is
+// given, and `Own`'s `Self`, the block's type.
+impl<T> Dflt<i32> for S {} //~ ERROR E0352 the type parameter `T` is not constrained
+
+impl<T> Own for W<[u8; Missing]> {} //~ ERROR E0352 the type parameter `T` is not constrained
+//~^ ERROR E0202 cannot find value `Missing` in this scope
+
+// An argument beyond the trait's parameters is dropped, the parameter it names with it.
+impl<T> Tr<T> for S {} //~ ERROR E0352 the type parameter `T` is not constrained
+//~^ ERROR E0222 trait takes 0 generic arguments but 1 generic argument was supplied
+
+// The parameter is the array's element, or part of it: constrained.
+impl<T> Tr for W<[T; Missing]> {} //~ ERROR E0202 cannot find value `Missing` in this scope
+
+impl<T> Conv<[(i32, [W<T>; 2]); Missing]> for S {} //~ ERROR E0202 cannot find value `Missing` in this scope
+
+// An unresolved type beside the failed length: the parameter may be part of it. `Dflt`'s
+// first default is one, and so are a missing argument list and `_`.
+impl<T> Tr for P<[i32; Missing], Lost> {} //~ ERROR E0202 cannot find value `Missing` in this scope
+//~^ ERROR E0201 cannot find type `Lost` in this scope
+
+impl<T> Tr for P<Lost, Lost> {} //~ ERROR E0201 cannot find type `Lost` in this scope
+//~^ ERROR E0201 cannot find type `Lost` in this scope
+
+impl<T> Conv<W<Lost>> for W<[i32; Missing]> {} //~ ERROR E0201 cannot find type `Lost` in this scope
+//~^ ERROR E0202 cannot find value `Missing` in this scope
+
+impl<T> Dflt for S {}
+
+impl<T> Own for W<Lost> {} //~ ERROR E0201 cannot find type `Lost` in this scope
+
+impl<T> Tr for P<[i32; Missing], W> {} //~ ERROR E0202 cannot find value `Missing` in this scope
+//~^ ERROR E0222 missing generics for struct `W`
+
+impl<T> Tr for (W<_>, [i32; Missing]) {} //~ ERROR E0202 cannot find value `Missing` in this scope
+//~^ ERROR E0207 the placeholder `_` is not allowed
+
+fn Main() {}

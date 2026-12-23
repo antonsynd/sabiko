@@ -1,0 +1,11 @@
+// `self` before a `{` is the path of a struct literal, as any path is, and names no struct.
+//@ rustc: E0574
+//@ sabiko: E0201
+struct S { X: i32 }
+
+impl S {
+    fn F(self) -> S {
+        if return self {} {}
+        S { X: 1 }
+    }
+}

@@ -379,13 +379,16 @@ fn assignee_pat(place: impl Strategy<Value = Expr> + Clone + 'static) -> BoxedSt
         .boxed()
 }
 
-/// A field name: an identifier, or a tuple index.
+/// A field name: an identifier, or a tuple index. The parser takes an index as written, so
+/// one in another base (which names no field) is in the tree too.
 fn field_name() -> impl Strategy<Value = String> {
     prop_oneof![
         name(),
         Just("0".to_owned()),
         Just("1".to_owned()),
-        Just("12".to_owned())
+        Just("12".to_owned()),
+        Just("0x1".to_owned()),
+        Just("0b1".to_owned())
     ]
 }
 
@@ -1413,4 +1416,84 @@ fn jump_operand_starting_with_underscore_roundtrips() {
     for tail in cases {
         assert_tail_roundtrips(tail);
     }
+}
+
+/// Regression (nightly fuzz, `parse` target, #237): `(t).0 .0b1` printed as `(t).0.0b1`,
+/// which lexes as `0.0` and `b1` and does not parse. Two tuple indices in a row are glued
+/// only when both are plain decimal (`t.0.1` is `t`, `.`, `0.1`, split by the parser); the
+/// space is kept before an index in another base, and after one too, where rustc would
+/// read the hexadecimal float `0x1.0`.
+#[test]
+fn tuple_index_spacing_roundtrips() {
+    for (src, printed) in [
+        ("(t).0 .0b1", "t.0 .0b1"),
+        ("t.0 .0x1", "t.0 .0x1"),
+        ("t.0.1 .0o7", "t.0.1 .0o7"),
+        ("t.0x1 .0", "t.0x1 .0"),
+        ("t.0x1 .0b1 .2 .3", "t.0x1 .0b1 .2.3"),
+        ("t.0x1 .A.0 .0x1", "t.0x1.A.0 .0x1"),
+        ("t .0 .1 .2", "t.0.1.2"),
+        ("t.0_ .0_0 .01", "t.0_.0_0.01"),
+        ("1 .0 .0x1", "1 .0 .0x1"),
+        ("1.5 .0.A.0x1", "1.5 .0.A.0x1"),
+    ] {
+        let file = assert_roundtrips(&format!("fn F() {{ {src}; }}"));
+        assert_eq!(file, format!("fn F() {{\n    {printed};\n}}\n"), "{src}");
+    }
+}
+
+/// Regression (#198): where a `{` follows a condition or a scrutinee, a `return` at its end
+/// takes that `{` as its operand, and so does whatever ends the operand of a `break` or
+/// `return` there, which the parser reads with no restriction, as rustc does: a `break`,
+/// or a path (a struct literal's). The printer keeps those conditions in parentheses, and
+/// prints bare what the parser reads back the same way.
+#[test]
+fn jumps_ending_a_condition_roundtrip() {
+    for (src, printed) in [
+        // `return` without an operand ends the condition.
+        ("if (return) {}", "if (return) {}"),
+        ("while (return) {}", "while (return) {}"),
+        ("match (return) {}", "match (return) {}"),
+        ("if (a = return) {}", "if (a = return) {}"),
+        ("if (a += return) {}", "if (a += return) {}"),
+        ("if ((a, b) = return) {}", "if ((a, b) = return) {}"),
+        ("if (break return) {}", "if (break return) {}"),
+        // Precedence parenthesises the jump itself.
+        ("if a == (return) {}", "if a == (return) {}"),
+        ("if !(return) {}", "if !(return) {}"),
+        ("if let _ = (return) {}", "if let _ = (return) {}"),
+        ("if a && let _ = (return) {}", "if a && let _ = (return) {}"),
+        // The end of an operand is not restricted.
+        ("if (return break) {}", "if (return break) {}"),
+        ("if (break a) {}", "if (break a) {}"),
+        ("match (return a) {}", "match (return a) {}"),
+        ("if (return a + b) {}", "if (return a + b) {}"),
+        ("if (return -a) {}", "if (return -a) {}"),
+        ("if (return &mut a) {}", "if (return &mut a) {}"),
+        ("if (return b = a) {}", "if (return b = a) {}"),
+        ("if (return self) {}", "if (return self) {}"),
+        // A `break` leaves the `{` to the body; its own block operand needs parentheses.
+        ("if break {}", "if break {}"),
+        ("if (break {}) {}", "if (break {}) {}"),
+        // Nothing to take the `{`: these print bare.
+        ("if return {} {}", "if return {} {}"),
+        ("match return {} {}", "match return {} {}"),
+        ("if return S { X: 1 } {}", "if return S { X: 1 } {}"),
+        ("if break S {} {}", "if break S {} {}"),
+        ("if return a.b {}", "if return a.b {}"),
+        ("if return a as T {}", "if return a as T {}"),
+        ("if return a(b) {}", "if return a(b) {}"),
+        ("if return (_ = a) {}", "if return (_ = a) {}"),
+        ("if return break {} {}", "if return break {} {}"),
+        ("if a = b {}", "if a = b {}"),
+    ] {
+        let file = assert_roundtrips(&format!("fn F() {{ {src} }}"));
+        assert_eq!(file, format!("fn F() {{\n    {printed}\n}}\n"), "{src}");
+    }
+    // A match guard restricts nothing, nor does a `let` in one: `=>` follows it.
+    let printed = assert_roundtrips(
+        "fn F() { match 0 { _ if let _ = break {} => 1, _ if let S { X: 1 } = S { X: 2 } => 2, _ if return a => 3, _ => 4 }; }",
+    );
+    assert!(printed.contains("let _ = (break {}) => 1,"), "{printed}");
+    assert!(printed.contains("_ if return a => 3,"), "{printed}");
 }

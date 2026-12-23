@@ -1,0 +1,11 @@
+[E0222] Error: trait takes at most 1 generic argument but 2 generic arguments were supplied
+    ╭─[ tests/ui/typeck/trait_path_too_many_arguments.sabi:14:7 ]
+    │
+  5 │ trait Tr<A> {
+    │       ─┬  
+    │        ╰── trait `Tr` defined here
+    │ 
+ 14 │     Tr::<bool, char>::Go(S) //~ ERROR E0222 trait takes at most 1 generic argument but 2 generic arguments were supplied
+    │       ───────┬──────  
+    │              ╰──────── expected at most 1 generic argument
+────╯

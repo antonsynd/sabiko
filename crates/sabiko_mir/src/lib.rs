@@ -198,6 +198,10 @@ pub struct Body {
     /// type checking, borrow checking and the lints see; set by [`mono`] on each
     /// instance, whose types then mention no type parameter.
     pub instance: Vec<Ty>,
+    /// For an instance, the call in the program's own source that reached it (the nearest
+    /// one, when a body of the `core` prelude called it): where a diagnostic found in the
+    /// instance is labelled "instantiated here" (decisions 98 and 112). Set by [`mono`].
+    pub instantiated_at: Option<Span>,
     /// `locals[0]` is the return place, then `arg_count` arguments, then the rest.
     pub locals: Vec<LocalDecl>,
     pub arg_count: usize,
@@ -430,7 +434,7 @@ pub enum FakeReadCause {
     ForMatchTest,
     /// rustc's `FakeRead(ForMatchedPlace)` of a match's scrutinee where no pattern
     /// matched (its `otherwise` block), and of the initialiser of an irrefutable `let`
-    /// that switches on a discriminant (decision 106). The borrow checker requires the
+    /// whose pattern tests something (decisions 106 and 116). The borrow checker requires the
     /// whole place to be initialised and not moved, even in part (`Take(t.0); match t {
     /// (_, Some(x)) => x, (_, None) => 0 }` is E0382); it conflicts with no loan, and uses
     /// the place's local for liveness.
@@ -979,6 +983,7 @@ mod tests {
             def: DefId(0),
             name: "F".to_owned(),
             instance: Vec::new(),
+            instantiated_at: None,
             locals: vec![LocalDecl {
                 ty: Ty::Unit,
                 mutability: Mutability::Mut,

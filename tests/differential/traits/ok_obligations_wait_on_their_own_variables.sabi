@@ -1,0 +1,36 @@
+// Two bounds wait at once, each on its own variable; each is selected once its own is decided.
+#[derive(Copy, Clone)]
+struct S;
+
+#[derive(Copy, Clone)]
+struct R;
+
+trait Conv<T> {
+    fn Conv(self) -> T;
+}
+
+impl Conv<i64> for S {
+    fn Conv(self) -> i64 {
+        1
+    }
+}
+
+impl Conv<bool> for R {
+    fn Conv(self) -> bool {
+        true
+    }
+}
+
+fn Mk<T>() -> T {
+    loop {}
+}
+
+fn F() -> (i64, bool) {
+    let x = Mk();
+    let y = Mk();
+    let a = Conv::Conv(x);
+    let b = Conv::Conv(y);
+    let s: S = x;
+    let r: R = y;
+    (-a, !b)
+}

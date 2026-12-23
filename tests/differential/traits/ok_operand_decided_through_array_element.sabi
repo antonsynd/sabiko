@@ -1,0 +1,27 @@
+// A pending bound naming an operand's type as an array's element is selected before the operator.
+trait Conv<T> {
+    fn Conv(&self) -> T;
+}
+
+impl Conv<[i64; 1]> for i32 {
+    fn Conv(&self) -> [i64; 1] {
+        [1]
+    }
+}
+
+impl Conv<[bool; 1]> for u8 {
+    fn Conv(&self) -> [bool; 1] {
+        [true]
+    }
+}
+
+fn Mk<T>() -> T {
+    loop {}
+}
+
+fn F() -> bool {
+    let x = Mk();
+    let w: [_; 1] = Conv::Conv(&x);
+    let v: u8 = x;
+    !w[0]
+}

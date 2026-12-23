@@ -1,0 +1,18 @@
+// A struct scrutinee with a field moved out; the variants of another field are all
+// listed, and the switch's other outcome reaches the read of the whole struct (#201).
+// `match w.O` is accepted.
+struct N { A: i32 }
+
+fn Take(n: N) {}
+
+struct W { O: Option<i32>, M: N }
+
+fn F(w: W) -> i32 {
+    Take(w.M);
+    match w {
+        W { O: Some(x), .. } => x,
+        W { O: None, .. } => 2,
+    }
+}
+
+fn Main() {}

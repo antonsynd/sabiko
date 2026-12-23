@@ -1,0 +1,26 @@
+// A bound that fails two blocks down, through two traits, is reported as the innermost
+// bound, required for the block that asks for it (rustc's E0277 with its "required for"
+// notes).
+struct W<T> {
+    V: T,
+}
+
+struct S;
+
+trait A {}
+
+trait B {}
+
+trait C {}
+
+impl<T: B> A for W<T> {}
+
+impl<T: C> B for W<T> {}
+
+fn Need<T: A>(x: &T) {}
+
+fn F(w: &W<W<S>>) {
+    Need(w); //~ ERROR E0341 the trait bound `S: C` is not satisfied
+}
+
+fn Main() {}

@@ -1,0 +1,60 @@
+// An ambiguity whose `Self` type is unknown is reported only when it is the body's first
+// (rustc reports one E0282 or E0283 and then skips them): a method's own parameter (`T` of
+// `S.Mk()`), a trait's parameter with an unknown `Self` (`_: Conv<_>`), and a bound on a
+// type nothing decides (`_: Tr`), each after another.
+struct S;
+
+trait Gen {
+    fn Mk<T>(&self) -> T;
+}
+
+impl Gen for S {
+    fn Mk<T>(&self) -> T {
+        loop {}
+    }
+}
+
+trait Conv<T> {
+    fn Conv(&self) -> T;
+}
+
+impl Conv<i64> for i32 {
+    fn Conv(&self) -> i64 {
+        1
+    }
+}
+
+impl Conv<bool> for u8 {
+    fn Conv(&self) -> bool {
+        true
+    }
+}
+
+trait Tr {}
+
+impl Tr for i32 {}
+
+impl Tr for i64 {}
+
+fn Need<T: Tr>(x: &T) {}
+
+fn Free<T>() -> T {
+    loop {}
+}
+
+fn MethodParameter() {
+    let a; //~ ERROR E0313 type annotations needed
+    S.Mk();
+}
+
+fn TraitParameterOfUnknownSelf() {
+    let a; //~ ERROR E0313 type annotations needed
+    let b = Conv::Conv(&Free());
+}
+
+fn BoundsOfUnknownTypes() {
+    Need(&S.Mk()); //~ ERROR E0313 type annotations needed
+    Need(&S.Mk());
+}
+
+fn Main() {}

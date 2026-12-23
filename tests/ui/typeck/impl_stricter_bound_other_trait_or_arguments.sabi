@@ -1,0 +1,29 @@
+// Sabiko codes for rustc's: E0344 for E0276.
+// A bound of a block's method must follow from the trait method's bound on the same
+// parameter: another trait with the same (no) arguments does not, nor the same trait at
+// other arguments.
+trait Show {}
+
+trait Loud {}
+
+trait Conv<T> {}
+
+trait Tr {
+    fn A<U: Show>(&self, u: U);
+    fn B<U: Conv<i32>>(&self, u: U);
+    fn C<U: Conv<i32>>(&self, u: U);
+    fn D<U: Conv<bool>, V: Loud>(&self, u: U, v: V);
+}
+
+struct S;
+
+impl Tr for S {
+    fn A<U: Loud>(&self, u: U) {} //~ ERROR E0344 impl has stricter requirements than trait
+    fn B<U: Conv<bool>>(&self, u: U) {} //~ ERROR E0344 impl has stricter requirements than trait
+    fn C<U: Conv<i32>>(&self, u: U) {}
+    fn D<U: Loud, V: Conv<bool>>(&self, u: U, v: V) {}
+    //~^ ERROR E0344 impl has stricter requirements than trait
+    //~^^ ERROR E0344 impl has stricter requirements than trait
+}
+
+fn Main() {}

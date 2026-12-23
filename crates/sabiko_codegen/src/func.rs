@@ -56,7 +56,13 @@ enum Slot {
     None,
 }
 
+/// Emits the method of `body`. What an instance cannot be lowered to is the program's
+/// error at the call that reached it ([`Cx::site`]).
 pub(crate) fn emit_body(cx: &mut Cx<'_>, body: &Body, out: &mut String) {
+    cx.at_site(body.instantiated_at, |cx| emit_method(cx, body, out));
+}
+
+fn emit_method(cx: &mut Cx<'_>, body: &Body, out: &mut String) {
     let mut f = FnCx {
         cx,
         body,
@@ -633,7 +639,19 @@ impl FnCx<'_, '_> {
     /// `PanicDebug::<T>(msg, &value)` calls `Sabiko.Runtime.Panic::FailDebug(msg, value,
     /// location)`, whose overload for `T` formats the value as Rust's `{:?}` does; `()`
     /// passes its text, `"()"`. It never returns: the MIR call has no return edge.
-    fn intrinsic_call(&mut self, func: DefId, generic_args: &[Ty], args: &[Operand], span: Span) {
+    /// `MemReplace::<T>(dest, src)` reads `*dest` into a local of the call's own, stores
+    /// `src` into `*dest` and then stores the old value into `destination`, which may be
+    /// `*dest` itself; a `T` without a value needs no code. `PowMul::<T>(a, b)` is the
+    /// multiplication `a * b` of the integer type `T`, whose overflow check fails as
+    /// [`Check::ExponentiateOverflow`].
+    fn intrinsic_call(
+        &mut self,
+        func: DefId,
+        generic_args: &[Ty],
+        args: &[Operand],
+        destination: &Place,
+        span: Span,
+    ) {
         match self.cx.resolve.intrinsic(func) {
             Some(Intrinsic::PanicDebug) => {
                 let ty = &generic_args[0];
@@ -694,6 +712,42 @@ impl FnCx<'_, '_> {
                 self.cx
                     .unsupported("converting an array into a tuple", span);
             }
+            Some(Intrinsic::MemReplace) => {
+                let ty = &generic_args[0];
+                if types::has_no_value(ty) {
+                    return;
+                }
+                let (Operand::Copy(dest) | Operand::Move(dest)) = &args[0] else {
+                    unreachable!("a `&mut` operand is a place")
+                };
+                let mut target = dest.clone();
+                target.projection.push(PlaceElem::Deref);
+                // A local of its own: lowering `src` or the address of `*dest` may stage
+                // a value of type `T` in the local `scratch` shares between all uses.
+                let name = format!("$old{}", self.locals.len());
+                let Slot::Local(old) = self.new_local(ty, &name, span) else {
+                    unreachable!()
+                };
+                self.load(&target, span);
+                self.stloc(old);
+                self.store(&target, span, |this| this.operand(&args[1], span));
+                self.store(destination, span, |this| this.ldloc(old));
+            }
+            Some(Intrinsic::PowMul) => {
+                let p = generic_args[0]
+                    .as_prim()
+                    .expect("`PowMul` multiplies integers");
+                self.store(destination, span, |this| {
+                    this.int_arith(
+                        BinOp::Mul,
+                        p,
+                        &args[0],
+                        &args[1],
+                        Check::ExponentiateOverflow,
+                        span,
+                    );
+                });
+            }
             None => unreachable!("not an intrinsic"),
         }
     }
@@ -713,7 +767,8 @@ impl FnCx<'_, '_> {
 
     fn write_method(&mut self, out: &mut String) {
         let body = self.body;
-        let ret = types::ret_type(self.cx, body.return_ty(), body.span);
+        // At the return type, where the return place's local is (one error for both).
+        let ret = types::ret_type(self.cx, body.return_ty(), body.locals[0].span);
         let mut params = Vec::new();
         let mut readonly_params = Vec::new();
         if Cx::is_byref(body.return_ty()) && !is_mut_ref(body.return_ty()) {
@@ -932,8 +987,12 @@ impl FnCx<'_, '_> {
         self.directive("}");
     }
 
-    /// Drops the value in `place` through its type's drop glue.
+    /// Drops the value in `place` through its type's drop glue. What that cannot lower is an
+    /// error where the dropped variable is declared: the drop's own span is the block or
+    /// the function whose end drops it.
     fn drop_place(&mut self, place: &Place, span: Span) {
+        let declared = self.body.local_decl(place.local).span;
+        let span = if declared.is_dummy() { span } else { declared };
         let ty = place.ty(self.body);
         let call = self.cx.drop_glue_call(&ty, span);
         self.addr(place, span);
@@ -1618,7 +1677,7 @@ impl FnCx<'_, '_> {
                     unreachable!("a downcast applies to an enum")
                 };
                 self.addr(&parent, span);
-                let payload = self.cx.payload_field_ref(def, &args, *variant);
+                let payload = self.cx.payload_field_ref(def, &args, *variant, span);
                 self.op(format!("ldflda {payload}"), 1, 1);
             }
         }
@@ -1898,7 +1957,7 @@ impl FnCx<'_, '_> {
                 self.operand(operand, span);
                 if let Ty::Adt(def, args) = from {
                     // A fieldless enum casts to its discriminant: the tag of the value.
-                    let tag = self.cx.tag_field_ref(def, &args);
+                    let tag = self.cx.tag_field_ref(def, &args, span);
                     self.op(format!("ldfld {tag}"), 1, 1);
                     let tag_ty = Ty::Prim(self.cx.tag_type(def));
                     self.cast(&tag_ty, to, span);
@@ -1911,7 +1970,7 @@ impl FnCx<'_, '_> {
                     unreachable!("a discriminant of an enum")
                 };
                 self.addr(place, span);
-                let tag = self.cx.tag_field_ref(def, &args);
+                let tag = self.cx.tag_field_ref(def, &args, span);
                 self.op(format!("ldfld {tag}"), 1, 1);
                 let tag_ty = Ty::Prim(self.cx.tag_type(def));
                 self.cast(&tag_ty, &Ty::Prim(PrimTy::Isize), span);
@@ -1985,9 +2044,16 @@ impl FnCx<'_, '_> {
             1,
             1,
         );
-        self.ldc_i4(i32::try_from(*n).expect("array lengths fit an int32 (checked when lowered)"));
+        self.ldc_array_len(*n, span);
         let create = types::span_over(self.cx, elem, mutable, span);
         self.op(create, 2, 1);
+    }
+
+    /// Pushes the length `n` of an array, or an index into one, as an `int32`. A longer
+    /// array is E0500 ([`Cx::array_len`]); no IL is written then, whatever is pushed.
+    fn ldc_array_len(&mut self, n: u64, span: Span) {
+        let len = self.cx.array_len(n, span).unwrap_or(0);
+        self.ldc_i4(len);
     }
 
     /// Makes the elements of the array or slice place `base` reachable as a span and says
@@ -2060,7 +2126,7 @@ impl FnCx<'_, '_> {
     fn span_len(&mut self, es: &ElementSpan, unsigned: bool, span: Span) {
         let conv = if unsigned { "conv.u" } else { "conv.i" };
         if let Some(n) = es.len {
-            self.ldc_i4(i32::try_from(n).expect("array lengths fit an int32"));
+            self.ldc_array_len(n, span);
         } else {
             self.span_address(es);
             let class = types::span_class(self.cx, &es.elem, es.mutable, span);
@@ -2141,7 +2207,7 @@ impl FnCx<'_, '_> {
         let class = types::span_class(self.cx, elem, true, span);
         for (i, op) in operands.iter().enumerate() {
             self.ldloca(sp);
-            self.ldc_i4(i32::try_from(i).expect("array lengths fit an int32"));
+            self.ldc_array_len(i as u64, span);
             self.op(
                 format!("call instance !0& valuetype {class}::get_Item(int32)"),
                 2,
@@ -2387,7 +2453,7 @@ impl FnCx<'_, '_> {
         span: Span,
     ) {
         let adt = self.cx.typeck.items.adt(def).clone();
-        let struct_name = self.cx.adt_class(def, args);
+        let struct_name = self.cx.adt_class(def, args, span);
         let ty = Ty::Adt(def, args.into());
         // Build directly in the destination local unless an operand reads from it.
         let reads_dest = operands
@@ -2444,16 +2510,16 @@ impl FnCx<'_, '_> {
         };
         let target = in_place.unwrap_or_else(|| self.scratch(&ty, span));
         self.ldloca(target);
-        let class = self.cx.adt_class(def, args);
+        let class = self.cx.adt_class(def, args, span);
         self.op(format!("initobj {class}"), 1, 0);
         let tag_ty = self.cx.tag_type(def);
         self.ldloca(target);
         #[allow(clippy::cast_sign_loss)]
         let discr = adt.variant(variant).discr as u128;
         self.int_const(discr, tag_ty);
-        let tag = self.cx.tag_field_ref(def, args);
+        let tag = self.cx.tag_field_ref(def, args, span);
         self.op(format!("stfld {tag}"), 2, 0);
-        let payload = self.cx.payload_field_ref(def, args, variant);
+        let payload = self.cx.payload_field_ref(def, args, variant, span);
         for (index, operand) in operands.iter().enumerate() {
             let field_ty = adt.field_ty(&adt.variant(variant).fields[index].ty, args);
             if types::has_no_value(&field_ty) {
@@ -2590,13 +2656,13 @@ impl FnCx<'_, '_> {
             self.div_rem(op, lp, lhs, rhs, span);
             return;
         }
-        if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul) && lp.is_integer() && self.checks() {
+        if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul) && lp.is_integer() {
             let check = match op {
                 BinOp::Add => Check::AddOverflow,
                 BinOp::Sub => Check::SubtractOverflow,
                 _ => Check::MultiplyOverflow,
             };
-            self.checked_arith(op, lp, Some(lhs), rhs, check, span);
+            self.int_arith(op, lp, lhs, rhs, check, span);
             return;
         }
         self.operand(lhs, span);
@@ -2644,6 +2710,26 @@ impl FnCx<'_, '_> {
             );
             self.ldc_i4(0);
             self.compare(op, PrimTy::I32);
+        }
+    }
+
+    /// `lhs op rhs` for `+`, `-` and `*` on the integer type `p`: failing `check` on
+    /// overflow in a debug build, wrapping in a release build.
+    fn int_arith(
+        &mut self,
+        op: BinOp,
+        p: PrimTy,
+        lhs: &Operand,
+        rhs: &Operand,
+        check: Check,
+        span: Span,
+    ) {
+        if self.checks() {
+            self.checked_arith(op, p, Some(lhs), rhs, check, span);
+        } else {
+            self.operand(lhs, span);
+            self.operand(rhs, span);
+            self.arith(op, p);
         }
     }
 
@@ -3186,7 +3272,7 @@ impl FnCx<'_, '_> {
                 }
             }
             None if self.cx.resolve.intrinsic(func).is_some() => {
-                self.intrinsic_call(func, generic_args, args, fn_span);
+                self.intrinsic_call(func, generic_args, args, destination, fn_span);
             }
             None => {
                 let mut sig = self.cx.typeck.items.fn_sig(func).clone();
@@ -3217,7 +3303,7 @@ impl FnCx<'_, '_> {
                 let pops = params.len();
                 let callee = format!(
                     "call {ret} {}::{}({})",
-                    self.cx.owner_class(func, generic_args),
+                    self.cx.owner_class(func, generic_args, span),
                     types::quote(&name),
                     params.join(", ")
                 );
@@ -3254,6 +3340,8 @@ pub(crate) enum Check {
     AddOverflow,
     SubtractOverflow,
     MultiplyOverflow,
+    /// A multiplication inside an integer's `pow` (the `PowMul` intrinsic).
+    ExponentiateOverflow,
     NegateOverflow,
     DivideByZero,
     DivideOverflow,
@@ -3265,10 +3353,11 @@ pub(crate) enum Check {
 
 impl Check {
     #[cfg(test)]
-    pub(crate) const ALL: [Check; 10] = [
+    pub(crate) const ALL: [Check; 11] = [
         Check::AddOverflow,
         Check::SubtractOverflow,
         Check::MultiplyOverflow,
+        Check::ExponentiateOverflow,
         Check::NegateOverflow,
         Check::DivideByZero,
         Check::DivideOverflow,
@@ -3284,6 +3373,7 @@ impl Check {
             Check::AddOverflow => "AddOverflow",
             Check::SubtractOverflow => "SubtractOverflow",
             Check::MultiplyOverflow => "MultiplyOverflow",
+            Check::ExponentiateOverflow => "ExponentiateOverflow",
             Check::NegateOverflow => "NegateOverflow",
             Check::DivideByZero => "DivideByZero",
             Check::DivideOverflow => "DivideOverflow",
@@ -3300,6 +3390,7 @@ impl Check {
             Check::AddOverflow => "attempt to add with overflow",
             Check::SubtractOverflow => "attempt to subtract with overflow",
             Check::MultiplyOverflow => "attempt to multiply with overflow",
+            Check::ExponentiateOverflow => "attempt to exponentiate with overflow",
             Check::NegateOverflow => "attempt to negate with overflow",
             Check::DivideByZero => "attempt to divide by zero",
             Check::DivideOverflow => "attempt to divide with overflow",

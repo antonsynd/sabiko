@@ -1,0 +1,19 @@
+// In the operand of a `return` or a `break`, a `break` takes a `{`, and a `return` always does.
+fn ReturnBreak() -> i32 {
+    let a: i32 = loop { if return break { 1 } {} };
+    a
+}
+
+fn BreakReturn() -> i32 {
+    loop { if break return { 2 } {} }
+}
+
+fn ReturnReturn() -> i32 {
+    while return return { 3 } {}
+    0
+}
+
+fn BreakBreak() -> i32 {
+    loop { match break loop { if break {} } {} }
+    4
+}

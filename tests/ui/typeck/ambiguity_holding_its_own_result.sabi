@@ -1,0 +1,19 @@
+// Open operations whose results reach their own operands through each other: one
+// ambiguity per function, as rustc's E0284. The left operand of each is an open local
+// (the `Self` of rustc's `_: Add<i32>`), so they are reported once, with that local.
+fn Mk<T>() -> T {
+    Panic("x")
+}
+
+fn ThroughALocal() {
+    let mut v = Mk(); //~ ERROR E0313 type annotations needed
+    let w = v + 1;
+    v = w + 2;
+}
+
+fn Crossed() {
+    let mut x = Mk(); //~ ERROR E0313 type annotations needed
+    let mut y = Mk();
+    x = y + 1;
+    y = x + 1;
+}

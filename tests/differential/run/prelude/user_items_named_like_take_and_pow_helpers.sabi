@@ -1,0 +1,30 @@
+// A program's own `MemReplace`, `Pow` and `PowMul` are its own (decision 100): the
+// prelude's `take` and `pow` keep calling the prelude's private helpers of those names,
+// and the program's calls reach its own functions.
+fn MemReplace<T>(dest: &mut T, src: T) -> T {
+    src
+}
+
+fn Pow<T>(base: T, one: T, exp: u32) -> T {
+    one
+}
+
+fn PowMul<T>(a: T, b: T) -> T {
+    a
+}
+
+const None: i32 = 1;
+
+fn Main() {
+    let mut o = Some(5);
+    let t = o.take();
+    PrintLine(t.unwrap());
+    PrintLine(o.is_none());
+    PrintLine(None);
+    let mut a = 1;
+    PrintLine(MemReplace(&mut a, 2));
+    PrintLine(a);
+    PrintLine(3i32.pow(4));
+    PrintLine(Pow(3, 1, 4));
+    PrintLine(PowMul(6, 7));
+}

@@ -53,6 +53,7 @@ use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 use sabiko_types::{BodyTypes, ConstValue, Mutability, Ty, TypeckResults};
 
+mod match_tree;
 mod matches;
 
 use matches::{has_or, BindMode};
@@ -332,6 +333,7 @@ impl<'a> Builder<'a> {
             def,
             name: crate::mono::instance_name(resolve, &typeck.items, def, &[]),
             instance: Vec::new(),
+            instantiated_at: None,
             locals,
             arg_count: f.params.len() + usize::from(f.self_param.is_some()),
             blocks: vec![BasicBlockData::default()],
@@ -2779,13 +2781,10 @@ impl<'a> Builder<'a> {
             self.declare_pattern_locals(pat);
             return;
         }
-        if self.reads_omitted_empty(init) {
-            // `let (_, None) = t;` or `(_, None) = t;` for `t: (N, Option<Void>)` (decision
-            // 106): an irrefutable pattern without an or-pattern, which binds without tests
-            // or guards, so the read before its bindings sees what rustc's `otherwise`
-            // block would (see `read_matched_place`).
-            self.read_matched_place(&place, init.span);
-        }
+        // `let (_, None) = t;` or `(_, None) = t;` for `t: (N, Option<Void>)` (decision
+        // 106): rustc switches on `t.1`, and the switch's `otherwise` edge reads `t`.
+        let edges = self.unmatched_reads(&[(pat, false)], &place, init.span);
+        debug_assert!(edges.is_none(), "a `let` has no guard");
         self.bind_pat(pat, place, &matches::Choice::default(), BindMode::Declare);
     }
 

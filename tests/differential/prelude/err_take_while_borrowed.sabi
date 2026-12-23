@@ -1,0 +1,9 @@
+// A reference into the option (`as_ref`) that is still used keeps it borrowed: `take`
+// cannot write `None` under it.
+fn Main() {
+    let mut o = Some(3);
+    let r = o.as_ref();
+    let a = o.take();
+    PrintLine(*r.unwrap());
+    PrintLine(a.is_some());
+}

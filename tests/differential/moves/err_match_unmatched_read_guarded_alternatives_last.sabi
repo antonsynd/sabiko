@@ -1,0 +1,22 @@
+// The last arm is an or-pattern with a guard: its alternatives are not merged, and the
+// second one's switch, reached when the guard failed for the first, leaves out the empty
+// variant; the read sees the first arm's guard's move (#201).
+enum Void {}
+
+struct N { A: i32 }
+
+enum E { A(N), B(Void) }
+
+fn Mv(n: N) -> bool {
+    false
+}
+
+fn F(t: (N, E), c: bool) -> i32 {
+    match t {
+        (_, E::A(_)) if Mv(t.0) => 1,
+        (_, E::A(_)) => 2,
+        (_, _) | (_, E::A(_)) if c => 3,
+    }
+}
+
+fn Main() {}

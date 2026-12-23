@@ -161,8 +161,9 @@ with `//~ ERROR` annotations and golden `.stderr` files under `tests/ui/parse`, 
 libFuzzer target in `fuzz/` (needs nightly; the nightly workflow runs it). Decisions made while
 implementing, all matching rustc: a block-like expression at statement start ends the
 statement (so `{ a } - 1` is two statements, `{ a }.Foo()` one); a block-like statement
-absorbs a following lone `;`; `break`/`return` do not take a `{` operand inside
-conditions; an unterminated string or block comment is fatal for the file. Everything
+absorbs a following lone `;`; `break` does not take a `{` operand inside conditions
+(`return` does: the update of 2026-12-23 below, #198); an unterminated string or block
+comment is fatal for the file. Everything
 rustc accepts that Sabiko does not yet implement is a dedicated `E0107` diagnostic naming
 the phase that will add it. Identifiers are ASCII-only for now.
 A post-implementation code review found ten issues, all fixed with regression tests:
@@ -172,6 +173,48 @@ construct to its own closer), struct literals wrongly rejected inside `[]` in co
 tokenisation, a leading BOM, CRLF line continuations in strings, sign-prefixed hex
 escapes, a leaking diagnostics source cache, the CLI counting warnings as errors, and
 an unversioned toolchain download cache.
+
+Update (2026-12-23), spaces between tuple indices in the pretty printer (#237, decision 113;
+the 2026-11-27 nightly's `parse` fuzz target): `(t).0 .0b1` was printed as `(t).0.0b1`,
+which lexes as the float `0.0` and the identifier `b1` and does not parse. The parser agrees
+with rustc on both spellings; the printer glued any two tuple indices, which is only right
+when both are plain decimal (`t.0.1`). It now keeps the space before or after an index in
+another base (`t.0 .0x1`, and `t.0x1 .0`, which rustc would otherwise read as a hexadecimal
+float). Tests: `tuple_index_spacing_roundtrips` pins the printed text, the round-trip
+generator draws `0x1` and `0b1` as field names, `field_chains_round_trip` writes chains of
+field accesses with and without spaces, and `corpus_round_trips` holds every `.sabi` the
+fuzz targets are seeded with to the `parse` target's property, with the reproducer in
+`tests/ui/parse/ok_tuple_field_access.sabi`. Not changed: Sabiko's lexer reads `0x1.0` as an
+integer and a field access where rustc reports a hexadecimal float literal (#238; both
+compilers reject every such program).
+
+Update (2026-12-23), jumps in conditions (#198, decision 115): the parser gave no `{` to a
+`break` or a `return` in an `if`/`while` condition or a match scrutinee, which is rustc's
+rule for `break` only. `if i == return {}` was accepted (rustc: "expected `{`", the block
+is the operand), and `match return {} { .. }` rejected. rustc's table, which the parser now
+follows: `return` takes whatever can begin an expression, a `{` included; `break` leaves a
+`{` to the body where struct literals are restricted; the operand of either is parsed with
+no restriction (rustc's `parse_expr`), so in it a struct literal is bare (`if break S { X:
+1 } {}`), a path before a `{` is a struct literal's (`if break n {}` has no body, `self {}`
+included, which names no struct: E0201 for rustc's E0574), a `break` takes a `{` (`if
+return break {} {}`) and `let` is not an expression. A match guard restricts nothing, and
+neither does the scrutinee of a `let` in one (`p if let S { X: 1 } = S { X: n } =>`, which
+was E0100). The printer parenthesises a condition or scrutinee whose end would take the
+`{` after it (`if (return) {}`, `match (break n) {}`, `if (return break) {}`) and no longer
+one whose jump operand holds a struct literal. Tests: `tests/differential/jumps/` (rustc's
+verdicts, the `rej_` ones with both compilers' codes), `let_chains/
+ok_guard_let_struct_literal_scrutinee.sabi`, `run/control/jump_operands_in_conditions.sabi`
+(the operand block runs, the body does not), `tests/ui/parse/jump_operand_in_condition.sabi`
+and its `ok_` twin, the parser's `jump_operands_in_conditions` (tree shapes) and the
+round-trip test `jumps_ending_a_condition_roundtrip` (printed text); the round-trip property
+found the path case at 30,000 cases. `tests/ui/borrowck/ok_never_condition.sabi` relied on
+the old reading and now parenthesises its jumps. Not changed: loop labels are still E0107
+(rustc gives `break 'a` no `{` in a condition either); an unlabelled `break` in the
+condition of a `while` inside another loop is accepted where rustc reports E0590 (#254),
+and that gap now takes in a bare struct literal operand, `loop { while break S { X: 1 } {}
+}`, which was E0108 before (the right verdict for the wrong reason);
+`match (return) { Some(_) => .. }` leaves `Option`'s argument open where rustc reports
+E0282 (#255).
 
 ### Phase 2: Semantic analysis and MIR
 
@@ -1678,7 +1721,7 @@ lengths). Not yet: `From` conversions and generic traits (#117), `take`/`replace
 methods of #45 beyond these (`swap`, `reverse`, `fill`, `contains`, `split_at_mut`), and
 `?` on other types (`Try` is not a trait), generation of the loan-returning methods and of
 `?` in generated bodies (#147). Known shortcut: the prelude's `impl<T> [T]` is resolved as a
-trait `impl` block without a trait (`ImplScope::TraitImpl`, `is_slice_impl`), not as an
+trait `impl` block without a trait (`ImplScope::TraitImpl`, `is_builtin_impl`), not as an
 inherent block of its own; a `str` block would want its own scope. A valid `?` chain over an
 `Option` nested as deep compiles, but in a debug build its time grows with about the fourth
 power of the depth (60: 0.9 s, 120: 14 s, 250: 259 s), as the same chain written with
@@ -1887,6 +1930,63 @@ instead of 85 s on the development machine. `sabiko_types` runs as twelve shards
 150 s test timeout. Open until a nightly confirms it: whether every shard now finishes.
 The crate's score on the partial results is 93.5% against a minimum of 98% (#166), so it
 is expected to fail on its survivors once it is judged.
+
+Update (2026-12-23), the `sabiko_types` survivors in the second half of `check.rs` (#166):
+the shards finish since decision 108, and nightly run 67 judged the crate at 93.7% against
+98 (2577 mutants, 145 missed). This part takes the 42 from line 4751 on. Tests kill 22
+(eight UI fixtures and fifteen differential programs, each checked against rustc: an
+unknown receiver in a body that already has an error, obligations that wait on a
+variable inside an array or a struct instance, `Print` arguments decided late or never,
+ambiguities with an unknown `Self` reported once per body, and the `Self: Sized` checks
+of a provided method for tuples, arrays and slices of `Self`). Nineteen were dead or
+redundant code, removed or rewritten: `tied_to_reported_impl` with its two helpers, a
+`match` arm in `check_branches`, two guards, and the depth bookkeeping of
+`unsatisfied_nested`, now a bounded loop that `sabiko_driver/tests/nested_bound_depth.rs`
+pins at rustc's recursion limit. One was a fix: a `Copy` or `Clone` block is confirmed in
+selection like any other block (decision 114), so its bound decides a literal as in
+rustc; a block reached through a built-in rule (a tuple, an array, a derive, the
+prelude's `Option` and `Result`) or required by a repeat operand still does not, as
+before (#250). No exclusion was added and the stale `check_if` one is gone; the
+threshold stays at 98. All 129 mutants of the functions touched are caught or unviable.
+The crate stays below its minimum until the other parts of #166 land (103 of the 145 are
+theirs). Found on the way: a generic argument naming `&[Self]`, `&W<Self>` or `&(Self, i32)` in a
+provided method is accepted where rustc reports E0277 (#240), and five more error-count
+differences, added to #159.
+
+Update (2026-12-23), the `sabiko_types` survivors of the 2026-12-22 nightly in `check.rs`
+from `coerce_or_mismatch` to `structurally_resolve` (#166): the nightly judged the crate
+at 93.7% against 98, with 145 missed of 2577; this part of `check.rs` had 38 of them.
+Tests kill 21 (eighteen new differential and UI programs, each with rustc's verdict),
+12 went with code that could not run (`check_pending_tries`' reports, a queued
+comparison in `check_binary`, the print flag of `select_judging`, a path-length test in
+`select_trait_item`), 3 are equivalent and excluded, and 2 stay: under each the compiler
+agrees with rustc where it does not today (#241, an open index judged at a coercion
+whose source is known; #204, selection in `structurally_resolve`). Three more
+differences from rustc were found and filed: #242 (a block with a diverging tail under an
+expected type is `!`, a false rejection), #243 (a mismatch reported twice) and #244 (an
+ordering comparison of references with an open right operand is not checked, and reaches
+E0500). The list is in `docs/TESTING.md`, Mutation testing.
+
+Update (2026-12-23), the `sabiko_types` survivors outside `check.rs` (#166): nightly runs
+67 and 68 judged the crate on all twelve shards, 93.7% against 98 with 146 survivors and
+22 timeouts. Of the 67 outside `check.rs`, tests kill 60: unit tests for the inference
+table's snapshots, the supertrait elaboration bound, coherence's header unification, the
+inhabitedness cut-offs and the type checker's postcondition (which no test had shown to
+report anything); differential programs for coherence's negative reasoning, each with
+rustc's verdict; UI tests for overlap reports, stricter method bounds, half-open range
+minimums and float range reachability; a `sabiko_mir` test for the qualified symbols of
+prelude types. One survivor was a dead test hiding a bug: `impl<T> Tr for W<Missing<T>>`
+reported `T` as unconstrained on top of the unresolved name, and no longer does (beside
+an array length that fails to evaluate it still is, as in rustc: the header is asked as
+written, since both lower to the error type; a header that is such an array itself is
+#269). Five
+were dead code and are gone (`could_hold`'s arms for types whose `Copy` bound coherence
+never relies on, an arm of `heads_differ`, the trait arm of `trait_refs`), two are
+equivalent and excluded in `.cargo/mutants.toml`. The 22 timeouts are all real hangs or
+blow-ups caused by the mutant, none a slow suite: each stops one test for at least ten
+times its binary's normal time (`docs/TESTING.md` lists the mechanism of each). With the
+two `check.rs` parts above, two of the nightly's survivors are left (#241, #204); the next
+nightly measures the crate.
 
 Update (2026-11-11), after review of #141: the side tables of adjustments
 (`BodyTypes::coercions`, `reborrows`) are keyed by the expression inside any parentheses
@@ -2390,28 +2490,11 @@ in `unreachable`; a block whose tail is a `!` place (`match { e[i] } {}`) diverg
 the code after it is unreachable (what the match would have assigned was E0405). The matched place
 is read by a `FakeRead(ForMatchedPlace)`, a use of the whole place that conflicts with no
 loan: it must be initialised and not moved, even in part. rustc reads in the `otherwise`
-block of the match, which Sabiko's candidate-by-candidate lowering cannot locate exactly
-(#201); Sabiko reads only where rustc certainly reaches that block. A guard is the only
-thing that changes the place on the way to rustc's read; reading where every arm failed
-sees it, but Sabiko's re-tests after a failed guard have failure edges no value takes, on
-which a tested candidate's guard's move is seen and a later tested guard's write is
-skipped where rustc's paths differ. So guards' moves and writes to places that overlap the
-scrutinee are classified by whether their candidate tests something. When the last
-candidate tests nothing and has a guard, every way to `otherwise` runs that guard, in
-rustc (through its false edges) and in Sabiko alike, and the read goes where every arm
-failed (`(_, E::A(_)) if Mv(t.0) => 1, (_, E::A(_)) => 2, (_, _) if c => 3` is E0406,
-rustc's E0382). Otherwise a match that leaves out a variant (type checking records such
-scrutinees in `BodyTypes::omits_empty`) reads where every arm failed when some guard
-touches the place and no tested candidate's guard moves from it, before its tests
-otherwise; a match with no arms or only guarded ones reads where every arm failed unless a
-tested candidate's guard writes to a part of the place that a tested candidate's guard of
-an earlier arm moved from (`(_, _) if { Take(t.0); c } => 1, (_, None) => 2`, `(_, _,
-F2::A(_)) if Mv(t.0) => 1, (_, _, F2::C(_)) if { t.1 = N { A: 1 }; c } => 2` and `(_, _)
-if { Take(t.0); c } => 1, (_, _) if d => 2` are E0406, rustc's E0382; `_ if { t = u; false
-} => 1` and `(_, F2::A(_)) if Mv(t.0) => 1, (_, F2::A(_)) if { t.0 = N { A: 1 }; false }
-=> 2` are accepted, as by rustc). An irrefutable `let` or destructuring assignment, which
-has no tests or guards, reads its initialiser by the rule for a match that leaves out a
-variant. `let v: Void; match v {}` is E0405 (rustc's E0381; it was accepted); `Take(t.0);
+block of the match's decision tree; this change placed the read by rules over the guards'
+moves and writes that were right only where rustc certainly reaches that block, and
+decision 116 (#201, the last paragraph of this phase's status) replaced them with rustc's
+own tree. An irrefutable `let` or destructuring assignment reads its initialiser the
+same way. `let v: Void; match v {}` is E0405 (rustc's E0381; it was accepted); `Take(t.0);
 match t { (_, None) => 1 }` and `Take(t.0); let (_, None) = t;` for `t: (N, Option<Void>)`
 are E0406 (rustc's E0382; they were accepted, a hole that leaving out empty variants
 opened). About 150 programs were compared with rustc 1.99 (the PR has the
@@ -2464,21 +2547,7 @@ rustc and mainline accept them. rustc's E0320 (overflow while checking whether a
 needs drop) is not modelled: `Option<P<..128 P..<Void>>>` is accepted where rustc rejects
 it, on mainline with every arm and now also with only a `None` arm.
 When statics land, `known_valid` must take a place through a static as not valid, as
-rustc does for `Deref(StaticRef)`. Where the matched place is read is #201: when a tested
-candidate's guard moves part of the scrutinee in a match that leaves out a variant and
-whose last candidate tests something, the guards' moves on rustc's way to `otherwise` are missed (`(true, _, _) if Mv(t.1) => 1,
-(_, _, None) => 2`, where mainline gave E0328; `(_, _, _) if { Take(t.0); c } => 1, (_,
-_, E::A(_)) if Mv(t.1) => 2, (_, _, E::A(_)) => 3`; a move through a downcast, `H::P(_,
-_) if match h { H::P(n, _) => Mv(n), H::Q => false } => 1, H::P(_, None) => 2, H::Q => 3`,
-where mainline gave E0328), and so are they in a match whose arms all have guards when a
-later tested guard writes back what an earlier one moved (`(_, true, _) if Mv(t.0) => 1,
-(_, true, _) if { t.0 = N { A: 1 }; false } => 2, (_, false, _) if c => 3`; `_ if
-Mv(t.1) => 0, (_, _, F2::A(_)) if Mv(t.0) => 1, (_, _, F2::A(_)) if { t.0 = N { A: 1 };
-false } => 2`); and a scrutinee moved in part before a match whose
-`otherwise` block rustc reaches only through a failed switch, comparison or range test on
-inhabited values (`Take(t.0); match t { (_, Some(x)) => x, (_, None) => 2 }` for
-`Option<i32>`) are still accepted where rustc gives E0382, as before. rustc's verdicts
-for these shapes are not pinned by tests (the PR's tables and #201 have them). A program
+rustc does for `Deref(StaticRef)`. A program
 with exponentially many generic instances (`E0<T>` of `E1<(T, T)>` and `E1<(T, i32)>`,
 nine levels or more) reaches the budget and is E0328 where rustc accepts it (#208). Two
 compile-time gaps met in review: a match with many guarded arms compiles in roughly
@@ -2517,7 +2586,169 @@ errors), where rustc reports them together; and a required method's unsized para
 or return type (`fn F(a: [i32]);`) is E0208 where rustc, which needs no size without a
 body, accepts it (#214).
 
-Update (2026-12-23), two nightly panics in one reproducer (#205, decision 111). The
+Update (2026-12-23), callees that are not functions (#226, decision 111; nightly fuzzing
+of 2026-12-01). Calling the value a variant's constructor call builds (`W::E(1)(2)`,
+`Some(1)(2)`, the fuzzer's `Wrapped::Empty()( )`) or a variant literal
+(`(W::S { A: 1 })()`) panicked in `check_call` ("recorded for a path"): the arm for
+`E::Unit()` took an entry of `variant_exprs` for the callee to mean a unit variant's
+path, but that table also records constructor calls and variant literals, whose nodes
+are not paths. The unit-variant message is now decided where the callee is known to be
+a path, and every other callee of an enum type gets the general E0305 "expected
+function, found `W`", as rustc's E0618. The same arm reported a callee whose type holds
+an error (`(undefined, 1)()` was E0305 "found `({error}, {integer})`" after E0202;
+`Some(Some(1)(2))(3)` would have been two E0305): rustc reports nothing for those, and
+nor does Sabiko now, which decision 94 makes safe. Error counts match rustc for the
+table in the PR (callees: constructor calls with the right and the wrong number of
+arguments, variant literals, unit variants, parenthesised paths, blocks, `if`, fields,
+references, tuples, `!`; arguments with their own errors; error types). Tests: UI
+`typeck/callee_not_a_function` (61 errors, the same lines and counts as rustc);
+differential `enums/rej_call_of_{constructor_call,constructor_call_wrong_count,variant_literal,unit_variant}`
+and `builtins/rej_call_of_error_typed_callee`. Gaps, wording only (the code and the
+count are rustc's in each): a generic argument still undecided between the integer
+types prints as `_` (`Option<_>` where rustc says `Option<{integer}>`); a unit struct's
+call says "found `U`" where rustc says "found struct `U`"; a unit variant named with
+generic arguments is printed without them (`Opt::No::<i32>()` and `Opt::<i32>::No()`
+both say "found enum variant `Opt::No`" where rustc says `Opt::No<i32>` and
+`Opt<i32>::No`); and a string literal callee says "found `&str`" where rustc says
+"found `&'static str`". Found on the way: a struct literal with an unknown field is also reported
+for the fields it leaves out, where rustc reports the unknown field alone (#231).
+
+Update (2026-12-23), arrays of more than `i32::MAX` elements and where code generation
+reports (#210, decision 112; nightly `no_panic` failures of 2026-11-24, 11-25, 12-01 and
+12-13). Such an array type is valid Rust and passes every check; the CLR counts elements
+with an `int32`, so it is E0500. Two bugs: the E0500 was reported, but lowering goes on
+after an error and the next conversion of the length (`FnCx::array_span`, reached by an
+index, a slice coercion, a repeat or an array literal) panicked before anything was
+printed, and array drop glue reported at a dummy span, which crashed the renderer; and
+the E0500 found in an instance (`Option<[T; N]>`'s `Some(T)`, a local of `Option::unwrap`)
+was labelled only in the prelude's source. Now every conversion goes through
+`Cx::array_len`, an error found in an instance of a function or a type, or in drop glue,
+carries the program's code that needed it ("instantiated here", or the label itself for
+glue), and code generation reports an error once per message and place (it was up to
+eight times for one function); the place of an error in the prelude's source is its
+site, so a call of a prelude method reports once however many places of the method's
+body have the type, and not again when the call itself is reported (`s.first().is_some()`
+on a slice of such arrays: three errors, for the parameter, `s` and the call, where each
+place of `first`'s body made it ten). Pinned by `tests/ui/codegen/huge_arrays.sabi` and
+`huge_array_instances.sabi`, rustc's verdicts by
+`tests/differential/builtins/ok_huge_array_types.sabi`, and the nightly's three mutated
+corpus programs by `no_panic.rs` (`huge_arrays_are_errors_in_the_program`). The UI
+harness annotates an error whose first label is in the prelude at its label in the
+program. What a drop cannot lower is reported where the dropped variable is declared (a
+drop's own span is the block or the function whose end drops it, which labelled a value
+moved out of in part three times over, with the whole function). Checked beyond the
+tests: each array length under `tests/` and `benchmarks/` (481), replaced one at a time
+by 2147483648 and by 4294967295, compiles to diagnostics in the program, without a
+panic; replaced by 18446744073709551615, all do but the four `Some([0u8; N])` of this
+fix's own two test files, which panic before code generation, in the constant-propagation
+lint's size estimate (#229, older than this fix and not fixed by it). Gaps: the error is
+reported per use, so a function that passes such an array around reports several; an
+instance first used through a parameter is "instantiated" where the body first uses it,
+since parameters are lowered after the body; #229.
+
+Status (2026-12-23): the read of a matched place follows rustc's decision tree (#201,
+decision 116). rustc reads the scrutinee of a match in the `otherwise` block of its
+decision tree (`FakeRead(ForMatchedPlace)`): on every path of the graph to there the place
+must be initialised and not moved, even in part. Decision 106 placed Sabiko's read by
+rules (an omitted empty variant, no arms, every arm guarded, with exceptions by what the
+guards move and write), and accepted what rustc rejects wherever the block is reached
+through a test on inhabited values: `Take(t.0); match t { (_, Some(x)) => x, (_, None)
+=> 2 }` (a switch keeps its `otherwise` edge with every variant listed), `(_, 0..=9) if
+Mv(t.0) => 1, (_, 0..=9) => 2, (_, 10..=255) => 3` (the last range is tested again where
+the guard failed), `(_, 0) if Mv(t.0) => 1, (_, 1..=255) => 2, (_, 0) => 3`, `(_, true,
+true) => 1, (_, false, _) => 2, (_, _, false) => 3` with `t.0` moved before, and the guard
+shapes listed as gaps above. `sabiko_mir::build::match_tree` now builds rustc's tree for
+the match's patterns as a plain graph, beside the candidate-by-candidate lowering, which
+is unchanged, and so are the IL's instructions (a read with a block of its own leaves a
+label behind, and later labels are renumbered): a port of rustc 1.99's `match_candidates` (sorting
+candidates under a test's outcomes, expanding or-patterns, merging the alternatives that
+neither bind nor ascribe a type, the tests left after an or-pattern, false edges between
+leaves and after a failed guard). It answers one question: from which *entries* is
+`otherwise` reachable through tests alone, the start of the match, where a candidate's
+tests passed, and where its guard failed. The state at an entry is the same in both
+compilers' graphs, so reading from the entries is rustc's read: one `FakeRead` before the
+tests when no guard comes before a flagged entry, else a block of its own (the read, then
+`unreachable`) that the entries reach by `FalseEdge`s, one per distinct state, so one
+moved scrutinee is still one error. `let` and destructuring assignments with or-patterns
+read the same way (`Take(t.0); let (_, P::X(x) | P::Y(x)) = t;` is E0406, rustc's
+E0382, and was accepted). `BodyTypes::omits_empty` and the usefulness checker's pass for
+it are gone. A pattern path that ascribes a type keeps its or-pattern from being merged,
+by a rule measured on rustc 1.99 (written generic arguments, not all `_`, that hold a `_`,
+a reference or a type parameter, or `Self` of a generic type): `Take(t.0); match t {
+(_, _) | (_, G::<&str>::L(_)) => 1 }` is E0406 where the same match with `G::L(_)` or
+`G::<i32>::L(_)` is accepted. rustc's verdicts: 165 hand-written probes (the issue's
+shapes, `let` and assignment, references, uninitialised and wholly moved scrutinees,
+`if let`/`let`-`else`/`while let`/chains, 60 ascription cases) and random exhaustive
+matches over tuples of enums, `bool`s, integers, ranges, strings, floats, constants and
+uninhabited columns, with guards that move or write back a part of the scrutinee that no
+pattern tests and moves before the match: before this change 75 of the first 300 differed
+from rustc, after it none of 5,900. Pinned by 32 `err_` and 4 `ok_` differential programs
+(`moves/*_unmatched_read_*`, `moves/ok_match_wildcard_arm_of_moved_or_uninitialised`), of
+which mainline fails 30; the UI test `borrowck/match_unmatched_read` (one error per
+match, at the scrutinee, as rustc); the MIR fixture `matched_place_reads` (the statement,
+the block and each kind of edge); unit tests of the tree (`match_tree::tests`, among them a
+4,000-arm chain of comparisons, which the work list keeps off the stack); and two
+hand-built bodies for the move check (`matched_place_read_after_a_failed_guard_sees_its_move`
+and its twin without the guard's edge). Gaps: a guard that moves or borrows a place a
+pattern *tests* still differs from rustc, in both directions, because the tests made
+again after a failed guard are those of Sabiko's candidates and not the tree's (#266,
+older than this change: `(_, Some(_)) if Sink(t.1) => 0, (_, _) => 1, (_, Some(_)) => 2,
+(_, _) => 3` is accepted, rustc's E0382, and `(_, true, _) if Sink(t.2) => 0, (_, _, _)
+| (_, _, Some(_)) => 1` is E0406 where rustc accepts); a guard under several or-pattern
+alternatives that uses what it moved is reported once per candidate, and the read's own
+error is then dropped (#267; the verdict agrees); the port
+follows rustc 1.99's lowering and must follow its changes (the differential corpus
+notices); the tree is built once more than the code, about 60% on top of a 4,000-arm
+match of strings in a debug build (4.2 s against 2.6 s) and nothing measurable on
+ordinary matches; #189 (a call returning an uninhabited type does not diverge for the
+borrow checker) reaches as far as before.
+
+Update (2026-12-23), `Option::take` and the integers' `pow` (#197, decision 117): both were
+E0319 where rustc accepts them. The prelude may now write inherent blocks for primitive
+types (`library/core/num.sabi`: `impl i32 { pub fn pow(self, exp: u32) -> i32 }` and the
+eleven others, found by the method probe on an integer and through references to one, by
+`i32::pow(..)` and by `Self::pow` in a trait block for the type, which also makes
+`Self::MAX` work there), and `Option::take` is `MemReplace(self, None)`, on a private
+intrinsic that is Rust's `mem::replace` (`library/core/mem.sabi`), lowered by code
+generation to a load and a store through the reference. rustc's verdicts were taken with
+the pinned 1.99.1, whose debug `pow` panics with "attempt to exponentiate with overflow"
+(not the "attempt to multiply with overflow" the issue quotes from an older rustc),
+exactly when `checked_pow` is `None`, located in its `core`, and wraps in release; no
+lint fires for `2i32.pow(40)`. Sabiko's `pow` is one generic loop in Sabiko source whose
+multiplications are the private intrinsic `PowMul`, a `*` with its own check
+(`Checks::ExponentiateOverflow`, new in the runtime library); the run-time differential
+harness accepts two panics located in the compilers' own libraries on their messages
+alone. An unknown method on an `{integer}` or `{float}` receiver is reported with
+rustc's E0689 wording when some numeric type or trait has it. Tests:
+`differential/run/prelude/` (`int_pow`: 135 values over the twelve types;
+`panic_pow_overflow_<type>` for each type, `_squaring`, `_negative`, `_literal`;
+`option_take`, with drops, fields, elements and references; `option_take_payloads`;
+`user_items_named_like_take_and_pow_helpers`; `take_and_pow_probe_order`),
+`differential/run/traits/self_paths_in_primitive_impls`,
+`differential/run/release/pow_wraps`, `differential/prelude/` (16 `ok_`/`err_` programs:
+`take` needs `&mut`, ends its borrow with the call, returns an owned value, moves out of
+a field behind `&mut self`; `pow` copies its receiver), `differential/lints/ok_pow_is_a_call`,
+UI test `typeck/integer_pow_and_option_take` (19 errors, each on the line rustc reports
+one), run-pass `basics/option_take_and_pow`, `panics/pow_overflow` (pins the library
+location) and `release/pow_overflow_wraps`, IL fixture `take_and_pow`. Checked beyond the
+tests: 6226 non-overflowing powers from a sweep of boundary bases and exponents give
+rustc's values in debug and release builds, and 496 overflowing ones (for each base the
+two smallest overflowing exponents, a middle one and the largest), one program each, all
+panic with rustc's message. Cost (#153): the prelude's front end runs on every
+compilation, and the fifteen new items add to it. A release `sabikoc` on `fn Main() {
+PrintLine(1); }` went from 12.28 to 13.62 million instructions (callgrind; `--emit=il`
+12.39 to 13.74 million), 2.9 to 3.2 ms best of 200 on the loaded development machine;
+about 0.5 million of the 1.35 are glibc's `malloc_consolidate` when the AST is freed (an
+allocator threshold the larger AST crosses, not work per item), the rest mostly parsing
+(0.35), resolution (0.2) and item collection (0.15). Twelve copies of the loop instead
+of the generic `Pow` cost 2.04 million. Not yet: `Option::replace`, `insert` and
+`get_or_insert` (nothing new needed); `pow` in a constant or an array length (E0315,
+function calls in constants, #261); `i32::pow` as a value (E0317); the other integer methods
+and any method of `f32`, `f64`, `bool` or `char`; generation of `take` and `pow` by
+`sabiko_testgen`. Met on the way, already tracked: `Some(&())` and `Some(&5)` bound to a
+local are E0413 where rustc promotes the temporary (#106).
+
+Update (2026-12-23), two nightly panics in one reproducer (#205, decision 118). The
 property test's corpus mutations (2026-11-18, -11-30, -12-15) renamed a trait's constant to
 the name of one of its methods and the compiler panicked with "no signature recorded";
 the fuzzer (2026-12-11) found a trait with two methods `A`, one of them ending in a bare

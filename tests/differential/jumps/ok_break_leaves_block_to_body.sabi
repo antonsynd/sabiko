@@ -1,0 +1,20 @@
+// `break` and `continue` take no `{` in a condition or a scrutinee: it begins the body.
+fn If(i: i32) {
+    loop { if break {} }
+    loop { if i == break {} else {} }
+    loop { if !break { PrintLine(i); } }
+}
+
+fn IfLet(o: Option<i32>) {
+    loop { if let Some(1) = break {} }
+    loop { if let Some(_) = o && break {} }
+}
+
+fn Match() -> i32 {
+    loop { match break {} }
+    loop { match continue {} }
+}
+
+fn Continue(i: i32) {
+    loop { if i > 0 || continue { break; } }
+}

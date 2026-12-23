@@ -1,0 +1,31 @@
+// Arrays of different lengths, or of different element types, are different types
+// inside a generic argument too: three blocks for `W` of an array without overlap.
+trait Tr {
+    fn M(&self) -> i32;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl Tr for W<[i32; 2]> {
+    fn M(&self) -> i32 {
+        2
+    }
+}
+
+impl Tr for W<[i32; 3]> {
+    fn M(&self) -> i32 {
+        3
+    }
+}
+
+impl Tr for W<[u8; 2]> {
+    fn M(&self) -> i32 {
+        20
+    }
+}
+
+fn Main() {
+    PrintLine(W { V: [1, 2] }.M() + W { V: [1, 2, 3] }.M() + W { V: [1u8, 2] }.M());
+}

@@ -1,0 +1,54 @@
+// The array lengths written in a bound's trait arguments are constants like any other
+// length of a signature: on a function's parameter and in its `where` clause, on an
+// `impl` block's parameter and in its `where` clause.
+const N: usize = 2;
+
+trait Conv<T> {
+    fn Conv(&self) -> T;
+}
+
+struct S;
+
+impl Conv<[i32; 2]> for S {
+    fn Conv(&self) -> [i32; 2] {
+        [1, 2]
+    }
+}
+
+fn First<T: Conv<[i32; N]>>(t: T) -> i32 {
+    t.Conv()[0]
+}
+
+fn Second<T>(t: T) -> i32
+where
+    T: Conv<[i32; 1 + 1]>,
+{
+    t.Conv()[1]
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: Conv<[i32; N]>> Conv<i32> for W<T> {
+    fn Conv(&self) -> i32 {
+        self.V.Conv()[0]
+    }
+}
+
+impl<T> Conv<bool> for W<T>
+where
+    T: Conv<[i32; N * 1]>,
+{
+    fn Conv(&self) -> bool {
+        self.V.Conv()[1] == 2
+    }
+}
+
+fn Main() {
+    let w = W { V: S };
+    let n: i32 = w.Conv();
+    let b: bool = w.Conv();
+    PrintLine(First(S) + Second(S) + n);
+    PrintLine(b);
+}

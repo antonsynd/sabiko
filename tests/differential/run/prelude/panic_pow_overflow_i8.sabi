@@ -1,0 +1,14 @@
+// `i8::pow` panics with "attempt to exponentiate with overflow" in a debug build,
+// as rustc's does, when the power does not fit: `2^7` is one more than `i8::MAX`,
+// while `(-2)^7` is `i8::MIN`.
+fn Power(base: i8, exp: u32) -> i8 {
+    base.pow(exp)
+}
+
+fn Main() {
+    PrintLine(Power(2, 6));
+    PrintLine(Power(-2, 7));
+    PrintLine(i8::MAX.pow(1));
+    PrintLine(Power(2, 7));
+    PrintLine("unreachable");
+}

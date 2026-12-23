@@ -119,18 +119,29 @@ impl ItemTypes {
         if let Some(done) = self.elaborated.borrow().get(&key) {
             return Arc::clone(done);
         }
-        let out: Elaborated = self.elaborate_uncached(tr, self_ty, args).into();
+        let out: Elaborated = self
+            .elaborate_uncached(tr, self_ty, args, ELABORATION_BOUND)
+            .into();
         self.elaborated.borrow_mut().insert(key, Arc::clone(&out));
         out
     }
 
-    fn elaborate_uncached(&self, tr: DefId, self_ty: &Ty, args: &[Ty]) -> Vec<(DefId, Vec<Ty>)> {
+    /// [`ItemTypes::elaborate`] without the cache, stopping once the references added
+    /// hold `bound` type nodes ([`ELABORATION_BOUND`]; a test passes a bound it can
+    /// reach).
+    fn elaborate_uncached(
+        &self,
+        tr: DefId,
+        self_ty: &Ty,
+        args: &[Ty],
+        bound: usize,
+    ) -> Vec<(DefId, Vec<Ty>)> {
         let mut out = vec![(tr, args.to_vec())];
         let mut seen: HashSet<(DefId, Vec<Ty>)> = std::iter::once((tr, args.to_vec())).collect();
         let mut next = 0;
         let mut nodes = 0;
         while next < out.len() {
-            if nodes >= ELABORATION_BOUND {
+            if nodes >= bound {
                 self.elaboration_cut.set(Some(tr));
                 break;
             }
@@ -226,29 +237,28 @@ impl ItemTypes {
     }
 
     /// Whether `ty: tr<args>`, whose type parameters `vars` (coherence's) stand for any
-    /// type, could hold at some instance: through a block whose header unifies with it, or
-    /// through the built-in `Copy`/`Clone`, which a struct or enum has only by its derive
-    /// or its own block (so `W<U>: Clone` cannot hold for a `W` without either), and the
-    /// other types by their shape. Built-in impls go through the same negative reasoning as
-    /// written ones.
+    /// type, could hold at some instance: through a block whose header unifies with it, or,
+    /// for a struct or enum, through the built-in `Copy`/`Clone`, which it has only by its
+    /// derive or its own block (so `W<U>: Clone` cannot hold for a `W` without either:
+    /// built-in impls go through the same negative reasoning as written ones). Every
+    /// other type could have the built-in `Copy`/`Clone`: only a struct or enum of the
+    /// file makes a `Copy` or `Clone` bound knowable (`knowable` in `collect.rs`), so
+    /// coherence never relies on the answer for a tuple, an array or a reference, and
+    /// rustc reports `impl<T: Copy> Tr for T` against `impl<U> Tr for (U, W<U>)` as
+    /// overlapping too, whatever `W` is.
     #[must_use]
     pub fn could_hold(&self, tr: DefId, ty: &Ty, args: &[Ty], vars: &[DefId]) -> bool {
         let Some(lang @ (LangItem::Copy | LangItem::Clone)) = self.lang_of(tr) else {
             return self.could_have_impl(tr, ty, args, vars);
         };
-        match ty {
-            Ty::Adt(def, _) => {
-                let derived = self.adt_def(*def).is_some_and(|adt| match lang {
-                    LangItem::Copy => adt.derives_copy,
-                    _ => adt.derives_clone,
-                });
-                derived || self.could_have_impl(tr, ty, args, vars)
-            }
-            Ty::Prim(PrimTy::Str) | Ty::Slice(_) | Ty::Ref(Mutability::Mut, _) => false,
-            Ty::Tuple(elems) => elems.iter().all(|e| self.could_hold(tr, e, args, vars)),
-            Ty::Array(elem, _) => self.could_hold(tr, elem, args, vars),
-            _ => true,
-        }
+        let Ty::Adt(def, _) = ty else {
+            return true;
+        };
+        let derived = self.adt_def(*def).is_some_and(|adt| match lang {
+            LangItem::Copy => adt.derives_copy,
+            _ => adt.derives_clone,
+        });
+        derived || self.could_have_impl(tr, ty, args, vars)
     }
 
     /// Whether some block of `tr` has a header that unifies with `ty: tr<args>`, whose
@@ -609,8 +619,8 @@ pub(crate) fn heads_differ(a: &Ty, b: &Ty, a_vars: &[DefId], b_vars: &[DefId]) -
         (Ty::Array(_, n), Ty::Array(_, m)) => n != m,
         (Ty::Ref(m1, _), Ty::Ref(m2, _)) => m1 != m2,
         (Ty::Slice(_), Ty::Slice(_)) => false,
-        (Ty::Adt(..) | Ty::Tuple(_) | Ty::Array(..) | Ty::Ref(..) | Ty::Slice(_), _)
-        | (_, Ty::Adt(..) | Ty::Tuple(_) | Ty::Array(..) | Ty::Ref(..) | Ty::Slice(_)) => true,
+        // Two different constructors, or one against a type without arguments (a
+        // primitive, a parameter that is no variable): different types.
         _ => a != b,
     }
 }
@@ -927,6 +937,169 @@ fn G() -> i32 { S.Conv() }
         let r = Ty::shared_ref(pa.clone());
         let m = unify_headers(std::slice::from_ref(&r), &[Ty::mut_ref(i32_.clone())], &[a]);
         assert!(m.is_none());
-        assert!(unify_headers(&[r], &[Ty::shared_ref(i32_)], &[a]).is_some());
+        assert!(unify_headers(&[r], &[Ty::shared_ref(i32_.clone())], &[a]).is_some());
+        // References of one mutability and slices differ only below the head.
+        let u8_ = Ty::Prim(PrimTy::U8);
+        let slice = |t: &Ty| Ty::Slice(Box::new(t.clone()));
+        assert!(!heads_differ(
+            &Ty::shared_ref(i32_.clone()),
+            &Ty::shared_ref(u8_.clone()),
+            &[],
+            &[]
+        ));
+        assert!(!heads_differ(
+            &Ty::mut_ref(i32_.clone()),
+            &Ty::mut_ref(u8_.clone()),
+            &[],
+            &[]
+        ));
+        assert!(!heads_differ(&slice(&i32_), &slice(&u8_), &[], &[]));
+        assert!(heads_differ(&slice(&i32_), &tup(i32_.clone()), &[], &[]));
+        assert!(heads_differ(
+            &Ty::shared_ref(i32_.clone()),
+            &slice(&i32_),
+            &[],
+            &[]
+        ));
+        // A variable unifies with itself: `T: Tr<T>` against `U: Tr<U>` is `T = U` twice.
+        let pb = Ty::Param(b);
+        let same = unify_headers(
+            &[pa.clone(), pa.clone()],
+            &[pb.clone(), pb.clone()],
+            &[a, b],
+        );
+        assert_eq!(apply(&pa, &[a, b], &same.unwrap()), pb);
+        // The occurs check looks through arrays, references and slices: `T = [U; 2]` and
+        // `T = U` would be infinite, like `T = &U` or `T = &[U]` with `T = U`.
+        let array = |t: &Ty, n| Ty::Array(Box::new(t.clone()), n);
+        for wrapped in [
+            array(&pb, 2),
+            Ty::shared_ref(pb.clone()),
+            Ty::shared_ref(slice(&pb)),
+        ] {
+            let looping = unify_headers(&[pa.clone(), pa.clone()], &[wrapped, pb.clone()], &[a, b]);
+            assert!(looping.is_none());
+        }
+        // Arrays unify at one length and unifying elements only.
+        let arrays = |l: Ty, r: Ty| unify_headers(&[l], &[r], &[a]).is_some();
+        assert!(arrays(array(&pa, 2), array(&i32_, 2)));
+        assert!(!arrays(array(&pa, 2), array(&i32_, 3)));
+        assert!(!arrays(array(&u8_, 2), array(&i32_, 2)));
+    }
+
+    /// `ty_nodes` counts every constructor of a type, through references, arrays, slices,
+    /// tuples and generic arguments.
+    #[test]
+    fn type_nodes_count_every_constructor() {
+        let i32_ = Ty::Prim(PrimTy::I32);
+        let pair = Ty::Tuple(Box::new(vec![i32_.clone(), i32_.clone()]));
+        let w = |t: Ty| Ty::Adt(DefId(1000), vec![t, Ty::Unit].into());
+        assert_eq!(ty_nodes(&i32_), 1);
+        assert_eq!(ty_nodes(&Ty::Param(DefId(1001))), 1);
+        assert_eq!(ty_nodes(&Ty::Tuple(Box::default())), 1);
+        assert_eq!(ty_nodes(&pair), 3);
+        assert_eq!(ty_nodes(&Ty::shared_ref(pair.clone())), 4);
+        assert_eq!(ty_nodes(&Ty::Array(Box::new(pair.clone()), 7)), 4);
+        assert_eq!(ty_nodes(&Ty::Slice(Box::new(pair.clone()))), 4);
+        assert_eq!(ty_nodes(&w(pair.clone())), 5);
+        assert_eq!(ty_nodes(&Ty::Adt(DefId(1000), Box::default())), 1);
+        let nested = w(Ty::mut_ref(Ty::Tuple(Box::new(vec![w(pair), i32_]))));
+        assert_eq!(ty_nodes(&nested), 10);
+    }
+
+    /// Elaboration stops once the trait references it added hold as many type nodes as
+    /// its bound (one for each reference, and its arguments' constructors), and says so:
+    /// the references found so far are returned, the trait is recorded as cut.
+    #[test]
+    fn elaboration_stops_at_its_bound() {
+        let (r, resolve, msgs) = run("
+struct W<T> { V: T }
+trait A<T>: B<(T, T)> { }
+trait B<T>: C<[T; 2]> { }
+trait C<T>: D<W<T>> { }
+trait D<T> { }
+");
+        assert!(msgs.is_empty(), "{msgs:?}");
+        let items = &r.items;
+        let [a, b, c, d] = ["A", "B", "C", "D"].map(|n| named(&resolve, DefKind::Trait, n));
+        let i32_ = Ty::Prim(PrimTy::I32);
+        let pair = Ty::Tuple(Box::new(vec![i32_.clone(), i32_.clone()]));
+        let array = Ty::Array(Box::new(pair.clone()), 2);
+        let w = Ty::Adt(
+            named(&resolve, DefKind::Struct, "W"),
+            vec![array.clone()].into(),
+        );
+        // `B<(i32, i32)>` is 4 nodes, `C<[(i32, i32); 2]>` 5 more, `D<W<..>>` 6 more.
+        let all = [
+            (a, vec![i32_.clone()]),
+            (b, vec![pair]),
+            (c, vec![array]),
+            (d, vec![w]),
+        ];
+        // The bound, how many references come back, and whether elaboration was cut: it
+        // is where the nodes so far reach the bound before the next reference's
+        // supertraits are added, even when that reference has none (`D` at 15).
+        for (bound, found, cut) in [
+            (1, 2, true),
+            (4, 2, true),
+            (5, 3, true),
+            (9, 3, true),
+            (10, 4, true),
+            (15, 4, true),
+            (16, 4, false),
+            (ELABORATION_BOUND, 4, false),
+        ] {
+            items.elaboration_cut.set(None);
+            let out = items.elaborate_uncached(a, &i32_, std::slice::from_ref(&i32_), bound);
+            assert_eq!(out, all[..found], "bound {bound}");
+            let was_cut = items.elaboration_cut.get();
+            assert_eq!(was_cut, cut.then_some(a), "bound {bound}");
+        }
+        assert_eq!(*items.elaborate(a, &i32_, std::slice::from_ref(&i32_)), all);
+    }
+
+    /// What the borrow checker asks when no `impl` block proves a bound: a bound in
+    /// scope does, or the built-in `Copy`/`Clone`, or the type or an argument holds an
+    /// error (reported); a trait reference only a block proves, or nothing does, is not.
+    #[test]
+    fn proved_without_an_impl_block() {
+        let (r, resolve, msgs) = run(TWO_IMPLS);
+        assert!(msgs.is_empty(), "{msgs:?}");
+        let items = &r.items;
+        let conv = named(&resolve, DefKind::Trait, "Conv");
+        let sup = named(&resolve, DefKind::Trait, "Sup");
+        let sub = named(&resolve, DefKind::Trait, "Sub");
+        let copy = items.lang_item(LangItem::Copy).unwrap();
+        let s = adt(&resolve, "S");
+        let i32_ = Ty::Prim(PrimTy::I32);
+        let args = std::slice::from_ref(&i32_);
+        // Through `impl Conv<i32> for S` only, and not at all at `u8`.
+        assert_eq!(items.implements(&s, conv, args, &[]), Solution::Yes);
+        assert!(!items.proved_without_impl(&s, conv, args, &[]));
+        assert!(!items.proved_without_impl(&s, conv, &[Ty::Prim(PrimTy::U8)], &[]));
+        assert!(!items.proved_without_impl(&s, copy, &[], &[]));
+        // An error in the type, or in an argument alone.
+        assert!(items.proved_without_impl(&Ty::Error, conv, args, &[]));
+        assert!(items.proved_without_impl(&s, conv, &[Ty::Error], &[]));
+        let w_error = Ty::Adt(
+            named(&resolve, DefKind::Struct, "W"),
+            vec![Ty::Error].into(),
+        );
+        assert!(items.proved_without_impl(&w_error, conv, args, &[]));
+        // A bound in scope, with the supertraits it implies.
+        let param = named(&resolve, DefKind::TyParam, "Rhs");
+        let t = Ty::Param(param);
+        let env = [Predicate {
+            param,
+            trait_: sub,
+            args: args.to_vec(),
+            span: Span::dummy(),
+        }];
+        assert!(items.proved_without_impl(&t, sup, args, &env));
+        assert!(!items.proved_without_impl(&t, sup, args, &[]));
+        assert!(!items.proved_without_impl(&t, conv, args, &env));
+        // The built-in `Copy`.
+        assert!(items.proved_without_impl(&i32_, copy, &[], &[]));
+        assert!(!items.proved_without_impl(&Ty::mut_ref(i32_.clone()), copy, &[], &[]));
     }
 }

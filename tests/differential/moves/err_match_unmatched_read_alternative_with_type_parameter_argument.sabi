@@ -1,0 +1,16 @@
+// A written generic argument that names a type parameter ascribes a type too, and the
+// alternatives are not merged (#201).
+struct N { A: i32 }
+
+enum G<T> { L(T), R(T) }
+
+fn Take(n: N) {}
+
+fn F<T>(t: (N, G<T>)) -> i32 {
+    Take(t.0);
+    match t {
+        (_, _) | (_, G::<T>::L(_)) => 1,
+    }
+}
+
+fn Main() {}

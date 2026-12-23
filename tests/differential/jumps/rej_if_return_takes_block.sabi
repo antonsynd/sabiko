@@ -1,0 +1,6 @@
+// `return` takes the `{` after an `if` condition as its operand, so the `if` has no body.
+//@ rustc: "expected `{`, found `}`"
+//@ sabiko: E0100
+fn F(i: i32) {
+    if i == return {}
+}

@@ -1,0 +1,29 @@
+// Sabiko codes for rustc's: E0215 for E0119.
+// A block that overlaps several earlier ones is reported once, against the first (three
+// blocks of one trait reference are two errors, as in rustc), and a block of the `core`
+// prelude that several of the file's blocks overlap is reported at each of them.
+trait Tr {}
+
+struct S;
+
+struct R;
+
+impl Tr for S {}
+
+impl Tr for S {} //~ ERROR E0215 conflicting implementations of trait `Tr` for type `S`
+
+impl Tr for S {} //~ ERROR E0215 conflicting implementations of trait `Tr` for type `S`
+
+impl From<S> for S { //~ ERROR E0215 conflicting implementations of trait `From<S>` for type `S`
+    fn from(s: S) -> S {
+        s
+    }
+}
+
+impl From<R> for R { //~ ERROR E0215 conflicting implementations of trait `From<R>` for type `R`
+    fn from(r: R) -> R {
+        r
+    }
+}
+
+fn Main() {}

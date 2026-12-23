@@ -1,0 +1,12 @@
+// A struct variant's literal is a value of the enum, not a function (#226).
+//@ rustc: E0618
+//@ sabiko: E0305
+enum W { S { A: i32 }, V }
+
+fn F() {
+    (W::S { A: 1 })();
+}
+
+fn G() -> W {
+    ((W::S { A: 1 }))(2)
+}

@@ -1,0 +1,12 @@
+// A slice of `&W<Self>` names `W<Self>`, which is well-formed only for a sized `Self`.
+//@ rustc: E0277
+//@ sabiko: E0208
+struct W<T> {
+    V: T,
+}
+
+trait Tr {
+    fn A(&self, x: &[&W<Self>]) -> i32 {
+        1
+    }
+}

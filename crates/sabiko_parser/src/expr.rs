@@ -579,14 +579,21 @@ impl Parser<'_, '_> {
         close: TokenKind,
         f: impl FnOnce(&mut Self) -> PResult<T>,
     ) -> PResult<T> {
+        let r = self.unrestricted(f);
+        if r.is_err() {
+            self.skip_to_closer(close);
+        }
+        r
+    }
+
+    /// Runs `f` with the restrictions of an enclosing condition or scrutinee lifted: a
+    /// struct literal may be bare and `let` is not an expression.
+    pub(crate) fn unrestricted<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         let saved = (self.no_struct_literal, self.let_allowed);
         self.no_struct_literal = false;
         self.let_allowed = false;
         let r = f(self);
         (self.no_struct_literal, self.let_allowed) = saved;
-        if r.is_err() {
-            self.skip_to_closer(close);
-        }
         r
     }
 
@@ -647,10 +654,12 @@ impl Parser<'_, '_> {
                     let span = self.peek().span;
                     return Err(self.error_unsupported("loop labels", span, "planned for Phase 5"));
                 }
-                let value = if self.can_start_operand() {
-                    Some(Box::new(self.parse_expr()?))
-                } else {
+                // Where a struct literal may not be bare, the `{` after `break` begins the
+                // body (`while break {}`), as in rustc. `return` has no such rule.
+                let value = if self.no_struct_literal && self.at(TokenKind::LBrace) {
                     None
+                } else {
+                    self.parse_jump_operand()?
                 };
                 Ok(self.mk(ExprKind::Break(value), start))
             }
@@ -664,19 +673,13 @@ impl Parser<'_, '_> {
             }
             TokenKind::Return => {
                 self.bump();
-                let value = if self.can_start_operand() {
-                    Some(Box::new(self.parse_expr()?))
-                } else {
-                    None
-                };
+                let value = self.parse_jump_operand()?;
                 Ok(self.mk(ExprKind::Return(value), start))
             }
-            TokenKind::SelfValue => {
-                // `self`: a path the resolver binds to the receiver. Never a struct literal.
-                let path = self.parse_path()?;
-                Ok(self.mk(ExprKind::Path(path), start))
-            }
-            TokenKind::Ident | TokenKind::SelfType => {
+            // `self` is a path the resolver binds to the receiver. Before a `{` it is the
+            // path of a struct literal, as any path is, and names no struct (rustc's
+            // E0574), so `if break self {}` has no body.
+            TokenKind::Ident | TokenKind::SelfType | TokenKind::SelfValue => {
                 let path = self.parse_path()?;
                 if self.at(TokenKind::LBrace) {
                     if !self.no_struct_literal {
@@ -853,11 +856,10 @@ impl Parser<'_, '_> {
         let start = self.bump().span;
         let pat = self.parse_pat_or()?;
         self.expect(TokenKind::Eq)?;
-        let saved = (self.no_struct_literal, self.let_allowed);
-        self.no_struct_literal = true;
-        self.let_allowed = false;
+        // The struct-literal restriction is the condition's own: none in a match guard.
+        let saved = std::mem::replace(&mut self.let_allowed, false);
         let scrutinee = self.nested(|p| p.parse_binary(BinOp::And.precedence() + 1));
-        (self.no_struct_literal, self.let_allowed) = saved;
+        self.let_allowed = saved;
         let scrutinee = scrutinee?;
         if matches!(self.peek_kind(), TokenKind::DotDot | TokenKind::DotDotEq) {
             let span = self.peek().span;
@@ -983,16 +985,24 @@ impl Parser<'_, '_> {
         Ok(e)
     }
 
-    /// Whether the current token begins an operand for `break`/`return`. In a condition
-    /// (`while break {}`), a `{` starts the loop body, not a block operand (as in rustc).
-    /// A `=>` ends a match guard (`_ if break => ..`).
-    fn can_start_operand(&self) -> bool {
-        if self.no_struct_literal && self.at(TokenKind::LBrace) {
-            return false;
+    /// The operand of `break` or `return`, if the current token begins one. rustc parses it
+    /// with no restriction (its `parse_expr`), whatever surrounds the jump: in a condition
+    /// or a scrutinee a struct literal is bare again (`if break S { X: 1 } {}`), a `break`
+    /// takes a `{` (`if return break {} {}`) and `let` is no longer an expression.
+    fn parse_jump_operand(&mut self) -> PResult<Option<Box<Expr>>> {
+        if !self.can_start_operand() {
+            return Ok(None);
         }
-        // rustc's `Token::can_begin_expr`: anything else ends the operand-less `return` or
-        // `break`, which a postfix or binary operator may then follow (`return.Foo()` is a
-        // method call on `!`, `return as i32` a cast).
+        Ok(Some(Box::new(self.unrestricted(Self::parse_expr)?)))
+    }
+
+    /// Whether the current token begins an operand for `break`/`return`: rustc's
+    /// `Token::can_begin_expr`. A `{` does, also where the jump is the condition of an
+    /// `if` or `while` or a scrutinee, so `if x == return {}` has no body (#198); only
+    /// `break` leaves the `{` to the body there. Anything else ends the operand-less jump,
+    /// which a postfix or binary operator may then follow (`return.Foo()` is a method call
+    /// on `!`, `return as i32` a cast), as may the `=>` of a match guard (`_ if break =>`).
+    fn can_start_operand(&self) -> bool {
         matches!(
             self.peek_kind(),
             TokenKind::Int

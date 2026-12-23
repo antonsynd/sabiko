@@ -43,7 +43,8 @@ names which phase owns which section.
   without a default are required, E0222, rustc's E0107). Bounds on the parameters of a
   struct or an enum are E0107. `<T as Trait>::Name` paths are E0107
 - Paths: `Type::Name` (exactly two segments) names an associated function or constant,
-  or a primitive type's associated constant (`i32::MAX`); `Self` (in a
+  or a primitive type's associated constant (`i32::MAX`) or prelude function
+  (`i32::pow`, decision 117); `Self` (in a
   type, a struct literal, a path or as a unit-struct value) and `self` (a value) begin a
   path like an identifier. Longer paths and `::` in types and struct literals are E0107
   until modules (Phase 9)
@@ -106,6 +107,17 @@ names which phase owns which section.
   condition or guard) is E0102 "expected an expression, found `let` statement", as in
   rustc. The initialiser of a `let`-`else` may
   not end with `}` or be a lazy boolean (E0100)
+- `break e` and `return e` take an operand when the next token can begin an expression
+  (`return as i32` is a cast of `!`, #50). Where a struct literal may not be bare (an
+  `if`/`while` condition, a `let`'s scrutinee in one, a match scrutinee), `break` leaves a
+  `{` to the body (`loop { if break {} }`) and `return` takes it as its operand, so `if x
+  == return {}` has no body (E0100) and the second block of `if return { 1 } {}` is one
+  (#198, decision 115, rustc's rule). The operand of either is parsed with no restriction,
+  whatever the jump is in: a struct literal is bare in it (`match return S { X: 1 } {}`), a
+  path before a `{` is a struct literal's (`if break n {}` has no body; `self { .. }` is
+  one too and names no struct, E0201), a `break` in it takes a `{` (`if return break {}
+  {}`), and `let` is not an expression there. A match guard restricts nothing, nor does
+  the scrutinee of a `let` in one (`p if let S { X: 1 } = S { X: n } => ..`)
 - Types: primitives, references, tuples (`(A,)`, `(A, B)`, ...; `(A)` is `A`), arrays
   `[T; N]`, slices `[T]`, named types, generics
 - Arrays and slices (Phase 5, #9): array literals `[a, b, c]` and `[]` (a trailing comma
@@ -151,7 +163,8 @@ rule applies to its types: an inherent `impl` for `Option` is E0211 (rustc's E01
 Clone for Option<S>` or `impl Drop for Option<T>` is E0214 (E0117/E0120), and a trait of
 the file may be implemented for them. The rejected block is not used and is reported
 once: calls of its methods, and bounds it would have met, are not reported again. The
-prelude's private items (the trait `Debug`, the intrinsic `PanicDebug`) are not visible
+prelude's private items (the trait `Debug`, the function `Pow`, the intrinsics `PanicDebug`,
+`MemReplace` and `PowMul`) are not visible
 (E0201, E0202), nor is `Debug` anywhere in Rust's prelude. Library files may contain `pub
 use Enum::{A, B};` and write `!` in a signature; in a user file both stay E0107 until
 Phase 9. Diagnostics may point into the prelude (`library/core/option.sabi`, "variant
@@ -165,7 +178,13 @@ Methods, with Rust's names and panic messages (a panic reports the caller's loca
   Option<&mut T>`, `ok_or<E>(self, err: E) -> Result<T, E>`, `and<U>(self, optb:
   Option<U>) -> Option<U>`, `or(self, optb)`, `xor(self, optb)`, `zip<U>(self, other:
   Option<U>) -> Option<(T, U)>` (decision 93; Rust's bodies, so the discarded operand is
-  dropped where rustc drops it).
+  dropped where rustc drops it), and `take(&mut self) -> Option<T>`, which moves the
+  value out and leaves `None` (decision 117): the one way to move a value that is not
+  `Copy` out of an option behind a `&mut`. It is written with the private intrinsic
+  `MemReplace<T>(dest: &mut T, src: T) -> T` (`library/core/mem.sabi`, Rust's
+  `mem::replace`, which a program cannot name yet): neither value is dropped by the
+  exchange, the borrow of the option lasts for the call only, and what was taken is
+  dropped where its new owner is.
 - `Result<T, E>`: `is_ok(&self)`, `is_err(&self)`, `ok(self) -> Option<T>`,
   `err(self) -> Option<E>`, `unwrap_or(self, default: T)`, `as_ref(&self) -> Result<&T,
   &E>`, `as_mut(&mut self) -> Result<&mut T, &mut E>`, `and<U>(self, res: Result<U, E>) ->
@@ -193,6 +212,35 @@ Methods, with Rust's names and panic messages (a panic reports the caller's loca
   1)`. That borrow is unsized at once, so it is an ordinary one, not two-phase:
   `a.get_mut(a.len() - 1)` is E0408 for an array, as in rustc, and fine for a `&mut
   [T]` (reborrowed two-phase).
+
+- Integers (`library/core/num.sabi`, an inherent block for each of the twelve integer
+  types, which only the prelude may write, decision 117): `pow(self, exp: u32) -> Self`,
+  by repeated squaring as in Rust's `core`. An overflowing multiplication inside it
+  panics in a debug build with rustc's message for `pow`, "attempt to exponentiate with
+  overflow" (the pinned rustc's; every block's `pow` calls one private generic function,
+  `Pow`, whose multiplications are calls of the private intrinsic `PowMul`, a `*` whose
+  check fails with that message), and wraps with `--release`,
+  exactly where rustc's does: in a debug build a power panics if and only if its
+  mathematical value does not fit the type. `pow` is not `#[track_caller]` (rustc's is
+  not either), so the panic reports the multiplication in `library/core/num.sabi`, as
+  rustc's reports its `library/core/src/num/mod.rs`. It is a
+  call, so the constant-propagation lints (E0600, E0601) neither look into it nor know
+  its result: `2i32.pow(40)` compiles and panics when it runs, as with rustc. A method
+  call finds `pow` on an integer and through references to one (`r.pow(2)` on a `&u64`
+  copies the integer out), before any trait's `pow` implemented for the type;
+  `i32::pow(2, 3)` names it by path, and so does `Self::pow` in a trait `impl` block for
+  an integer type (where `Self::MAX` names the type's constant too). As in rustc, the
+  receiver's type must be known where the method is called: `2.pow(3)` and `let x = 2;
+  x.pow(3)` are E0319 with rustc's wording for its E0689 ("can't call method `pow` on
+  ambiguous numeric type `{integer}`"; write `2_i32.pow(3)` or `let x: i32`). That
+  wording is used for any method that an open `{integer}` or `{float}` receiver does not
+  find while some numeric type or some trait has one of the name. An `{integer}`
+  receiver still finds a trait's method, as in rustc, where the inherent `pow` of the
+  type it ends up as is not looked at: `2.pow(2)` with a user trait's `pow` for `i32`
+  calls the trait's, in both compilers. Not yet: `pow` in a constant or an array length
+  (E0315, function calls in constants), `i32::pow` as a value (E0317), the other integer
+  methods (`abs`, `wrapping_*`, `checked_*`, `min`, `max`), and anything for `f32`,
+  `f64`, `bool` and `char`.
 
 The `?` operator (decision 93): `e?` on an `Option<T>` (or `Result<T, E>`) of the prelude
 is the `T` inside `Some` (`Ok`), or returns `None` (`Err(e)`) from the enclosing function at
@@ -552,7 +600,17 @@ elements with `Span<T>.Fill`, or is `initobj` for a zero constant. Unsizing (`&[
 `&[T]` is `Span<T>`'s implicit conversion. `.len()` of an array is the constant `N`, of a
 slice the span's `Length`. An array with drop glue gets glue that drops its elements first
 to last, each in a protected region whose `fault` handler drops the remaining ones. Not
-lowered yet (E0500): arrays longer than `int32::MAX`.
+lowered yet (E0500): arrays longer than `int32::MAX`, which the CLR cannot count (an
+inline array's length and a span's are an `int32`). The type is accepted by every check,
+as in rustc, and reported where code generation lowers it, once at each place: a
+parameter, a local, an expression of the type, an indexed or sliced place, and for a
+drop the declaration of the dropped variable. Where that
+place is in an instance (a field of `Option<[T; N]>` or of the program's own generic
+type, a local of a generic function or of a prelude method), the error also labels the
+program's code that needed the instance, "instantiated here" (decision 112). In an
+instance of the prelude's code it is reported once for that code of the program, not once
+for each place of the prelude's source, and only when the program's code there is not
+reported itself.
 
 Arrays and slices of references (#43, decision 77). An element type that holds a reference
 (a reference, `&str`, `&[T]`, a tuple or array with references) is stored as a reference
@@ -654,7 +712,7 @@ conv.i1; beq`, with `conv.i8` after the truncation for the 32-bit types); `i64`,
 store the wrapped one through a `T&` to a scratch local. A failed check, here and for
 division, remainder and shifts below, loads its location and calls the check's throw
 helper in `Sabiko.Runtime.Checks` (`AddOverflow`, `SubtractOverflow`, `MultiplyOverflow`,
-`NegateOverflow`, `DivideByZero`, `DivideOverflow`, `RemainderByZero`,
+`ExponentiateOverflow` for a multiplication inside an integer's `pow`, `NegateOverflow`, `DivideByZero`, `DivideOverflow`, `RemainderByZero`,
 `RemainderOverflow`, `ShiftLeftOverflow`, `ShiftRightOverflow`, each `(string location)`),
 which throws `PanicException(message, location)` with Rust's message; the call is
 followed by `ldnull; throw`, never reached, which ends the block for the verifier and
@@ -835,7 +893,7 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   second member of one name is E0200 (rustc's E0428), whether a method or a constant. As
   in rustc, its signature and body are still checked, but the name is the first
   member's, so no `impl` block can define it: when it is required, every block of the
-  trait lacks it (E0216, rustc's E0046; decision 111). Inside a trait, `Self` is a type
+  trait lacks it (E0216, rustc's E0046; decision 118). Inside a trait, `Self` is a type
   parameter
   that implements the trait (and its supertraits); inside a trait `impl` block, `Self` is
   the block's type, and `Self::V`/`Self { .. }` name its variants and fields when it is
@@ -918,7 +976,7 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   scope (E0212 when none does, E0342 when several do). The member is a function or a
   constant, whichever that trait has: with `fn N()` in one trait and `const N` in
   another, `S::N` is the constant when `S` implements the second, in an expression, a
-  pattern or a constant, and `S::N()` is then E0305 (rustc's E0618; #205, decision 111).
+  pattern or a constant, and `S::N()` is then E0305 (rustc's E0618; #205, decision 118).
   Generic arguments after the name are that member's: a function's own type parameters
   (E0222 for another number), none for a constant (E0223), whatever a member of that name
   in another trait takes, and `::<>` leaves them to inference (rustc's E0107; #225);
@@ -975,9 +1033,13 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   and `Clone` already; `&mut T`, slices and `str` are neither. A struct or enum is `Copy`
   or `Clone` through `#[derive(Copy)]`/`#[derive(Clone)]` (when its type arguments are,
   as rustc's derive bounds each parameter) or a block of its own, `impl Clone for S {
-  fn clone(&self) -> S { .. } }` or `impl Copy for S {}`; a block of either for another
-  type is E0214 (rustc's E0117), a derive and a block of one trait for one type E0215
-  (E0119), a derived `Copy` without `Clone` E0341 (E0277), and a `Copy` type needs `Copy`
+  fn clone(&self) -> S { .. } }` or `impl Copy for S {}`, which takes part in selection
+  like any other block (decision 114: under `impl<T: Tr> Clone for W<T>` with only `impl
+  Tr for i64`, the literal of `NeedClone(&W { V: 5 })` is an `i64`; not yet when the block
+  is reached through a tuple, an array, a derive or a repeat operand, `NeedClone(&(W { V:
+  5 }, true))`, which rustc accepts and Sabiko reports as E0341, #250); a block of either
+  for another type is E0214 (rustc's E0117), a derive and a block of one trait for one type
+  E0215 (E0119), a derived `Copy` without `Clone` E0341 (E0277), and a `Copy` type needs `Copy`
   fields (E0417, E0204) and no `impl Drop` (E0324, E0184). `T: Copy` makes `T` copied in
   generic code, `T: Clone` gives `x.clone()`, and a trait with `Clone` or `Copy` among
   its supertraits has a `Sized` `Self`, as in rustc (a provided method may return `Self`
@@ -1121,7 +1183,9 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   outside makes every inner binding `&`): default binding modes. A `mut x`, `ref x` or
   `ref mut x` binding there is E0337 (edition 2024; 2021 bound `mut x` by value again).
 - Enums (#8). `E::V` is a value of type `E` for a unit variant; `E::V(a, b)` constructs a
-  tuple variant (E0304 for the wrong count, rustc's E0061; `E::Unit()` is E0305, E0618);
+  tuple variant (E0304 for the wrong count, rustc's E0061; `E::Unit()` is E0305, E0618,
+  "expected function, found enum variant `E::Unit`", and so is `E::V(a)()`, with the
+  enum's type);
   `E::V { F: a }` a struct variant, with a struct literal's checks. A tuple variant's
   constructor is not a value yet (E0317); a struct variant without braces is E0326. An
   explicit discriminant `V = e` is an `isize` constant; the others count up from the
@@ -1202,22 +1266,32 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   `e: [!; 0]`) does not diverge by being named: its arms are lowered like any others and
   entered after the place's bounds check (which panics, since no such element exists),
   so the borrow checker sees them, and `match e[i] {}` is exhaustive. A match reads its
-  scrutinee when it is exhaustive only because an uninhabited variant or value was left
-  out, when it has no arms, and when every arm has a guard; an irrefutable `let` or
-  destructuring assignment reads its initialiser by the first rule. The place must be
-  initialised and not moved, even in part (`let v: Void; match v {}` is E0405, rustc's
-  E0381; `Take(t.0); match t { (_, None) => 1 }` for an `Option<Void>` in `t.1` is E0406,
-  rustc's E0382). The read comes where every arm failed, after the guards, so a guard
-  may initialise the scrutinee first or move part of it (E0406), when the last arm tests
-  nothing and has a guard; when the match has no arms or only guarded ones, unless a
-  guard of an arm that tests something writes to a part of the scrutinee that such a
-  guard of an earlier arm moved; and when it leaves out a variant and some guard moves
-  from or writes to the scrutinee, none of them a guard of an arm that tests something
-  and moves from it. Otherwise it comes before any test or guard. The read
-  conflicts with no loan, and a `_` arm only mentions the place. rustc reads in its
-  `otherwise` block, so it also rejects a guard's move that a read before the guards
-  misses, and a scrutinee moved in part before a match that reaches it through a failed
-  test; Sabiko accepts both (#201). A `let` or
+  scrutinee where no arm matched: on every path to there the place must be initialised
+  and not moved, even in part, though no value takes such a path (`let v: Void; match v
+  {}` is E0405, rustc's E0381; `Take(t.0); match t { (_, Some(x)) => x, (_, None) => 2 }`
+  is E0406, rustc's E0382). The paths are those of rustc's decision tree for the arms,
+  which Sabiko builds to place the read (decision 116). A switch on an enum's variants
+  can always fail, with every variant listed too (an enum with one variant is not
+  switched on); a comparison or a range test can fail unless an arm takes its other
+  outcome (`bool` tested both ways, or a later arm that tests nothing there), and a
+  range written differently from the one that failed before it is tested again (`(_,
+  0..=9) => 1, (_, 10..) => 2` reads). A match whose arms test nothing (`_`, bindings,
+  tuples and structs of them, a range that is the whole type) reads only where every arm
+  has a guard. From where an arm's tests passed, the next arm is also tried as if its
+  guard had failed or had not run, so a guard may initialise the scrutinee before the
+  read, or move part of it (E0406) when a test's failure is still open afterwards:
+  `(_, 0) if Mv(t.0) => 1, (_, 1..=255) => 2, (_, 0) => 3` is E0406 by the range test of
+  the second arm, and `(_, true) if Mv(t.0) => 1, (_, true) => 2, (_, false) => 3` is
+  accepted. The alternatives of an or-pattern without a guard count as one arm, with no
+  path from one to the next (`Take(t.0); match t { (_, _) | (_, Some(_)) => 1 }` is
+  accepted), unless one binds a name or names its type with written generic arguments,
+  not all of them `_`, that hold a `_`, a reference or a type parameter (`G::<&str>::L(_)`)
+  or through `Self` of a generic type, as in rustc, which ascribes a type there. An
+  irrefutable `let` or destructuring assignment reads its initialiser by the same rules
+  (`Take(t.0); let (_, P::X(x) | P::Y(x)) = t;` is E0406); `if let`, `while let`,
+  `let`-`else` and the `let`s of a chain do not, since other code runs where their
+  pattern fails. The read conflicts with no loan, and a `_` arm only mentions the place.
+  A `let` or
   parameter pattern must be irrefutable (E0329, rustc's E0005). Warnings: a pattern no
   value reaches (E0330, also a single alternative of an or-pattern), and an `if let`,
   `while let` or `let`-`else` whose pattern always matches (E0331); a `let` of a let chain
@@ -1237,7 +1311,8 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   ("this method takes N arguments", E0304). No method of that name, or a receiver that is
   not a struct, is E0319 (rustc's E0599), labelled "field, not a method" or "this is an
   associated function, not a method" when that is the case; `e.Name` naming a method is
-  E0320 (rustc's E0615); a receiver of unknown type is E0313. Called as `P::Name(..)`, a
+  E0320 (rustc's E0615), also for a method of the prelude's block for a primitive type
+  (`x.pow` on an `i32`); a receiver of unknown type is E0313. Called as `P::Name(..)`, a
   method takes its receiver as an ordinary first argument: no autoref or autoderef
   (E0300 for `P::Get(p)` where `&P` is expected).
 - Operators, by operand type:
@@ -1318,7 +1393,12 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   "no field `W` on type `&Point`"). A struct literal must name every field exactly once
   (E0301, E0302, E0303). A unit struct's name is a value; a named struct's is not (E0203).
   A function name is only callable, not a value (E0317); calls check arity (E0304) and
-  argument types.
+  argument types. Calling anything else is E0305 (rustc's E0618), "expected function,
+  found `T`" with the callee's type, whatever the callee is: a local, a field, a block,
+  the value a constructor call or a variant literal builds (`E::V(1)()`,
+  `(E::S { A: 1 })()`). The arguments are checked all the same, and a callee whose type
+  holds an error has been reported and is not again (`(undefined, 1)()`,
+  `Some(1)(2)(3)`; decision 111).
 - Assignment `p = e` and compound assignment `p op= e` require `p` to be a place: a local
   (not a constant), a field of a place, or a dereference (E0310). Their value is `()`.
   Compound assignment follows the operator rules above.

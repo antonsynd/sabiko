@@ -325,10 +325,26 @@ pub enum Intrinsic {
     /// reports a use of it as not yet supported (E0500) at the program's call that
     /// reached it, so the conversion type-checks as in rustc but is never compiled.
     ArrayIntoTuple,
+    /// `fn MemReplace<T>(dest: &mut T, src: T) -> T`, Rust's `core::mem::replace`: moves
+    /// `src` into `*dest` and returns the value that was there, dropping neither
+    /// (decision 117). `Option::take` is written with it. Code generation lowers each
+    /// call to a load and a store through the reference.
+    MemReplace,
+    /// `fn PowMul<T>(a: T, b: T) -> T`: `a * b` for an integer type `T`, as the
+    /// integers' `pow` multiplies (decision 117): an overflow panics with "attempt to
+    /// exponentiate with overflow" in a debug build, rustc's message for `pow`, and
+    /// wraps in a release build. Code generation lowers each call to the multiplication.
+    PowMul,
 }
 
 impl Intrinsic {
-    pub const ALL: [Intrinsic; 3] = [Self::PanicDebug, Self::SliceLen, Self::ArrayIntoTuple];
+    pub const ALL: [Intrinsic; 5] = [
+        Self::PanicDebug,
+        Self::SliceLen,
+        Self::ArrayIntoTuple,
+        Self::MemReplace,
+        Self::PowMul,
+    ];
 
     /// The function's name in the prelude.
     #[must_use]
@@ -337,6 +353,8 @@ impl Intrinsic {
             Self::PanicDebug => "PanicDebug",
             Self::SliceLen => "len",
             Self::ArrayIntoTuple => "ArrayIntoTuple",
+            Self::MemReplace => "MemReplace",
+            Self::PowMul => "PowMul",
         }
     }
 }
@@ -541,6 +559,9 @@ pub struct ResolveResults {
     try_variants: HashMap<CoreItem, (usize, usize)>,
     /// The methods of the prelude's `impl<T> [T]` block, by name (decision 93).
     slice_methods: HashMap<String, DefId>,
+    /// The methods of the prelude's inherent blocks for primitive types (`impl i32`,
+    /// decision 117), by type and name.
+    prim_methods: HashMap<PrimTy, HashMap<String, DefId>>,
     /// Identifier patterns that name a constant or a unit struct instead of binding
     /// (`LIMIT => ..`), and the path of every path, tuple-struct and struct pattern, keyed
     /// by the `Pat` node.
@@ -667,6 +688,13 @@ impl ResolveResults {
     #[must_use]
     pub fn slice_method(&self, name: &str) -> Option<DefId> {
         self.slice_methods.get(name).copied()
+    }
+
+    /// The method or associated function `name` of the prelude's inherent block for the
+    /// primitive type `prim` (`i32::pow`, decision 117), if it has one.
+    #[must_use]
+    pub fn prim_method(&self, prim: PrimTy, name: &str) -> Option<DefId> {
+        self.prim_methods.get(&prim)?.get(name).copied()
     }
 
     /// The prelude's item `item`, if the prelude defines it.
@@ -1043,6 +1071,7 @@ pub fn resolve_program(
         impl_scope: ImplScope::Outside,
         const_floor: None,
         impl_adts: HashMap::default(),
+        impl_prims: HashMap::default(),
         assoc_self: None,
     };
     r.collect_items(file);
@@ -1180,6 +1209,10 @@ struct Resolver<'d> {
     /// The struct or enum each trait `impl` block's type names, if it names one: what
     /// `Self::Variant` and `Self { .. }` mean in it.
     impl_adts: HashMap<DefId, Option<DefId>>,
+    /// The primitive type each `impl` block with a definition is for, when its type
+    /// names one (`impl Show for i32`, the prelude's `impl i32`): where `Self::Name`
+    /// finds the type's own constants and functions (`Self::MAX`, `Self::pow`).
+    impl_prims: HashMap<DefId, PrimTy>,
     /// Set by `resolve_assoc_path` when the path names a trait's member: what its first
     /// segment names (see `ResolveResults::assoc_self`).
     assoc_self: Option<Res>,
@@ -1775,8 +1808,8 @@ impl Resolver<'_> {
         }
     }
 
-    /// A definition for every trait `impl` block, and for the prelude's inherent block for
-    /// slices, made after every item so the items keep their `DefId`s.
+    /// A definition for every trait `impl` block, and for the prelude's inherent blocks for
+    /// slices and primitive types, made after every item so the items keep their `DefId`s.
     fn collect_impl_defs(&mut self, file: &SourceFile) {
         for (index, item) in file.items.iter().enumerate() {
             let ItemKind::Impl(imp) = &item.kind else {
@@ -1788,7 +1821,7 @@ impl Resolver<'_> {
                     sabiko_ast::pretty::type_str(&imp.self_ty),
                     sabiko_ast::dump::path_text(&tr.path, "")
                 ),
-                None if self.is_slice_impl(index, imp) => {
+                None if self.is_builtin_impl(index, imp) => {
                     format!("<{}>", sabiko_ast::pretty::type_str(&imp.self_ty))
                 }
                 None => continue,
@@ -1979,8 +2012,8 @@ impl Resolver<'_> {
                 self.collect_trait_impl(item, index, imp, tr);
                 continue;
             }
-            if self.is_slice_impl(index, imp) {
-                self.collect_slice_impl(item, index, imp);
+            if self.is_builtin_impl(index, imp) {
+                self.collect_builtin_impl(item, index, imp);
                 continue;
             }
             let params = self.impl_param_map(imp);
@@ -2032,19 +2065,32 @@ impl Resolver<'_> {
         }
     }
 
-    /// Whether the item at `index` is the prelude's inherent `impl<T> [T]` block, the
-    /// home of the slice methods (`get`, `first`, ..., decision 93): an inherent block
-    /// for a slice type, which only the prelude may write (a user file's is E0211).
-    fn is_slice_impl(&self, index: usize, imp: &ImplDecl) -> bool {
+    /// Whether the item at `index` is an inherent block of the prelude for a type that is
+    /// no struct or enum, which only the prelude may write (a user file's is E0211): its
+    /// `impl<T> [T]`, the home of the slice methods (`get`, `first`, ..., decision 93),
+    /// or a block for a primitive type (`impl i32`, decision 117).
+    fn is_builtin_impl(&self, index: usize, imp: &ImplDecl) -> bool {
         index >= self.results.prelude_start
             && imp.trait_ref.is_none()
-            && matches!(imp.self_ty.kind, TypeKind::Slice(_))
+            && (matches!(imp.self_ty.kind, TypeKind::Slice(_)) || Self::impl_prim(imp).is_some())
     }
 
-    /// The prelude's `impl<T> [T]` block: a block with a definition of its own, like a
-    /// trait `impl` block without a trait, whose `Self` is its type; its methods are
-    /// found by the method probe at a slice receiver ([`ResolveResults::slice_method`]).
-    fn collect_slice_impl(&mut self, item: &Item, index: usize, imp: &ImplDecl) {
+    /// The primitive type an `impl` block is written for (`impl i32`), if it is one.
+    fn impl_prim(imp: &ImplDecl) -> Option<PrimTy> {
+        match &imp.self_ty.kind {
+            TypeKind::Path(path) if path.segments.len() == 1 => {
+                PrimTy::from_name(&path.segments[0].name)
+            }
+            _ => None,
+        }
+    }
+
+    /// One of the prelude's inherent blocks for a slice or a primitive type
+    /// ([`Self::is_builtin_impl`]): a block with a definition of its own, like a trait
+    /// `impl` block without a trait, whose `Self` is its type; its methods are found by
+    /// the method probe at a receiver of the type ([`ResolveResults::slice_method`],
+    /// [`ResolveResults::prim_method`]).
+    fn collect_builtin_impl(&mut self, item: &Item, index: usize, imp: &ImplDecl) {
         let imp_def = self.results.def_of_item(item.id);
         let params: Vec<(String, DefId)> = self
             .results
@@ -2058,6 +2104,7 @@ impl Resolver<'_> {
         self.resolve_type(&imp.self_ty, true);
         self.impl_scope = ImplScope::Outside;
         self.ty_params.clear();
+        let prim = self.record_impl_prim(imp_def, &imp.self_ty);
         for member in &imp.items {
             let Some(ident) = member.name() else {
                 continue;
@@ -2068,10 +2115,14 @@ impl Resolver<'_> {
             self.results
                 .impl_items
                 .insert((imp_def, ident.name.clone()), def);
-            let previous = self.results.slice_methods.insert(ident.name.clone(), def);
+            let methods = match prim {
+                Some(prim) => self.results.prim_methods.entry(prim).or_default(),
+                None => &mut self.results.slice_methods,
+            };
+            let previous = methods.insert(ident.name.clone(), def);
             debug_assert!(
                 previous.is_none(),
-                "the prelude names each slice method once"
+                "the prelude names each method of a slice or a primitive type once"
             );
         }
     }
@@ -2103,6 +2154,7 @@ impl Resolver<'_> {
         self.ty_params.clear();
         let adt = self.named_adt(&imp.self_ty);
         self.impl_adts.insert(imp_def, adt);
+        self.record_impl_prim(imp_def, &imp.self_ty);
         // The orphan rule (rustc's E0117): a trait that is not the file's own (a language
         // trait, or one of the prelude's) only for a type of the file. Such a block is
         // left without its trait, so nothing else is checked against it.
@@ -2392,6 +2444,19 @@ impl Resolver<'_> {
         false
     }
 
+    /// Records the primitive type the header type `ty` of the `impl` block `imp` names,
+    /// once it is resolved, if it names one, and returns it.
+    fn record_impl_prim(&mut self, imp: DefId, ty: &Type) -> Option<PrimTy> {
+        if !matches!(ty.kind, TypeKind::Path(_)) {
+            return None;
+        }
+        let Res::Prim(prim) = self.results.res(ty.id) else {
+            return None;
+        };
+        self.impl_prims.insert(imp, prim);
+        Some(prim)
+    }
+
     /// The struct or enum the type of an `impl` header names, once it is resolved; `None`
     /// for any other type, a type parameter of the block among them.
     fn named_adt(&self, ty: &Type) -> Option<DefId> {
@@ -2542,8 +2607,9 @@ impl Resolver<'_> {
                 }
                 ItemKind::Impl(imp) => {
                     let params = self.impl_params.get(&index).cloned().unwrap_or_default();
-                    // A trait `impl` block, or the prelude's `impl<T> [T]`: a block with a
-                    // definition of its own, which holds its bounds.
+                    // A trait `impl` block, or one of the prelude's for a slice or a
+                    // primitive type: a block with a definition of its own, which holds
+                    // its bounds.
                     let trait_impl = self.results.item_defs.contains_key(&item.id);
                     self.impl_scope = if trait_impl {
                         ImplScope::TraitImpl(self.results.def_of_item(item.id))
@@ -3961,10 +4027,15 @@ impl Resolver<'_> {
         // The type segment's own generic arguments are checked with the whole path. What
         // it names as a type is `Self` for a trait's member; its struct or enum (for
         // `Self` in a trait `impl` block, the one its type names) has the variants and
-        // inherent items.
+        // inherent items, and so has its primitive type (`Self::MAX`, `Self::pow` in a
+        // block for `i32`).
         let (ty_res, owner) = if ty.name == "Self" {
             let res = self.resolve_self_type(ty.span);
-            (res, self.impl_adt(res))
+            let prim = match res {
+                Res::Def(imp) => self.impl_prims.get(&imp).copied(),
+                _ => None,
+            };
+            (res, prim.map_or_else(|| self.impl_adt(res), Res::Prim))
         } else {
             let res = self.resolve_type_path_inner(&Path::single(ty.clone()));
             (res, res)
@@ -4012,6 +4083,11 @@ impl Resolver<'_> {
             }
             Res::Prim(prim) => {
                 if PrimConst::lookup(prim, &item.name).is_none() {
+                    // An inherent function of the prelude's block for the type
+                    // (`i32::pow`) comes before a trait's, as in rustc.
+                    if let Some(d) = self.results.prim_method(prim, &item.name) {
+                        return Res::Def(d);
+                    }
                     if let Some(res) = from_trait(self) {
                         return res;
                     }
