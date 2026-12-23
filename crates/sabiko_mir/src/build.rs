@@ -332,6 +332,7 @@ impl<'a> Builder<'a> {
             def,
             name: crate::mono::instance_name(resolve, &typeck.items, def, &[]),
             instance: Vec::new(),
+            instantiated_at: None,
             locals,
             arg_count: f.params.len() + usize::from(f.self_param.is_some()),
             blocks: vec![BasicBlockData::default()],

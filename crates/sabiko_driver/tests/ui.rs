@@ -3,8 +3,9 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use sabiko_diagnostics::{Format, Severity};
+use sabiko_diagnostics::{Diagnostic, Format, Severity};
 use sabiko_driver::{compile_str, Emit, Options, OutputKind, Stage};
+use sabiko_span::Span;
 
 #[derive(Debug)]
 struct Annotation {
@@ -97,6 +98,16 @@ fn run_one(root: &Path, path: &Path, bless: bool) -> Option<String> {
         let _ = writeln!(failures, "  expected no diagnostics (file is `ok_*`)");
     }
     let sm = &compilation.source_map;
+    // The line a diagnostic is annotated at: its primary label's, or, when that is in the
+    // `core` prelude (an error found in an instance), the line of its first label in the
+    // program ("instantiated here").
+    let line_of = |d: &Diagnostic| {
+        let in_program = |s: &Span| s.file == compilation.file;
+        d.primary_span()
+            .filter(in_program)
+            .or_else(|| d.labels.iter().map(|l| l.span).find(in_program))
+            .map(|s| sm.get(s.file).line_col(s.start).line)
+    };
     let mut matched = vec![false; compilation.diagnostics.len()];
     for ann in &annotations {
         let found = compilation.diagnostics.iter().enumerate().find(|(i, d)| {
@@ -104,8 +115,7 @@ fn run_one(root: &Path, path: &Path, bless: bool) -> Option<String> {
                 && d.severity == ann.severity
                 && ann.code.as_ref().is_none_or(|c| c == &d.code.to_string())
                 && d.message.contains(&ann.text)
-                && d.primary_span()
-                    .is_some_and(|s| sm.get(s.file).line_col(s.start).line == ann.line)
+                && line_of(d) == Some(ann.line)
         });
         match found {
             Some((i, _)) => matched[i] = true,
@@ -123,9 +133,7 @@ fn run_one(root: &Path, path: &Path, bless: bool) -> Option<String> {
     }
     for (i, d) in compilation.diagnostics.iter().enumerate() {
         if !matched[i] {
-            let line = d
-                .primary_span()
-                .map(|s| sm.get(s.file).line_col(s.start).line);
+            let line = line_of(d);
             let _ = writeln!(
                 failures,
                 "  unannotated diagnostic at line {line:?}: {} {}",

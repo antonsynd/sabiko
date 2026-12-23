@@ -69,6 +69,7 @@ fn one_block_body() -> (Body, Local) {
         def: DefId(0),
         name: "F".to_owned(),
         instance: Vec::new(),
+        instantiated_at: None,
         locals: vec![
             decl(Ty::Unit, LocalKind::Return, None),
             decl(Ty::I32, LocalKind::User, Some("x")),

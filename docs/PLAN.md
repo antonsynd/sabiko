@@ -173,7 +173,7 @@ tokenisation, a leading BOM, CRLF line continuations in strings, sign-prefixed h
 escapes, a leaking diagnostics source cache, the CLI counting warnings as errors, and
 an unversioned toolchain download cache.
 
-Update (2026-12-23), spaces between tuple indices in the pretty printer (#237, decision 112;
+Update (2026-12-23), spaces between tuple indices in the pretty printer (#237, decision 113;
 the 2026-11-27 nightly's `parse` fuzz target): `(t).0 .0b1` was printed as `(t).0.0b1`,
 which lexes as the float `0.0` and the identifier `b1` and does not parse. The parser agrees
 with rustc on both spellings; the printer glued any two tuple indices, which is only right
@@ -2557,6 +2557,39 @@ both say "found enum variant `Opt::No`" where rustc says `Opt::No<i32>` and
 `Opt<i32>::No`); and a string literal callee says "found `&str`" where rustc says
 "found `&'static str`". Found on the way: a struct literal with an unknown field is also reported
 for the fields it leaves out, where rustc reports the unknown field alone (#231).
+
+Update (2026-12-23), arrays of more than `i32::MAX` elements and where code generation
+reports (#210, decision 112; nightly `no_panic` failures of 2026-11-24, 11-25, 12-01 and
+12-13). Such an array type is valid Rust and passes every check; the CLR counts elements
+with an `int32`, so it is E0500. Two bugs: the E0500 was reported, but lowering goes on
+after an error and the next conversion of the length (`FnCx::array_span`, reached by an
+index, a slice coercion, a repeat or an array literal) panicked before anything was
+printed, and array drop glue reported at a dummy span, which crashed the renderer; and
+the E0500 found in an instance (`Option<[T; N]>`'s `Some(T)`, a local of `Option::unwrap`)
+was labelled only in the prelude's source. Now every conversion goes through
+`Cx::array_len`, an error found in an instance of a function or a type, or in drop glue,
+carries the program's code that needed it ("instantiated here", or the label itself for
+glue), and code generation reports an error once per message and place (it was up to
+eight times for one function); the place of an error in the prelude's source is its
+site, so a call of a prelude method reports once however many places of the method's
+body have the type, and not again when the call itself is reported (`s.first().is_some()`
+on a slice of such arrays: three errors, for the parameter, `s` and the call, where each
+place of `first`'s body made it ten). Pinned by `tests/ui/codegen/huge_arrays.sabi` and
+`huge_array_instances.sabi`, rustc's verdicts by
+`tests/differential/builtins/ok_huge_array_types.sabi`, and the nightly's three mutated
+corpus programs by `no_panic.rs` (`huge_arrays_are_errors_in_the_program`). The UI
+harness annotates an error whose first label is in the prelude at its label in the
+program. What a drop cannot lower is reported where the dropped variable is declared (a
+drop's own span is the block or the function whose end drops it, which labelled a value
+moved out of in part three times over, with the whole function). Checked beyond the
+tests: each array length under `tests/` and `benchmarks/` (481), replaced one at a time
+by 2147483648 and by 4294967295, compiles to diagnostics in the program, without a
+panic; replaced by 18446744073709551615, all do but the four `Some([0u8; N])` of this
+fix's own two test files, which panic before code generation, in the constant-propagation
+lint's size estimate (#229, older than this fix and not fixed by it). Gaps: the error is
+reported per use, so a function that passes such an array around reports several; an
+instance first used through a parameter is "instantiated" where the body first uses it,
+since parameters are lowered after the body; #229.
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

@@ -486,12 +486,14 @@ window; re-measure and update after a generator change that moves the counts. Me
   field accesses and tuple indices with and without spaces (`1.5 .0`, `t.0 .0x1`), and
   `corpus_round_trips` checks that every `.sabi` the fuzz targets are seeded with prints to
   text that parses and prints as itself, the `parse` target's property. Both came with the
-  printer gluing `t.0 .0x1` into `t.0.0x1` (#237, decision 112), which the generated trees
+  printer gluing `t.0 .0x1` into `t.0.0x1` (#237, decision 113), which the generated trees
   could not show: their tuple indices were `0`, `1` and `12`.
 - Whole pipeline never panics on arbitrary text, token soup, or random mutations of every
   corpus program; accepted programs produce non-empty IL; the two runs per input (to MIR
   and to IL) report identical diagnostics, in the same order, up to code generation
-  (`crates/sabiko_driver/tests/no_panic.rs`, proptest; `PROPTEST_CASES` scales it).
+  (`crates/sabiko_driver/tests/no_panic.rs`, proptest; `PROPTEST_CASES` scales it). A
+  mutation the nightly's random seed found is kept as a fixed case beside the properties
+  (`huge_arrays_are_errors_in_the_program`, #210).
 - Determinism and idempotence: compiling a generated program twice gives identical
   diagnostics, MIR and IL; inserting no-op statements at random statement boundaries leaves
   the verdict and error codes unchanged (`crates/sabikoc/tests/generated.rs`).

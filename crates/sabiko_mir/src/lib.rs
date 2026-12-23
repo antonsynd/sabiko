@@ -198,6 +198,10 @@ pub struct Body {
     /// type checking, borrow checking and the lints see; set by [`mono`] on each
     /// instance, whose types then mention no type parameter.
     pub instance: Vec<Ty>,
+    /// For an instance, the call in the program's own source that reached it (the nearest
+    /// one, when a body of the `core` prelude called it): where a diagnostic found in the
+    /// instance is labelled "instantiated here" (decisions 98 and 112). Set by [`mono`].
+    pub instantiated_at: Option<Span>,
     /// `locals[0]` is the return place, then `arg_count` arguments, then the rest.
     pub locals: Vec<LocalDecl>,
     pub arg_count: usize,
@@ -979,6 +983,7 @@ mod tests {
             def: DefId(0),
             name: "F".to_owned(),
             instance: Vec::new(),
+            instantiated_at: None,
             locals: vec![LocalDecl {
                 ty: Ty::Unit,
                 mutability: Mutability::Mut,
