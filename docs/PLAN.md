@@ -2488,6 +2488,29 @@ errors), where rustc reports them together; and a required method's unsized para
 or return type (`fn F(a: [i32]);`) is E0208 where rustc, which needs no size without a
 body, accepts it (#214).
 
+Update (2026-12-23), arrays of more than `i32::MAX` elements and where code generation
+reports (#210, decision 110; nightly `no_panic` failures of 2026-11-24, 11-25, 12-01 and
+12-13). Such an array type is valid Rust and passes every check; the CLR counts elements
+with an `int32`, so it is E0500. Two bugs: the E0500 was reported, but lowering goes on
+after an error and the next conversion of the length (`FnCx::array_span`, reached by an
+index, a slice coercion, a repeat or an array literal) panicked before anything was
+printed, and array drop glue reported at a dummy span, which crashed the renderer; and
+the E0500 found in an instance (`Option<[T; N]>`'s `Some(T)`, a local of `Option::unwrap`)
+was labelled only in the prelude's source. Now every conversion goes through
+`Cx::array_len`, an error found in an instance of a function or a type, or in drop glue,
+carries the program's code that needed it ("instantiated here", or the label itself for
+glue), and code generation reports an error once per message and place (it was up to
+eight times for one function). Pinned by `tests/ui/codegen/huge_arrays.sabi` and
+`huge_array_instances.sabi`, rustc's verdicts by
+`tests/differential/builtins/ok_huge_array_types.sabi`, and the nightly's three mutated
+corpus programs by `no_panic.rs` (`huge_arrays_are_errors_in_the_program`). The UI
+harness annotates an error whose first label is in the prelude at its label in the
+program. Checked beyond the tests: every array length in the corpus (469) replaced by
+2147483648, 4294967295 and 18446744073709551615 compiles to diagnostics in the program,
+without a panic. Gaps: the error is reported per use, so a function that passes such an
+array around reports several; an instance first used through a parameter is "instantiated"
+where the body first uses it, since parameters are lowered after the body.
+
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 
 Work

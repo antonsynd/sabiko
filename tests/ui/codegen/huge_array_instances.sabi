@@ -1,0 +1,66 @@
+// An array of more than `i32::MAX` elements as a generic argument (#210, decision 110):
+// the E0500 found while lowering the instance (a field of `Option<[T; N]>`, a local of
+// `Option::unwrap`'s body) is labelled "instantiated here" at the program's code that
+// first needed the instance, as monomorphisation labels its errors (decision 98); it never
+// points only into the `core` prelude's source. rustc accepts every function here.
+
+struct Wrap<T> {
+    Value: T, //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+struct Noisy {
+    Id: i32,
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {}
+}
+
+// A field of the prelude's `Option<[i32; N]>`: the reported error.
+fn InOption() -> i32 {
+    let q: Option<[i32; 2147483648]> = None; //~ ERROR E0500 an array of more than 2147483647 elements
+    match q {
+        None => 9,
+        Some(_) => 0,
+    }
+}
+
+// A field of the program's own generic type: at the field, and where it was used.
+fn InWrap(w: &Wrap<[u8; 2147483648]>) -> usize {
+    w.Value.len() //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+// A prelude method at the type: the `Option` instance, the call's result, and in the
+// method's body its return type and its binding.
+fn Unwrapped(q: Option<[u16; 2147483648]>) -> usize {
+    q.unwrap().len() //~ ERROR E0500 an array of more than 2147483647 elements
+    //~^ ERROR E0500 an array of more than 2147483647 elements
+    //~^^ ERROR E0500 an array of more than 2147483647 elements
+    //~^^^ ERROR E0500 an array of more than 2147483647 elements
+}
+
+// The body of the program's own generic function at the type.
+fn Id<T>(x: T) -> T { //~ ERROR E0500 an array of more than 2147483647 elements
+    //~^ ERROR E0500 an array of more than 2147483647 elements
+    x
+}
+
+fn ThroughId(q: [i8; 2147483648]) -> usize { //~ ERROR E0500 an array of more than 2147483647 elements
+    Id(q).len() //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+// Drop glue has no source of its own: the array's is reported where the value is dropped,
+// here the end of the function.
+fn Dropped(q: [Noisy; 2147483648]) {} //~ ERROR E0500 an array of more than 2147483647 elements
+//~^ ERROR E0500 an array of more than 2147483647 elements
+
+// In the `!` payload of a variant no value has (`tests/differential/run/matches/
+// uninhabited_variants_omitted.sabi` with one literal replaced, the nightly's input).
+fn Uninhabited(c: bool) -> i32 {
+    let q = if c { let e = Panic("q"); Some((1, [e; 2147483648])) } else { None }; //~ ERROR E0500 an array of more than 2147483647 elements
+    match q {
+        None => 9,
+    }
+}
+
+fn Main() {}

@@ -35,6 +35,7 @@ use std::fmt::Write as _;
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
 use sabiko_mir::Body;
 use sabiko_resolve::{DefId, DefKind, ResolveResults};
+use sabiko_span::fx::HashSet;
 use sabiko_span::{SourceMap, Span};
 use sabiko_types::{Ty, TypeckResults};
 
@@ -109,6 +110,8 @@ pub fn emit_il(
         sink,
         class_name,
         had_error: false,
+        site: None,
+        reported: HashSet::default(),
         byref_tuples: Vec::new(),
         inline_arrays: Vec::new(),
         drop_glues: Vec::new(),
@@ -175,6 +178,16 @@ pub(crate) struct Cx<'a> {
     /// The static class holding the functions.
     pub(crate) class_name: String,
     pub(crate) had_error: bool,
+    /// Where the program asked for what is being lowered, when that is not the program's
+    /// own code at the spans at hand: the call that reached an instance of a function
+    /// (`Body::instantiated_at`), the first use of an instance of a generic type or of a
+    /// type's drop glue. An error found there is labelled with it (decision 110), so it
+    /// never points only into the `core` prelude, or nowhere.
+    pub(crate) site: Option<Span>,
+    /// The errors reported so far, by message and labels: lowering reaches one type at one
+    /// place several times (a local, its scratch copy, a span over it), and each would
+    /// report it again.
+    reported: HashSet<(String, Option<Span>, Option<Span>)>,
     /// Tuple types containing references, each lowered to a generated `ref struct`
     /// (decision 52), in order of first use, with their type names.
     byref_tuples: Vec<(Ty, String)>,
@@ -182,13 +195,14 @@ pub(crate) struct Cx<'a> {
     /// order of first use, with their type names.
     inline_arrays: Vec<(Ty, String)>,
     /// Types whose drop glue the module needs, in order of first use, with the glue
-    /// method's name (decision 55).
-    drop_glues: Vec<(Ty, String)>,
+    /// method's name (decision 55) and the [`Cx::site`] of that use.
+    drop_glues: Vec<(Ty, String, Option<Span>)>,
     /// How many of `drop_glues` have been emitted.
     drop_glues_done: usize,
     /// The instances of generic structs and enums the module uses (decision 82), in
-    /// order of first use: each a value type of its own, named after it.
-    adt_instances: Vec<(DefId, Box<[Ty]>)>,
+    /// order of first use: each a value type of its own, named after it, with the
+    /// [`Cx::site`] of that use.
+    adt_instances: Vec<(DefId, Box<[Ty]>, Option<Span>)>,
     /// How many of `adt_instances` have been emitted.
     adt_instances_done: usize,
     /// Whether the module uses the ``Ref`1`` (index 0) and ``RefMut`1`` (index 1) wrappers
@@ -200,10 +214,50 @@ pub(crate) struct Cx<'a> {
 }
 
 impl Cx<'_> {
+    /// Reports an error at `span`, once per message and place. Inside an instance or a
+    /// type's drop glue ([`Cx::site`]) the program's code that asked for it is labelled
+    /// "instantiated here", as monomorphisation labels what it finds in an instance
+    /// (decision 98); generated code without a span of its own (drop glue) is reported
+    /// there.
     pub(crate) fn error(&mut self, code: ErrorCode, message: &str, span: Span, label: &str) {
         self.had_error = true;
-        self.sink
-            .emit(Diagnostic::error(code, message).with_label(span, label));
+        let own = (!span.is_dummy()).then_some(span);
+        let (primary, instantiated) = match (own, self.site) {
+            (Some(own), site) => (Some(own), site.filter(|&site| site != own)),
+            (None, site) => (site, None),
+        };
+        if !self
+            .reported
+            .insert((message.to_owned(), primary, instantiated))
+        {
+            return;
+        }
+        let mut diagnostic = Diagnostic::error(code, message);
+        if let Some(primary) = primary {
+            diagnostic = diagnostic.with_label(primary, label);
+        }
+        if let Some(site) = instantiated {
+            diagnostic = diagnostic.with_label(site, "instantiated here");
+        }
+        self.sink.emit(diagnostic);
+    }
+
+    /// The [`Cx::site`] of something first used at `span`: the site of the instance being
+    /// lowered, or `span` in code that is the program's own.
+    pub(crate) fn site_of_use(&self, span: Span) -> Option<Span> {
+        self.site.or((!span.is_dummy()).then_some(span))
+    }
+
+    /// Runs `lower` with [`Cx::site`] set to `site`.
+    pub(crate) fn at_site<R>(
+        &mut self,
+        site: Option<Span>,
+        lower: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let outer = std::mem::replace(&mut self.site, site);
+        let result = lower(self);
+        self.site = outer;
+        result
     }
 
     /// The panic location of `span`, as Rust's `Location` displays it: `file:line:column`,
@@ -284,14 +338,24 @@ impl Cx<'_> {
         let Ty::Array(elem, n) = ty else {
             unreachable!("an inline array of a non-array type")
         };
-        if i32::try_from(*n).is_err() {
-            self.unsupported("an array of more than 2147483647 elements", span);
-            return None;
-        }
+        self.array_len(*n, span)?;
         let name = ty.symbol(self.resolve);
         self.inline_arrays.push((ty.clone(), name.clone()));
         types::stored_type(self, elem, span);
         Some(name)
+    }
+
+    /// The length `n` of an array type as the `int32` the CLR counts elements with (an
+    /// inline array's length, a span's, an index). `None`, after reporting E0500 at `span`,
+    /// for a longer array. Every place that needs an array's length as an `int32` asks
+    /// here: lowering goes on after an error, so none may assume that the place that
+    /// lowered the type stopped it (#210).
+    pub(crate) fn array_len(&mut self, n: u64, span: Span) -> Option<i32> {
+        let len = i32::try_from(n).ok();
+        if len.is_none() {
+            self.unsupported("an array of more than 2147483647 elements", span);
+        }
+        len
     }
 
     /// Emits the value type of every array type the module used: `[T; N]` for `N > 0` is
@@ -325,7 +389,7 @@ impl Cx<'_> {
                 continue;
             }
             let bytes: Vec<String> = u32::try_from(*n)
-                .expect("checked when registered")
+                .expect("an array is registered only when its length fits an `int32`")
                 .to_le_bytes()
                 .iter()
                 .map(|b| format!("{b:02X}"))
@@ -427,7 +491,7 @@ impl Cx<'_> {
             return;
         }
         let adt = self.typeck.items.adt(def).clone();
-        let class = self.adt_class(def, args);
+        let class = self.adt_class_name(def, args);
         let _ = writeln!(
             out,
             ".class public sequential ansi sealed beforefieldinit {class} extends [System.Runtime]System.ValueType\n{{",
@@ -470,27 +534,35 @@ impl Cx<'_> {
 
     /// The class of the struct or enum `def` at the generic arguments `args`, quoted:
     /// its name, or for an instance of a generic type the instance's (`'Pair<i32, bool>'`),
-    /// registered for [`Cx::adt_instance_types`].
-    pub(crate) fn adt_class(&mut self, def: DefId, args: &[Ty]) -> String {
+    /// registered for [`Cx::adt_instance_types`] as first used at `span`.
+    pub(crate) fn adt_class(&mut self, def: DefId, args: &[Ty], span: Span) -> String {
+        if !args.is_empty()
+            && !self
+                .adt_instances
+                .iter()
+                .any(|(d, a, _)| *d == def && **a == *args)
+        {
+            let site = self.site_of_use(span);
+            self.adt_instances.push((def, args.into(), site));
+        }
+        self.adt_class_name(def, args)
+    }
+
+    /// [`Cx::adt_class`] for the type's own definition, which registers nothing.
+    pub(crate) fn adt_class_name(&self, def: DefId, args: &[Ty]) -> String {
         if args.is_empty() {
             return types::quote(&self.resolve.symbol_name(def));
-        }
-        if !self
-            .adt_instances
-            .iter()
-            .any(|(d, a)| *d == def && **a == *args)
-        {
-            self.adt_instances.push((def, args.into()));
         }
         types::quote(&Ty::Adt(def, args.into()).symbol(self.resolve))
     }
 
-    /// Emits the instances registered since the last call.
+    /// Emits the instances registered since the last call, each at the site of its first
+    /// use: what its fields cannot be lowered to is the program's error there.
     fn adt_instance_types(&mut self, bodies: &[Body], out: &mut String) {
         while self.adt_instances_done < self.adt_instances.len() {
-            let (def, args) = self.adt_instances[self.adt_instances_done].clone();
+            let (def, args, site) = self.adt_instances[self.adt_instances_done].clone();
             self.adt_instances_done += 1;
-            self.adt_type(def, &args, bodies, out);
+            self.at_site(site, |cx| cx.adt_type(def, &args, bodies, out));
         }
     }
 
@@ -585,6 +657,7 @@ impl Cx<'_> {
         &mut self,
         def: sabiko_resolve::DefId,
         generic_args: &[Ty],
+        span: Span,
     ) -> String {
         match self.resolve.inherent_parent(def) {
             // A function of a generic type's `impl` block takes the type's arguments first
@@ -595,7 +668,7 @@ impl Cx<'_> {
                     .resolve
                     .parent_generic_count(def)
                     .min(generic_args.len());
-                self.adt_class(adt, &generic_args[..n])
+                self.adt_class(adt, &generic_args[..n], span)
             }
             None => types::quote(&self.class_name),
         }

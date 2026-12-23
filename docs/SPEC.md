@@ -552,7 +552,13 @@ elements with `Span<T>.Fill`, or is `initobj` for a zero constant. Unsizing (`&[
 `&[T]` is `Span<T>`'s implicit conversion. `.len()` of an array is the constant `N`, of a
 slice the span's `Length`. An array with drop glue gets glue that drops its elements first
 to last, each in a protected region whose `fault` handler drops the remaining ones. Not
-lowered yet (E0500): arrays longer than `int32::MAX`.
+lowered yet (E0500): arrays longer than `int32::MAX`, which the CLR cannot count (an
+inline array's length and a span's are an `int32`). The type is accepted by every check,
+as in rustc, and reported where code generation lowers it, once at each place: a
+parameter, a local, an expression of the type, an indexed or sliced place. Where that
+place is in an instance (a field of `Option<[T; N]>` or of the program's own generic
+type, a local of a generic function or of a prelude method), the error also labels the
+program's code that needed the instance, "instantiated here" (decision 110).
 
 Arrays and slices of references (#43, decision 77). An element type that holds a reference
 (a reference, `&str`, `&[T]`, a tuple or array with references) is stored as a reference

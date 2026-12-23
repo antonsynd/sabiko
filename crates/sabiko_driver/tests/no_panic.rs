@@ -15,6 +15,7 @@ use std::sync::OnceLock;
 
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
+use sabiko_diagnostics::Severity;
 use sabiko_driver::{compile_str, Compilation, Emit, Options, OutputKind};
 use sabiko_lexer::TokenKind;
 
@@ -292,11 +293,70 @@ fn deferred_prelude_bodies_ignore_program_traits() {
     assert!(!il_run.output.is_empty());
 }
 
+/// Three corpus programs with one literal replaced, as the nightly's `ReplaceLiteral` edit
+/// made them (#210): an array of more than `i32::MAX` elements, which the CLR cannot
+/// count. Code generation used to panic converting the length where a place of the type
+/// was indexed, and labelled the E0500 for `Option<(i32, [!; N])>` and `Option<[i32; N]>`
+/// only at the prelude's `Some(T)`. Each is E0500 at the program's code (`compile` asserts
+/// that no diagnostic points only into the prelude), reported once per place.
+#[test]
+fn huge_arrays_are_errors_in_the_program() {
+    let mutated = |file: &str, from: &str, to: &str| {
+        let (_, src) = corpus()
+            .iter()
+            .find(|(path, _)| path.ends_with(file))
+            .unwrap_or_else(|| panic!("{file} is in the corpus"));
+        assert_eq!(src.matches(from).count(), 1, "{file} has one `{from}`");
+        src.replace(from, to)
+    };
+    let cases = [
+        mutated(
+            "differential/run/arrays/repeat_values.sabi",
+            "[n; 2]",
+            "[n; 2147483648]",
+        ),
+        mutated(
+            "differential/run/matches/uninhabited_variants_omitted.sabi",
+            "[e; 2]",
+            "[e; 2147483648]",
+        ),
+        mutated(
+            "differential/run/generics/array_and_infer_generic_args.sabi",
+            "None::<[i32; 4]>",
+            "None::<[i32; 2147483648]>",
+        ),
+    ];
+    for src in &cases {
+        let c = compile(src);
+        assert!(
+            c.output.is_empty(),
+            "no IL for an array the CLR cannot hold"
+        );
+        let mut seen = Vec::new();
+        // The corpus programs have warnings of their own.
+        for d in c
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+        {
+            assert_eq!(d.code.0, 500, "{d:?}");
+            assert!(d
+                .message
+                .starts_with("an array of more than 2147483647 elements"));
+            let labels: Vec<_> = d.labels.iter().map(|l| l.span).collect();
+            assert!(!seen.contains(&labels), "reported twice: {d:?}");
+            seen.push(labels);
+        }
+        assert!(!seen.is_empty(), "an E0500 for:\n{src}");
+    }
+}
+
 fn check(src: &str) {
     let c = compile(src);
-    // Every diagnostic must point into the file.
+    // Every label in the file must be inside it (a diagnostic found in an instance also
+    // has a label in the `core` prelude's source; `compile` checked it has one here).
     for d in &c.diagnostics {
-        for l in &d.labels {
+        for l in d.labels.iter().filter(|l| l.span.file == c.file) {
             assert!(
                 l.span.end as usize <= src.len(),
                 "label span out of range: {d:?}"

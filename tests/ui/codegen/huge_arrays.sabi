@@ -1,0 +1,89 @@
+// An array of more than `i32::MAX` elements (#210, decision 110): the CLR counts an inline
+// array's elements, and a span's, with an `int32`, so the type is E0500 wherever code
+// generation lowers it, once at each place, and never a panic. rustc accepts every
+// function here (`tests/differential/builtins/ok_huge_array_types.sabi`).
+
+struct Holder {
+    Bytes: [u8; 2147483648], //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+enum Either {
+    Big([u8; 2147483648]), //~ ERROR E0500 an array of more than 2147483647 elements
+    Small,
+}
+
+// Indexed through a reference: the reported panic.
+fn IndexRef(q: &[u8; 2147483648], i: usize) -> u8 { //~ ERROR E0500 an array of more than 2147483647 elements
+    q[i] //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+// The length is the type's and nothing counts to it; the type is still not lowered.
+fn LenRef(q: &[u8; 2147483648]) -> usize { //~ ERROR E0500 an array of more than 2147483647 elements
+    q.len() //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+// A local: its declaration, the repeat expression that fills it, the index.
+fn Local() -> i64 {
+    let n = 7i64;
+    let computed = [n; 2147483648]; //~ ERROR E0500 an array of more than 2147483647 elements
+    //~^ ERROR E0500 an array of more than 2147483647 elements
+    computed[1] //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+fn LocalLen() -> usize {
+    let zeros = [0u8; 2147483648]; //~ ERROR E0500 an array of more than 2147483647 elements
+    //~^ ERROR E0500 an array of more than 2147483647 elements
+    zeros.len() //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+// The first length an `int32` cannot count, one a `uint32` cannot either, and the last
+// one that is fine.
+fn Lengths(a: &[u8; 2147483648], b: &[u8; 4294967296], c: &[u8; 2147483647]) -> u8 { //~ ERROR E0500 an array of more than 2147483647 elements
+    //~^ ERROR E0500 an array of more than 2147483647 elements
+    c[0]
+}
+
+fn AsSlice(q: &[u8; 2147483648]) -> &[u8] { //~ ERROR E0500 an array of more than 2147483647 elements
+    q //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+fn SubSlice(q: &[u8; 2147483648]) -> &[u8] { //~ ERROR E0500 an array of more than 2147483647 elements
+    &q[1..3] //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+// The outer array is lowered once, where the body first needs it, and its element with it.
+fn Nested(q: &mut [[u8; 2147483648]; 2]) {
+    q[0][1] = 3; //~ ERROR E0500 an array of more than 2147483647 elements
+    //~^ ERROR E0500 an array of more than 2147483647 elements
+}
+
+fn Field(h: &Holder) -> u8 {
+    h.Bytes[0] //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+fn Payload(e: &Either) -> u8 {
+    match e {
+        Either::Big(bytes) => bytes[0], //~ ERROR E0500 an array of more than 2147483647 elements
+        //~^ ERROR E0500 an array of more than 2147483647 elements
+        Either::Small => 1,
+    }
+}
+
+fn Element(q: &([u8; 2147483648], i32)) -> u8 { //~ ERROR E0500 an array of more than 2147483647 elements
+    q.0[0] //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+fn OfReferences(q: &[&u8; 2147483648]) -> u8 { //~ ERROR E0500 an array of more than 2147483647 elements
+    *q[0] //~ ERROR E0500 an array of more than 2147483647 elements
+    //~^ ERROR E0500 an array of more than 2147483647 elements
+}
+
+fn OfUnits(q: &[(); 2147483648]) -> usize { //~ ERROR E0500 an array of more than 2147483647 elements
+    q.len() //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+fn Returned() -> [u8; 2147483648] { //~ ERROR E0500 an array of more than 2147483647 elements
+    [0; 2147483648] //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+fn Main() {}

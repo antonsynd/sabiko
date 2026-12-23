@@ -1,0 +1,18 @@
+// An array type of more than `i32::MAX` elements is a type like any other to the front
+// end, as in rustc (#210); code generation reports it (`tests/ui/codegen/huge_arrays.sabi`).
+fn IndexRef(q: &[u8; 2147483648], i: usize) -> u8 { q[i] }
+fn LenRef(q: &[u8; 4294967296]) -> usize { q.len() }
+fn SubSlice(q: &[u8; 2147483648]) -> &[u8] { &q[1..3] }
+fn Nested(q: &mut [[u8; 2147483648]; 2]) { q[0][1] = 3; }
+fn InOption(q: Option<[i32; 2147483648]>) -> i32 {
+    match q {
+        None => 9,
+        Some(_) => 0,
+    }
+}
+fn Unwrapped(q: Option<[u16; 2147483648]>) -> usize { q.unwrap().len() }
+fn Local() -> i64 {
+    let n = 7i64;
+    let computed = [n; 2147483648];
+    computed[1]
+}

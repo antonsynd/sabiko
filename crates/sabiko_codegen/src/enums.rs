@@ -32,17 +32,23 @@ impl Cx<'_> {
     }
 
     /// The field reference of an enum's tag.
-    pub(crate) fn tag_field_ref(&mut self, def: DefId, args: &[Ty]) -> String {
+    pub(crate) fn tag_field_ref(&mut self, def: DefId, args: &[Ty], span: Span) -> String {
         let tag = types::prim_type(self.tag_type(def)).expect("an integer type");
-        let class = self.adt_class(def, args);
+        let class = self.adt_class(def, args, span);
         let adt = self.typeck.items.adt(def);
         format!("{tag} {class}::{}", types::quote(tag_name(adt)))
     }
 
     /// The field reference of variant `variant`'s payload in its enum.
-    pub(crate) fn payload_field_ref(&mut self, def: DefId, args: &[Ty], variant: usize) -> String {
-        let payload = self.payload_class(def, args, variant);
-        let class = self.adt_class(def, args);
+    pub(crate) fn payload_field_ref(
+        &mut self,
+        def: DefId,
+        args: &[Ty],
+        variant: usize,
+        span: Span,
+    ) -> String {
+        let payload = self.payload_class(def, args, variant, span);
+        let class = self.adt_class(def, args, span);
         let adt = self.typeck.items.adt(def);
         let v = adt.variant(variant);
         format!("valuetype {payload} {class}::{}", types::quote(&v.name))
@@ -63,7 +69,7 @@ impl Cx<'_> {
         let cil = types::stored_type(self, field_ty, span);
         format!(
             "{cil} {}::{}",
-            self.payload_class(def, args, variant),
+            self.payload_class(def, args, variant, span),
             types::quote(&payload_field_name(&adt, variant, index))
         )
     }
@@ -78,7 +84,7 @@ impl Cx<'_> {
         out: &mut String,
     ) {
         let adt = self.typeck.items.adt(def).clone();
-        let class = self.adt_class(def, args);
+        let class = self.adt_class_name(def, args);
         let _ = writeln!(
             out,
             ".class public sequential ansi sealed beforefieldinit {class} extends [System.Runtime]System.ValueType\n{{",
@@ -122,7 +128,10 @@ impl Cx<'_> {
             if v.fields.is_empty() {
                 continue;
             }
-            let payload = self.payload_class(def, args, index);
+            let payload = format!(
+                "{class}/{}",
+                types::quote(&self.payload_type_name(def, index))
+            );
             let _ = writeln!(
                 out,
                 "  .field public valuetype {payload} {}",
@@ -155,8 +164,8 @@ impl Cx<'_> {
     }
 
     /// The nested value type of a variant's payload: `'E'/'VPayload'`.
-    fn payload_class(&mut self, def: DefId, args: &[Ty], variant: usize) -> String {
-        let class = self.adt_class(def, args);
+    fn payload_class(&mut self, def: DefId, args: &[Ty], variant: usize, span: Span) -> String {
+        let class = self.adt_class(def, args, span);
         format!(
             "{class}/{}",
             types::quote(&self.payload_type_name(def, variant))

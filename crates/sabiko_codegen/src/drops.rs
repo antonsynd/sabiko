@@ -39,8 +39,9 @@ impl Cx<'_> {
             }
         }
         let name = format!("<Drop>{}", ty.symbol(self.resolve));
-        if !self.drop_glues.iter().any(|(t, _)| t == ty) {
-            self.drop_glues.push((ty.clone(), name.clone()));
+        if !self.drop_glues.iter().any(|(t, _, _)| t == ty) {
+            let site = self.site_of_use(span);
+            self.drop_glues.push((ty.clone(), name.clone(), site));
         }
         let cil = types::cil_type(self, ty, span);
         format!(
@@ -51,12 +52,13 @@ impl Cx<'_> {
     }
 
     /// Emits the glue of every type registered so far, and of the types their glue
-    /// registers in turn.
+    /// registers in turn. Glue has no source of its own: what it cannot lower is an error
+    /// at the site of the type's first drop.
     pub(crate) fn drop_glues(&mut self, out: &mut String) {
         while self.drop_glues_done < self.drop_glues.len() {
-            let (ty, name) = self.drop_glues[self.drop_glues_done].clone();
+            let (ty, name, site) = self.drop_glues[self.drop_glues_done].clone();
             self.drop_glues_done += 1;
-            self.drop_glue(&ty, &name, out);
+            self.at_site(site, |cx| cx.drop_glue(&ty, &name, out));
         }
     }
 
@@ -134,6 +136,9 @@ impl Cx<'_> {
     /// element's `drop` panics.
     fn array_glue(&mut self, elem: &Ty, n: u64, name: &str, cil: &str, out: &mut String) {
         let span = Span::dummy();
+        let Some(n) = self.array_len(n, span) else {
+            return;
+        };
         let elem_cil = types::stored_type(self, elem, span);
         let span_ty = types::span_type(self, elem, true, span);
         let create = types::span_over(self, elem, true, span);
@@ -217,7 +222,7 @@ impl Cx<'_> {
         let span = Span::dummy();
         let adt = self.typeck.items.adt(def).clone();
         let v = adt.variant(variant).clone();
-        let payload = self.payload_field_ref(def, args, variant);
+        let payload = self.payload_field_ref(def, args, variant, span);
         let mut steps = Vec::new();
         for (index, field) in v.fields.iter().enumerate() {
             let field_ty = adt.field_ty(&field.ty, args);
@@ -232,7 +237,7 @@ impl Cx<'_> {
                 self.drop_glue_call(&field_ty, span),
             ]);
         }
-        let tag = self.tag_field_ref(def, args);
+        let tag = self.tag_field_ref(def, args, span);
         let tag_ty = self.tag_type(def);
         let load_discr = match tag_ty {
             sabiko_resolve::PrimTy::I32 => format!("ldc.i4 {}", v.discr),
@@ -308,7 +313,7 @@ impl Cx<'_> {
         let Ty::Adt(def, args) = ty else {
             unreachable!("only structs and enums implement `Drop`")
         };
-        let class = self.adt_class(*def, args);
+        let class = self.adt_class(*def, args, span);
         let cil = types::cil_type(self, ty, span);
         format!("call void {class}::{}({cil}&)", types::quote(DROP_METHOD))
     }
@@ -342,7 +347,7 @@ impl Cx<'_> {
         let Ty::Adt(def, args) = base_ty else {
             panic!("field projection on non-struct {base_ty:?}");
         };
-        let struct_name = self.adt_class(*def, args);
+        let struct_name = self.adt_class(*def, args, span);
         let field_name = types::quote(&self.typeck.items.adt(*def).fields[index].name);
         // A reference field is stored in its wrapper, as a tuple element is (decision 64).
         let cil = types::stored_type(self, field_ty, span);

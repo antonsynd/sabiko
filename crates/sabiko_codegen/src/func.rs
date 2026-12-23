@@ -56,7 +56,13 @@ enum Slot {
     None,
 }
 
+/// Emits the method of `body`. What an instance cannot be lowered to is the program's
+/// error at the call that reached it ([`Cx::site`]).
 pub(crate) fn emit_body(cx: &mut Cx<'_>, body: &Body, out: &mut String) {
+    cx.at_site(body.instantiated_at, |cx| emit_method(cx, body, out));
+}
+
+fn emit_method(cx: &mut Cx<'_>, body: &Body, out: &mut String) {
     let mut f = FnCx {
         cx,
         body,
@@ -713,7 +719,8 @@ impl FnCx<'_, '_> {
 
     fn write_method(&mut self, out: &mut String) {
         let body = self.body;
-        let ret = types::ret_type(self.cx, body.return_ty(), body.span);
+        // At the return type, where the return place's local is (one error for both).
+        let ret = types::ret_type(self.cx, body.return_ty(), body.locals[0].span);
         let mut params = Vec::new();
         let mut readonly_params = Vec::new();
         if Cx::is_byref(body.return_ty()) && !is_mut_ref(body.return_ty()) {
@@ -1618,7 +1625,7 @@ impl FnCx<'_, '_> {
                     unreachable!("a downcast applies to an enum")
                 };
                 self.addr(&parent, span);
-                let payload = self.cx.payload_field_ref(def, &args, *variant);
+                let payload = self.cx.payload_field_ref(def, &args, *variant, span);
                 self.op(format!("ldflda {payload}"), 1, 1);
             }
         }
@@ -1898,7 +1905,7 @@ impl FnCx<'_, '_> {
                 self.operand(operand, span);
                 if let Ty::Adt(def, args) = from {
                     // A fieldless enum casts to its discriminant: the tag of the value.
-                    let tag = self.cx.tag_field_ref(def, &args);
+                    let tag = self.cx.tag_field_ref(def, &args, span);
                     self.op(format!("ldfld {tag}"), 1, 1);
                     let tag_ty = Ty::Prim(self.cx.tag_type(def));
                     self.cast(&tag_ty, to, span);
@@ -1911,7 +1918,7 @@ impl FnCx<'_, '_> {
                     unreachable!("a discriminant of an enum")
                 };
                 self.addr(place, span);
-                let tag = self.cx.tag_field_ref(def, &args);
+                let tag = self.cx.tag_field_ref(def, &args, span);
                 self.op(format!("ldfld {tag}"), 1, 1);
                 let tag_ty = Ty::Prim(self.cx.tag_type(def));
                 self.cast(&tag_ty, &Ty::Prim(PrimTy::Isize), span);
@@ -1985,9 +1992,16 @@ impl FnCx<'_, '_> {
             1,
             1,
         );
-        self.ldc_i4(i32::try_from(*n).expect("array lengths fit an int32 (checked when lowered)"));
+        self.ldc_array_len(*n, span);
         let create = types::span_over(self.cx, elem, mutable, span);
         self.op(create, 2, 1);
+    }
+
+    /// Pushes the length `n` of an array, or an index into one, as an `int32`. A longer
+    /// array is E0500 ([`Cx::array_len`]); no IL is written then, whatever is pushed.
+    fn ldc_array_len(&mut self, n: u64, span: Span) {
+        let len = self.cx.array_len(n, span).unwrap_or(0);
+        self.ldc_i4(len);
     }
 
     /// Makes the elements of the array or slice place `base` reachable as a span and says
@@ -2060,7 +2074,7 @@ impl FnCx<'_, '_> {
     fn span_len(&mut self, es: &ElementSpan, unsigned: bool, span: Span) {
         let conv = if unsigned { "conv.u" } else { "conv.i" };
         if let Some(n) = es.len {
-            self.ldc_i4(i32::try_from(n).expect("array lengths fit an int32"));
+            self.ldc_array_len(n, span);
         } else {
             self.span_address(es);
             let class = types::span_class(self.cx, &es.elem, es.mutable, span);
@@ -2141,7 +2155,7 @@ impl FnCx<'_, '_> {
         let class = types::span_class(self.cx, elem, true, span);
         for (i, op) in operands.iter().enumerate() {
             self.ldloca(sp);
-            self.ldc_i4(i32::try_from(i).expect("array lengths fit an int32"));
+            self.ldc_array_len(i as u64, span);
             self.op(
                 format!("call instance !0& valuetype {class}::get_Item(int32)"),
                 2,
@@ -2387,7 +2401,7 @@ impl FnCx<'_, '_> {
         span: Span,
     ) {
         let adt = self.cx.typeck.items.adt(def).clone();
-        let struct_name = self.cx.adt_class(def, args);
+        let struct_name = self.cx.adt_class(def, args, span);
         let ty = Ty::Adt(def, args.into());
         // Build directly in the destination local unless an operand reads from it.
         let reads_dest = operands
@@ -2444,16 +2458,16 @@ impl FnCx<'_, '_> {
         };
         let target = in_place.unwrap_or_else(|| self.scratch(&ty, span));
         self.ldloca(target);
-        let class = self.cx.adt_class(def, args);
+        let class = self.cx.adt_class(def, args, span);
         self.op(format!("initobj {class}"), 1, 0);
         let tag_ty = self.cx.tag_type(def);
         self.ldloca(target);
         #[allow(clippy::cast_sign_loss)]
         let discr = adt.variant(variant).discr as u128;
         self.int_const(discr, tag_ty);
-        let tag = self.cx.tag_field_ref(def, args);
+        let tag = self.cx.tag_field_ref(def, args, span);
         self.op(format!("stfld {tag}"), 2, 0);
-        let payload = self.cx.payload_field_ref(def, args, variant);
+        let payload = self.cx.payload_field_ref(def, args, variant, span);
         for (index, operand) in operands.iter().enumerate() {
             let field_ty = adt.field_ty(&adt.variant(variant).fields[index].ty, args);
             if types::has_no_value(&field_ty) {
@@ -3217,7 +3231,7 @@ impl FnCx<'_, '_> {
                 let pops = params.len();
                 let callee = format!(
                     "call {ret} {}::{}({})",
-                    self.cx.owner_class(func, generic_args),
+                    self.cx.owner_class(func, generic_args, span),
                     types::quote(&name),
                     params.join(", ")
                 );

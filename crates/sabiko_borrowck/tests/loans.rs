@@ -187,6 +187,7 @@ impl BodyBuilder {
                 def,
                 name: name.to_owned(),
                 instance: Vec::new(),
+                instantiated_at: None,
                 locals: Vec::new(),
                 arg_count: 0,
                 blocks: Vec::new(),
