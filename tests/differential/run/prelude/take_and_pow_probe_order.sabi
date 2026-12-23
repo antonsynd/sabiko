@@ -1,0 +1,31 @@
+// The method probe with the prelude's `take` and `pow` (decision 116): an inherent
+// method is found before a trait's at the same step, and a by-value step before the
+// autoref ones, as in rustc. So a trait's `take(self)` and `take(&self)` win over
+// `Option::take(&mut self)`, which wins over a trait's `take(&mut self)`; an integer's
+// own `pow(self)` wins over a trait's `pow(&self)`, which a reference to the integer
+// reaches first.
+trait ByValue { fn take(self) -> i32; }
+impl ByValue for Option<i32> { fn take(self) -> i32 { 100 } }
+trait ByRef { fn take(&self) -> i32; }
+impl ByRef for Option<u8> { fn take(&self) -> i32 { 200 } }
+trait ByMut { fn take(&mut self) -> i32; }
+impl ByMut for Option<i64> { fn take(&mut self) -> i32 { 300 } }
+trait PowByRef { fn pow(&self, e: u32) -> i32; }
+impl PowByRef for i32 { fn pow(&self, e: u32) -> i32 { 400 } }
+fn Main() {
+    let mut a = Some(1i32);
+    PrintLine(a.take());
+    let mut b = Some(1u8);
+    PrintLine(b.take());
+    let mut c = Some(1i64);
+    PrintLine(c.take().unwrap());
+    PrintLine(c.is_none());
+    let x: i32 = 3;
+    PrintLine(x.pow(2));
+    let r = &x;
+    PrintLine(r.pow(2));
+    let y: u8 = 2;
+    let ry = &y;
+    PrintLine(ry.pow(3));
+    PrintLine(y.pow(3));
+}

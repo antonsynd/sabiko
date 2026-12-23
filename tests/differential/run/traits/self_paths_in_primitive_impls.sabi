@@ -1,0 +1,59 @@
+// `Self::Name` in a trait `impl` block for a primitive type (decision 116) names the
+// type's own constants (`Self::MAX`, `Self::BITS`) and prelude functions (`Self::pow`)
+// as well as the members of the traits implemented for it, as in rustc.
+trait Limits {
+    fn Top() -> Self;
+    fn Lift(self) -> Self;
+    fn Width() -> i32;
+}
+
+trait Tag {
+    fn Number() -> i32;
+}
+
+impl Limits for u8 {
+    fn Top() -> u8 {
+        Self::MAX
+    }
+
+    fn Lift(self) -> u8 {
+        Self::MIN + Self::pow(self, 2)
+    }
+
+    fn Width() -> i32 {
+        Self::BITS as i32
+    }
+}
+
+impl Tag for i16 {
+    fn Number() -> i32 {
+        16
+    }
+}
+
+impl Limits for i16 {
+    fn Top() -> i16 {
+        Self::MAX
+    }
+
+    fn Lift(self) -> Self {
+        Self::MIN + Self::pow(self, 2) + Self::Top()
+    }
+
+    fn Width() -> i32 {
+        Self::Number() + (Self::BITS as i32)
+    }
+}
+
+fn Lifted<T: Limits>(t: T) -> T {
+    t.Lift()
+}
+
+fn Main() {
+    PrintLine(u8::Top());
+    PrintLine(Lifted(3u8));
+    PrintLine(u8::Width());
+    PrintLine(i16::Top());
+    PrintLine(Lifted(4i16));
+    PrintLine(i16::Width());
+}

@@ -2675,7 +2675,9 @@ alone. An unknown method on an `{integer}` or `{float}` receiver is reported wit
 rustc's E0689 wording when some numeric type or trait has it. Tests:
 `differential/run/prelude/` (`int_pow`: 135 values over the twelve types;
 `panic_pow_overflow_<type>` for each type, `_squaring`, `_negative`, `_literal`;
-`option_take`, with drops, fields, elements and references; `option_take_payloads`),
+`option_take`, with drops, fields, elements and references; `option_take_payloads`;
+`user_items_named_like_take_and_pow_helpers`; `take_and_pow_probe_order`),
+`differential/run/traits/self_paths_in_primitive_impls`,
 `differential/run/release/pow_wraps`, `differential/prelude/` (16 `ok_`/`err_` programs:
 `take` needs `&mut`, ends its borrow with the call, returns an owned value, moves out of
 a field behind `&mut self`; `pow` copies its receiver), `differential/lints/ok_pow_is_a_call`,
