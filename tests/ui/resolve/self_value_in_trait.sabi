@@ -41,11 +41,3 @@ impl Tr for Unit {
         Self
     }
 }
-
-// An `impl` block for a type parameter is not supported (rustc's E0118: no nominal type);
-// its `Self` is that parameter, not a trait's implementing type, and the note says so.
-impl<T> T { //~ ERROR E0107 not yet supported: an `impl` block whose type arguments are not exactly its own generic parameters
-    fn Go(self) -> i32 {
-        Self //~ ERROR E0203 expected value, found self type `Self`
-    }
-}

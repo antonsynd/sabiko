@@ -1,0 +1,19 @@
+// An `impl` block's type that is a parameter the block declares twice: the repeated name is
+// the only error at the block, and it still hides the struct of that name, which does not
+// get the block's methods (#217).
+//@ rustc: E0403 E0599
+//@ sabiko: E0221 E0319
+struct P {
+    A: i32,
+}
+
+impl<P, P> P {
+    fn Go(self) -> i32 {
+        self.A
+    }
+}
+
+fn Main() {
+    let p = P { A: 1 };
+    p.Go();
+}

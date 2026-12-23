@@ -59,21 +59,3 @@
     │ 
     │ Note: in a trait `Self` is the implementing type, which is not known here
 ────╯
-[E0107] Error: not yet supported: an `impl` block whose type arguments are not exactly its own generic parameters
-    ╭─[ tests/ui/resolve/self_value_in_trait.sabi:47:9 ]
-    │
- 47 │ impl<T> T { //~ ERROR E0107 not yet supported: an `impl` block whose type arguments are not exactly its own generic parameters
-    │         ┬  
-    │         ╰── write the type's parameters in order: `impl<A, B> Pair<A, B>`
-    │ 
-    │ Note: blocks for one instance (`impl Pair<i32, bool>`) or for repeated parameters wait for traits (#116); see docs/PLAN.md
-────╯
-[E0203] Error: expected value, found self type `Self`
-    ╭─[ tests/ui/resolve/self_value_in_trait.sabi:49:9 ]
-    │
- 49 │         Self //~ ERROR E0203 expected value, found self type `Self`
-    │         ──┬─  
-    │           ╰─── not a value
-    │ 
-    │ Note: `Self` is a type parameter here, which is not a unit struct
-────╯

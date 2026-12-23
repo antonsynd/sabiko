@@ -1,0 +1,11 @@
+// A generic inherent `impl` block for a name that is no type is that one error, not "not
+// yet supported" (decision 110).
+//@ rustc: E0425
+//@ sabiko: E0201
+impl<T> Unknown<T> {
+    fn Go(&self) -> i32 {
+        self.A
+    }
+}
+
+fn Main() {}

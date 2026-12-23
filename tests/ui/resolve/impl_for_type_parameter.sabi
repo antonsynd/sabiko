@@ -1,0 +1,46 @@
+// An inherent `impl` block whose type is one of its own type parameters (#217): rustc's
+// E0118 ("no nominal type found for inherent implementation"), also when a struct of the
+// file has the parameter's name, since the parameter hides it. With arguments written
+// after the parameter rustc reports only those (E0109). The block is not "not yet
+// supported" (E0107), and neither is a generic block for a reference or a tuple. `Self`
+// and the members of such a block are not reported again.
+struct P { A: i32 }
+struct G<T> { A: T }
+
+impl<T> T { } //~ ERROR E0211 no nominal type found for inherent implementation
+
+impl<P> P { //~ ERROR E0211 no nominal type found for inherent implementation
+    fn New() -> Self { Self { A: 1 } }
+    fn Get(&self) -> i32 { Self::New().A }
+}
+
+impl<T> T<i32> { } //~ ERROR E0223 type arguments are not allowed on type parameter `T`
+
+impl<G> G<G> { //~ ERROR E0223 type arguments are not allowed on type parameter `G`
+    fn Get(self) -> Self { self }
+}
+
+impl<T, U> T<U> { //~ ERROR E0223 type arguments are not allowed on type parameter `T`
+    const C: i32 = 1;
+}
+
+impl<T: Copy, U> U { } //~ ERROR E0211 no nominal type found for inherent implementation
+
+impl<T> &T { } //~ ERROR E0211 cannot define inherent `impl` for primitive types
+
+impl<T> (T, T) { } //~ ERROR E0211 cannot define inherent `impl` for primitive types
+
+// The struct's own blocks are unaffected, and so is a member's parameter of its name.
+impl P {
+    fn Twice<P>(self, p: P) -> (i32, P) { (self.A, p) }
+}
+
+impl<T> G<T> {
+    fn Take(self) -> T { self.A }
+}
+
+fn Main() {
+    let p = P { A: 1 };
+    let g = G { A: p.Twice(2) };
+    g.Take();
+}

@@ -785,9 +785,10 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   name is E0212; `char::MAX` (`'\u{10FFFF}'`) is E0318, since a `char` is one UTF-16 code
   unit (decision 31).
 - An `impl` block is for a struct of the file (E0211 for a primitive, a reference, a
-  tuple or `()`; E0201/E0203 for an unknown name or a non-type). Its functions are
-  resolved like free functions, with `Self` naming the struct and, in a method, `self`
-  bound as the first parameter (mutable for `mut self`).
+  tuple or `()`, and for one of the block's own type parameters, `impl<T> T`, rustc's
+  E0118, which hides a struct of its name; E0201/E0203 for an unknown name or a
+  non-type). Its functions are resolved like free functions, with `Self` naming the
+  struct and, in a method, `self` bound as the first parameter (mutable for `mut self`).
 - `impl Drop for T` (§7, decision 86): `T` must be a struct or enum of the file (E0214
   for a primitive, a tuple, a reference or `()`, rustc's E0117/E0120; E0201 for an
   unknown name), with one such impl (E0215 at the second, rustc's E0119), which defines
@@ -834,7 +835,7 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   second member of one name is E0200 (rustc's E0428), whether a method or a constant. As
   in rustc, its signature and body are still checked, but the name is the first
   member's, so no `impl` block can define it: when it is required, every block of the
-  trait lacks it (E0216, rustc's E0046; decision 110). Inside a trait, `Self` is a type
+  trait lacks it (E0216, rustc's E0046; decision 111). Inside a trait, `Self` is a type
   parameter
   that implements the trait (and its supertraits); inside a trait `impl` block, `Self` is
   the block's type, and `Self::V`/`Self { .. }` name its variants and fields when it is
@@ -917,7 +918,7 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   scope (E0212 when none does, E0342 when several do). The member is a function or a
   constant, whichever that trait has: with `fn N()` in one trait and `const N` in
   another, `S::N` is the constant when `S` implements the second, in an expression, a
-  pattern or a constant, and `S::N()` is then E0305 (rustc's E0618; #205, decision 110).
+  pattern or a constant, and `S::N()` is then E0305 (rustc's E0618; #205, decision 111).
   Generic arguments after the name are that member's: a function's own type parameters
   (E0222 for another number), none for a constant (E0223), whatever a member of that name
   in another trait takes, and `::<>` leaves them to inference (rustc's E0107; #225);

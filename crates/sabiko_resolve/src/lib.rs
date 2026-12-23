@@ -1986,7 +1986,7 @@ impl Resolver<'_> {
             let params = self.impl_param_map(imp);
             self.ty_params.clone_from(&params);
             self.impl_params.insert(index, params);
-            let target = self.resolve_impl_target(&imp.self_ty);
+            let target = self.resolve_impl_target(imp);
             self.ty_params.clear();
             let Some(adt) = target else {
                 continue;
@@ -2101,13 +2101,7 @@ impl Resolver<'_> {
         self.resolve_type(&imp.self_ty, true);
         self.impl_scope = ImplScope::Outside;
         self.ty_params.clear();
-        let adt = match &imp.self_ty.kind {
-            TypeKind::Path(_) => match self.results.res(imp.self_ty.id) {
-                Res::Def(d) if self.results.def(d).kind.is_type() => Some(d),
-                _ => None,
-            },
-            _ => None,
-        };
+        let adt = self.named_adt(&imp.self_ty);
         self.impl_adts.insert(imp_def, adt);
         // The orphan rule (rustc's E0117): a trait that is not the file's own (a language
         // trait, or one of the prelude's) only for a type of the file. Such a block is
@@ -2396,6 +2390,18 @@ impl Resolver<'_> {
                 .with_note("define and implement a trait or new type instead"),
         );
         false
+    }
+
+    /// The struct or enum the type of an `impl` header names, once it is resolved; `None`
+    /// for any other type, a type parameter of the block among them.
+    fn named_adt(&self, ty: &Type) -> Option<DefId> {
+        match &ty.kind {
+            TypeKind::Path(_) => match self.results.res(ty.id) {
+                Res::Def(d) if self.results.def(d).kind.is_type() => Some(d),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// What a type of an `impl` header names for the orphan rule. `&T` and `&mut T` are
@@ -2733,7 +2739,10 @@ impl Resolver<'_> {
     /// must be a generic struct or enum whose arguments are exactly the block's
     /// parameters, each once (`impl<A, B> Pair<A, B>`, or `impl<U> S<U>` for `struct
     /// S<T>`); anything else (`impl<T> Pair<T, T>`, `impl Pair<i32, bool>` with arguments
-    /// that are types) is E0107 for now. Empty for a block that is not generic.
+    /// that are types) is E0107 for now. Empty for a block that is not generic. That
+    /// E0107 is only for a block whose type names a struct or an enum: any other type
+    /// (`impl<T> T`, `impl<T> &T`, `impl<T> i32`, an unknown name, a trait) is reported for
+    /// what it is by [`Self::resolve_impl_target`], and only there.
     fn impl_param_map(&mut self, imp: &ImplDecl) -> Vec<(String, DefId)> {
         if imp.generics.is_empty() {
             // `impl Pair<i32, bool>`: a block for one instance.
@@ -2769,18 +2778,23 @@ impl Resolver<'_> {
             }
             seen.insert(&g.name.name, g.name.span);
         }
-        let target = match &imp.self_ty.kind {
-            TypeKind::Path(path) if path.is_single() => self
-                .items
-                .types
-                .get(&path.segments[0].name)
-                .copied()
-                .filter(|&d| self.results.def(d).kind.is_type())
-                .map(|d| (d, path)),
-            _ => None,
+        let path = match &imp.self_ty.kind {
+            TypeKind::Path(path) if path.is_single() => path,
+            // `impl<T> &T`, `impl<T> A::B`: no block for a struct, which
+            // `resolve_impl_target` reports.
+            _ => return self.stray_params(imp),
         };
-        let Some((adt, path)) = target else {
-            self.unsupported_impl_params(imp.self_ty.span);
+        let name = &path.segments[0].name;
+        if seen.contains_key(name.as_str()) {
+            // `impl<T> T`: the block's type is its own parameter, which hides a struct of
+            // that name. No block for a struct either (#217).
+            return self.stray_params(imp);
+        }
+        let target = self.items.types.get(name).copied();
+        let Some(adt) = target.filter(|&d| self.results.def(d).kind.is_type()) else {
+            // No struct or enum of that name: `resolve_impl_target` finds the same, and
+            // reports the primitive (E0211), the other item (E0203) or the unknown name
+            // (E0201, `Self` among them).
             return self.stray_params(imp);
         };
         let adt_params = self.results.generics(adt).to_vec();
@@ -2863,8 +2877,11 @@ impl Resolver<'_> {
         self.results.generics.insert(def, all);
     }
 
-    /// The struct an `impl` block is for, reporting anything else.
-    fn resolve_impl_target(&mut self, ty: &Type) -> Option<DefId> {
+    /// The struct or enum an inherent `impl` block is for, reporting anything else: a
+    /// type that is not a path, a primitive, or one of the block's own type parameters
+    /// (`impl<T> T`, #217).
+    fn resolve_impl_target(&mut self, imp: &ImplDecl) -> Option<DefId> {
+        let ty = &imp.self_ty;
         let TypeKind::Path(path) = &ty.kind else {
             self.resolve_type(ty, true);
             self.invalid_impl_target(ty.span);
@@ -2873,13 +2890,43 @@ impl Resolver<'_> {
         let res = self.resolve_type_path(path, true);
         self.results.res.insert(ty.id, res);
         match res {
-            Res::Def(def) => Some(def),
+            Res::Def(def) if self.results.def(def).kind.is_type() => Some(def),
+            Res::Def(param) => {
+                // Arguments written after a type parameter were reported (E0223), and
+                // rustc reports nothing else then. Nor does it for a name the block's
+                // parameters repeat (`impl<T, T> T`, E0221), which is of no type to it.
+                let name = &self.results.def(param).name;
+                let repeated = imp.generics.iter().filter(|g| g.name.name == *name).count() > 1;
+                if !repeated && path.generic_args.iter().all(|a| a.args.is_empty()) {
+                    self.impl_for_type_param(ty.span, param);
+                }
+                None
+            }
             Res::Prim(_) => {
                 self.invalid_impl_target(ty.span);
                 None
             }
             Res::Local(_) | Res::Err => None,
         }
+    }
+
+    /// E0211 (rustc's E0118): an inherent `impl` block for one of its own type parameters.
+    fn impl_for_type_param(&mut self, span: Span, param: DefId) {
+        let info = self.results.def(param);
+        self.sink.emit(
+            Diagnostic::error(
+                ErrorCode::INVALID_IMPL_TARGET,
+                "no nominal type found for inherent implementation",
+            )
+            .with_label(span, "impl requires a nominal type")
+            .with_label(
+                info.span,
+                format!("type parameter `{}` defined here", info.name),
+            )
+            .with_note(
+                "an inherent `impl` block is only allowed for a struct or enum defined in the same file; implement a trait for every type instead: `impl<T> Show for T`",
+            ),
+        );
     }
 
     fn invalid_impl_target(&mut self, span: Span) {
@@ -2915,16 +2962,11 @@ impl Resolver<'_> {
             return;
         }
         if let ItemKind::Impl(imp) = &item.kind {
-            let target = match imp.self_ty.kind {
-                TypeKind::Path(_) => match self.results.res(imp.self_ty.id) {
-                    Res::Def(def) => Some(def),
-                    _ => None,
-                },
-                _ => None,
-            };
             self.impl_scope = match self.results.item_defs.get(&item.id) {
                 Some(&imp_def) => ImplScope::TraitImpl(imp_def),
-                None => target.map_or(ImplScope::Unresolved, ImplScope::Struct),
+                None => self
+                    .named_adt(&imp.self_ty)
+                    .map_or(ImplScope::Unresolved, ImplScope::Struct),
             };
             for member in &imp.items {
                 let def = self.results.def_of_item(member.id);
@@ -3828,8 +3870,9 @@ impl Resolver<'_> {
         if name.name == "Self" {
             // A unit struct as a value; the type checker rejects any other struct.
             return match self.resolve_self_adt(name.span) {
-                // In a trait `Self` is its type parameter, never a value (rustc's E0423);
-                // so is the type of an `impl<T> T` block, an error of its own.
+                // In a trait `Self` is its type parameter, never a value (rustc's E0423).
+                // No `impl` block's `Self` is a type parameter: `impl<T> T` has no type
+                // (decision 110).
                 Res::Def(def) if self.results.def(def).kind == DefKind::TyParam => {
                     self.sink.emit(
                         Diagnostic::error(
@@ -3837,11 +3880,9 @@ impl Resolver<'_> {
                             "expected value, found self type `Self`",
                         )
                         .with_label(name.span, "not a value")
-                        .with_note(if matches!(self.impl_scope, ImplScope::Trait(_)) {
-                            "in a trait `Self` is the implementing type, which is not known here"
-                        } else {
-                            "`Self` is a type parameter here, which is not a unit struct"
-                        }),
+                        .with_note(
+                            "in a trait `Self` is the implementing type, which is not known here",
+                        ),
                     );
                     Res::Err
                 }

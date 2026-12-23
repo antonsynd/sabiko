@@ -1,0 +1,211 @@
+[E0201] Error: cannot find type `Unknown` in this scope
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:13:9 ]
+    │
+ 13 │ impl<T> Unknown { } //~ ERROR E0201 cannot find type `Unknown` in this scope
+    │         ───┬───  
+    │            ╰───── not found in this scope
+────╯
+[E0201] Error: cannot find type `Unknown` in this scope
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:15:9 ]
+    │
+ 15 │ impl<T> Unknown<T> { //~ ERROR E0201 cannot find type `Unknown` in this scope
+    │         ───┬───  
+    │            ╰───── not found in this scope
+────╯
+[E0203] Error: expected type, found trait `Tr`
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:19:9 ]
+    │
+  9 │ trait Tr { fn M(&self) -> i32; }
+    │       ─┬  
+    │        ╰── `Tr` defined here
+    │ 
+ 19 │ impl<T> Tr { //~ ERROR E0203 expected type, found trait `Tr`
+    │         ─┬  
+    │          ╰── not a type
+    │ 
+    │ Note: trait objects (`dyn Tr`) are planned for Phase 7; a type parameter takes any type that implements it: `fn F<T: Tr>(x: T)`
+────╯
+[E0203] Error: expected type, found trait `Of`
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:23:9 ]
+    │
+ 10 │ trait Of<A> { fn M(&self, a: A) -> i32; }
+    │       ─┬  
+    │        ╰── `Of` defined here
+    │ 
+ 23 │ impl<T> Of<T> { } //~ ERROR E0203 expected type, found trait `Of`
+    │         ─┬  
+    │          ╰── not a type
+    │ 
+    │ Note: trait objects (`dyn Of`) are planned for Phase 7; a type parameter takes any type that implements it: `fn F<T: Of>(x: T)`
+────╯
+[E0203] Error: expected type, found function `Main`
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:25:9 ]
+    │
+ 25 │ impl<T> Main { } //~ ERROR E0203 expected type, found function `Main`
+    │         ──┬─  
+    │           ╰─── not a type
+    │ 
+ 78 │ fn Main() {}
+    │    ──┬─  
+    │      ╰─── `Main` defined here
+────╯
+[E0203] Error: expected type, found constant `C`
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:27:9 ]
+    │
+ 11 │ const C: i32 = 1;
+    │       ┬  
+    │       ╰── `C` defined here
+    │ 
+ 27 │ impl<T> C { } //~ ERROR E0203 expected type, found constant `C`
+    │         ┬  
+    │         ╰── not a type
+────╯
+[E0201] Error: cannot find type `V` in this scope
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:29:9 ]
+    │
+ 29 │ impl<T> V { } //~ ERROR E0201 cannot find type `V` in this scope
+    │         ┬  
+    │         ╰── not found in this scope
+────╯
+[E0201] Error: cannot find type `Self` in this scope
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:31:9 ]
+    │
+ 31 │ impl<T> Self { //~ ERROR E0201 cannot find type `Self` in this scope
+    │         ──┬─  
+    │           ╰─── `Self` is only available in impls
+────╯
+[E0211] Error: cannot define inherent `impl` for primitive types
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:35:9 ]
+    │
+ 35 │ impl<T> i32 { //~ ERROR E0211 cannot define inherent `impl` for primitive types
+    │         ─┬─  
+    │          ╰─── not a struct of this file
+    │ 
+    │ Note: an inherent `impl` block is only allowed for a struct defined in the same file; implement a trait for other types: `impl Show for i32`
+────╯
+[E0211] Error: cannot define inherent `impl` for primitive types
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:39:9 ]
+    │
+ 39 │ impl<T> str { } //~ ERROR E0211 cannot define inherent `impl` for primitive types
+    │         ─┬─  
+    │          ╰─── not a struct of this file
+    │ 
+    │ Note: an inherent `impl` block is only allowed for a struct defined in the same file; implement a trait for other types: `impl Show for i32`
+────╯
+[E0107] Error: not yet supported: paths with `::`
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:41:9 ]
+    │
+ 41 │ impl<T> S::A { } //~ ERROR E0107 not yet supported: paths with `::`
+    │         ──┬─  
+    │           ╰─── module paths are not yet supported
+    │ 
+    │ Note: planned for Phase 9; see docs/PLAN.md
+────╯
+[E0221] Error: the name `T` is already used for a generic parameter in this item's generic parameters
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:45:9 ]
+    │
+ 45 │ impl<T, T> T { //~ ERROR E0221 the name `T` is already used for a generic parameter in this item's generic parameters
+    │      ┬  ┬  
+    │      │  ╰── already used
+    │      │     
+    │      ╰───── first use of `T`
+────╯
+[E0221] Error: the name `S` is already used for a generic parameter in this item's generic parameters
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:51:9 ]
+    │
+ 51 │ impl<S, S> S { //~ ERROR E0221 the name `S` is already used for a generic parameter in this item's generic parameters
+    │      ┬  ┬  
+    │      │  ╰── already used
+    │      │     
+    │      ╰───── first use of `S`
+────╯
+[E0221] Error: the name `T` is already used for a generic parameter in this item's generic parameters
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:55:9 ]
+    │
+ 55 │ impl<T, T> G<T> { } //~ ERROR E0221 the name `T` is already used for a generic parameter in this item's generic parameters
+    │      ┬  ┬  
+    │      │  ╰── already used
+    │      │     
+    │      ╰───── first use of `T`
+────╯
+[E0221] Error: the name `U` is already used for a generic parameter in this item's generic parameters
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:57:12 ]
+    │
+ 57 │ impl<T, U, U> T { }
+    │         ┬  ┬  
+    │         │  ╰── already used
+    │         │     
+    │         ╰───── first use of `U`
+────╯
+[E0211] Error: no nominal type found for inherent implementation
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:57:15 ]
+    │
+ 57 │ impl<T, U, U> T { }
+    │      ┬        ┬  
+    │      │        ╰── impl requires a nominal type
+    │      │           
+    │      ╰─────────── type parameter `T` defined here
+    │ 
+    │ Note: an inherent `impl` block is only allowed for a struct or enum defined in the same file; implement a trait for every type instead: `impl<T> Show for T`
+────╯
+[E0221] Error: the name `T` is already used for a generic parameter in this item's generic parameters
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:61:9 ]
+    │
+ 61 │ impl<T, T> &T { }
+    │      ┬  ┬  
+    │      │  ╰── already used
+    │      │     
+    │      ╰───── first use of `T`
+────╯
+[E0211] Error: cannot define inherent `impl` for primitive types
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:61:12 ]
+    │
+ 61 │ impl<T, T> &T { }
+    │            ─┬  
+    │             ╰── not a struct of this file
+    │ 
+    │ Note: an inherent `impl` block is only allowed for a struct defined in the same file; implement a trait for other types: `impl Show for i32`
+────╯
+[E0221] Error: the name `T` is already used for a generic parameter in this item's generic parameters
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:65:9 ]
+    │
+ 65 │ impl<T, T> Unknown { }
+    │      ┬  ┬  
+    │      │  ╰── already used
+    │      │     
+    │      ╰───── first use of `T`
+────╯
+[E0201] Error: cannot find type `Unknown` in this scope
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:65:12 ]
+    │
+ 65 │ impl<T, T> Unknown { }
+    │            ───┬───  
+    │               ╰───── not found in this scope
+────╯
+[E0221] Error: the name `T` is already used for a generic parameter in this item's generic parameters
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:70:9 ]
+    │
+ 70 │ impl<T, T> T<T> { }
+    │      ┬  ┬  
+    │      │  ╰── already used
+    │      │     
+    │      ╰───── first use of `T`
+────╯
+[E0223] Error: type arguments are not allowed on type parameter `T`
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:70:13 ]
+    │
+ 70 │ impl<T, T> T<T> { }
+    │             ─┬─  
+    │              ╰─── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0107] Error: not yet supported: an `impl` block whose type arguments are not exactly its own generic parameters
+    ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:76:9 ]
+    │
+ 76 │ impl<T> S { } //~ ERROR E0107 not yet supported: an `impl` block whose type arguments are not exactly its own generic parameters
+    │         ┬  
+    │         ╰── write the type's parameters in order: `impl<A, B> Pair<A, B>`
+    │ 
+    │ Note: blocks for one instance (`impl Pair<i32, bool>`) or for repeated parameters wait for traits (#116); see docs/PLAN.md
+────╯
