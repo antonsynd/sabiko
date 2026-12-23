@@ -939,8 +939,12 @@ impl FnCx<'_, '_> {
         self.directive("}");
     }
 
-    /// Drops the value in `place` through its type's drop glue.
+    /// Drops the value in `place` through its type's drop glue. What that cannot lower is an
+    /// error where the dropped variable is declared: the drop's own span is the block or
+    /// the function whose end drops it.
     fn drop_place(&mut self, place: &Place, span: Span) {
+        let declared = self.body.local_decl(place.local).span;
+        let span = if declared.is_dummy() { span } else { declared };
         let ty = place.ty(self.body);
         let call = self.cx.drop_glue_call(&ty, span);
         self.addr(place, span);

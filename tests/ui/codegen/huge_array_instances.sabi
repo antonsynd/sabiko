@@ -70,10 +70,35 @@ fn ThroughId(q: [i8; 2147483648]) -> usize { //~ ERROR E0500 an array of more th
     Id(q).len() //~ ERROR E0500 an array of more than 2147483647 elements
 }
 
-// Drop glue has no source of its own: the array's is reported where the value is dropped,
-// here the end of the function.
+// Drop glue has no source of its own, and a drop's span is the block or the function whose
+// end drops the value: what a drop cannot lower is reported where the dropped variable is
+// declared, here once with the parameter's own type.
 fn Dropped(q: [Noisy; 2147483648]) {} //~ ERROR E0500 an array of more than 2147483647 elements
-//~^ ERROR E0500 an array of more than 2147483647 elements
+
+struct Pair {
+    A: Noisy,
+    B: [Noisy; 2147483648], //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+fn MakePair() -> Pair {
+    Panic("no pair")
+}
+
+// A value moved out of in part is dropped field by field: at `return`, at the end of the
+// block and while unwinding, all three the one error at the parameter.
+fn Partial(p: Pair, c: bool) -> i32 { //~ ERROR E0500 an array of more than 2147483647 elements
+    if c {
+        let a = p.A;
+        return a.Id;
+    }
+    0
+}
+
+// A temporary is declared by its expression.
+fn Temporary() -> i32 {
+    let a = MakePair().A; //~ ERROR E0500 an array of more than 2147483647 elements
+    a.Id
+}
 
 // In the `!` payload of a variant no value has (`tests/differential/run/matches/
 // uninhabited_variants_omitted.sabi` with one literal replaced, the nightly's input).

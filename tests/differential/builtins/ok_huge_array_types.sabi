@@ -22,3 +22,34 @@ fn Local() -> i64 {
     let computed = [n; 2147483648];
     computed[1]
 }
+
+struct Noisy {
+    Id: i32,
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {}
+}
+
+struct Pair {
+    A: Noisy,
+    B: [Noisy; 2147483648],
+}
+
+fn MakePair() -> Pair {
+    Panic("no pair")
+}
+
+// Dropped field by field after the move out of `p.A`, on three paths.
+fn Partial(p: Pair, c: bool) -> i32 {
+    if c {
+        let a = p.A;
+        return a.Id;
+    }
+    0
+}
+
+fn Temporary() -> i32 {
+    let a = MakePair().A;
+    a.Id
+}

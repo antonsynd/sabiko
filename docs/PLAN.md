@@ -2538,11 +2538,17 @@ place of `first`'s body made it ten). Pinned by `tests/ui/codegen/huge_arrays.sa
 `tests/differential/builtins/ok_huge_array_types.sabi`, and the nightly's three mutated
 corpus programs by `no_panic.rs` (`huge_arrays_are_errors_in_the_program`). The UI
 harness annotates an error whose first label is in the prelude at its label in the
-program. Checked beyond the tests: every array length in the corpus (469) replaced by
-2147483648, 4294967295 and 18446744073709551615 compiles to diagnostics in the program,
-without a panic. Gaps: the error is reported per use, so a function that passes such an
-array around reports several; an instance first used through a parameter is "instantiated"
-where the body first uses it, since parameters are lowered after the body.
+program. What a drop cannot lower is reported where the dropped variable is declared (a
+drop's own span is the block or the function whose end drops it, which labelled a value
+moved out of in part three times over, with the whole function). Checked beyond the
+tests: each array length under `tests/` and `benchmarks/` (481), replaced one at a time
+by 2147483648 and by 4294967295, compiles to diagnostics in the program, without a
+panic; replaced by 18446744073709551615, all do but the four `Some([0u8; N])` of this
+fix's own two test files, which panic before code generation, in the constant-propagation
+lint's size estimate (#229, older than this fix and not fixed by it). Gaps: the error is
+reported per use, so a function that passes such an array around reports several; an
+instance first used through a parameter is "instantiated" where the body first uses it,
+since parameters are lowered after the body; #229.
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 
