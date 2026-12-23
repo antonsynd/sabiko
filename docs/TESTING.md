@@ -1516,6 +1516,104 @@ seven more reachable by unit tests, so they are tests now.) The threshold stays 
 the rule in `scripts/mutants.sh` (just under the score achieved) it could rise, which is
 left to a decision of its own.
 
+`sabiko_types`, the survivors of nightly run 41 and after in `check.rs` from line 4751 on
+(#166; the first complete runs: 2577 mutants, 145 missed, 93.7% against 98): 42 missed,
+and one timeout that is a real hang (`on_cycles`' `top.1 += 1` as `*=` never leaves a node
+with a successor). Each was applied to the tree (by hand first, then by `cargo mutants`,
+see the end) and each program checked against rustc 1.99.
+
+- Killed by tests (22):
+  - `ambiguity_tainted` as `false`, its `>` as `<` and its `||` as `&&` (3): no test had
+    an unknown receiver, operand or field base after another error. rustc's
+    `structurally_resolve_type` reports nothing in a tainted body, and neither does
+    `typeck/structural_resolve_in_tainted_body` (one E0300; the mutants add an E0313).
+  - `push_obligation`'s `next_seq += 1` as `*=`: every obligation got the sequence number
+    0, so only one of several waiting at once was ever selected again. Existing programs
+    select each obligation before the next is registered;
+    `differential/traits/ok_obligations_wait_on_their_own_variables` has two waiting on
+    different variables (the mutant: E0313 at the first use).
+  - `infer_vars`' arms for references, arrays and slices and for structs and enums
+    deleted (2): an obligation on `[?X; 2]` or `W<?X>` then waited on nothing and was not
+    selected when `?X` was decided (`ok_obligation_waits_on_array_element`,
+    `ok_obligation_waits_on_struct_argument`; the mutants: E0313).
+  - `contains_ty` (5), which `obligation_mentions` asks before an operand, a receiver or
+    a base must be known. Its arms deleted: a pending bound naming the operand's type
+    inside `W<_>`, `(_, i32)` or `[_; 1]` was not selected first
+    (`ok_operand_decided_through_struct_argument`, `_tuple_element`, `_array_element`;
+    the mutants: E0313 where rustc accepts). As `true`, and its `==` as `!=`: only the
+    note of the E0313 tells whether a bound mentioned the operand
+    (`typeck/operand_and_pending_bounds`, a bound on the operand's type and one on
+    another's).
+  - `check_pending_prints` and `unknown_print_argument` as `()`, and
+    `printability_known`'s reference arm deleted (3): a `Print` argument nothing decides
+    is reported at the argument when it is the body's first ambiguity
+    (`typeck/print_argument_never_decided`), and `PrintLine(&x)` with `x` decided later to
+    be a tuple is E0300 (`typeck/print_reference_decided_later`; rustc: E0277). Under the
+    third mutant the program reached MIR validation and panicked.
+  - `collect_unknown_generic_args`' `&&` as `||` and `check_obligations`' `!` of
+    `known_self` deleted (2): they class an ambiguity as one with a known `Self`, which is
+    reported whatever came before. `typeck/ambiguity_unknown_self_once` has a method's
+    own parameter and a trait's parameter of an unknown `Self` after an unknown local, and
+    two bounds on types nothing decides: one E0313 per body, as rustc's one E0282/E0283
+    (the mutants: two or three).
+  - `sized_literal` as `()`: `W { V: *self }` in a provided method
+    (`differential/sized_self/rej_struct_literal_field_of_self`; the existing `W { V:
+    Self::Make() }` is reported at the same span for the call alone).
+  - `is_unsized_self`'s tuple arm deleted: a local of type `(i32, Self)`
+    (`rej_local_of_tuple_ending_in_self`).
+  - `needs_sized_arg`'s array and slice arm deleted and its `||` as `&&` (2): `&[Self]`,
+    `&[Self; 2]` and `&[&W<Self>]` as parameter types (`rej_ref_to_slice_of_self`,
+    `rej_ref_to_array_of_self`, `rej_ref_to_slice_of_struct_of_self`). The mutants accept
+    what rustc rejects.
+  - `holds_by_value`'s array and tuple arms deleted (2): `Nothing::<[Self; 2]>()` and
+    `Nothing::<(i32, Self)>()` (`rej_generic_arg_array_of_self`,
+    `rej_generic_arg_tuple_with_self`); for a parameter or a `let`, `needs_sized_arg`
+    covers both, so only a generic argument tells. (`Nothing::<&[Self]>()` is accepted
+    where rustc reports E0277: #240.)
+- Fixed, with changed output (1): `select_one`'s `unified && !builtin` as `||`, decision
+  111. The mutant confirmed a `Copy` or `Clone` block like any other block, and it was
+  right: rustc accepts `NeedClone(&W { V: 5 })` under `impl<T: Tr> Clone for W<T>` with
+  only `impl Tr for i64`, and Sabiko judged `W<i32>: Clone` after the literal's fallback
+  (E0341). The exception is gone (`differential/traits/ok_clone_block_bound_decides_literal`,
+  `ok_copy_block_bound_decides_literal`, `typeck/ambiguity_through_clone_block`).
+- Dead or redundant code removed (19):
+  - `tied_to_reported_impl` (as `false`, its `||` as `&&`), and with it `resolve_all`
+    (as `vec![]`) and `ty_has_var_of` (as `true`, as `false`, its four arms): 9. It
+    withheld an unknown local's report when an obligation mentioning it had a reported
+    block or the body an error. In both cases `finish` passes `tainted` to
+    `report_ambiguities`, which then reports nothing at all: an error only adds to the
+    count, and `involves_reported_impl` implies `uses_reported_impls` over the same
+    obligations (none is confirmed between the two points).
+  - `check_branches`' `(_, Ty::Never)` arm: the general arm coerces the `else` type to
+    the `then` type and returns the latter, and `!` coerces to anything. It was excluded
+    as `check_if`'s since run 23; the function was renamed and the pattern matched
+    nothing. The arm and the pattern are gone.
+  - `check_method_call`'s `self.unsized_self.is_some() &&` before recording a call that
+    returns its trait's `Self` (`&&` as `||`): `self_calls` is read only by
+    `check_self_sized`, which runs only in a provided method, where every call it could
+    add has a generic argument holding `Self` and is reported for that. `check_call`
+    records without the guard.
+  - `finish`'s `&& !n.compound` (`&&` as `||`): a compound assignment's operator is never
+    a comparison.
+  - `unsatisfied_nested` (7): the nested obligation's `ty` and `args` fields (deleted: 2)
+    were never read, the error taking both as arguments. Its `trait_` field deleted (1)
+    looked for the next block under the root's trait; `typeck/nested_bound_through_two_traits`
+    now pins a bound failing two traits down. Its depth (4: `<` as `<=`, the field
+    deleted, two `+ 1` as `* 1`) could not matter for a bound the solver refuted itself,
+    which is refuted at every depth it is asked from, and the loop's condition always
+    held. The loop is now `for depth in ob.depth + 1..=DEPTH_LIMIT`, one `+ 1`, and a
+    block the solver never looked into tells the depths apart: a `Clone` block for a
+    struct that also derives `Clone` (E0215), over a chain of 126 or 127 blanket blocks
+    (`sabiko_driver/tests/nested_bound_depth.rs`; rustc: E0277 up to 126, E0275 at 127,
+    as Sabiko's E0341 and E0353; `+ 1` as `* 1` gives E0341 at 127).
+
+Found on the way, all rejected by both compilers but with more errors in Sabiko (#159): a
+function's own parameter beside the bound naming it, a receiver whose type is partly
+known, a derived `Copy` on `W<_>`, `P::<Self> { Q: Opt::No }`, and E0306 or E0313 for a
+`!` operand or an index base in a body that already has an error.
+
+VERIFY_PLACEHOLDER
+
 ## Interop
 
 `tests/interop/<name>/` checks what C# sees of a Sabiko library

@@ -1,0 +1,18 @@
+[E0313] Error: type annotations needed
+    ╭─[ tests/ui/typeck/operand_and_pending_bounds.sabi:19:14 ]
+    │
+ 19 │     let y = -x; //~ ERROR E0313 type annotations needed
+    │              ┬  
+    │              ╰── type must be known at this point
+    │ 
+    │ Note: the trait bounds on it leave its type open: give it a type annotation
+────╯
+[E0313] Error: type annotations needed
+    ╭─[ tests/ui/typeck/operand_and_pending_bounds.sabi:26:14 ]
+    │
+ 26 │     let y = -x; //~ ERROR E0313 type annotations needed
+    │              ┬  
+    │              ╰── type must be known at this point
+    │ 
+    │ Note: the operator's implementation is chosen by its operand type: give it a type annotation
+────╯

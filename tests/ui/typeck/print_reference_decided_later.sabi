@@ -1,0 +1,19 @@
+// A `Print`/`PrintLine` argument that is a reference to a value of a type decided later is
+// checked once that type is known (rustc's `&T: Display` obligation, E0277).
+fn Mk<T>() -> T {
+    loop {}
+}
+
+fn Tuple() {
+    let x = Mk();
+    PrintLine(&x); //~ ERROR E0300 `PrintLine` cannot print a value of type `&(i32, i32)`
+    let y: (i32, i32) = x;
+}
+
+fn Integer() {
+    let x = Mk();
+    PrintLine(&&x);
+    let y: i64 = x;
+}
+
+fn Main() {}

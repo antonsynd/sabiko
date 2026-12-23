@@ -1,0 +1,23 @@
+[E0313] Error: type annotations needed
+    ╭─[ tests/ui/typeck/ambiguity_unknown_self_once.sabi:46:9 ]
+    │
+ 46 │     let a; //~ ERROR E0313 type annotations needed
+    │         ┬  
+    │         ╰── consider giving `a` an explicit type
+────╯
+[E0313] Error: type annotations needed
+    ╭─[ tests/ui/typeck/ambiguity_unknown_self_once.sabi:51:9 ]
+    │
+ 51 │     let a; //~ ERROR E0313 type annotations needed
+    │         ┬  
+    │         ╰── consider giving `a` an explicit type
+────╯
+[E0313] Error: type annotations needed
+    ╭─[ tests/ui/typeck/ambiguity_unknown_self_once.sabi:56:5 ]
+    │
+ 56 │     Need(&S.Mk()); //~ ERROR E0313 type annotations needed
+    │     ──┬─  
+    │       ╰─── cannot infer type of the type parameter `T` declared on the function `Need`
+    │ 
+    │ Note: specify it with a turbofish: `Need::<..>`
+────╯

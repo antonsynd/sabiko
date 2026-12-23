@@ -1,0 +1,20 @@
+// A `Print`/`PrintLine` argument whose type nothing decides is the ambiguity of rustc's `_:
+// Display` (E0283), reported at the argument when it is the body's first, behind a
+// reference too.
+struct S;
+
+impl S {
+    fn Mk<T>(&self) -> T {
+        loop {}
+    }
+}
+
+fn ByValue() {
+    PrintLine(S.Mk()); //~ ERROR E0313 type annotations needed
+}
+
+fn ByRef() {
+    Print(&S.Mk()); //~ ERROR E0313 type annotations needed
+}
+
+fn Main() {}

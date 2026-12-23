@@ -1,0 +1,30 @@
+// An operand of unknown type is E0313 (rustc's E0282) where the operator is checked. When
+// a pending bound mentions its type, the bounds are selected first and the note says they
+// leave it open; a bound on another type does not concern it.
+trait Tr {
+    fn Go(&self) {}
+}
+
+impl Tr for i32 {}
+
+impl Tr for i64 {}
+
+fn Mk<T>() -> T {
+    loop {}
+}
+
+fn Mentioned() {
+    let x = Mk();
+    Tr::Go(&x);
+    let y = -x; //~ ERROR E0313 type annotations needed
+}
+
+fn NotMentioned() {
+    let b = Mk();
+    Tr::Go(&b);
+    let x = Mk();
+    let y = -x; //~ ERROR E0313 type annotations needed
+    let c: i64 = b;
+}
+
+fn Main() {}

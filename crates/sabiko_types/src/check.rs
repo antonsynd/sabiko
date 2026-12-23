@@ -4761,21 +4761,6 @@ impl<'a> FnCtxt<'a> {
         })
     }
 
-    /// Whether an obligation that mentions the unknown type `ty` is an ambiguity rustc
-    /// would not report: some error was reported already, or blocks reported as
-    /// overlapping or overflowing (E0215, E0353) leave it open.
-    fn tied_to_reported_impl(&mut self, ty: &Ty) -> bool {
-        let obligations = self.obligations.clone();
-        obligations.iter().any(|o| {
-            let (oty, args) = (self.infer.resolve(&o.ty), self.resolve_all(&o.args));
-            let mentions = std::iter::once(&oty)
-                .chain(&args)
-                .any(|t| ty_has_var_of(t, ty));
-            mentions
-                && (self.ambiguity_tainted() || self.involves_reported_impl(&oty, o.trait_, &args))
-        })
-    }
-
     /// Whether a pending obligation or an open operation mentions the inference variable
     /// `var` (resolved).
     fn obligation_mentions(&mut self, var: &Ty) -> bool {
@@ -4952,14 +4937,7 @@ impl<'a> FnCtxt<'a> {
                             .unify(&pat.subst(&imp.generics, &fresh), t)
                             .is_ok()
                     });
-                // `Copy` and `Clone` are judged at the end, so their block's header only
-                // teaches inference what it can: its fresh parameters join under the
-                // obligation's variables, which wakes nothing.
-                let builtin = matches!(
-                    items.lang_of(ob.trait_),
-                    Some(LangItem::Copy | LangItem::Clone)
-                );
-                if unified && !builtin {
+                if unified {
                     // Confirmed: the block's bounds replace the obligation.
                     let required_for = RequiredFor {
                         ty: ty.clone(),
@@ -5054,11 +5032,6 @@ impl<'a> FnCtxt<'a> {
                 self.live.insert(seq);
             }
         }
-    }
-
-    /// Each of `tys`, with what inference knows of it.
-    fn resolve_all(&mut self, tys: &[Ty]) -> Vec<Ty> {
-        tys.iter().map(|t| self.infer.resolve(t)).collect()
     }
 
     /// E0342 (rustc's E0034): several traits' methods named `name` apply to `shown`.
@@ -5419,7 +5392,7 @@ impl<'a> FnCtxt<'a> {
             return Ty::Error;
         }
         let mut sig = self.items.fn_sig(callee.def).clone();
-        if self.unsized_self.is_some() && self.returns_trait_self(callee.def) {
+        if self.returns_trait_self(callee.def) {
             self.self_calls.push((expr.id, expr.span, true));
         }
         // The arguments of the method's type (decision 83) are the receiver's own, a trait
@@ -6101,33 +6074,26 @@ impl<'a> FnCtxt<'a> {
         }
         let then_r = self.shallow(&then_ty);
         let els_r = self.shallow(&els_ty);
-        match (&then_r, &els_r) {
+        if then_r.is_never() {
             // The `!` branch is coerced to the other's type too: a variable there is
             // diverging (`if c { return } else { Mk() }`, #151).
-            (Ty::Never, _) => {
-                let _ = self.try_coerce(&then_r, &els_r);
-                els_ty
-            }
-            (_, Ty::Never) => {
-                let _ = self.try_coerce(&els_r, &then_r);
-                then_ty
-            }
-            _ => {
-                if self.try_coerce(&els_r, &then_r).is_err() {
-                    let (t, e) = (self.ty_str(&then_r), self.ty_str(&els_r));
-                    self.error(
-                        Diagnostic::error(
-                            ErrorCode::TYPE_MISMATCH,
-                            "`if` and `else` have incompatible types",
-                        )
-                        .with_label(els.span, format!("expected `{t}`, found `{e}`"))
-                        .with_label(span, "`if` and `else` have incompatible types"),
-                    );
-                    return Ty::Error;
-                }
-                then_ty
-            }
+            let _ = self.try_coerce(&then_r, &els_r);
+            return els_ty;
         }
+        // An `else` of type `!` coerces to the `then` branch's type here, likewise.
+        if self.try_coerce(&els_r, &then_r).is_err() {
+            let (t, e) = (self.ty_str(&then_r), self.ty_str(&els_r));
+            self.error(
+                Diagnostic::error(
+                    ErrorCode::TYPE_MISMATCH,
+                    "`if` and `else` have incompatible types",
+                )
+                .with_label(els.span, format!("expected `{t}`, found `{e}`"))
+                .with_label(span, "`if` and `else` have incompatible types"),
+            );
+            return Ty::Error;
+        }
+        then_ty
     }
 
     fn check_break(&mut self, value: Option<&Expr>, span: Span) {
@@ -6543,33 +6509,30 @@ impl<'a> FnCtxt<'a> {
     /// not hold. When exactly one block's header matches it, the error is that block's
     /// first bound that fails, required for it (rustc's confirmation of the one candidate
     /// and its nested obligation), recursively; the root cause (`?` or a bound) stays.
+    /// Of `ob` only the trait and what it is required for follow the nested bound: its
+    /// type and arguments are `ty` and `args`.
     fn unsatisfied_nested(&mut self, ob: Obligation, ty: Ty, args: Vec<Ty>, trait_name: String) {
         let (mut ob, mut ty, mut args, mut trait_name) = (ob, ty, args, trait_name);
         let items = self.items;
-        while ob.depth < DEPTH_LIMIT {
+        // Each nested bound is one confirmation deeper, and one at the recursion limit
+        // overflows.
+        for depth in ob.depth + 1..=DEPTH_LIMIT {
             let candidates = items.matching_impls(ob.trait_, &ty, &args);
             let [(imp, impl_args)] = candidates.as_slice() else {
                 break;
             };
             let Some((pty, ptr, pargs, solution)) =
-                items.failing_bound(imp, impl_args, &self.env, ob.depth + 1)
+                items.failing_bound(imp, impl_args, &self.env, depth)
             else {
                 break;
             };
-            let required_for = RequiredFor {
-                ty: ty.clone(),
+            ob.required_for = Some(RequiredFor {
+                ty,
                 trait_: ob.trait_,
-                args: args.clone(),
-            };
+                args,
+            });
+            ob.trait_ = ptr;
             trait_name = trait_ref_str(self.resolve, ptr, &pargs);
-            ob = Obligation {
-                ty: pty.clone(),
-                trait_: ptr,
-                args: pargs.clone(),
-                required_for: Some(required_for),
-                depth: ob.depth + 1,
-                ..ob
-            };
             (ty, args) = (pty, pargs);
             if solution == Solution::Overflow {
                 let shown = self.ty_str(&ty);
@@ -6840,20 +6803,20 @@ impl<'a> FnCtxt<'a> {
             unknown.insert(id);
             let name = self.resolve.local(id).name.clone();
             let span = self.local_spans[&id];
-            // Blocks reported as overlapping or overflowing may be what leaves it open.
-            let report = (!self.tied_to_reported_impl(&t)).then(|| {
-                Diagnostic::error(
-                    ErrorCode::TYPE_ANNOTATIONS_NEEDED,
-                    "type annotations needed",
-                )
-                .with_label(span, format!("consider giving `{name}` an explicit type"))
-            });
+            // Not reported in a body with errors, or with an obligation of a trait with
+            // blocks reported as overlapping or overflowing, which may be what leaves it
+            // open: `report_ambiguities` is told so (`tainted`).
+            let report = Diagnostic::error(
+                ErrorCode::TYPE_ANNOTATIONS_NEEDED,
+                "type annotations needed",
+            )
+            .with_label(span, format!("consider giving `{name}` an explicit type"));
             self.ambiguities.push(Ambiguity {
                 at: span,
                 known_self: false,
                 local: true,
                 tys: vec![t],
-                report,
+                report: Some(report),
             });
         }
         for (ty, span, annotated, bound) in std::mem::take(&mut self.let_decls) {
@@ -6979,7 +6942,8 @@ impl<'a> FnCtxt<'a> {
         // gets no impl from them (`1 == x; x == return`, #183).
         let mut never_operands = std::mem::take(&mut self.never_operands);
         for n in &mut never_operands {
-            if n.op.is_comparison() && !n.compound {
+            // A comparison is never a compound assignment's.
+            if n.op.is_comparison() {
                 n.fallback = self.comparison_decided(n.op, &n.lhs) != Some(true);
             }
         }
@@ -7266,17 +7230,6 @@ impl<'a> FnCtxt<'a> {
     }
 }
 
-/// Whether `ty` holds one of the inference variables in `vars`.
-fn ty_has_var_of(ty: &Ty, vars: &Ty) -> bool {
-    match vars {
-        Ty::Infer(_) => contains_ty(ty, vars),
-        Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => ty_has_var_of(ty, inner),
-        Ty::Tuple(elems) => elems.iter().any(|e| ty_has_var_of(ty, e)),
-        Ty::Adt(_, args) => args.iter().any(|a| ty_has_var_of(ty, a)),
-        _ => false,
-    }
-}
-
 /// Pushes the inference variables of the resolved `ty` onto `out`.
 fn infer_vars(ty: &Ty, out: &mut Vec<TyVid>) {
     match ty {
@@ -7301,8 +7254,6 @@ fn contains_ty(ty: &Ty, needle: &Ty) -> bool {
         }
 }
 
-/// Whether `==`, `<` and the other comparisons apply to values of type `ty` (resolved at
-/// the top level): the primitives but `str`, and `()`.
 /// Which nodes of the graph whose successors `next` lists lie on a cycle: a node with an
 /// edge to itself, or in a strongly connected component of more than one (Kosaraju's
 /// algorithm, iterative: a body may hold thousands of nodes in a chain).
@@ -7362,6 +7313,8 @@ fn on_cycles(next: &[Vec<usize>]) -> Vec<bool> {
         .collect()
 }
 
+/// Whether `==`, `<` and the other comparisons apply to values of type `ty` (resolved at
+/// the top level): the primitives but `str`, and `()`.
 fn is_comparable(ty: &Ty) -> bool {
     // `str` is compared behind its reference (#10): `s == t` for `s, t: &str`.
     matches!(

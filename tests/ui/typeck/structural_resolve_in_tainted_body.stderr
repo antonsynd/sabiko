@@ -1,0 +1,16 @@
+[E0313] Error: type annotations needed
+    ╭─[ tests/ui/typeck/structural_resolve_in_tainted_body.sabi:22:13 ]
+    │
+ 22 │     let y = x.A; //~ ERROR E0313 type annotations needed
+    │             ┬  
+    │             ╰── type must be known at this point
+    │ 
+    │ Note: the trait bounds on it leave its type open: give it a type annotation
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/structural_resolve_in_tainted_body.sabi:26:18 ]
+    │
+ 26 │     let a: i32 = true; //~ ERROR E0300 mismatched types
+    │                  ──┬─  
+    │                    ╰─── expected `i32`, found `bool`
+────╯

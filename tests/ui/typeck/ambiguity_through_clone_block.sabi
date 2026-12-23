@@ -1,0 +1,44 @@
+// A `Clone` or `Copy` block is confirmed like any other (decision 111): `W<_>: Clone`
+// becomes `_: Clone`, an ambiguity with an unknown `Self`, so a body reports one E0313
+// (rustc: one E0282), and a literal the block's bound decides is that type.
+struct W<T> {
+    V: T,
+}
+
+trait Tr {}
+
+impl Tr for i32 {}
+
+impl<T: Tr> Clone for W<T> {
+    fn clone(&self) -> Self {
+        loop {}
+    }
+}
+
+struct S;
+
+impl S {
+    fn Mk<T>(&self) -> T {
+        loop {}
+    }
+}
+
+fn NeedClone<T: Clone>(x: &T) {}
+
+fn Once() {
+    NeedClone(&W { V: S.Mk() }); //~ ERROR E0313 type annotations needed
+    NeedClone(&W { V: S.Mk() });
+}
+
+fn AfterALocal() {
+    let a; //~ ERROR E0313 type annotations needed
+    NeedClone(&W { V: S.Mk() });
+}
+
+fn LiteralDecided() {
+    let w = W { V: 5 };
+    NeedClone(&w);
+    let v: u8 = w.V; //~ ERROR E0300 mismatched types
+}
+
+fn Main() {}
