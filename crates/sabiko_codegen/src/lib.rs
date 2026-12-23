@@ -181,7 +181,7 @@ pub(crate) struct Cx<'a> {
     /// Where the program asked for what is being lowered, when that is not the program's
     /// own code at the spans at hand: the call that reached an instance of a function
     /// (`Body::instantiated_at`), the first use of an instance of a generic type or of a
-    /// type's drop glue. An error found there is labelled with it (decision 110), so it
+    /// type's drop glue. An error found there is labelled with it (decision 111), so it
     /// never points only into the `core` prelude, or nowhere.
     pub(crate) site: Option<Span>,
     /// The errors reported so far, by message and labels (for one in the prelude's source,

@@ -1,0 +1,23 @@
+// `err_into_bound_of_impl_block_keeps_loan` with the block's `T` renamed to `P`, the
+// struct's name: the block's type is its own parameter with arguments, `T` is unknown, and
+// the struct has lost its method (#217).
+//@ rustc: E0109 E0425 E0599
+//@ sabiko: E0201 E0223 E0319
+struct P<T, U> {
+    A: T,
+    B: Option<U>,
+}
+
+impl<P: Into<U>, U> P<T, U> {
+    fn Go(self) -> U {
+        self.A.into()
+    }
+}
+
+fn Main() {
+    let mut x = 1;
+    let p: P<&i32, Option<&i32>> = P { A: &x, B: None };
+    let r = p.Go();
+    x = 2;
+    PrintLine(*r.unwrap());
+}

@@ -1,0 +1,78 @@
+[E0211] Error: no nominal type found for inherent implementation
+    ╭─[ tests/ui/resolve/impl_for_type_parameter.sabi:10:9 ]
+    │
+ 10 │ impl<T> T { } //~ ERROR E0211 no nominal type found for inherent implementation
+    │      ┬  ┬  
+    │      │  ╰── impl requires a nominal type
+    │      │     
+    │      ╰───── type parameter `T` defined here
+    │ 
+    │ Note: an inherent `impl` block is only allowed for a struct or enum defined in the same file; implement a trait for every type instead: `impl<T> Show for T`
+────╯
+[E0211] Error: no nominal type found for inherent implementation
+    ╭─[ tests/ui/resolve/impl_for_type_parameter.sabi:12:9 ]
+    │
+ 12 │ impl<P> P { //~ ERROR E0211 no nominal type found for inherent implementation
+    │      ┬  ┬  
+    │      │  ╰── impl requires a nominal type
+    │      │     
+    │      ╰───── type parameter `P` defined here
+    │ 
+    │ Note: an inherent `impl` block is only allowed for a struct or enum defined in the same file; implement a trait for every type instead: `impl<T> Show for T`
+────╯
+[E0223] Error: type arguments are not allowed on type parameter `T`
+    ╭─[ tests/ui/resolve/impl_for_type_parameter.sabi:17:10 ]
+    │
+ 17 │ impl<T> T<i32> { } //~ ERROR E0223 type arguments are not allowed on type parameter `T`
+    │          ──┬──  
+    │            ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on type parameter `G`
+    ╭─[ tests/ui/resolve/impl_for_type_parameter.sabi:19:10 ]
+    │
+ 19 │ impl<G> G<G> { //~ ERROR E0223 type arguments are not allowed on type parameter `G`
+    │          ─┬─  
+    │           ╰─── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on type parameter `T`
+    ╭─[ tests/ui/resolve/impl_for_type_parameter.sabi:23:13 ]
+    │
+ 23 │ impl<T, U> T<U> { //~ ERROR E0223 type arguments are not allowed on type parameter `T`
+    │             ─┬─  
+    │              ╰─── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0211] Error: no nominal type found for inherent implementation
+    ╭─[ tests/ui/resolve/impl_for_type_parameter.sabi:27:18 ]
+    │
+ 27 │ impl<T: Copy, U> U { } //~ ERROR E0211 no nominal type found for inherent implementation
+    │               ┬  ┬  
+    │               │  ╰── impl requires a nominal type
+    │               │     
+    │               ╰───── type parameter `U` defined here
+    │ 
+    │ Note: an inherent `impl` block is only allowed for a struct or enum defined in the same file; implement a trait for every type instead: `impl<T> Show for T`
+────╯
+[E0211] Error: cannot define inherent `impl` for primitive types
+    ╭─[ tests/ui/resolve/impl_for_type_parameter.sabi:29:9 ]
+    │
+ 29 │ impl<T> &T { } //~ ERROR E0211 cannot define inherent `impl` for primitive types
+    │         ─┬  
+    │          ╰── not a struct of this file
+    │ 
+    │ Note: an inherent `impl` block is only allowed for a struct defined in the same file; implement a trait for other types: `impl Show for i32`
+────╯
+[E0211] Error: cannot define inherent `impl` for primitive types
+    ╭─[ tests/ui/resolve/impl_for_type_parameter.sabi:31:9 ]
+    │
+ 31 │ impl<T> (T, T) { } //~ ERROR E0211 cannot define inherent `impl` for primitive types
+    │         ───┬──  
+    │            ╰──── not a struct of this file
+    │ 
+    │ Note: an inherent `impl` block is only allowed for a struct defined in the same file; implement a trait for other types: `impl Show for i32`
+────╯

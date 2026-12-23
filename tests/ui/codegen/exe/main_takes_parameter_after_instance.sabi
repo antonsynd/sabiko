@@ -1,5 +1,5 @@
 // An error of the module itself, found after its instances were lowered, is not labelled
-// with the last instance's "instantiated here" (decision 110).
+// with the last instance's "instantiated here" (decision 111).
 
 fn Id<T>(x: T) -> T {
     x

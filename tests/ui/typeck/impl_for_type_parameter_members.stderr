@@ -1,0 +1,70 @@
+[E0211] Error: no nominal type found for inherent implementation
+    ╭─[ tests/ui/typeck/impl_for_type_parameter_members.sabi:11:9 ]
+    │
+ 11 │ impl<T> T { //~ ERROR E0211 no nominal type found for inherent implementation
+    │      ┬  ┬  
+    │      │  ╰── impl requires a nominal type
+    │      │     
+    │      ╰───── type parameter `T` defined here
+    │ 
+    │ Note: an inherent `impl` block is only allowed for a struct or enum defined in the same file; implement a trait for every type instead: `impl<T> Show for T`
+────╯
+[E0211] Error: no nominal type found for inherent implementation
+    ╭─[ tests/ui/typeck/impl_for_type_parameter_members.sabi:21:9 ]
+    │
+ 21 │ impl<P> P { //~ ERROR E0211 no nominal type found for inherent implementation
+    │      ┬  ┬  
+    │      │  ╰── impl requires a nominal type
+    │      │     
+    │      ╰───── type parameter `P` defined here
+    │ 
+    │ Note: an inherent `impl` block is only allowed for a struct or enum defined in the same file; implement a trait for every type instead: `impl<T> Show for T`
+────╯
+[E0211] Error: no nominal type found for inherent implementation
+    ╭─[ tests/ui/typeck/impl_for_type_parameter_members.sabi:26:9 ]
+    │
+ 26 │ impl<E> E { //~ ERROR E0211 no nominal type found for inherent implementation
+    │      ┬  ┬  
+    │      │  ╰── impl requires a nominal type
+    │      │     
+    │      ╰───── type parameter `E` defined here
+    │ 
+    │ Note: an inherent `impl` block is only allowed for a struct or enum defined in the same file; implement a trait for every type instead: `impl<T> Show for T`
+────╯
+[E0223] Error: type arguments are not allowed on type parameter `S`
+    ╭─[ tests/ui/typeck/impl_for_type_parameter_members.sabi:31:22 ]
+    │
+ 31 │ impl<S: Into<U>, U> S<T, U> { //~ ERROR E0223 type arguments are not allowed on type parameter `S`
+    │                      ───┬──  
+    │                         ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0201] Error: cannot find type `T` in this scope
+    ╭─[ tests/ui/typeck/impl_for_type_parameter_members.sabi:31:23 ]
+    │
+ 31 │ impl<S: Into<U>, U> S<T, U> { //~ ERROR E0223 type arguments are not allowed on type parameter `S`
+    │                       ┬  
+    │                       ╰── not found in this scope
+────╯
+[E0319] Error: no method named `Field` found for struct `P`
+    ╭─[ tests/ui/typeck/impl_for_type_parameter_members.sabi:38:7 ]
+    │
+ 38 │     p.Field(); //~ ERROR E0319 no method named `Field` found for struct `P`
+    │       ──┬──  
+    │         ╰──── method not found
+────╯
+[E0212] Error: no associated function or constant named `C` found for struct `P`
+    ╭─[ tests/ui/typeck/impl_for_type_parameter_members.sabi:39:16 ]
+    │
+ 39 │     let a = P::C; //~ ERROR E0212 no associated function or constant named `C` found for struct `P`
+    │                ┬  
+    │                ╰── associated function or constant not found in struct `P`
+────╯
+[E0319] Error: no method named `Match` found for enum `E`
+    ╭─[ tests/ui/typeck/impl_for_type_parameter_members.sabi:41:7 ]
+    │
+ 41 │     e.Match(); //~ ERROR E0319 no method named `Match` found for enum `E`
+    │       ──┬──  
+    │         ╰──── method not found
+────╯

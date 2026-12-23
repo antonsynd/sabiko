@@ -558,7 +558,7 @@ as in rustc, and reported where code generation lowers it, once at each place: a
 parameter, a local, an expression of the type, an indexed or sliced place. Where that
 place is in an instance (a field of `Option<[T; N]>` or of the program's own generic
 type, a local of a generic function or of a prelude method), the error also labels the
-program's code that needed the instance, "instantiated here" (decision 110). In an
+program's code that needed the instance, "instantiated here" (decision 111). In an
 instance of the prelude's code it is reported once for that code of the program, not once
 for each place of the prelude's source, and only when the program's code there is not
 reported itself.
@@ -793,9 +793,10 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   name is E0212; `char::MAX` (`'\u{10FFFF}'`) is E0318, since a `char` is one UTF-16 code
   unit (decision 31).
 - An `impl` block is for a struct of the file (E0211 for a primitive, a reference, a
-  tuple or `()`; E0201/E0203 for an unknown name or a non-type). Its functions are
-  resolved like free functions, with `Self` naming the struct and, in a method, `self`
-  bound as the first parameter (mutable for `mut self`).
+  tuple or `()`, and for one of the block's own type parameters, `impl<T> T`, rustc's
+  E0118, which hides a struct of its name; E0201/E0203 for an unknown name or a
+  non-type). Its functions are resolved like free functions, with `Self` naming the
+  struct and, in a method, `self` bound as the first parameter (mutable for `mut self`).
 - `impl Drop for T` (§7, decision 86): `T` must be a struct or enum of the file (E0214
   for a primitive, a tuple, a reference or `()`, rustc's E0117/E0120; E0201 for an
   unknown name), with one such impl (E0215 at the second, rustc's E0119), which defines

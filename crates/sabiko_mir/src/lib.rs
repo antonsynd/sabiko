@@ -200,7 +200,7 @@ pub struct Body {
     pub instance: Vec<Ty>,
     /// For an instance, the call in the program's own source that reached it (the nearest
     /// one, when a body of the `core` prelude called it): where a diagnostic found in the
-    /// instance is labelled "instantiated here" (decisions 98 and 110). Set by [`mono`].
+    /// instance is labelled "instantiated here" (decisions 98 and 111). Set by [`mono`].
     pub instantiated_at: Option<Span>,
     /// `locals[0]` is the return place, then `arg_count` arguments, then the rest.
     pub locals: Vec<LocalDecl>,
