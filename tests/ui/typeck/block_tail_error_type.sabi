@@ -1,0 +1,13 @@
+// A block whose tail has an error type is of that error type, also under an expected
+// type: an operator applied to the block reports nothing more (rustc: one error each).
+fn Field(n: i32) {
+    let y: bool = -{ n.X }; //~ ERROR E0301 no field `X` on type `i32`
+}
+
+fn Not(n: i32) {
+    let z: (u8, u8) = !{ n.X }; //~ ERROR E0301 no field `X` on type `i32`
+}
+
+fn Index(n: i32) {
+    let r: bool = -{ n[0] }; //~ ERROR E0336 cannot index into a value of type `i32`
+}

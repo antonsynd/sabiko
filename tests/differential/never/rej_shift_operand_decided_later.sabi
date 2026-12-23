@@ -1,0 +1,20 @@
+// A shift with an operand decided later is judged then, on both operands: neither a
+// `bool` amount nor a `char` value has an impl (rustc's E0277).
+//@ rustc: E0277
+//@ sabiko: E0306
+fn Mk<T>() -> T {
+    Panic("x")
+}
+
+fn Amount() -> u8 {
+    let mut x = Mk();
+    let y = 1u8 << x;
+    x = true;
+    y
+}
+
+fn Value(k: u32) {
+    let mut x = Mk();
+    let y = x >> k;
+    x = 'c';
+}

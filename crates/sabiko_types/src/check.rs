@@ -215,7 +215,11 @@ pub struct BodyTypes {
     pub try_exprs: HashMap<NodeId, CoreItem>,
     /// The error conversion of each `e?` on a `Result`, keyed by the `ExprKind::Try`
     /// node: `From::from` and its generic arguments, the function's error type and the
-    /// operand's (decision 95).
+    /// operand's (decision 95). Unlike the tables of types above, the two are recorded as
+    /// inference left them: in a body with errors either may be an error type or still
+    /// unknown. MIR building, the only reader, does not run for such a body; and the
+    /// first is in the function's signature, the second in the operand's type in
+    /// `expr_types`, both of which decision 94's check covers.
     pub try_conversions: HashMap<NodeId, (DefId, Vec<Ty>)>,
     /// `true` when at least one error was reported inside this body.
     pub has_errors: bool,
@@ -288,19 +292,14 @@ struct IntLit {
     ty: Ty,
 }
 
-/// `e?`, judged in `finish` once its types are known: its value type must have lowered,
-/// and on a `Result<_, E1>` in a function returning `Result<_, E2>` (`from`, `to`; both
-/// `()` on an `Option`) `E2: From<E1>` is an obligation (decision 95).
+/// `e?` on a `Result<_, E1>` in a function returning `Result<_, E2>` (`from`, `to`), whose
+/// error conversion is recorded in `finish` once its types are known: `E2: From<E1>` is
+/// an obligation (decision 95).
 struct PendingTry {
     /// The `ExprKind::Try` node.
     node: NodeId,
-    value: Ty,
     from: Ty,
     to: Ty,
-    /// The `?`.
-    span: Span,
-    /// The operand.
-    operand_span: Span,
 }
 
 struct PendingCast {
@@ -3389,12 +3388,9 @@ impl<'a> FnCtxt<'a> {
         };
         match ret_kind {
             Some((ret_kind, ret_args)) if ret_kind == kind => {
-                let (from, to) = match kind {
-                    CoreItem::Result => (args[1].clone(), ret_args[1].clone()),
-                    _ => (Ty::Unit, Ty::Unit),
-                };
                 let from_trait = self.resolve.core_item(CoreItem::From);
                 if let (CoreItem::Result, Some(tr)) = (kind, from_trait) {
+                    let (from, to) = (args[1].clone(), ret_args[1].clone());
                     self.try_roots.insert(question, from.clone());
                     // `Err(From::from(e))`: the function's error type must implement
                     // `From<E>` (decision 95).
@@ -3410,15 +3406,12 @@ impl<'a> FnCtxt<'a> {
                         depth: 0,
                         seq: 0,
                     });
+                    self.pending_tries.push(PendingTry {
+                        node: expr.id,
+                        from,
+                        to,
+                    });
                 }
-                self.pending_tries.push(PendingTry {
-                    node: expr.id,
-                    value: value.clone(),
-                    from,
-                    to,
-                    span: question,
-                    operand_span: operand.span,
-                });
                 self.try_exprs.insert(expr.id, kind);
                 value
             }
@@ -3467,10 +3460,12 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
-    /// The types of each `?` once inference is done: a `?` on a `Result` whose types
-    /// lowered records its error conversion, `<To as From<E>>::from` (decision 95), whose
-    /// obligation `check_obligations` judged. Without the prelude's `From` the error moves
-    /// unconverted, which the error types then must allow (`try_exprs` alone).
+    /// The error conversion of each `?` on a `Result`, once inference is done: `<To as
+    /// From<E>>::from` (decision 95), whose obligation `check_obligations` judged. A type
+    /// that is an error type or still unknown here is reported by the end of `finish`
+    /// (decision 94; an unknown one with its expression at the latest,
+    /// `report_unknown_exprs`): no later stage runs, so what is recorded for such a `?`
+    /// is never read (see [`BodyTypes::try_conversions`]).
     fn check_pending_tries(&mut self) -> HashMap<NodeId, (DefId, Vec<Ty>)> {
         let mut conversions = HashMap::default();
         let from_fn = self
@@ -3478,48 +3473,18 @@ impl<'a> FnCtxt<'a> {
             .core_item(CoreItem::From)
             .and_then(|tr| self.resolve.trait_item(tr, "from"));
         for t in std::mem::take(&mut self.pending_tries) {
-            let value = self.infer.resolve_with_defaults(&t.value);
             let from = self.infer.resolve_with_defaults(&t.from);
             let to = self.infer.resolve_with_defaults(&t.to);
-            if value.references_error() || from.references_error() || to.references_error() {
-                // Reported already: an error type implies a reported error (decision 94),
-                // which `typeck` checks before any `?` is lowered.
+            // The same concrete type: the reflexive impl, the only one coherence lets
+            // match, is the identity, so the error moves as it is (rustc inlines it).
+            // In a generic body (`E` a type parameter) the call stays, and
+            // monomorphisation resolves it.
+            if from == to && !from.has_param() {
                 continue;
             }
-            if self.try_exprs.get(&t.node) != Some(&CoreItem::Result) {
-                continue;
-            }
-            match from_fn {
-                // The same concrete type: the reflexive impl, the only one coherence lets
-                // match, is the identity, so the error moves as it is (rustc inlines it).
-                // In a generic body (`E` a type parameter) the call stays, and
-                // monomorphisation resolves it.
-                Some(_) if from == to && !from.has_param() => {}
-                Some(f) if !from.has_infer() && !to.has_infer() => {
-                    conversions.insert(t.node, (f, vec![to, from]));
-                }
-                None if from != to => {
-                    // No prelude: nothing converts (only harnesses without one get here).
-                    let (from_s, to_s) = (self.ty_str(&from), self.ty_str(&to));
-                    self.error(
-                        Diagnostic::error(
-                            ErrorCode::TRY_ERROR_CONVERSION,
-                            format!("`?` couldn't convert the error to `{to_s}`"),
-                        )
-                        .with_label(
-                            t.span,
-                            format!("the trait `From<{from_s}>` is not implemented for `{to_s}`"),
-                        )
-                        .with_label(
-                            t.operand_span,
-                            format!(
-                                "this can't be annotated with `?` because it has type `Result<_, {from_s}>`"
-                            ),
-                        ),
-                    );
-                }
-                _ => {}
-            }
+            // A `?` is pending only where `From` is (`check_try`).
+            let from_fn = from_fn.expect("the prelude's `From` has `from`");
+            conversions.insert(t.node, (from_fn, vec![to, from]));
         }
         conversions
     }
@@ -3680,12 +3645,9 @@ impl<'a> FnCtxt<'a> {
                     // `(1, 2) == (1, 2, 3)`: the mismatch is the problem worth reporting.
                     return Ty::BOOL;
                 }
-                if let Ty::Infer(v) = resolved {
-                    if self.infer.kind(v) == VarKind::General {
-                        // Judged once the variable is known (`finish`).
-                        self.pending_comparisons.push((op, l.clone(), span));
-                    }
-                } else if !is_comparable(&resolved) {
+                // A left type that is still a variable is a literal's here (an open one
+                // returned above), which is comparable.
+                if !is_comparable(&resolved) {
                     self.binary_op_error(op, &resolved, span);
                 }
                 Ty::BOOL
@@ -3978,27 +3940,25 @@ impl<'a> FnCtxt<'a> {
             self.select_obligations();
             let ops = self.judge_open_operations(defaults);
             let indexes = self.judge_open_indexes();
-            let prints = self.check_known_prints();
-            if !ops && !indexes && !prints {
+            // A printed value only reports: it decides nothing to select again for.
+            self.check_known_prints();
+            if !ops && !indexes {
                 return;
             }
         }
     }
 
     /// Checks the `Print`/`PrintLine` arguments recorded while their type was open whose
-    /// type is known now. Returns whether one was.
-    fn check_known_prints(&mut self) -> bool {
-        let mut checked = false;
+    /// type is known now.
+    fn check_known_prints(&mut self) {
         for (builtin, span, ty) in std::mem::take(&mut self.pending_prints) {
             let t = self.infer.resolve(&ty);
             if self.printability_known(&t) {
-                checked = true;
                 self.check_printable(builtin, span, &t);
             } else {
                 self.pending_prints.push((builtin, span, ty));
             }
         }
-        checked
     }
 
     /// The open operations ([`Self::open_operation`]) left when the body is done: no use
@@ -4523,9 +4483,10 @@ impl<'a> FnCtxt<'a> {
         if by_trait || self_ty.is_error() {
             let tr = self.resolve.def(def).parent.expect("a trait member");
             let n = self.items.trait_param_count(tr);
-            let written = path
-                .args_of(0)
-                .filter(|a| by_trait && path.segments.len() > 1 && a.args.len() <= n);
+            // `Trait::Name` is the only path the resolver gives a trait as `Self` for: the
+            // arguments after its first segment are the trait's. More of them than the
+            // trait has parameters are the resolver's error; none is taken.
+            let written = path.args_of(0).filter(|a| by_trait && a.args.len() <= n);
             let mut args = vec![self_ty];
             if let Some(written) = written {
                 args.extend(written.args.iter().map(|t| self.lower_type(t)));

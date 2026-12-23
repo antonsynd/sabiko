@@ -1,0 +1,9 @@
+[E0313] Error: type annotations needed
+    ╭─[ tests/ui/typeck/never_referent_operand_needed.sabi:12:14 ]
+    │
+ 12 │     let f = -y; //~ ERROR E0313 type annotations needed
+    │              ┬  
+    │              ╰── type must be known at this point
+    │ 
+    │ Note: the operator's implementation is chosen by its operand type: give it a type annotation
+────╯

@@ -115,6 +115,10 @@ exclude_re = [
     "sabiko_types/src/ty\\.rs:\\d+:\\d+: replace \\|\\| with && in Ty::subst$",
     # #142: the trait's default `generics` already returns an empty vector.
     "sabiko_types/src/usefulness\\.rs:\\d+:\\d+: replace PatCx::generics -> Vec<DefId> with vec!\\[\\]$",
+    # #166, `check.rs` up to `structurally_resolve`: which of two watch lists of open
+    # indexes is appended to the other (the shorter one, for speed). The lists' order is
+    # never read: the woken slots are sorted before they are judged.
+    "sabiko_types/src/check\\.rs:\\d+:\\d+: replace < with (==|>|<=) in FnCtxt<'a>::judge_open_indexes$",
     # sabiko_borrowck: equivalent mutants (#166), each argued in docs/TESTING.md, Mutation
     # testing (nightly runs 27 to 32): the placeholder loans' numbering, which only
     # Polonius' location-insensitive pass reads, and the two-phase reservation's first

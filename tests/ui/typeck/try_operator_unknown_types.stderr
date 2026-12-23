@@ -1,0 +1,35 @@
+[E0313] Error: type annotations needed
+   ╭─[ tests/ui/typeck/try_operator_unknown_types.sabi:8:13 ]
+   │
+ 8 │     let x = Mk()?; //~ ERROR E0313 type annotations needed
+   │             ──┬─  
+   │               ╰─── cannot infer type
+   │ 
+   │ Note: the type of the operand of `?` must be known at this point
+───╯
+[E0222] Error: enum takes 1 generic argument but 2 generic arguments were supplied
+    ╭─[ tests/ui/typeck/try_operator_unknown_types.sabi:12:41 ]
+    │
+ 12 │ fn OptionReturn(o: Option<u8>) -> Option<u8, u8> { //~ ERROR E0222 enum takes 1 generic argument but 2 generic arguments were supplied
+    │                                         ────┬───  
+    │                                             ╰───── expected 1 generic argument
+    │
+    ├─[ library/core/option.sabi:9:10 ]
+    │
+  9 │ pub enum Option<T> {
+    │          ───┬──  
+    │             ╰──── enum `Option` defined here
+────╯
+[E0222] Error: enum takes 2 generic arguments but 1 generic argument was supplied
+    ╭─[ tests/ui/typeck/try_operator_unknown_types.sabi:17:45 ]
+    │
+ 17 │ fn ResultReturn(o: Result<u8, u8>) -> Result<u8> { //~ ERROR E0222 enum takes 2 generic arguments but 1 generic argument was supplied
+    │                                             ──┬─  
+    │                                               ╰─── expected 2 generic arguments
+    │
+    ├─[ library/core/result.sabi:11:10 ]
+    │
+ 11 │ pub enum Result<T, E> {
+    │          ───┬──  
+    │             ╰──── enum `Result` defined here
+────╯

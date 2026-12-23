@@ -1,0 +1,16 @@
+// The element of an index decided within a statement may be a literal's type that an
+// open operation still mentions: a unary operator takes it as it is.
+fn Mk<T>() -> T {
+    Panic("x")
+}
+
+fn F(k: usize) -> i32 {
+    let a = [1, 2];
+    let mut v = Mk();
+    let x = a[v];
+    let mut q = Mk();
+    let z = x + q;
+    let n = (v = k, -x).1;
+    q = 1;
+    n
+}

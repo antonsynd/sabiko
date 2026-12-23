@@ -1,0 +1,11 @@
+// A literal compared with a block or an `if`: the operand is coerced to the literal's
+// type as a whole, since its tail did not see it (rustc's E0308 and E0277).
+//@ rustc: E0308 E0277
+//@ sabiko: E0300
+fn Block() -> bool {
+    1 == { true }
+}
+
+fn Branches(c: bool) -> bool {
+    1 < if c { 'a' } else { 'b' }
+}

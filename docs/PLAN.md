@@ -1924,6 +1924,20 @@ theirs). Found on the way: a generic argument naming `&[Self]`, `&W<Self>` or `&
 provided method is accepted where rustc reports E0277 (#240), and five more error-count
 differences, added to #159.
 
+Update (2026-12-23), the `sabiko_types` survivors of the 2026-12-22 nightly in `check.rs`
+from `coerce_or_mismatch` to `structurally_resolve` (#166): the nightly judged the crate
+at 93.7% against 98, with 145 missed of 2577; this part of `check.rs` had 38 of them.
+Tests kill 21 (eighteen new differential and UI programs, each with rustc's verdict),
+12 went with code that could not run (`check_pending_tries`' reports, a queued
+comparison in `check_binary`, the print flag of `select_judging`, a path-length test in
+`select_trait_item`), 3 are equivalent and excluded, and 2 stay: under each the compiler
+agrees with rustc where it does not today (#241, an open index judged at a coercion
+whose source is known; #204, selection in `structurally_resolve`). Three more
+differences from rustc were found and filed: #242 (a block with a diverging tail under an
+expected type is `!`, a false rejection), #243 (a mismatch reported twice) and #244 (an
+ordering comparison of references with an open right operand is not checked, and reaches
+E0500). The list is in `docs/TESTING.md`, Mutation testing.
+
 Update (2026-11-11), after review of #141: the side tables of adjustments
 (`BodyTypes::coercions`, `reborrows`) are keyed by the expression inside any parentheses
 and read only through `BodyTypes::coercion`/`reborrow`, which strip them. A reader keyed

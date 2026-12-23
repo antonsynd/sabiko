@@ -1,0 +1,23 @@
+// A printed value whose type a later statement decides is checked where the pending
+// bounds are next selected, as rustc's `S: Display` is: its error is in the body before
+// an operand nothing decides is met, which is then not reported on top of it.
+struct S;
+
+trait Tr {}
+
+impl Tr for u8 {}
+
+fn Show<T: Tr>(t: T) {}
+
+fn Mk<T>() -> T {
+    Panic("x")
+}
+
+fn F() {
+    Show(0u8);
+    let mut x = Mk();
+    PrintLine(x); //~ ERROR E0300 `PrintLine` cannot print a value of type `S`
+    x = S;
+    let u = Mk();
+    let m = -u;
+}

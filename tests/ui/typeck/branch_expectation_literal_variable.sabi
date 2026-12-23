@@ -1,0 +1,20 @@
+// An expected type that is still a literal's variable is an expectation of the branches
+// of an `if` or a `match` (only a general variable says nothing, rustc's
+// `adjust_for_branches`): each branch is coerced to it where it ends.
+fn If(c: bool) {
+    let mut x = 1;
+    x = if c { 'a' } else { 3 }; //~ ERROR E0300 mismatched types
+}
+
+fn Match(c: bool) {
+    let mut x = 1.5;
+    x = match c {
+        true => 2.5,
+        false => true, //~ ERROR E0300 mismatched types
+    };
+}
+
+fn Decided(c: bool, k: u8, j: i8) {
+    let mut x = 1;
+    x = if c { k } else { j }; //~ ERROR E0300 mismatched types
+}
