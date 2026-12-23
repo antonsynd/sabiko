@@ -1,0 +1,26 @@
+// A struct that derives `Clone` alone is never `Copy`: a blanket block bounded on `Copy`
+// does not overlap a block for it (each built-in impl is judged by its own derive).
+trait Loud {
+    fn L(&self) -> i32;
+}
+
+#[derive(Clone)]
+struct W<T> {
+    V: T,
+}
+
+impl<T: Copy> Loud for T {
+    fn L(&self) -> i32 {
+        1
+    }
+}
+
+impl<U> Loud for W<U> {
+    fn L(&self) -> i32 {
+        2
+    }
+}
+
+fn Main() {
+    PrintLine(W { V: 1 }.L() + 5.L());
+}

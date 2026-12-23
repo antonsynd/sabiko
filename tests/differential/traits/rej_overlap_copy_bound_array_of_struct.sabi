@@ -1,0 +1,15 @@
+// `[W<U>; 2]` is never `Copy`, as `W` is not, but a `Copy` bound on an array is not
+// knowable to coherence: the blocks overlap, in rustc too.
+//@ rustc: E0119
+//@ sabiko: E0215
+trait Loud {}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: Copy> Loud for T {}
+
+impl<U> Loud for [W<U>; 2] {}
+
+fn Main() {}

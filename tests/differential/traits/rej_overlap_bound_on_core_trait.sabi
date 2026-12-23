@@ -1,0 +1,11 @@
+// `u8: From<u16>` does not hold, but neither the trait nor the types are this file's:
+// `core` could add the block, so coherence may not rely on its absence.
+//@ rustc: E0119
+//@ sabiko: E0215
+trait Loud {}
+
+impl<T: From<u16>> Loud for T {}
+
+impl Loud for u8 {}
+
+fn Main() {}

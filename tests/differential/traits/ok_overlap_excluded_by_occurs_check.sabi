@@ -1,0 +1,25 @@
+// `T: Tr<T>` against `[U; 2]: Tr<U>` would need `T = [U; 2]` and `T = U` at once, an
+// infinite type: the headers do not unify, the blocks do not overlap.
+trait Tr<T> {
+    fn M(&self) -> i32;
+}
+
+impl<T> Tr<T> for T {
+    fn M(&self) -> i32 {
+        1
+    }
+}
+
+impl<U> Tr<U> for [U; 2] {
+    fn M(&self) -> i32 {
+        2
+    }
+}
+
+fn Use<X: Tr<i32>>(x: X) -> i32 {
+    x.M()
+}
+
+fn Main() {
+    PrintLine(Use(5i32) + Use([1i32, 2]));
+}

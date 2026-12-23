@@ -1967,6 +1967,27 @@ expected type is `!`, a false rejection), #243 (a mismatch reported twice) and #
 ordering comparison of references with an open right operand is not checked, and reaches
 E0500). The list is in `docs/TESTING.md`, Mutation testing.
 
+Update (2026-12-23), the `sabiko_types` survivors outside `check.rs` (#166): nightly runs
+67 and 68 judged the crate on all twelve shards, 93.7% against 98 with 146 survivors and
+22 timeouts. Of the 67 outside `check.rs`, tests kill 60: unit tests for the inference
+table's snapshots, the supertrait elaboration bound, coherence's header unification, the
+inhabitedness cut-offs and the type checker's postcondition (which no test had shown to
+report anything); differential programs for coherence's negative reasoning, each with
+rustc's verdict; UI tests for overlap reports, stricter method bounds, half-open range
+minimums and float range reachability; a `sabiko_mir` test for the qualified symbols of
+prelude types. One survivor was a dead test hiding a bug: `impl<T> Tr for W<Missing<T>>`
+reported `T` as unconstrained on top of the unresolved name, and no longer does (beside
+an array length that fails to evaluate it still is, as in rustc: the header is asked as
+written, since both lower to the error type; a header that is such an array itself is
+#269). Five
+were dead code and are gone (`could_hold`'s arms for types whose `Copy` bound coherence
+never relies on, an arm of `heads_differ`, the trait arm of `trait_refs`), two are
+equivalent and excluded in `.cargo/mutants.toml`. The 22 timeouts are all real hangs or
+blow-ups caused by the mutant, none a slow suite: each stops one test for at least ten
+times its binary's normal time (`docs/TESTING.md` lists the mechanism of each). With the
+two `check.rs` parts above, two of the nightly's survivors are left (#241, #204); the next
+nightly measures the crate.
+
 Update (2026-11-11), after review of #141: the side tables of adjustments
 (`BodyTypes::coercions`, `reborrows`) are keyed by the expression inside any parentheses
 and read only through `BodyTypes::coercion`/`reborrow`, which strip them. A reader keyed

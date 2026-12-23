@@ -1,0 +1,19 @@
+// A block parameter missing from a header whose only error is an array length that
+// fails to evaluate is unconstrained too: all but the length is known (rustc's E0207).
+//@ rustc: E0207 E0425
+//@ sabiko: E0202 E0352
+trait Tr {}
+trait Conv<T> {}
+trait Dflt<T = W<[i32; Gone]>> {}
+trait Own<T = Self> {}
+
+struct W<T> { V: T }
+struct P<A, B> { X: A, Y: B }
+struct S;
+
+impl<T> Tr for W<[i32; Missing]> {}
+impl<T> Tr for (i32, [[bool; Missing]; 2]) {}
+impl<T> Conv<W<[S; Missing]>> for S {}
+impl<T, U> Tr for P<[i32; Missing], T> {}
+impl<T> Dflt for S {}
+impl<T> Own for W<[u8; Missing]> {}

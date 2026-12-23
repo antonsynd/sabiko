@@ -1770,6 +1770,240 @@ comparable referents).
 With the other part of the file merged in (mainline 306d3f0), the crate's list is 2558
 mutants with 39 excluded: that part's 36 and the 3 above.
 
+Nightly runs 67 and 68 (2026-12-22 and 2026-12-23, both on `aaea362`) are the first to
+judge `sabiko_types` on all twelve shards: 2577 mutants, 2154 caught, 146 missed (145 in
+run 67), 22 timeouts, 255 unviable, 93.7% against 98 (#166). This entry is about the
+survivors outside `check.rs`, 67 over the two runs (65 in run 67, 66 in run 68: three
+mutants of `ty_size::count` were missed in one run and caught in the other, see
+`usefulness.rs` below), and about all 22 timeouts; `check.rs`' 80 survivors are the two
+entries above. Programs were compared with rustc 1.99.1 before any expectation was written,
+and every outcome below was checked by applying the mutant (the counts are under
+"Verified" at the end).
+
+- Killed by unit tests (41). They are in the crate's own `mod tests`, which run in a tenth
+  of a second:
+  - `infer.rs` (9): `nested_snapshots_keep_the_outer_log` (rolling back an inner snapshot
+    keeps the outer one's undo log and bindings: `rollback_to`'s `==` as `!=`, `var_mut`'s
+    `>` as `>=`, `var_count` as 1), `roots_are_compressed` (`root`'s `!=` as `==`),
+    `undecided_variables_at_any_depth` (`has_undecided` under a reference, an array, a
+    slice and a tuple), `error_fallback_leaves_literal_variables` (`fall_back_to_error`
+    emptied and its `==` as `!=`) and `bind_error_reaches_generic_arguments`
+    (`bind_error`'s `Adt` arm).
+  - `traits.rs` (19): `type_nodes_count_every_constructor` and
+    `elaboration_stops_at_its_bound` (the ten mutants of `ty_nodes` and the two of the
+    node count in `elaborate_uncached`, which now takes its bound as a parameter so that a
+    test can reach it: four traits whose supertraits hold a tuple, an array and a struct
+    instance, cut at each count from 1 to 16); `proved_without_an_impl_block`
+    (`proved_without_impl` as `true` and its first `||` as `&&`: an error type, a bound
+    in scope with its supertraits, the built-in `Copy`); `heads_and_headers`, extended
+    (`heads_differ`'s arms for two references and two slices; `occurs`' arm for
+    references, arrays and slices; `unify`'s `p == q` guard as `false`; its array arm's
+    `&&` as `||`).
+  - `usefulness.rs` (8): `type_sizes_up_to_a_limit` (`ty_size::count` emptied, its `-=`
+    as `/=` and its three arms: the two runs disagreed on three of these, which only the
+    time limit of `inhabitedness_scaling`'s `exponentially_many_instances_are_bounded`
+    caught before, so the runner's speed decided),
+    `large_instances_are_not_decided` (an instance of exactly `MAX_INSTANCE_SIZE` nodes
+    is decided and one node more is not, also behind an array: the limit passed to
+    `ty_size` as `MAX_INSTANCE_SIZE * 1`) and
+    `instances_decided_through_a_cut_off_are_decided_again` (`empty_variants` counts an
+    instance taken from an earlier cut-off as a cut-off of its own; as `*=` and `-=`
+    the instance asking was remembered as decided in full, and stayed empty where it
+    is not).
+  - `lib.rs` (5), the type checker's postcondition. `check_no_unreported_errors`
+    (decision 94) turns an error type left without an error into E0900, and nothing
+    tested that it would: a compiler without the check passed every test.
+    `unreported_error_types_are_internal_errors` (`lib.rs`) and
+    `unreported_errors_in_traits_and_impl_blocks` (`collect.rs`, whose fields the test
+    doctors) put error types into the results of a correct program by hand (a local, an
+    expression, a constant's value, an enum's explicit discriminant; a trait's default
+    and supertrait argument, a block's type, trait argument and bound argument, a block
+    left out) and expect one internal error per item, naming the smallest such type:
+    `check_no_unreported_errors` and `check_trait_items_lowered` emptied,
+    `unreported_error_type` as `None`, the `Enum` arm deleted.
+    `deferred_body_with_an_error_reports_it_once` kills `check_deferred_body`'s `==` as
+    `!=` (a deferred body that reported an error is not held to the postcondition).
+- Killed by differential programs, `tests/differential/traits/` (10 mutants; 16 programs
+  with the two for the dead code below, rustc's verdicts first):
+  - Coherence's negative reasoning (9). `knowable` (as `true`, its first `||` as `&&`, its
+    `!` deleted, its `&&` as `||`), `check_overlap`'s `concrete` with its `!` deleted (a
+    concrete bound weighed by the headers that unify with it, one with variables by the
+    solver), `could_hold` as `false`, its `Copy` arm deleted and its `||` as `&&`, and
+    `could_have_impl` as `false`. rustc accepts
+    `ok_overlap_excluded_by_nested_bound` (`S: Mid` could only hold through a blanket
+    block whose own bound fails), `ok_overlap_excluded_by_bound_on_own_trait` and
+    `ok_overlap_excluded_derived_clone_is_not_copy`, and reports E0119 (Sabiko's E0215)
+    for `rej_overlap_at_an_instance_with_a_block`,
+    `rej_overlap_bound_no_type_satisfies_yet`, `rej_overlap_bound_on_core_trait`,
+    `rej_overlap_bound_with_open_argument`, `rej_overlap_derived_clone` and
+    `rej_overlap_own_clone_block`.
+  - Header unification, beside the unit test above: `ok_overlap_excluded_by_occurs_check`,
+    `rej_overlap_same_parameter_twice`, `ok_overlap_excluded_by_array_length` and
+    `rej_overlap_array_length_and_element`.
+  - `bound_args` as an empty iterator (1): `ok_array_lengths_in_bounds` writes array lengths
+    in the trait arguments of bounds (a function's and an `impl` block's, inline and in a
+    `where` clause); without their evaluation the program does not type-check.
+- Killed by UI tests, `tests/ui/typeck/` (6):
+  - `conflicting_impls_reported_per_block`: `check_overlap`'s `if !swapped { break; }`
+    with the `!` deleted. Three blocks of one trait reference are two errors, the third
+    reported against the first only, and two blocks that each overlap the prelude's
+    `impl<T> From<T> for T` are one error each (rustc's E0119, four of them).
+  - `impl_stricter_bound_other_trait_or_arguments`: `check_impl_types` looks for a
+    method's bound among those the trait method's imply, `*t == pred.trait_ && *a ==
+    pred.args`; as `||` it accepted a bound on another trait without arguments and the
+    same trait at other arguments (rustc's E0276, four of them).
+  - `half_open_range_minimum_unsigned_float`: `..0` on `u8`, `usize`, `u128`, through a
+    reference and by a constant, and `..f64::NEG_INFINITY` (`is_type_min`'s `Uint` and
+    `Float` arms; rustc's E0579 for all seven).
+  - `float_half_open_range_reachability`: `Exhaustive::value` makes a float range of a
+    pattern with a float bound on either side; with `||` as `&&` a half-open one was
+    opaque, and the arms it covers were not reported as unreachable (rustc warns on the
+    same five).
+  - `pattern_fields_of_unresolved_instance`: `field_defs`' substituted field type deleted,
+    which the 2026-11-10 list called equivalent ("a wild sub-pattern's type is only
+    checked for errors"). That check is observable: `W { B: true, .. }` on a `W<Missing>`
+    was reported as non-exhaustive (E0328) on top of the unresolved name, where rustc
+    reports the name only. (cargo-mutants 27.1 applies neither `exclude_re` nor `--re` to struct-field
+    deletions, so this one could not have been excluded anyway.)
+- Killed by `sabiko_mir`'s `tests/symbols.rs` (2): `Ty::symbol` as `""` and `"xyzzy"`. The
+  qualified names of prelude types in generated code (`core::Option<i32>`, decision 90)
+  were only checked by `sabiko_codegen`'s and `sabikoc`'s suites, which are not among this
+  crate's test packages; the test compares `Ty::symbol` and `mono::instance_symbol` with
+  `Ty::display` and `instance_name` on four parameter types and one instance, and shows a
+  program's own `Option` keeping its plain name.
+- A bug found, fixed here (1): `check_constrained`'s `self_ty.is_error() ||
+  trait_args.iter().any(Ty::is_error)` as `&&`. Both operands were always false there (a
+  block whose type or trait argument is an error at the top is left out before), so the
+  test was dead, and what it meant to prevent happened: `impl<T> Tr for W<Missing<T>>`
+  reported the unresolved `Missing` and then E0352, "the type parameter `T` is not
+  constrained", where rustc reports E0425 only. It now asks the header as written
+  (`may_hold`): a parameter missing from the lowered header is not reported where the
+  written one names it or a type that did not resolve.
+  `ui/typeck/unconstrained_parameter_in_unresolved_type` has three such headers and one
+  resolved header that still gets E0352. The lowered header cannot answer, as review of
+  the first fix (`references_error`) showed: an array whose length fails to evaluate is
+  the error type too, and rustc reports E0207 beside the length's error (`impl<T> Tr for
+  W<[i32; Missing]>`), unless the parameter is the array's element (`W<[T; Missing]>`).
+  `ui/typeck/unconstrained_parameter_beside_failed_array_length` pins each case by line
+  (rustc 1.99.1 reports E0207 on the same lines), and three differential programs pin
+  the two compilers' codes (`traits/rej_unconstrained_parameter_beside_failed_length`,
+  `rej_parameter_in_element_of_failed_length`,
+  `rej_unconstrained_parameter_beside_unresolved_type`). The eight mutants cargo-mutants
+  lists in `check_constrained` and `may_hold`, `trait_decls` as an empty map, and seven
+  more by hand (`|=` as `^=`, an arm of `may_hold` answering `false`, the defaults or
+  the surplus arguments read differently, the block kept) all fail the UI suite. Left as it was on mainline: a block whose type
+  or trait argument is itself such an array is left out before the check (#269).
+- Dead code removed (5):
+  - `could_hold`'s arms for `str`, slices and `&mut` (never `Copy`/`Clone`), for tuples
+    and for arrays (3). `check_overlap` uses the answer only where `knowable` holds, and a
+    `Copy` or `Clone` bound is knowable only on a struct or enum of the file: for every
+    other type the three arms decided nothing. They also read as if coherence relied on
+    them, which it must not: rustc reports `impl<T: Copy> Tr for T` against `impl<U> Tr
+    for (U, W<U>)` or `for [W<U>; 2]` as overlapping whatever `W` is
+    (`rej_overlap_copy_bound_tuple_of_struct`, `rej_overlap_copy_bound_array_of_struct`).
+    Every type but a struct or enum now answers "could hold".
+  - `heads_differ`'s arm for a structural type against any other: the fall-through `a !=
+    b` gives the same `true`, as two different constructors are never equal.
+  - `trait_refs`' `Trait` arm, and with it the trait references it collected for `impl`
+    headers: the function's one reader looks up the bounds of functions and `impl` blocks
+    by node, and a bound on a trait's parameter or in a trait's `where` clause is E0107 in
+    the parser. The function is `bound_refs` now and collects only what is read.
+- Equivalent, excluded in `.cargo/mutants.toml` (2):
+  - `check_supertrait_cycles`' `sizes[&c] > 1` as `>= 1`: every component of the supertrait
+    graph has at least one trait, so the mutant takes each for cyclic. For a component
+    without a cycle `first_cycle` then walks one trait, finds no way back and reports
+    nothing, and the supertraits dropped afterwards are those inside the component, of
+    which it has none.
+  - `signature_lens`' `index == resolve.prelude_start()` as `!=`: the mutant moves the
+    point from which array lengths are checked with the prelude's traits in scope
+    (decision 100) to the prelude's last item. No type of the program is behind it, and
+    the lengths the prelude writes before it are literals (`[T; 1]` to `[T; 5]` in
+    `library/core/convert.sabi`), which call no trait method. A prelude that writes a
+    length through a trait constant makes the mutant observable; remove the exclusion
+    then.
+
+The 22 timeouts are real: each mutant makes one test run without end, or for hundreds of
+times its normal time, and none is a slow suite cut short. Each was applied from
+cargo-mutants' own diff (`--list --diff --json`) and the three packages' test binaries run
+one after another on one thread, each with ten times its unmutated time and at least 120
+seconds (267 s for `no_panic`, the slowest binary at 27 s; the others take 12 s or less).
+All 22 stopped in one test, after the binaries before it had passed:
+
+- The selection loop never returns (6, `check.rs`): `select_judging` repeats until its
+  three steps report no progress. Each `!` of `!ops && !indexes && !prints` deleted, and
+  `judge_open_operations`, `judge_open_indexes` and `check_known_prints` as `true`, leave
+  no exit once nothing changes, in every body. First reached in `bound_chains`'
+  `a_chain_as_deep_as_the_limit_is_an_overflow_per_item` (the binary takes 6 s). The
+  entry above reads them the same way, and has since removed the print flag, and with
+  it two of the six.
+- A worklist index that stays at 0 (4): `next += 1` as `*= 1` in `trait_closure` and
+  `elaborate_uncached` (the same test; the second also in the crate's unit tests, where a
+  run with only those timed out at 150 s against 0.1 s), in
+  `strongly_connected_components` (`bound_chains`' `supertrait_chains_keep_loans`: the
+  first successor is visited again and again) and in `on_cycles`, the walk over the open
+  indexes of a body that feed one another (`differential`, 3.6 s unmutated).
+- `structs_needing_drop`'s fixpoint, `set.len() == before` as `!=`: it returns after a
+  round that added something and repeats a round that added nothing. With the prelude the
+  first round adds `Option`, so a compilation returns after one round and the driver's
+  tests pass as far as they ran; a program without the prelude spins, in the crate's unit
+  tests (0.1 s unmutated).
+- `InferCtxt::changes_len` as 0: the readers of the inference table's change log never
+  move their cursor, so `wake_changed` wakes the same obligations on the same logged
+  changes in every round. `run/generics/slices_of_type_parameters` and
+  `run/traits/clone_copy_selection_terminates` spin in `select_obligations` at a constant
+  10 MB (`no_panic`'s `unmodified_corpus_never_panics`; the 1761 files of the corpus
+  compile in 13 s unmutated, none in more than 2 s, and with the mutant all but these two
+  still do).
+- `InferCtxt::unify`'s `ra.0 <= rb.0` as `>`, which makes the younger variable the root:
+  an `impl` block's fresh parameter then replaces the root an obligation waits on, the
+  join wakes the obligation, and its next selection makes fresh parameters again.
+  `run/traits/clone_copy_selection_terminates` grows by 7 MB a second in
+  `impl_candidate_list` (1.65 GB after 229 s, a quarter of the 8 GiB cap).
+- The supertrait cycle check (8, `check_supertrait_cycles`): the function emptied, its
+  `Trait` and `Res::Def` arms deleted (no graph, no edges), `sizes[&c] > 1 ||
+  succ[root].contains(&root)` as `&&` (a self-loop is no cycle), `!cyclic ||
+  !reported.insert(c)` with the first `!` deleted or as `&&` (the cycle is skipped, or
+  reported without being recorded), and the `!` and the `!=` of the loop that drops a
+  cycle's supertraits. Each leaves `trait A<T>: A<(T,)>` of
+  `ui/typeck/supertrait_cycle.sabi` in the graph. Elaborating `X: A<i32>` then runs to
+  `ELABORATION_BOUND`, about 2900 references with arguments nested as deep (535 MB), and
+  `env_candidates` unifies the method call's goal with each of them: the file did not
+  finish in 229 s, at constant memory, against 30 ms (checked for the emptied function
+  and for the `!=`; the other six stop in the same test with the same six tests of the
+  binary finished). The bound makes elaboration end, as its comment says, but a program
+  that reaches it through a cycle is still as good as hung.
+- `needs_drop`'s `Tuple` arm deleted: `structs_needing_drop` asks `needs_drop` for every
+  field, and an instance of a generic type asks for its fields in turn, without a memo.
+  In `inhabitedness_scaling`'s `enum Ek<T> { A(Ek+1<(T, T)>), B(Ek+1<(T, i32)>) }` the
+  first path ends in a tuple of `T`, which needs drop; without the arm every tuple
+  answers "no" and all 2^16 paths are walked, each substituting types of up to 2^16
+  nodes (constant 30 MB, not finished after 120 s against 1.3 s for the binary).
+
+So the 150-second limit is not what catches them: twelve are loops without an exit at
+constant memory, one grows without end, and nine are walks that a seen-set, a memo or a
+dropped edge bounds in the unmutated compiler. Six mutants of the same functions that the
+study ran alongside (same description, other columns) fail a test in seconds.
+
+Verified, on the tree of this entry. The mutants of `infer.rs`, `usefulness.rs` and
+`traits.rs` with a survivor's description (46, `could_hold` and `could_have_impl` apart),
+with `cargo mutants --in-place --test-package sabiko_types`: 41 caught by the unit tests,
+1 timeout (`elaborate_uncached`'s index, above), and 4 that the unit tests miss and the
+driver's tests catch (three `&&` of `unify` and one count of `empty_variants`, none of
+them a survivor of the nightly; cargo-mutants also ran the crate's 16 struct-field
+deletions, as it does whatever `--re` says, which the crate's own tests do not reach).
+Every mutant of `ty_size` the same way: 11 of 11 caught. `lib.rs`' six with the three test
+packages: 6 caught. The other 33 (`collect.rs`, `patterns.rs`, `ty.rs`, `could_hold`,
+`could_have_impl`, and the four above) applied one at a time from cargo-mutants' diffs,
+the test binaries run until one fails: 33 caught, by `ui` (18), `differential` (12),
+`symbols` (2) and `inhabitedness_scaling` (1). With mainline 5be5585 merged in (the two
+`check.rs` parts above), all of these were applied once more, 89 mutants with the unit
+tests run first: 88 caught (60 by the unit tests, 13 by `ui`, 13 by `differential`, 2 by
+`symbols`, 1 by `inhabitedness_scaling`) and the one hang. The crate's list is then 2510
+mutants with 41 excluded: their 39 and the 2 above. The crate as a whole is left to the nightly: twelve shards are about twenty
+runner-hours. Of run 68's 146 survivors 66 are gone here (59 killed, 5 removed, 2
+excluded), and of `check.rs`' 80 the entries above leave two (#241, #204), so the next
+nightly should find the crate above its minimum. The threshold stays at 98.
+
 ## Interop
 
 `tests/interop/<name>/` checks what C# sees of a Sabiko library

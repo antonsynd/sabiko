@@ -1,0 +1,23 @@
+// A type parameter of a trait `impl` block written only as the argument of a type that
+// does not resolve is not reported as unconstrained too (E0352): nothing is known about
+// the type it would have been part of. One error per unresolved name, as in rustc.
+trait Tr {}
+
+trait Conv<T> {}
+
+struct W<T> {
+    V: T,
+}
+
+struct S;
+
+impl<T> Tr for W<Missing<T>> {} //~ ERROR E0201 cannot find type `Missing` in this scope
+
+impl<U> Conv<W<Gone<U>>> for S {} //~ ERROR E0201 cannot find type `Gone` in this scope
+
+impl<V> Conv<(i32, [Lost<V>; 2])> for W<i32> {} //~ ERROR E0201 cannot find type `Lost` in this scope
+
+// Still reported next to a resolved header.
+impl<X> Conv<bool> for S {} //~ ERROR E0352 the type parameter `X` is not constrained
+
+fn Main() {}

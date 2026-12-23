@@ -1,0 +1,14 @@
+[E0201] Error: cannot find type `Missing` in this scope
+    ╭─[ tests/ui/typeck/pattern_fields_of_unresolved_instance.sabi:14:11 ]
+    │
+ 14 │ fn F(w: W<Missing>) -> i32 { //~ ERROR E0201 cannot find type `Missing` in this scope
+    │           ───┬───  
+    │              ╰───── not found in this scope
+────╯
+[E0201] Error: cannot find type `Gone` in this scope
+    ╭─[ tests/ui/typeck/pattern_fields_of_unresolved_instance.sabi:20:19 ]
+    │
+ 20 │ fn G(t: Two<(i32, Gone)>) -> i32 { //~ ERROR E0201 cannot find type `Gone` in this scope
+    │                   ──┬─  
+    │                     ╰─── not found in this scope
+────╯

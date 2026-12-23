@@ -1,0 +1,35 @@
+[E0330] Warning: unreachable pattern
+   ╭─[ tests/ui/typeck/float_half_open_range_reachability.sabi:7:9 ]
+   │
+ 7 │         2.0 => 2, //~ WARN unreachable pattern
+   │         ─┬─  
+   │          ╰─── no value can reach this
+───╯
+[E0330] Warning: unreachable pattern
+   ╭─[ tests/ui/typeck/float_half_open_range_reachability.sabi:8:9 ]
+   │
+ 8 │         1.5..=3.0 => 3, //~ WARN unreachable pattern
+   │         ────┬────  
+   │             ╰────── no value can reach this
+───╯
+[E0330] Warning: unreachable pattern
+    ╭─[ tests/ui/typeck/float_half_open_range_reachability.sabi:14:9 ]
+    │
+ 14 │         0.5 => 2, //~ WARN unreachable pattern
+    │         ─┬─  
+    │          ╰─── no value can reach this
+────╯
+[E0330] Warning: unreachable pattern
+    ╭─[ tests/ui/typeck/float_half_open_range_reachability.sabi:15:9 ]
+    │
+ 15 │         -2.0..0.0 => 3, //~ WARN unreachable pattern
+    │         ────┬────  
+    │             ╰────── no value can reach this
+────╯
+[E0330] Warning: unreachable pattern
+    ╭─[ tests/ui/typeck/float_half_open_range_reachability.sabi:21:9 ]
+    │
+ 21 │         1.0 => 2, //~ WARN unreachable pattern
+    │         ─┬─  
+    │          ╰─── no value can reach this
+────╯

@@ -1,0 +1,23 @@
+// `i32: Show` does not hold and only this file could make it hold (`Show` is its own
+// trait): the blanket block bounded on `Show` does not overlap the block for `i32`.
+trait Show {}
+
+trait Loud {
+    fn L(&self) -> i32;
+}
+
+impl<T: Show> Loud for T {
+    fn L(&self) -> i32 {
+        1
+    }
+}
+
+impl Loud for i32 {
+    fn L(&self) -> i32 {
+        2
+    }
+}
+
+fn Main() {
+    PrintLine(5.L());
+}

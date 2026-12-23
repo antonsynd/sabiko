@@ -1,0 +1,243 @@
+[E0201] Error: cannot find type `Gone` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:10:18 ]
+    │
+ 10 │ trait Dflt<A = W<Gone>, B = W<[i32; Gone]>> {}
+    │                  ──┬─  
+    │                    ╰─── not found in this scope
+────╯
+[E0202] Error: cannot find value `Gone` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:10:37 ]
+    │
+ 10 │ trait Dflt<A = W<Gone>, B = W<[i32; Gone]>> {}
+    │                                     ──┬─  
+    │                                       ╰─── not found in this scope
+────╯
+[E0352] Error: the type parameter `T` is not constrained by the impl trait, self type, or predicates
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:28:6 ]
+    │
+ 28 │ impl<T> Tr for W<[i32; Missing]> {} //~ ERROR E0352 the type parameter `T` is not constrained
+    │      ┬  
+    │      ╰── unconstrained type parameter
+    │ 
+    │ Note: remove the unused type parameter `T`, or use it in the type or the trait's arguments
+────╯
+[E0202] Error: cannot find value `Missing` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:28:24 ]
+    │
+ 28 │ impl<T> Tr for W<[i32; Missing]> {} //~ ERROR E0352 the type parameter `T` is not constrained
+    │                        ───┬───  
+    │                           ╰───── not found in this scope
+────╯
+[E0352] Error: the type parameter `T` is not constrained by the impl trait, self type, or predicates
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:31:6 ]
+    │
+ 31 │ impl<T> Tr for W<[i32; 1 / 0]> {} //~ ERROR E0352 the type parameter `T` is not constrained
+    │      ┬  
+    │      ╰── unconstrained type parameter
+    │ 
+    │ Note: remove the unused type parameter `T`, or use it in the type or the trait's arguments
+────╯
+[E0316] Error: attempt to divide by zero
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:31:24 ]
+    │
+ 31 │ impl<T> Tr for W<[i32; 1 / 0]> {} //~ ERROR E0352 the type parameter `T` is not constrained
+    │                        ──┬──  
+    │                          ╰──── in this array length
+────╯
+[E0352] Error: the type parameter `T` is not constrained by the impl trait, self type, or predicates
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:34:6 ]
+    │
+ 34 │ impl<T> Tr for W<[bool; true]> {} //~ ERROR E0352 the type parameter `T` is not constrained
+    │      ┬  
+    │      ╰── unconstrained type parameter
+    │ 
+    │ Note: remove the unused type parameter `T`, or use it in the type or the trait's arguments
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:34:25 ]
+    │
+ 34 │ impl<T> Tr for W<[bool; true]> {} //~ ERROR E0352 the type parameter `T` is not constrained
+    │                         ──┬─  
+    │                           ╰─── expected `usize`, found `bool`
+────╯
+[E0352] Error: the type parameter `T` is not constrained by the impl trait, self type, or predicates
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:37:6 ]
+    │
+ 37 │ impl<T> Conv<(i32, [[S; Missing]; 2])> for S {} //~ ERROR E0352 the type parameter `T` is not constrained
+    │      ┬  
+    │      ╰── unconstrained type parameter
+    │ 
+    │ Note: remove the unused type parameter `T`, or use it in the type or the trait's arguments
+────╯
+[E0202] Error: cannot find value `Missing` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:37:25 ]
+    │
+ 37 │ impl<T> Conv<(i32, [[S; Missing]; 2])> for S {} //~ ERROR E0352 the type parameter `T` is not constrained
+    │                         ───┬───  
+    │                            ╰───── not found in this scope
+────╯
+[E0352] Error: the type parameter `U` is not constrained by the impl trait, self type, or predicates
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:41:9 ]
+    │
+ 41 │ impl<T, U> Tr for P<[i32; Missing], T> {} //~ ERROR E0352 the type parameter `U` is not constrained
+    │         ┬  
+    │         ╰── unconstrained type parameter
+    │ 
+    │ Note: remove the unused type parameter `U`, or use it in the type or the trait's arguments
+────╯
+[E0202] Error: cannot find value `Missing` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:41:27 ]
+    │
+ 41 │ impl<T, U> Tr for P<[i32; Missing], T> {} //~ ERROR E0352 the type parameter `U` is not constrained
+    │                           ───┬───  
+    │                              ╰───── not found in this scope
+────╯
+[E0202] Error: cannot find value `Missing` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:44:21 ]
+    │
+ 44 │ impl Tr for P<[i32; Missing], S> {} //~ ERROR E0202 cannot find value `Missing` in this scope
+    │                     ───┬───  
+    │                        ╰───── not found in this scope
+────╯
+[E0352] Error: the type parameter `T` is not constrained by the impl trait, self type, or predicates
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:48:6 ]
+    │
+ 48 │ impl<T> Dflt<i32> for S {} //~ ERROR E0352 the type parameter `T` is not constrained
+    │      ┬  
+    │      ╰── unconstrained type parameter
+    │ 
+    │ Note: remove the unused type parameter `T`, or use it in the type or the trait's arguments
+────╯
+[E0352] Error: the type parameter `T` is not constrained by the impl trait, self type, or predicates
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:50:6 ]
+    │
+ 50 │ impl<T> Own for W<[u8; Missing]> {} //~ ERROR E0352 the type parameter `T` is not constrained
+    │      ┬  
+    │      ╰── unconstrained type parameter
+    │ 
+    │ Note: remove the unused type parameter `T`, or use it in the type or the trait's arguments
+────╯
+[E0202] Error: cannot find value `Missing` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:50:24 ]
+    │
+ 50 │ impl<T> Own for W<[u8; Missing]> {} //~ ERROR E0352 the type parameter `T` is not constrained
+    │                        ───┬───  
+    │                           ╰───── not found in this scope
+────╯
+[E0352] Error: the type parameter `T` is not constrained by the impl trait, self type, or predicates
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:54:6 ]
+    │
+ 54 │ impl<T> Tr<T> for S {} //~ ERROR E0352 the type parameter `T` is not constrained
+    │      ┬  
+    │      ╰── unconstrained type parameter
+    │ 
+    │ Note: remove the unused type parameter `T`, or use it in the type or the trait's arguments
+────╯
+[E0222] Error: trait takes 0 generic arguments but 1 generic argument was supplied
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:54:11 ]
+    │
+  6 │ trait Tr {}
+    │       ─┬  
+    │        ╰── trait `Tr` defined here
+    │ 
+ 54 │ impl<T> Tr<T> for S {} //~ ERROR E0352 the type parameter `T` is not constrained
+    │           ─┬─  
+    │            ╰─── expected 0 generic arguments
+────╯
+[E0202] Error: cannot find value `Missing` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:58:22 ]
+    │
+ 58 │ impl<T> Tr for W<[T; Missing]> {} //~ ERROR E0202 cannot find value `Missing` in this scope
+    │                      ───┬───  
+    │                         ╰───── not found in this scope
+────╯
+[E0202] Error: cannot find value `Missing` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:60:33 ]
+    │
+ 60 │ impl<T> Conv<[(i32, [W<T>; 2]); Missing]> for S {} //~ ERROR E0202 cannot find value `Missing` in this scope
+    │                                 ───┬───  
+    │                                    ╰───── not found in this scope
+────╯
+[E0202] Error: cannot find value `Missing` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:64:24 ]
+    │
+ 64 │ impl<T> Tr for P<[i32; Missing], Lost> {} //~ ERROR E0202 cannot find value `Missing` in this scope
+    │                        ───┬───  
+    │                           ╰───── not found in this scope
+────╯
+[E0201] Error: cannot find type `Lost` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:64:34 ]
+    │
+ 64 │ impl<T> Tr for P<[i32; Missing], Lost> {} //~ ERROR E0202 cannot find value `Missing` in this scope
+    │                                  ──┬─  
+    │                                    ╰─── not found in this scope
+────╯
+[E0201] Error: cannot find type `Lost` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:67:18 ]
+    │
+ 67 │ impl<T> Tr for P<Lost, Lost> {} //~ ERROR E0201 cannot find type `Lost` in this scope
+    │                  ──┬─  
+    │                    ╰─── not found in this scope
+────╯
+[E0201] Error: cannot find type `Lost` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:67:24 ]
+    │
+ 67 │ impl<T> Tr for P<Lost, Lost> {} //~ ERROR E0201 cannot find type `Lost` in this scope
+    │                        ──┬─  
+    │                          ╰─── not found in this scope
+────╯
+[E0201] Error: cannot find type `Lost` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:70:16 ]
+    │
+ 70 │ impl<T> Conv<W<Lost>> for W<[i32; Missing]> {} //~ ERROR E0201 cannot find type `Lost` in this scope
+    │                ──┬─  
+    │                  ╰─── not found in this scope
+────╯
+[E0202] Error: cannot find value `Missing` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:70:35 ]
+    │
+ 70 │ impl<T> Conv<W<Lost>> for W<[i32; Missing]> {} //~ ERROR E0201 cannot find type `Lost` in this scope
+    │                                   ───┬───  
+    │                                      ╰───── not found in this scope
+────╯
+[E0201] Error: cannot find type `Lost` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:75:19 ]
+    │
+ 75 │ impl<T> Own for W<Lost> {} //~ ERROR E0201 cannot find type `Lost` in this scope
+    │                   ──┬─  
+    │                     ╰─── not found in this scope
+────╯
+[E0202] Error: cannot find value `Missing` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:77:24 ]
+    │
+ 77 │ impl<T> Tr for P<[i32; Missing], W> {} //~ ERROR E0202 cannot find value `Missing` in this scope
+    │                        ───┬───  
+    │                           ╰───── not found in this scope
+────╯
+[E0222] Error: missing generics for struct `W`
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:77:34 ]
+    │
+ 16 │ struct W<T> {
+    │        ┬  
+    │        ╰── struct `W` defined here
+    │ 
+ 77 │ impl<T> Tr for P<[i32; Missing], W> {} //~ ERROR E0202 cannot find value `Missing` in this scope
+    │                                  ┬  
+    │                                  ╰── expected 1 generic argument
+────╯
+[E0207] Error: the placeholder `_` is not allowed within types on item signatures
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:80:19 ]
+    │
+ 80 │ impl<T> Tr for (W<_>, [i32; Missing]) {} //~ ERROR E0202 cannot find value `Missing` in this scope
+    │                   ┬  
+    │                   ╰── not allowed in type signatures
+    │ 
+    │ Note: inference only runs inside function bodies
+────╯
+[E0202] Error: cannot find value `Missing` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_beside_failed_array_length.sabi:80:29 ]
+    │
+ 80 │ impl<T> Tr for (W<_>, [i32; Missing]) {} //~ ERROR E0202 cannot find value `Missing` in this scope
+    │                             ───┬───  
+    │                                ╰───── not found in this scope
+────╯

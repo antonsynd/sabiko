@@ -1260,6 +1260,112 @@ fn F(s: S) {
         );
     }
 
+    /// The front end and the type checker on `src`, with what they reported.
+    fn front_end(src: &str) -> (SourceFile, ResolveResults, TypeckResults, DiagnosticSink) {
+        let mut sink = DiagnosticSink::new();
+        let mut ast = sabiko_parser::parse_file(FileId(0), src, &mut sink);
+        let resolve = sabiko_resolve::resolve(&mut ast, &mut sink);
+        let results = typeck(&ast, &resolve, &mut sink);
+        (ast, resolve, results, sink)
+    }
+
+    /// [`front_end`] on a program without errors.
+    pub(crate) fn checked(src: &str) -> (SourceFile, ResolveResults, TypeckResults) {
+        let (ast, resolve, results, sink) = front_end(src);
+        assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
+        (ast, resolve, results)
+    }
+
+    /// What [`check_no_unreported_errors`] reports: the first line of each item it
+    /// labels, and its first note.
+    pub(crate) fn unreported(
+        src: &str,
+        file: &SourceFile,
+        resolve: &ResolveResults,
+        results: &TypeckResults,
+    ) -> Vec<String> {
+        let mut sink = DiagnosticSink::new();
+        check_no_unreported_errors(file, resolve, results, &mut sink);
+        sink.into_vec()
+            .into_iter()
+            .map(|d| {
+                assert_eq!(d.code, ErrorCode::INTERNAL_ERROR);
+                let span = d.labels[0].span;
+                let item = src[span.start as usize..span.end as usize]
+                    .lines()
+                    .next()
+                    .unwrap_or_default();
+                format!("{item}: {}", d.notes[0])
+            })
+            .collect()
+    }
+
+    /// The type checker's postcondition (decision 94): a type left as an error type in a
+    /// body, a constant's value or an enum's explicit discriminant, where no error was
+    /// reported, is an internal error at its item, which names the smallest such type.
+    #[test]
+    fn unreported_error_types_are_internal_errors() {
+        let src = "\
+enum E { A = 1, B }
+const K: i32 = 7;
+fn F(a: i32) -> i32 { let b = a; b }
+fn G() -> i32 { K }
+";
+        let (file, resolve, mut results) = checked(src);
+        assert!(unreported(src, &file, &resolve, &results).is_empty());
+        let named = |kind: DefKind, name: &str| {
+            resolve
+                .defs_of_kind(kind)
+                .find(|d| resolve.def(*d).name == name)
+                .unwrap()
+        };
+        // Both locals of `F` and one of its expressions.
+        let body = results.bodies.get_mut(&named(DefKind::Fn, "F")).unwrap();
+        for ty in body.local_types.values_mut() {
+            *ty = Ty::shared_ref(Ty::Error);
+        }
+        let expr = body.expr_types.values_mut().next().unwrap();
+        *expr = Ty::Tuple(Box::new(vec![Ty::I32, Ty::Error]));
+        assert_eq!(
+            unreported(src, &file, &resolve, &results),
+            ["fn F(a: i32) -> i32 { let b = a; b }: the type is `&{error}`"]
+        );
+        // The value of `K` and the discriminant of `E::A`.
+        let variant = resolve.variants(named(DefKind::Enum, "E"))[0];
+        for def in [named(DefKind::Const, "K"), variant] {
+            let body = results.bodies.get_mut(&def).unwrap();
+            for ty in body.expr_types.values_mut() {
+                *ty = Ty::Error;
+            }
+        }
+        assert_eq!(
+            unreported(src, &file, &resolve, &results),
+            [
+                "enum E { A = 1, B }: the type is `{error}`",
+                "const K: i32 = 7;: the type is `{error}`",
+                "fn F(a: i32) -> i32 { let b = a; b }: the type is `&{error}`",
+            ]
+        );
+    }
+
+    /// A deferred body (decision 98) is held to the same postcondition, and like every
+    /// body only where it had no error of its own: one error for a call of a method
+    /// that does not exist, whose result has an error type.
+    #[test]
+    fn deferred_body_with_an_error_reports_it_once() {
+        let src = "fn F() { let x = 5.Missing(); }\n";
+        let (ast, resolve, results, sink) = front_end(src);
+        let codes = |sink: DiagnosticSink| -> Vec<ErrorCode> {
+            sink.into_vec().into_iter().map(|d| d.code).collect()
+        };
+        let reported = codes(sink);
+        assert_eq!(reported.len(), 1, "{reported:?}");
+        let mut sink = DiagnosticSink::new();
+        let body = results.check_deferred_body(&ast.items[0], &resolve, &mut sink);
+        assert!(body.local_types.values().any(Ty::references_error));
+        assert_eq!(codes(sink), reported);
+    }
+
     /// The pattern passes after type checking mark a body as erroneous when they report
     /// an error in it (a non-exhaustive `match`, a range bound that is a local), so that
     /// no MIR is built for it; a warning does not.

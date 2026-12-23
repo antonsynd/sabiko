@@ -1,0 +1,18 @@
+// A block parameter written in the element type of an array whose length fails to
+// evaluate, or beside one, is constrained: only the length is reported.
+//@ rustc: E0425
+//@ sabiko: E0202
+trait Tr {}
+trait Conv<T> {}
+trait Dflt<A, B = W<A>> {}
+
+struct W<T> { V: T }
+struct P<A, B> { X: A, Y: B }
+struct S;
+
+impl<T> Tr for W<[T; Missing]> {}
+impl<T> Tr for [(i32, [W<T>; 2]); Missing] {}
+impl<T> Conv<[[T; 2]; Missing]> for S {}
+impl<T> Conv<W<[i32; Missing]>> for P<[T; Missing], bool> {}
+impl<T> Conv<T> for W<[i32; Missing]> {}
+impl<T> Dflt<[T; Missing]> for S {}
