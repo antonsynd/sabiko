@@ -1,0 +1,14 @@
+[E0301] Error: no field `Bad` on type `i32`
+   ╭─[ tests/ui/typeck/never_referent_unknown_left.sabi:8:15 ]
+   │
+ 8 │     let x = n.Bad; //~ ERROR E0301 no field `Bad` on type `i32`
+   │               ─┬─  
+   │                ╰─── unknown field
+───╯
+[E0313] Error: type annotations needed
+    ╭─[ tests/ui/typeck/never_referent_unknown_left.sabi:13:9 ]
+    │
+ 13 │     let x = Mk(); //~ ERROR E0313 type annotations needed
+    │         ┬  
+    │         ╰── consider giving `x` an explicit type
+────╯

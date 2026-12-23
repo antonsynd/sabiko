@@ -1,0 +1,14 @@
+// A comparison of referents with a diverging operand is one of the operations on `!`,
+// not an open one: it does not hold its other operand open, so a unary operator on that
+// operand reports its own need for the type.
+fn Mk<T>() -> T {
+    Panic("x")
+}
+
+fn F() -> bool {
+    let x = return true;
+    let mut y = Mk();
+    let b = &y == &x;
+    let f = -y; //~ ERROR E0313 type annotations needed
+    b
+}

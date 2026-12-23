@@ -1,0 +1,11 @@
+// A `&` pattern against a literal's type is a mismatch: only a variable that may still
+// become a reference is made one (rustc's E0308).
+fn Integer() {
+    let &x = 1; //~ ERROR E0300 mismatched types
+}
+
+fn Float() -> i32 {
+    match 2.5 {
+        &y => 1, //~ ERROR E0300 mismatched types
+    }
+}

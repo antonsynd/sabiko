@@ -1,0 +1,26 @@
+// An open index whose variable an earlier statement joined with a literal's is judged
+// before the next statement: the variable is a `usize` there (rustc's E0308 at the
+// assignment, not an `i64` index, #183).
+//@ rustc: E0308
+//@ sabiko: E0300
+fn Mk() -> i64 {
+    2
+}
+
+fn NextStatement(a: [u8; 3]) {
+    let w = 1;
+    let mut v;
+    let x = a[v];
+    v = w;
+    v = Mk();
+}
+
+fn InnerStatement(a: [u8; 3], k: i64) {
+    let w = 1;
+    let mut v;
+    let x = a[v];
+    {
+        v = w;
+        v = k;
+    }
+}

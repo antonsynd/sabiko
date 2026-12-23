@@ -1,0 +1,14 @@
+[E0313] Error: type annotations needed
+   ╭─[ tests/ui/typeck/ambiguity_holding_its_own_result.sabi:9:9 ]
+   │
+ 9 │     let mut v = Mk(); //~ ERROR E0313 type annotations needed
+   │         ──┬──  
+   │           ╰──── consider giving `v` an explicit type
+───╯
+[E0313] Error: type annotations needed
+    ╭─[ tests/ui/typeck/ambiguity_holding_its_own_result.sabi:15:9 ]
+    │
+ 15 │     let mut x = Mk(); //~ ERROR E0313 type annotations needed
+    │         ──┬──  
+    │           ╰──── consider giving `x` an explicit type
+────╯

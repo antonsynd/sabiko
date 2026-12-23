@@ -1,0 +1,15 @@
+// `Trait::<A, B>::Name` with more arguments than the trait has parameters: none of them
+// is taken (rustc's E0107 alone; taking `bool` for `A` would report `S: Tr<bool>` too).
+struct S;
+
+trait Tr<A> {
+    fn Go(self) -> A;
+}
+
+impl Tr<u8> for S {
+    fn Go(self) -> u8 { 1 }
+}
+
+fn F() -> u8 {
+    Tr::<bool, char>::Go(S) //~ ERROR E0222 trait takes at most 1 generic argument but 2 generic arguments were supplied
+}

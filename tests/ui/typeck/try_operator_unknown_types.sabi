@@ -1,0 +1,20 @@
+// `?` on an operand whose type nothing has decided needs an annotation (rustc's E0282),
+// and in a function whose return type is an error it reports nothing more.
+fn Mk<T>() -> T {
+    Panic("x")
+}
+
+fn Operand() -> Option<u8> {
+    let x = Mk()?; //~ ERROR E0313 type annotations needed
+    Some(1)
+}
+
+fn OptionReturn(o: Option<u8>) -> Option<u8, u8> { //~ ERROR E0222 enum takes 1 generic argument but 2 generic arguments were supplied
+    let x = o?;
+    Panic("x")
+}
+
+fn ResultReturn(o: Result<u8, u8>) -> Result<u8> { //~ ERROR E0222 enum takes 2 generic arguments but 1 generic argument was supplied
+    let x = o?;
+    Panic("x")
+}

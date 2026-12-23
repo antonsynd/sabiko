@@ -1,0 +1,19 @@
+// A `&` or `&mut` pattern against a value whose type nothing has decided yet makes it a
+// reference; a later use decides what it refers to.
+fn Mk<T>() -> T {
+    Panic("x")
+}
+
+fn Shared(r: &u8) -> u8 {
+    let mut v = Mk();
+    let &x = v;
+    v = r;
+    x
+}
+
+fn Mutable(r: &mut u8) -> u8 {
+    let v = Mk();
+    let &mut x = v;
+    let w: &mut u8 = v;
+    x
+}

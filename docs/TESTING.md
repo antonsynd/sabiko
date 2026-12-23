@@ -1516,6 +1516,126 @@ seven more reachable by unit tests, so they are tests now.) The threshold stays 
 the rule in `scripts/mutants.sh` (just under the score achieved) it could rise, which is
 left to a decision of its own.
 
+`sabiko_types`, the survivors of the 2026-12-22 nightly in `check.rs` from
+`coerce_or_mismatch` to `structurally_resolve` (#166). The nightly, on `aaea362`, scored
+the crate at 93.7% against 98: 2577 mutants, 145 missed, 22 timeouts. This block is the
+part of `crates/sabiko_types/src/check.rs` before line 4751 on that commit: 38 missed and
+6 timeouts. Every program was checked against rustc 1.99.1 and against a `sabikoc` built
+with the mutant; the mutants of every function changed or tested here were then run with
+`cargo mutants --re` (63 mutants: 52 caught, 3 unviable, 2 timeouts, and 6 missed, the
+two listed as not resolved and four of `unsatisfied_nested`, which belong to the other
+part of the file), and the 16 of `check_try` and `check_pending_tries` once more on the
+final tree (11 caught, 5 unviable).
+
+- Killed by tests (21):
+  - `check_block`'s guard `!self.shallow(&ty).is_never() && !ty.is_error()` as `true` and
+    with `||` (both give a block its expected type whatever its tail's): a tail of an
+    error type must stay one, or an operator on the block reports a second error
+    (`typeck/block_tail_error_type`; rustc reports one each). The `!` half of the guard
+    is #242: no test pins it, since rustc accepts what it rejects.
+  - `check_stmt`'s `!self.index_watch.is_empty()` without the `!`, which stops judging the
+    open indexes between statements: `never/rej_index_decided_by_earlier_statement`
+    (rustc's E0308 at the assignment, the mutant's E0335 at the index).
+  - `expectation_for_branches`' guard as `true`, which drops an expectation that is a
+    literal's variable: `typeck/branch_expectation_literal_variable` pins the mismatch at
+    the branch that does not fit (the mutant reports the `if` as a whole, "`if` and
+    `else` have incompatible types").
+  - `check_operand_with`'s arm `(OperandExpectation::Operator, Some(exp))` deleted: the
+    mutant accepts `1 == { true }` and `1 < if c { 'a' } else { 'b' }`
+    (`never/rej_compare_literal_with_block_operand`).
+  - `judge_open_indexes`' `if !decided` without the `!`, which stops after the first
+    round of judged indexes, and `select_judging`'s `!ops && !indexes` with `||`, which
+    stops when either had nothing to judge: `never/ok_index_decided_then_needed` (a
+    bound, a second index and an operation each decided by an index's element, and
+    needed in the same statement; rustc accepts).
+  - `check_ref_pat`'s guard `Ty::Infer(v) if kind == General` as `true`, as `false` and
+    with `!=`: `typeck/ref_pattern_literal_scrutinee` (`let &x = 1;` is a mismatch, not a
+    literal made a reference) and `enums/ok_reference_pattern_open_scrutinee` (an open
+    scrutinee is made a reference by `&x` and by `&mut x`).
+  - `check_try`'s guards `Ty::Infer(v) if kind == General` and `None if ret.is_error()`
+    as `false`: `typeck/try_operator_unknown_types` (E0313 for `Mk()?`, rustc's E0282;
+    and no second error for `?` in a function whose return type is `Option<u8, u8>` or
+    `Result<u8>`).
+  - `check_binary`'s `is_open(&l) || is_open(&r)` for shifts with `&&`: the mutant accepts
+    `1u8 << x` and `x >> k` for an operand decided later as a `bool` or a `char`
+    (`never/rej_shift_operand_decided_later`).
+  - `check_ref_comparison_types`' `is_never_like(&left) || is_never_like(&right)` with
+    `&&`: a comparison of referents with one diverging side is recorded with the
+    operations on `!`, not with the open ones, so it does not hold its other operand
+    open. Only the note of the E0313 a later unary operator reports tells
+    (`typeck/never_referent_operand_needed`; rustc reports E0282 for the same program,
+    at the `let`).
+  - `check_ref_comparison_types`' `kind == VarKind::General` with `!=` (the referent that
+    is still open): the mutant loses the pending comparison, so a referent decided later
+    as a struct is accepted (`never/rej_compare_reference_referent_decided_later`).
+  - `judge_open_operations`' `shift_out && defaults && !self.is_open(&n.rhs)` with `||`
+    for its first `&&`: the mutant gives the literal on the left of a shift its default
+    in every round of judging, not only at the fallback.
+    `never/ok_shift_literal_decided_later` makes the literal a `u8` after the amount is
+    known and other bounds were selected (rustc accepts).
+  - `collect_open_operations`' `known_self` without the `!`: the mutant reports the locals
+    that hold an open operation's result as ambiguities of their own
+    (`typeck/ambiguity_holding_its_own_result`, one E0313 per function as rustc's E0284).
+  - `check_never_operands`' `n.fallback && self.comparison_decided(..) == Some(true)` with
+    `||` (in `selected_late`): `r == x` for `r: &u8` and a diverging `x` is E0306 "can't
+    compare `&u8` with `!`" (rustc's E0277), not a mismatch
+    (`typeck/never_operand_reference_compared`).
+  - `check_never_referents`' `*referent == Ty::Error || defaulted.has_infer()` with `&&`:
+    `&x == &return` with `x` of an error type or of a type nothing decides reports that
+    error only (`typeck/never_referent_unknown_left`).
+  - `select_trait_item`'s `by_trait && a.args.len() <= n` with `||`:
+    `typeck/trait_path_too_many_arguments` (`Tr::<bool, char>::Go(S)` takes none of the
+    arguments; the mutant takes `bool` and adds E0341 to the resolver's E0222, where
+    rustc reports E0107 alone).
+  - `structurally_resolve`'s `kind == General && self.obligation_mentions(&t)` with `||`
+    (what is still an ambiguity after selecting): the element of an index just decided
+    may be a literal's variable that an open operation mentions, which a unary operator
+    takes as it is (`never/ok_index_element_literal_needed`; the mutant's E0313).
+- Dead code removed (12):
+  - `check_pending_tries` (seven: the two `||` of the `references_error` test, the guard
+    `!from.has_infer() && !to.has_infer()` as `true` and with `||`, the arm `None if from
+    != to` as `true`, as `false` and with `==`). The arm reported E0351 for a `?` in a
+    program without `From`, and there is none: only the prelude's `Result` is a
+    `CoreItem::Result`, and `resolve_program` takes `From` from the same prelude (it is
+    an `expect` now). The two tests skipped a `?` whose types hold an error type or one
+    still unknown. Such a type was reported by then (decision 94), and nothing after
+    type checking runs for a body with errors, so whether a conversion is recorded for
+    that `?` cannot be seen. `check_try` now queues a `?` only where it adds the `From`
+    obligation, and `PendingTry` lost the three fields the report used.
+  - `check_binary`'s `self.infer.kind(v) == VarKind::General` with `!=`: the branch queued
+    a comparison whose left type is an open variable, which returned as an open
+    operation some lines before; a literal's variable is comparable. The branch is gone.
+  - `select_judging`'s second `&&` and `check_known_prints -> bool` as `false`: checking a
+    printed value reports, it decides nothing, so "a print was checked" was no reason for
+    another round of selection. `check_known_prints` returns nothing now. Its mutant
+    `with ()` is caught by `typeck/print_argument_decided_later`, which pins that the
+    check runs where the bounds are selected.
+  - `select_trait_item`'s `path.segments.len() > 1` (`>` as `>=`, and one `&&`): the
+    resolver gives a trait as `Self` only for `Trait::Name`, a path of two segments.
+- Equivalent, excluded in `.cargo/mutants.toml` (3):
+  - `judge_open_indexes`' `waiting.len() < moved.len()` as `==`, `>` and `<=`: which of two
+    watch lists is appended to the other when two variables are joined. Either way the
+    entry holds both lists' slots, and the order is never read: the woken slots are
+    sorted before they are judged.
+- Not resolved (2), each a place where the mutant agrees with rustc and the code does
+  not, so no program with rustc's verdict fails under it:
+  - `coerce_or_mismatch`'s `!index_watch.is_empty() && has_undecided(found)` with `||`
+    (818:41): #241. `(v = w, v = k);` after `let x = a[v];` is rustc's E0308 at `k` and
+    the mutant's; the code reports E0335 at the index.
+  - `structurally_resolve`'s `kind != General || !self.obligation_mentions(&t)` with `&&`
+    (4717:51): #204 (the comment of 2026-12-23). The mutant also selects the pending
+    bounds for a general variable none of them mentions and for a literal's variable
+    one does; rustc's `structurally_resolve_type` selects for any variable.
+- The six timeouts are real hangs, not survivors cut off: `judge_open_indexes` and
+  `judge_open_operations` as `true` and `select_judging`'s conditions without a `!` never
+  leave `select_judging`'s loop. Two of them went with the print flag (`!prints` without
+  its `!`, and `check_known_prints` as `true`).
+
+The tests found three more differences from rustc, filed and not pinned: #242 (a block
+with a diverging tail keeps type `!` under an expected type), #243 (`let w: bool = k + 2;`
+reports the mismatch twice) and #244 (`&p < x` with an open `x` is not checked for
+comparable referents).
+
 ## Interop
 
 `tests/interop/<name>/` checks what C# sees of a Sabiko library
