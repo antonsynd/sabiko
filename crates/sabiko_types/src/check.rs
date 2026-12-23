@@ -5220,11 +5220,9 @@ impl<'a> FnCtxt<'a> {
         if sig.output.is_never() {
             self.diverges = true;
         }
+        self.self_call(def, id, span, false);
         if self.unsized_self.is_some() {
             let declared = self.items.fn_sig(def).clone();
-            if self.returns_trait_self(def) {
-                self.self_calls.push((id, span, false));
-            }
             self.sized_use(
                 def,
                 &generic_args,
@@ -5265,6 +5263,15 @@ impl<'a> FnCtxt<'a> {
     fn sized_path(&mut self, adt: DefId, args: &[Ty], at: Span, ty: &Ty) {
         if self.unsized_self.is_some() {
             self.sized_use(adt, args, std::iter::empty(), at, Some((at, ty.clone())));
+        }
+    }
+
+    /// Records the call `id` of `def`, by a path or by a method, when `def` returns its
+    /// trait's `Self`. Every body records them, without asking whether it is a provided
+    /// method's: `check_self_sized` alone reads `self_calls`, and it runs only there.
+    fn self_call(&mut self, def: DefId, id: NodeId, span: Span, method: bool) {
+        if self.returns_trait_self(def) {
+            self.self_calls.push((id, span, method));
         }
     }
 
@@ -5388,10 +5395,7 @@ impl<'a> FnCtxt<'a> {
             return Ty::Error;
         }
         let mut sig = self.items.fn_sig(callee.def).clone();
-        // Read by `check_self_sized` alone, for a trait's provided method.
-        if self.returns_trait_self(callee.def) {
-            self.self_calls.push((expr.id, expr.span, true));
-        }
+        self.self_call(callee.def, expr.id, expr.span, true);
         // The arguments of the method's type (decision 83) are the receiver's own, a trait
         // method's is its `Self` (decision 84); a turbofish gives the method's.
         let parent = self.resolve.parent_generic_count(callee.def);

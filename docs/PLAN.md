@@ -1915,10 +1915,12 @@ redundant code, removed or rewritten: `tied_to_reported_impl` with its two helpe
 `unsatisfied_nested`, now a bounded loop that `sabiko_driver/tests/nested_bound_depth.rs`
 pins at rustc's recursion limit. One was a fix: a `Copy` or `Clone` block is confirmed in
 selection like any other block (decision 114), so its bound decides a literal as in
-rustc. No exclusion was added and the stale `check_if` one is gone; the threshold stays
-at 98. All 129 mutants of the functions touched are caught or unviable. The crate stays
-below its minimum until the other parts of #166 land (103 of the 145 are theirs). Found
-on the way: a generic argument naming `&[Self]`, `&W<Self>` or `&(Self, i32)` in a
+rustc; a block reached through a built-in rule (a tuple, an array, a derive, the
+prelude's `Option` and `Result`) or required by a repeat operand still does not, as
+before (#250). No exclusion was added and the stale `check_if` one is gone; the
+threshold stays at 98. All 129 mutants of the functions touched are caught or unviable.
+The crate stays below its minimum until the other parts of #166 land (103 of the 145 are
+theirs). Found on the way: a generic argument naming `&[Self]`, `&W<Self>` or `&(Self, i32)` in a
 provided method is accepted where rustc reports E0277 (#240), and five more error-count
 differences, added to #159.
 

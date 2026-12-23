@@ -1606,7 +1606,8 @@ program checked against rustc 1.99.
   - `check_method_call`'s `self.unsized_self.is_some() &&` before recording a call that
     returns its trait's `Self` (`&&` as `||`): the guard only saved a push. `self_calls`
     is read by `check_self_sized` alone, which runs for a trait's provided method, the
-    one place where `unsized_self` is set. The call is recorded without it.
+    one place where `unsized_self` is set. The call is recorded without it, and so is
+    `check_call`'s, which had the same test around it: both go through `self_call`.
   - `finish`'s `&& !n.compound` (`&&` as `||`): a compound assignment's operator is never
     a comparison.
   - `unsatisfied_nested` (7): the nested obligation's `ty` and `args` fields (deleted: 2)
