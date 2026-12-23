@@ -1,0 +1,42 @@
+// A required method's parameter names bind nothing (#209): repeated names, `_` and the
+// name of a constant are only documentation, and the implementations destructure.
+const LIMIT: i32 = 10;
+
+trait Shape {
+    fn Area(side: i32, side: i32) -> i32;
+    fn Clamp(&self, LIMIT: bool, _: i32, _: i32) -> i32;
+    fn Sum(&self, pair: (i32, i32)) -> i32;
+}
+
+struct Square {
+    Side: i32,
+}
+
+impl Shape for Square {
+    fn Area(width: i32, mut height: i32) -> i32 {
+        height += 1;
+        width * height
+    }
+    fn Clamp(&self, low: bool, mut value: i32, _: i32) -> i32 {
+        if low && value > LIMIT {
+            value = LIMIT;
+        }
+        value + self.Side
+    }
+    fn Sum(&self, (a, b): (i32, i32)) -> i32 {
+        a + b + self.Side
+    }
+}
+
+fn Use<T: Shape>(t: &T) -> i32 {
+    t.Clamp(true, T::Area(3, 4), 0) + t.Sum((1, 2))
+}
+
+fn Main() {
+    let s = Square { Side: 100 };
+    PrintLine(Square::Area(3, 4));
+    PrintLine(s.Clamp(false, 15, 0));
+    PrintLine(s.Clamp(true, 15, 0));
+    PrintLine(s.Sum((1, 2)));
+    PrintLine(Use(&s));
+}

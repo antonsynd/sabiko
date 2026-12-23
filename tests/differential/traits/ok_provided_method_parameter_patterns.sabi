@@ -1,0 +1,18 @@
+// With a body, a trait method takes any irrefutable parameter pattern.
+trait Sum {
+    fn Pair((a, b): (i32, i32)) -> i32 {
+        a + b
+    }
+    fn Bump(&self, mut a: i32, &b: &i32, ref c: i32, d @ _: i32, (e): i32) -> i32 {
+        a += b + *c;
+        a + d + e
+    }
+}
+
+struct S;
+
+impl Sum for S {}
+
+fn Use(s: &S) -> i32 {
+    s.Bump(S::Pair((1, 2)), &3, 4, 5, 6)
+}

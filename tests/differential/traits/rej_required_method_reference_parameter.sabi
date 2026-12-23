@@ -1,0 +1,6 @@
+// A required method cannot take a parameter through a `&` pattern.
+//@ rustc: E0642
+//@ sabiko: E0115
+trait Deref {
+    fn Deref(&self, &a: &i32) -> i32;
+}

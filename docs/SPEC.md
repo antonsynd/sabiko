@@ -26,7 +26,10 @@ names which phase owns which section.
   -> T; fn Provided(&self) { .. } }`, whose members are methods and associated
   functions, required (no body, `;`) or provided (a body), each with any receiver and
   generic parameters of its own; and `impl<T: B> Name for Type where T: C { .. }`, whose
-  members are the trait's methods and constants. A trait may declare associated constants
+  members are the trait's methods and constants. A required method's parameters are
+  `name: Type` or `_: Type`: any other pattern, `mut name` and a parenthesised `(name)`
+  included, is E0115, and so is the receiver `mut self` (rustc's E0642 and its lint
+  `patterns_in_fns_without_body`, decision 109). A trait may declare associated constants
   (#116, decision 85), required (`const N: u32;`) or provided (`const N: u32 = 4;`); a
   constant elsewhere needs its value (E0100, rustc's "free constant item without body").
   A trait may be generic (#117, decision 95): `trait From<T>`, `trait Add<Rhs = Self>`,
@@ -756,7 +759,10 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   a type parameter named where a value is expected and no value of that name is in scope
   is E0203 (rustc's E0423).
 - A name may be bound once per pattern: `let (x, x) = t;` is E0209 (rustc's E0416), and
-  in a parameter list, across all parameters' patterns, E0205.
+  in a parameter list, across all parameters' patterns, E0205. The parameter names of a
+  required method (a trait method without a body) bind nothing, as in rustc: they may
+  repeat (`fn F(a: i32, a: i32);`), and one that is the name of a constant, a unit struct
+  or a variant does not name that item.
 - A `let` binding is visible from the statement after it to the end of its block and
   shadows earlier bindings and items of the same name. Its initialiser is resolved before
   the binding is introduced, so `let x = x + 1;` reads the outer `x`. A local is not

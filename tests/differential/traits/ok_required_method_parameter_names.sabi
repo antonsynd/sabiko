@@ -1,0 +1,27 @@
+// The parameter names of a required method bind nothing: they may repeat, be `_`, or be
+// the name of a constant, and each implementation chooses its own patterns.
+const LIMIT: i32 = 10;
+
+trait Shape {
+    fn Area(side: i32, side: i32) -> i32;
+    fn Clamp(&self, LIMIT: bool, _: i32, _: i32) -> i32;
+}
+
+struct Square;
+
+impl Shape for Square {
+    fn Area(width: i32, mut height: i32) -> i32 {
+        height += 0;
+        width * height
+    }
+    fn Clamp(&self, (low): bool, mut value: i32, _: i32) -> i32 {
+        if low && value > LIMIT {
+            value = LIMIT;
+        }
+        value
+    }
+}
+
+fn Use<T: Shape>(t: &T) -> i32 {
+    t.Clamp(true, T::Area(3, 4), 0)
+}
