@@ -1,0 +1,6 @@
+// A required method cannot destructure a parameter: only its implementations can.
+//@ rustc: E0642
+//@ sabiko: E0115
+trait Sum {
+    fn Sum((a, b): (i32, i32)) -> i32;
+}

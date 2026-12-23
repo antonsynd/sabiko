@@ -713,8 +713,12 @@ impl Parser<'_, '_> {
                 return Err(self.error_expected("`,` or `)`"));
             }
         }
+        // Each parameter pattern's span as written.
+        let mut written = Vec::new();
         while !self.at(TokenKind::RParen) && !self.at_eof() {
-            params.push(self.parse_param()?);
+            let (param, span) = self.parse_param()?;
+            params.push(param);
+            written.push(span);
             if self.eat(TokenKind::Comma).is_none() {
                 break;
             }
@@ -730,6 +734,19 @@ impl Parser<'_, '_> {
             let span = self.peek().span;
             if members == Members::Trait {
                 self.bump();
+                // `mut self` is a pattern as `mut name` is (rustc reports both through
+                // `patterns_in_fns_without_body`).
+                if let Some(SelfParam {
+                    kind: SelfKind::Value { mutable: true },
+                    span,
+                    ..
+                }) = self_param
+                {
+                    self.error_pattern_without_body(span, remove_mut_note("self"));
+                }
+                for (param, written) in params.iter().zip(written) {
+                    self.check_pattern_without_body(&param.pat, written);
+                }
                 return Ok(FnDecl {
                     name,
                     generics,
@@ -762,7 +779,51 @@ impl Parser<'_, '_> {
         })
     }
 
-    fn parse_param(&mut self) -> PResult<Param> {
+    /// The parameter pattern `pat` of a function without a body, which may only be `name`
+    /// or `_` (rustc's E0642, and for `mut name` its deny-by-default lint
+    /// `patterns_in_fns_without_body`, an error here: decision 109). Nothing gives another
+    /// pattern a value to match, and the later stages never look at the parameter patterns
+    /// of a function without a body. `written` is the pattern's span with any parentheses:
+    /// `(name)` is a pattern to rustc, and the same node as `name` in the tree. The
+    /// function is kept, so that each pattern of the file is reported.
+    fn check_pattern_without_body(&mut self, pat: &Pat, written: Span) {
+        let bare = pat.span == written;
+        let note = match &pat.kind {
+            PatKind::Wild
+            | PatKind::Ident {
+                by_ref: false,
+                mutable: false,
+                sub: None,
+                ..
+            } if bare => return,
+            PatKind::Ident {
+                by_ref: false,
+                mutable: true,
+                name,
+                sub: None,
+            } if bare => remove_mut_note(&name.name),
+            _ => "a required method names each parameter with an identifier or `_`; an \
+                  implementation of the method may use any irrefutable pattern"
+                .to_owned(),
+        };
+        self.error_pattern_without_body(written, note);
+    }
+
+    /// E0115 for the parameter pattern at `span` of a function without a body. It is not
+    /// fatal: the function is kept.
+    fn error_pattern_without_body(&mut self, span: Span, note: String) {
+        let d = Diagnostic::error(
+            ErrorCode::PATTERN_WITHOUT_BODY,
+            "patterns aren't allowed in functions without bodies",
+        )
+        .with_label(span, "pattern not allowed in function without body")
+        .with_note(note);
+        self.sink.emit(d);
+    }
+
+    /// A parameter, and the span of its pattern as written: with the parentheses of
+    /// `(p)`, which the tree does not keep.
+    fn parse_param(&mut self) -> PResult<(Param, Span)> {
         let start = self.peek().span;
         if self.at_self_param() {
             let d = sabiko_diagnostics::Diagnostic::error(
@@ -777,14 +838,16 @@ impl Parser<'_, '_> {
         }
         let id = self.new_id();
         let pat = self.parse_pat_no_top_or("function parameters")?;
+        let written = self.span_from(start);
         self.expect(TokenKind::Colon)?;
         let ty = self.parse_type()?;
-        Ok(Param {
+        let param = Param {
             id,
             pat,
             ty,
             span: self.span_from(start),
-        })
+        };
+        Ok((param, written))
     }
 
     fn parse_struct(&mut self) -> PResult<StructDecl> {
@@ -1704,6 +1767,15 @@ impl Parser<'_, '_> {
             }
         }
     }
+}
+
+/// The note for `mut name` or `mut self` in a function without a body, after rustc's
+/// help ("remove `mut` from the parameter: `name`").
+fn remove_mut_note(name: &str) -> String {
+    format!(
+        "remove `mut` from the parameter: `{name}`; an implementation of the method may \
+         declare it `mut`"
+    )
 }
 
 /// rustc rejects `let p = { .. } else { .. };` and `let p = a && b else { .. };`: the

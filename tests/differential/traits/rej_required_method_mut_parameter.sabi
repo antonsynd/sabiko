@@ -1,0 +1,7 @@
+// `mut` on a required method's parameter: rustc's deny-by-default lint
+// `patterns_in_fns_without_body`, an error in Sabiko (decision 109).
+//@ rustc: "patterns aren't allowed in functions without bodies"
+//@ sabiko: E0115
+trait Count {
+    fn Count(mut a: i32) -> i32;
+}

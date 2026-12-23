@@ -147,6 +147,10 @@ pub(crate) fn pattern_values_of(
     body: &mut BodyTypes,
     sink: &mut DiagnosticSink,
 ) {
+    // The parameter patterns of a function without a body have no types (#209).
+    let Some(block) = &f.body else {
+        return;
+    };
     if body.has_errors {
         return;
     }
@@ -161,9 +165,7 @@ pub(crate) fn pattern_values_of(
     for p in &f.params {
         cx.pat(&p.pat);
     }
-    if let Some(b) = &f.body {
-        cx.block(b);
-    }
+    cx.block(block);
     if cx.failed {
         body.has_errors = true;
     }
@@ -656,6 +658,10 @@ pub(crate) fn exhaustiveness_of(
     body: &mut BodyTypes,
     sink: &mut DiagnosticSink,
 ) {
+    // The parameter patterns of a function without a body have no types (#209).
+    let Some(block) = &f.body else {
+        return;
+    };
     if body.has_errors {
         return;
     }
@@ -670,9 +676,7 @@ pub(crate) fn exhaustiveness_of(
     for p in &f.params {
         cx.refutable(&p.pat, None, "function argument");
     }
-    if let Some(b) = &f.body {
-        cx.block(b);
-    }
+    cx.block(block);
     let omits_empty = cx.omits_empty;
     body.omits_empty.extend(omits_empty);
     if sink.error_count() > errors_before {

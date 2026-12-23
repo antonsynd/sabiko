@@ -1,0 +1,6 @@
+// A required method cannot bind a parameter by reference.
+//@ rustc: E0642
+//@ sabiko: E0115
+trait Hold {
+    fn Hold(ref a: i32);
+}

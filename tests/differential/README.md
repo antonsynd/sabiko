@@ -19,7 +19,9 @@ too (decision 102; `sized_self/`, the provided methods of a trait whose `Self` m
 unsized). Only that prefix may be `OTHER-ERROR`, and a `rej_` file pins the error codes of
 each compiler, so that it cannot pass on an unrelated error: a line `//@ rustc: E0277`
 and a line `//@ sabiko: E0208` (several codes separated by spaces), which must equal the
-codes reported, without duplicates. Sabiko's E0107 (syntax not supported yet), E0500
+codes reported, without duplicates. An error rustc reports without a code (a
+deny-by-default lint, as for `mut a` in a required method) is pinned by its message in
+double quotes: `//@ rustc: "patterns aren't allowed in functions without bodies"`. Sabiko's E0107 (syntax not supported yet), E0500
 (not supported by codegen) and E0900 (internal error) always fail a `rej_` file. Error codes are reported but not
 compared (the two compilers number their diagnostics differently), nor are positions. One
 concept per file, under ~25 lines, a one-line comment at the top, `ok_`/`err_` pairs side
@@ -35,7 +37,7 @@ it is reached through a reference, nesting of empty generic instances), and
 block or the expected type can, decision 105: mostly `rej_` programs, since rustc rejects
 what the blanket blocks would otherwise accept). `traits/` has `rej_` programs for
 a second member of one name in a trait or a trait `impl` block, a method call naming a
-trait's constant, and `Self` as a value in a trait (#205, decision 109). `moves/` also pins
+trait's constant, and `Self` as a value in a trait (#205, decision 110). `moves/` also pins
 the read of a match's or `let`'s scrutinee where no pattern matched, which a partly moved
 scrutinee fails.
 

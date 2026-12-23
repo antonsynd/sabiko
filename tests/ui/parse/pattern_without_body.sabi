@@ -1,0 +1,62 @@
+// A required method of a trait has no body, so its parameters are names or `_` and
+// nothing else (rustc's E0642; for `mut a` and `mut self` its lint
+// `patterns_in_fns_without_body`). The literals panicked in type checking (#209).
+trait Cell {
+    fn Get(&self) -> &i32;
+    fn Set(&mut self, 0: i32); //~ ERROR E0115 patterns aren't allowed in functions without bodies
+}
+
+trait Wrap<T> {
+    fn Wrap(4: T) -> Self; //~ ERROR E0115 patterns aren't allowed in functions without bodies
+}
+
+struct S {
+    X: i32,
+}
+
+enum E {
+    A,
+    B(i32),
+}
+
+trait Patterns {
+    fn Negative(-1: i32); //~ ERROR E0115
+    fn Bool(true: bool); //~ ERROR E0115
+    fn Char('c': char); //~ ERROR E0115
+    fn Str("s": &str); //~ ERROR E0115
+    fn Range(1..=2: i32); //~ ERROR E0115
+    fn HalfOpen(..3: i32); //~ ERROR E0115
+    fn Tuple((a, b): (i32, i32)); //~ ERROR E0115
+    fn Unit((): ()); //~ ERROR E0115
+    fn Reference(&a: &i32); //~ ERROR E0115
+    fn MutReference(&mut a: &mut i32); //~ ERROR E0115
+    fn ByRef(ref a: i32); //~ ERROR E0115
+    fn ByMutRef(ref mut a: i32); //~ ERROR E0115
+    fn Mut(mut a: i32); //~ ERROR E0115
+    fn At(a @ _: i32); //~ ERROR E0115
+    fn MutAt(mut a @ 1: i32); //~ ERROR E0115
+    fn Struct(S { X }: S); //~ ERROR E0115
+    fn Variant(E::A: E); //~ ERROR E0115
+    fn TupleVariant(E::B(a): E); //~ ERROR E0115
+    fn SelfPath(Self: i32); //~ ERROR E0115
+    fn Or((0 | 1): i32); //~ ERROR E0115
+    fn Parenthesised((a): i32); //~ ERROR E0115
+    fn ParenthesisedWild((_): i32); //~ ERROR E0115
+    fn ParenthesisedMut((mut a): i32); //~ ERROR E0115
+    fn Nested(((a)): i32); //~ ERROR E0115
+    fn Receiver(&self, mut a: i32, b: i32, (c, _): (i32, i32)) -> i32;
+    //~^ ERROR E0115
+    //~^^ ERROR E0115
+    fn MutReceiver(mut self) -> i32; //~ ERROR E0115
+    fn MutReceiverAndMore(mut self, mut a: i32, b: i32,) -> Self;
+    //~^ ERROR E0115
+    //~^^ ERROR E0115
+    fn Receivers(self, a: i32);
+    fn RefReceiver(&self, _: i32);
+    fn RefMutReceiver(&mut self, a: i32);
+    fn Plain(a: i32, _: i32, _b: i32, a: i32);
+    fn Provided((a, b): (i32, i32), mut c: i32, &d: &i32, ref e: i32) {}
+    fn ProvidedMutReceiver(mut self, mut a: i32) {}
+}
+
+fn Main() {}

@@ -3013,6 +3013,12 @@ impl Resolver<'_> {
         let mut seen: HashMap<&str, Span> = HashMap::default();
         for p in &f.params {
             self.resolve_type(&p.ty, true);
+            if f.body.is_none() {
+                // A required method's parameter names bind nothing, as in rustc: they may
+                // repeat (`fn F(a: i32, a: i32);`), and one that names a constant is not
+                // that constant. The parser allows no other pattern here (E0115).
+                continue;
+            }
             let mut names = Vec::new();
             pat_bindings(&p.pat, &mut names);
             for name in names {
