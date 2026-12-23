@@ -173,6 +173,20 @@ tokenisation, a leading BOM, CRLF line continuations in strings, sign-prefixed h
 escapes, a leaking diagnostics source cache, the CLI counting warnings as errors, and
 an unversioned toolchain download cache.
 
+Update (2026-12-23), spaces between tuple indices in the pretty printer (#237, decision 113;
+the 2026-11-27 nightly's `parse` fuzz target): `(t).0 .0b1` was printed as `(t).0.0b1`,
+which lexes as the float `0.0` and the identifier `b1` and does not parse. The parser agrees
+with rustc on both spellings; the printer glued any two tuple indices, which is only right
+when both are plain decimal (`t.0.1`). It now keeps the space before or after an index in
+another base (`t.0 .0x1`, and `t.0x1 .0`, which rustc would otherwise read as a hexadecimal
+float). Tests: `tuple_index_spacing_roundtrips` pins the printed text, the round-trip
+generator draws `0x1` and `0b1` as field names, `field_chains_round_trip` writes chains of
+field accesses with and without spaces, and `corpus_round_trips` holds every `.sabi` the
+fuzz targets are seeded with to the `parse` target's property, with the reproducer in
+`tests/ui/parse/ok_tuple_field_access.sabi`. Not changed: Sabiko's lexer reads `0x1.0` as an
+integer and a field access where rustc reports a hexadecimal float literal (#238; both
+compilers reject every such program).
+
 ### Phase 2: Semantic analysis and MIR
 
 Work
@@ -2530,6 +2544,66 @@ file's resolution and type errors are not (semantic analysis needs a file withou
 errors), where rustc reports them together; and a required method's unsized parameter
 or return type (`fn F(a: [i32]);`) is E0208 where rustc, which needs no size without a
 body, accepts it (#214).
+
+Update (2026-12-23), callees that are not functions (#226, decision 111; nightly fuzzing
+of 2026-12-01). Calling the value a variant's constructor call builds (`W::E(1)(2)`,
+`Some(1)(2)`, the fuzzer's `Wrapped::Empty()( )`) or a variant literal
+(`(W::S { A: 1 })()`) panicked in `check_call` ("recorded for a path"): the arm for
+`E::Unit()` took an entry of `variant_exprs` for the callee to mean a unit variant's
+path, but that table also records constructor calls and variant literals, whose nodes
+are not paths. The unit-variant message is now decided where the callee is known to be
+a path, and every other callee of an enum type gets the general E0305 "expected
+function, found `W`", as rustc's E0618. The same arm reported a callee whose type holds
+an error (`(undefined, 1)()` was E0305 "found `({error}, {integer})`" after E0202;
+`Some(Some(1)(2))(3)` would have been two E0305): rustc reports nothing for those, and
+nor does Sabiko now, which decision 94 makes safe. Error counts match rustc for the
+table in the PR (callees: constructor calls with the right and the wrong number of
+arguments, variant literals, unit variants, parenthesised paths, blocks, `if`, fields,
+references, tuples, `!`; arguments with their own errors; error types). Tests: UI
+`typeck/callee_not_a_function` (61 errors, the same lines and counts as rustc);
+differential `enums/rej_call_of_{constructor_call,constructor_call_wrong_count,variant_literal,unit_variant}`
+and `builtins/rej_call_of_error_typed_callee`. Gaps, wording only (the code and the
+count are rustc's in each): a generic argument still undecided between the integer
+types prints as `_` (`Option<_>` where rustc says `Option<{integer}>`); a unit struct's
+call says "found `U`" where rustc says "found struct `U`"; a unit variant named with
+generic arguments is printed without them (`Opt::No::<i32>()` and `Opt::<i32>::No()`
+both say "found enum variant `Opt::No`" where rustc says `Opt::No<i32>` and
+`Opt<i32>::No`); and a string literal callee says "found `&str`" where rustc says
+"found `&'static str`". Found on the way: a struct literal with an unknown field is also reported
+for the fields it leaves out, where rustc reports the unknown field alone (#231).
+
+Update (2026-12-23), arrays of more than `i32::MAX` elements and where code generation
+reports (#210, decision 112; nightly `no_panic` failures of 2026-11-24, 11-25, 12-01 and
+12-13). Such an array type is valid Rust and passes every check; the CLR counts elements
+with an `int32`, so it is E0500. Two bugs: the E0500 was reported, but lowering goes on
+after an error and the next conversion of the length (`FnCx::array_span`, reached by an
+index, a slice coercion, a repeat or an array literal) panicked before anything was
+printed, and array drop glue reported at a dummy span, which crashed the renderer; and
+the E0500 found in an instance (`Option<[T; N]>`'s `Some(T)`, a local of `Option::unwrap`)
+was labelled only in the prelude's source. Now every conversion goes through
+`Cx::array_len`, an error found in an instance of a function or a type, or in drop glue,
+carries the program's code that needed it ("instantiated here", or the label itself for
+glue), and code generation reports an error once per message and place (it was up to
+eight times for one function); the place of an error in the prelude's source is its
+site, so a call of a prelude method reports once however many places of the method's
+body have the type, and not again when the call itself is reported (`s.first().is_some()`
+on a slice of such arrays: three errors, for the parameter, `s` and the call, where each
+place of `first`'s body made it ten). Pinned by `tests/ui/codegen/huge_arrays.sabi` and
+`huge_array_instances.sabi`, rustc's verdicts by
+`tests/differential/builtins/ok_huge_array_types.sabi`, and the nightly's three mutated
+corpus programs by `no_panic.rs` (`huge_arrays_are_errors_in_the_program`). The UI
+harness annotates an error whose first label is in the prelude at its label in the
+program. What a drop cannot lower is reported where the dropped variable is declared (a
+drop's own span is the block or the function whose end drops it, which labelled a value
+moved out of in part three times over, with the whole function). Checked beyond the
+tests: each array length under `tests/` and `benchmarks/` (481), replaced one at a time
+by 2147483648 and by 4294967295, compiles to diagnostics in the program, without a
+panic; replaced by 18446744073709551615, all do but the four `Some([0u8; N])` of this
+fix's own two test files, which panic before code generation, in the constant-propagation
+lint's size estimate (#229, older than this fix and not fixed by it). Gaps: the error is
+reported per use, so a function that passes such an array around reports several; an
+instance first used through a parameter is "instantiated" where the body first uses it,
+since parameters are lowered after the body; #229.
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

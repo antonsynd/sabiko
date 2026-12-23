@@ -1,0 +1,9 @@
+[E0501] Error: `Main` must take no parameters and return `()`
+    ╭─[ tests/ui/codegen/exe/main_takes_parameter_after_instance.sabi:8:1 ]
+    │
+  8 │ ╭─▶ fn Main(code: i32) { //~ ERROR E0501 `Main` must take no parameters and return `()`
+    ┆ ┆   
+ 10 │ ├─▶ }
+    │ │       
+    │ ╰─────── entry point defined here
+────╯

@@ -4,7 +4,9 @@ Each `*.sabi` file here is compiled by `crates/sabiko_driver/tests/ui.rs`. Expec
 
 - `//~ ERROR E0100` on a line: an error with that code must be reported on that line.
   The code is optional; text after it must appear in the message:
-  `//~ ERROR E0100 expected `;``.
+  `//~ ERROR E0100 expected `;``. An error found in an instance of the `core` prelude's
+  code, whose first label is in the prelude's source, is annotated at the line of its
+  label in the program ("instantiated here").
 - `//~^ ERROR ...`: same, but for the previous line (one `^` per line up).
 - `//~ WARN ...`: a warning instead of an error.
 - Every error the compiler reports must be annotated, and every annotation must match.

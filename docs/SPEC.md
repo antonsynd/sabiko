@@ -552,7 +552,17 @@ elements with `Span<T>.Fill`, or is `initobj` for a zero constant. Unsizing (`&[
 `&[T]` is `Span<T>`'s implicit conversion. `.len()` of an array is the constant `N`, of a
 slice the span's `Length`. An array with drop glue gets glue that drops its elements first
 to last, each in a protected region whose `fault` handler drops the remaining ones. Not
-lowered yet (E0500): arrays longer than `int32::MAX`.
+lowered yet (E0500): arrays longer than `int32::MAX`, which the CLR cannot count (an
+inline array's length and a span's are an `int32`). The type is accepted by every check,
+as in rustc, and reported where code generation lowers it, once at each place: a
+parameter, a local, an expression of the type, an indexed or sliced place, and for a
+drop the declaration of the dropped variable. Where that
+place is in an instance (a field of `Option<[T; N]>` or of the program's own generic
+type, a local of a generic function or of a prelude method), the error also labels the
+program's code that needed the instance, "instantiated here" (decision 112). In an
+instance of the prelude's code it is reported once for that code of the program, not once
+for each place of the prelude's source, and only when the program's code there is not
+reported itself.
 
 Arrays and slices of references (#43, decision 77). An element type that holds a reference
 (a reference, `&str`, `&[T]`, a tuple or array with references) is stored as a reference
@@ -1107,7 +1117,9 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   outside makes every inner binding `&`): default binding modes. A `mut x`, `ref x` or
   `ref mut x` binding there is E0337 (edition 2024; 2021 bound `mut x` by value again).
 - Enums (#8). `E::V` is a value of type `E` for a unit variant; `E::V(a, b)` constructs a
-  tuple variant (E0304 for the wrong count, rustc's E0061; `E::Unit()` is E0305, E0618);
+  tuple variant (E0304 for the wrong count, rustc's E0061; `E::Unit()` is E0305, E0618,
+  "expected function, found enum variant `E::Unit`", and so is `E::V(a)()`, with the
+  enum's type);
   `E::V { F: a }` a struct variant, with a struct literal's checks. A tuple variant's
   constructor is not a value yet (E0317); a struct variant without braces is E0326. An
   explicit discriminant `V = e` is an `isize` constant; the others count up from the
@@ -1304,7 +1316,12 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   "no field `W` on type `&Point`"). A struct literal must name every field exactly once
   (E0301, E0302, E0303). A unit struct's name is a value; a named struct's is not (E0203).
   A function name is only callable, not a value (E0317); calls check arity (E0304) and
-  argument types.
+  argument types. Calling anything else is E0305 (rustc's E0618), "expected function,
+  found `T`" with the callee's type, whatever the callee is: a local, a field, a block,
+  the value a constructor call or a variant literal builds (`E::V(1)()`,
+  `(E::S { A: 1 })()`). The arguments are checked all the same, and a callee whose type
+  holds an error has been reported and is not again (`(undefined, 1)()`,
+  `Some(1)(2)(3)`; decision 111).
 - Assignment `p = e` and compound assignment `p op= e` require `p` to be a place: a local
   (not a constant), a field of a place, or a dereference (E0310). Their value is `()`.
   Compound assignment follows the operator rules above.

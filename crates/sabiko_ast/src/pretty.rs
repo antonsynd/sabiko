@@ -661,10 +661,7 @@ impl Printer {
             }
             ExprKind::Field(e, name) => {
                 self.expr(e, POSTFIX_PRECEDENCE);
-                // `1 .0`: without the space, `1.0` would lex as a float literal.
-                if matches!(e.kind, ExprKind::Lit(Lit::Int { .. } | Lit::Float { .. }))
-                    && name.name.starts_with(|c: char| c.is_ascii_digit())
-                {
+                if index_needs_space(e, &name.name) {
                     self.out.push(' ');
                 }
                 let _ = write!(self.out, ".{}", name.name);
@@ -994,6 +991,24 @@ fn leftmost_is_block_like(e: &Expr) -> bool {
         | ExprKind::MethodCall { receiver: x, .. } => leftmost_is_block_like(x),
         _ => false,
     }
+}
+
+/// Whether the field access `base.name` needs a space before its `.` to lex as it was
+/// parsed. A number directly before `.` and a digit takes both into one float literal,
+/// which names two tuple fields only as `t.0.1`, two plain decimal indices: `1.0` is a
+/// literal (so `1 .0`), `t.0.0x1` is the literal `0.0` and then `x1` (so `t.0 .0x1`), and
+/// rustc reads `t.0x1.0` as the hexadecimal float `0x1.0` (so `t.0x1 .0`).
+fn index_needs_space(base: &Expr, name: &str) -> bool {
+    let is_index = |s: &str| s.starts_with(|c: char| c.is_ascii_digit());
+    let is_decimal = |s: &str| s.chars().all(|c| c.is_ascii_digit() || c == '_');
+    is_index(name)
+        && match &base.kind {
+            ExprKind::Lit(Lit::Int { .. } | Lit::Float { .. }) => true,
+            ExprKind::Field(_, prev) => {
+                is_index(&prev.name) && !(is_decimal(&prev.name) && is_decimal(name))
+            }
+            _ => false,
+        }
 }
 
 const POSTFIX_PRECEDENCE: u8 = 12;

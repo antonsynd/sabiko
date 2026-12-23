@@ -379,13 +379,16 @@ fn assignee_pat(place: impl Strategy<Value = Expr> + Clone + 'static) -> BoxedSt
         .boxed()
 }
 
-/// A field name: an identifier, or a tuple index.
+/// A field name: an identifier, or a tuple index. The parser takes an index as written, so
+/// one in another base (which names no field) is in the tree too.
 fn field_name() -> impl Strategy<Value = String> {
     prop_oneof![
         name(),
         Just("0".to_owned()),
         Just("1".to_owned()),
-        Just("12".to_owned())
+        Just("12".to_owned()),
+        Just("0x1".to_owned()),
+        Just("0b1".to_owned())
     ]
 }
 
@@ -1412,5 +1415,29 @@ fn jump_operand_starting_with_underscore_roundtrips() {
     ];
     for tail in cases {
         assert_tail_roundtrips(tail);
+    }
+}
+
+/// Regression (nightly fuzz, `parse` target, #237): `(t).0 .0b1` printed as `(t).0.0b1`,
+/// which lexes as `0.0` and `b1` and does not parse. Two tuple indices in a row are glued
+/// only when both are plain decimal (`t.0.1` is `t`, `.`, `0.1`, split by the parser); the
+/// space is kept before an index in another base, and after one too, where rustc would
+/// read the hexadecimal float `0x1.0`.
+#[test]
+fn tuple_index_spacing_roundtrips() {
+    for (src, printed) in [
+        ("(t).0 .0b1", "t.0 .0b1"),
+        ("t.0 .0x1", "t.0 .0x1"),
+        ("t.0.1 .0o7", "t.0.1 .0o7"),
+        ("t.0x1 .0", "t.0x1 .0"),
+        ("t.0x1 .0b1 .2 .3", "t.0x1 .0b1 .2.3"),
+        ("t.0x1 .A.0 .0x1", "t.0x1.A.0 .0x1"),
+        ("t .0 .1 .2", "t.0.1.2"),
+        ("t.0_ .0_0 .01", "t.0_.0_0.01"),
+        ("1 .0 .0x1", "1 .0 .0x1"),
+        ("1.5 .0.A.0x1", "1.5 .0.A.0x1"),
+    ] {
+        let file = assert_roundtrips(&format!("fn F() {{ {src}; }}"));
+        assert_eq!(file, format!("fn F() {{\n    {printed};\n}}\n"), "{src}");
     }
 }
