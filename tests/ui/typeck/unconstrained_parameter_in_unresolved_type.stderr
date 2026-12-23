@@ -1,0 +1,30 @@
+[E0201] Error: cannot find type `Missing` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_in_unresolved_type.sabi:14:18 ]
+    │
+ 14 │ impl<T> Tr for W<Missing<T>> {} //~ ERROR E0201 cannot find type `Missing` in this scope
+    │                  ───┬───  
+    │                     ╰───── not found in this scope
+────╯
+[E0201] Error: cannot find type `Gone` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_in_unresolved_type.sabi:16:16 ]
+    │
+ 16 │ impl<U> Conv<W<Gone<U>>> for S {} //~ ERROR E0201 cannot find type `Gone` in this scope
+    │                ──┬─  
+    │                  ╰─── not found in this scope
+────╯
+[E0201] Error: cannot find type `Lost` in this scope
+    ╭─[ tests/ui/typeck/unconstrained_parameter_in_unresolved_type.sabi:18:21 ]
+    │
+ 18 │ impl<V> Conv<(i32, [Lost<V>; 2])> for W<i32> {} //~ ERROR E0201 cannot find type `Lost` in this scope
+    │                     ──┬─  
+    │                       ╰─── not found in this scope
+────╯
+[E0352] Error: the type parameter `X` is not constrained by the impl trait, self type, or predicates
+    ╭─[ tests/ui/typeck/unconstrained_parameter_in_unresolved_type.sabi:21:6 ]
+    │
+ 21 │ impl<X> Conv<bool> for S {} //~ ERROR E0352 the type parameter `X` is not constrained
+    │      ┬  
+    │      ╰── unconstrained type parameter
+    │ 
+    │ Note: remove the unused type parameter `X`, or use it in the type or the trait's arguments
+────╯

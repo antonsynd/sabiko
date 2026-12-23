@@ -1,0 +1,30 @@
+// `S: Mid` could only hold through `impl<T: Show> Mid for T`, and `S: Show` does not:
+// the blanket block bounded on `Mid` does not overlap the block for `S` (coherence
+// weighs a concrete bound with the solver, not by the headers that unify with it).
+trait Show {}
+
+trait Mid {}
+
+trait Loud {
+    fn L(&self) -> i32;
+}
+
+struct S;
+
+impl<T: Show> Mid for T {}
+
+impl<T: Mid> Loud for T {
+    fn L(&self) -> i32 {
+        1
+    }
+}
+
+impl Loud for S {
+    fn L(&self) -> i32 {
+        2
+    }
+}
+
+fn Main() {
+    PrintLine(S.L());
+}

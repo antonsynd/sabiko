@@ -1,0 +1,27 @@
+// A struct or variant pattern with `..` stands for its other fields at the instance
+// matched: where one of them has a type that did not resolve, the match is not reported
+// as non-exhaustive as well. One error per unresolved name, as in rustc.
+struct W<T> {
+    A: T,
+    B: bool,
+}
+
+enum Two<T> {
+    One(T, bool),
+    None,
+}
+
+fn F(w: W<Missing>) -> i32 { //~ ERROR E0201 cannot find type `Missing` in this scope
+    match w {
+        W { B: true, .. } => 1,
+    }
+}
+
+fn G(t: Two<(i32, Gone)>) -> i32 { //~ ERROR E0201 cannot find type `Gone` in this scope
+    match t {
+        Two::One(.., true) => 1,
+        Two::None => 0,
+    }
+}
+
+fn Main() {}

@@ -1,0 +1,40 @@
+[E0215] Error: conflicting implementations of trait `Tr` for type `S`
+    ╭─[ tests/ui/typeck/conflicting_impls_reported_per_block.sabi:13:1 ]
+    │
+ 11 │ impl Tr for S {}
+    │ ──────┬──────  
+    │       ╰──────── first implementation here
+    │ 
+ 13 │ impl Tr for S {} //~ ERROR E0215 conflicting implementations of trait `Tr` for type `S`
+    │ ──────┬──────  
+    │       ╰──────── conflicting implementation for `S`
+────╯
+[E0215] Error: conflicting implementations of trait `Tr` for type `S`
+    ╭─[ tests/ui/typeck/conflicting_impls_reported_per_block.sabi:15:1 ]
+    │
+ 11 │ impl Tr for S {}
+    │ ──────┬──────  
+    │       ╰──────── first implementation here
+    │ 
+ 15 │ impl Tr for S {} //~ ERROR E0215 conflicting implementations of trait `Tr` for type `S`
+    │ ──────┬──────  
+    │       ╰──────── conflicting implementation for `S`
+────╯
+[E0215] Error: conflicting implementations of trait `From<S>` for type `S`
+    ╭─[ tests/ui/typeck/conflicting_impls_reported_per_block.sabi:17:1 ]
+    │
+ 17 │ impl From<S> for S { //~ ERROR E0215 conflicting implementations of trait `From<S>` for type `S`
+    │ ─────────┬────────  
+    │          ╰────────── conflicting implementation for `S`
+    │ 
+    │ Note: conflicting implementation in Sabiko's `core` library: `impl<T> From<T> for T`
+────╯
+[E0215] Error: conflicting implementations of trait `From<R>` for type `R`
+    ╭─[ tests/ui/typeck/conflicting_impls_reported_per_block.sabi:23:1 ]
+    │
+ 23 │ impl From<R> for R { //~ ERROR E0215 conflicting implementations of trait `From<R>` for type `R`
+    │ ─────────┬────────  
+    │          ╰────────── conflicting implementation for `R`
+    │ 
+    │ Note: conflicting implementation in Sabiko's `core` library: `impl<T> From<T> for T`
+────╯

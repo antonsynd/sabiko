@@ -513,6 +513,121 @@ mod tests {
         assert!(cx.undo.is_empty() && cx.snapshots == 0);
     }
 
+    /// Snapshots nest: closing an inner one, by rollback or commit, keeps what the outer
+    /// one needs to undo its own writes. Without a snapshot nothing is logged.
+    #[test]
+    fn nested_snapshots_keep_the_outer_log() {
+        let mut cx = InferCtxt::new();
+        let a = cx.new_var(VarKind::General);
+        let b = cx.new_var(VarKind::General);
+        assert_eq!(cx.var_count(), 2);
+        let outer = cx.snapshot();
+        cx.unify(&a, &Ty::BOOL).unwrap();
+        cx.probe(|cx| {
+            cx.unify(&b, &Ty::I32).unwrap();
+            assert_eq!(cx.resolve(&b), Ty::I32);
+        });
+        assert_eq!(cx.resolve(&a), Ty::BOOL);
+        assert!(matches!(cx.shallow_resolve(&b), Ty::Infer(_)));
+        cx.unify_or_rollback(&b, &Ty::F64).unwrap();
+        cx.rollback_to(outer);
+        for v in [&a, &b] {
+            assert!(matches!(cx.shallow_resolve(v), Ty::Infer(_)));
+        }
+        assert!(cx.undo.is_empty() && cx.snapshots == 0);
+        // Outside a snapshot a write costs nothing: bindings, unions and compression.
+        let c = cx.new_var(VarKind::General);
+        assert_eq!(cx.var_count(), 3);
+        cx.unify(&b, &c).unwrap();
+        cx.unify(&a, &b).unwrap();
+        cx.unify(&c, &Ty::BOOL).unwrap();
+        assert_eq!(cx.resolve(&a), Ty::BOOL);
+        assert!(cx.undo.is_empty());
+    }
+
+    /// Looking a variable up points it at its root (path compression), and a rollback
+    /// puts the old link back with the union it followed.
+    #[test]
+    fn roots_are_compressed() {
+        let mut cx = InferCtxt::new();
+        let a = cx.new_var(VarKind::General);
+        let b = cx.new_var(VarKind::General);
+        let c = cx.new_var(VarKind::General);
+        cx.unify(&b, &c).unwrap();
+        let s = cx.snapshot();
+        cx.unify(&a, &b).unwrap();
+        let parents = |cx: &InferCtxt| cx.vars.iter().map(|v| v.parent.0).collect::<Vec<_>>();
+        assert_eq!(parents(&cx), [0, 0, 1]);
+        assert_eq!(cx.shallow_resolve(&c), a);
+        assert_eq!(parents(&cx), [0, 0, 0]);
+        cx.rollback_to(s);
+        assert_eq!(parents(&cx), [0, 1, 1]);
+        assert_eq!(cx.shallow_resolve(&c), b);
+    }
+
+    /// `has_undecided` finds an open variable at any depth, and none once it is bound.
+    #[test]
+    fn undecided_variables_at_any_depth() {
+        use sabiko_resolve::DefId;
+        let mut cx = InferCtxt::new();
+        let v = cx.new_var(VarKind::General);
+        let int = cx.new_var(VarKind::Int);
+        let tuple = |elems: Vec<Ty>| Ty::Tuple(Box::new(elems));
+        let shapes = |t: &Ty| {
+            [
+                t.clone(),
+                Ty::shared_ref(t.clone()),
+                Ty::mut_ref(t.clone()),
+                Ty::Array(Box::new(t.clone()), 2),
+                Ty::Slice(Box::new(t.clone())),
+                tuple(vec![Ty::BOOL, t.clone()]),
+                Ty::Adt(DefId(7), vec![Ty::BOOL, t.clone()].into()),
+                tuple(vec![Ty::shared_ref(Ty::Adt(
+                    DefId(7),
+                    vec![t.clone()].into(),
+                ))]),
+            ]
+        };
+        for ty in shapes(&v).iter().chain(&shapes(&int)) {
+            assert!(cx.has_undecided(ty), "{ty:?}");
+        }
+        for ty in &shapes(&Ty::BOOL) {
+            assert!(!cx.has_undecided(ty), "{ty:?}");
+        }
+        // A variable bound to a type with an open one is still open; bound all the way, not.
+        let w = cx.new_var(VarKind::General);
+        cx.unify(&v, &Ty::shared_ref(w.clone())).unwrap();
+        assert!(cx.has_undecided(&v));
+        cx.unify(&w, &Ty::I32).unwrap();
+        cx.unify(&int, &Ty::Prim(PrimTy::U8)).unwrap();
+        for ty in shapes(&v).iter().chain(&shapes(&int)) {
+            assert!(!cx.has_undecided(ty), "{ty:?}");
+        }
+    }
+
+    /// The fallback of a body with errors binds a variable that is still general to the
+    /// error type, and leaves a literal's variable and a bound one as they are.
+    #[test]
+    fn error_fallback_leaves_literal_variables() {
+        let mut cx = InferCtxt::new();
+        let general = cx.new_var(VarKind::General);
+        cx.fall_back_to_error(&general);
+        assert_eq!(cx.resolve(&general), Ty::Error);
+        let lit = cx.new_var(VarKind::Int);
+        let joined = cx.new_var(VarKind::General);
+        cx.unify(&joined, &lit).unwrap();
+        cx.fall_back_to_error(&lit);
+        cx.fall_back_to_error(&joined);
+        assert_eq!(cx.resolve_with_defaults(&joined), Ty::I32);
+        let float = cx.new_var(VarKind::Float);
+        cx.fall_back_to_error(&float);
+        assert_eq!(cx.resolve_with_defaults(&float), Ty::F64);
+        let bound = cx.new_var(VarKind::General);
+        cx.unify(&bound, &Ty::BOOL).unwrap();
+        cx.fall_back_to_error(&bound);
+        assert_eq!(cx.resolve(&bound), Ty::BOOL);
+    }
+
     #[test]
     fn literal_variables_default_and_constrain() {
         let mut cx = InferCtxt::new();
@@ -680,6 +795,24 @@ mod tests {
         cx.bind_error(&ty);
         assert_eq!(cx.resolve(&a), Ty::Error);
         assert_eq!(cx.resolve(&b), Ty::Error);
+    }
+
+    /// And those in the arguments of a generic struct or enum instance, however a
+    /// variable was bound to it.
+    #[test]
+    fn bind_error_reaches_generic_arguments() {
+        use sabiko_resolve::DefId;
+        let mut cx = InferCtxt::new();
+        let a = cx.new_var(VarKind::General);
+        let b = cx.new_var(VarKind::Int);
+        let outer = cx.new_var(VarKind::General);
+        let instance = Ty::Adt(DefId(7), vec![Ty::BOOL, a.clone(), b.clone()].into());
+        cx.unify(&outer, &instance).unwrap();
+        cx.bind_error(&outer);
+        assert_eq!(cx.resolve(&a), Ty::Error);
+        assert_eq!(cx.resolve(&b), Ty::Error);
+        let bound = Ty::Adt(DefId(7), vec![Ty::BOOL, Ty::Error, Ty::Error].into());
+        assert_eq!(cx.resolve(&outer), bound);
     }
 
     /// `!` coerces to anything but never unifies: a variable stays open, so a diverging

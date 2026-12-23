@@ -1,0 +1,16 @@
+// A struct that derives `Clone` is `Clone` where its argument is: a blanket block
+// bounded on `Clone` overlaps a block for it, without any `impl Clone` block written.
+//@ rustc: E0119
+//@ sabiko: E0215
+trait Loud {}
+
+#[derive(Clone)]
+struct W<T> {
+    V: T,
+}
+
+impl<T: Clone> Loud for T {}
+
+impl<U> Loud for W<U> {}
+
+fn Main() {}

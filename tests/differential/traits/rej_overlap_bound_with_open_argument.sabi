@@ -1,0 +1,15 @@
+// `S: Conv<V>` has no block, but with `V` left open another crate could implement
+// `Conv<ItsType>` for `S`: the bound's failing is not knowable, the blocks overlap.
+//@ rustc: E0119
+//@ sabiko: E0215
+trait Conv<T> {}
+
+trait Loud<T> {}
+
+struct S;
+
+impl<T: Conv<U>, U> Loud<U> for T {}
+
+impl<V> Loud<V> for S {}
+
+fn Main() {}

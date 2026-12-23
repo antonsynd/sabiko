@@ -1,0 +1,20 @@
+// `W<U>: Show` holds at `U = i32`, through `impl Show for W<i32>`: the blanket block
+// bounded on `Show` overlaps the block for every `W<U>` at `W<i32>` (a bound with a
+// variable left is weighed by the headers that unify with it).
+//@ rustc: E0119
+//@ sabiko: E0215
+trait Show {}
+
+trait Loud {}
+
+struct W<T> {
+    V: T,
+}
+
+impl Show for W<i32> {}
+
+impl<T: Show> Loud for T {}
+
+impl<U> Loud for W<U> {}
+
+fn Main() {}

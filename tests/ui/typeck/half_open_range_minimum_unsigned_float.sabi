@@ -1,0 +1,52 @@
+// Sabiko codes for rustc's: E0332 for E0579.
+// `..MIN` is empty for an unsigned type, whose minimum is 0 whatever its width, through
+// a reference and by a constant, and for a float type, whose minimum is negative
+// infinity. `..1`, `..f64::MIN` and `..=f64::NEG_INFINITY` have values.
+const ZERO: u16 = 0;
+
+fn Unsigned(a: u8, b: usize, c: u128, d: &u32, e: u16) -> i32 {
+    let p = match a {
+        ..0 => 1, //~ ERROR E0332 exclusive upper bound for a range bound cannot be the minimum
+        _ => 0,
+    };
+    let q = match b {
+        ..0 => 1, //~ ERROR E0332 exclusive upper bound for a range bound cannot be the minimum
+        _ => 0,
+    };
+    let r = match c {
+        ..0 => 1, //~ ERROR E0332 exclusive upper bound for a range bound cannot be the minimum
+        _ => 0,
+    };
+    let s = match d {
+        ..0 => 1, //~ ERROR E0332 exclusive upper bound for a range bound cannot be the minimum
+        _ => 0,
+    };
+    let t = match e {
+        ..ZERO => 1, //~ ERROR E0332 exclusive upper bound for a range bound cannot be the minimum
+        _ => 0,
+    };
+    let fine = match a {
+        ..1 => 1,
+        _ => 0,
+    };
+    p + q + r + s + t + fine
+}
+
+fn Floats(x: f64, y: f32) -> i32 {
+    let p = match x {
+        ..f64::NEG_INFINITY => 1, //~ ERROR E0332 exclusive upper bound for a range bound cannot be the minimum
+        _ => 0,
+    };
+    let q = match y {
+        ..f32::NEG_INFINITY => 1, //~ ERROR E0332 exclusive upper bound for a range bound cannot be the minimum
+        _ => 0,
+    };
+    let fine = match x {
+        ..f64::MIN => 1,
+        ..=f64::NEG_INFINITY => 2,
+        _ => 0,
+    };
+    p + q + fine
+}
+
+fn Main() {}

@@ -989,7 +989,7 @@ fn collect_traits(
     items: &mut ItemTypes,
     sink: &mut DiagnosticSink,
 ) {
-    let refs = trait_refs(file);
+    let refs = bound_refs(file);
     collect_trait_defs(file, resolve, lens, items);
     check_supertrait_cycles(file, resolve, items, sink);
     collect_predicates(resolve, lens, items, &refs, sink);
@@ -1430,38 +1430,24 @@ fn collect_param_envs(resolve: &ResolveResults, items: &mut ItemTypes) {
     }
 }
 
-/// Every trait reference of the file (bounds, supertraits, `impl` headers), by node.
-fn trait_refs(file: &SourceFile) -> HashMap<NodeId, &sabiko_ast::TraitRef> {
-    fn params<'a>(
-        generics: &'a [sabiko_ast::GenericParam],
-        clause: &'a [sabiko_ast::WherePredicate],
-        out: &mut HashMap<NodeId, &'a sabiko_ast::TraitRef>,
-    ) {
+/// Every bound of the file's functions and `impl` blocks (on a type parameter or in a
+/// `where` clause), by node: what the resolver's predicates name. A trait's parameters
+/// take no bounds yet (E0107), and its supertraits and an `impl` header's trait are
+/// lowered from the items themselves.
+fn bound_refs(file: &SourceFile) -> HashMap<NodeId, &sabiko_ast::TraitRef> {
+    let mut out = HashMap::default();
+    for item in file.all_items() {
+        let (generics, clause) = match &item.kind {
+            ItemKind::Fn(f) => (&f.generics, &f.where_clause),
+            ItemKind::Impl(imp) => (&imp.generics, &imp.where_clause),
+            _ => continue,
+        };
         let bounds = generics
             .iter()
             .flat_map(|g| &g.bounds)
             .chain(clause.iter().flat_map(|p| &p.bounds));
         for b in bounds {
             out.insert(b.id, b);
-        }
-    }
-    let mut out = HashMap::default();
-    for item in file.all_items() {
-        match &item.kind {
-            ItemKind::Fn(f) => params(&f.generics, &f.where_clause, &mut out),
-            ItemKind::Impl(imp) => {
-                params(&imp.generics, &imp.where_clause, &mut out);
-                if let Some(tr) = &imp.trait_ref {
-                    out.insert(tr.id, tr);
-                }
-            }
-            ItemKind::Trait(t) => {
-                params(&t.generics, &[], &mut out);
-                for s in &t.supertraits {
-                    out.insert(s.id, s);
-                }
-            }
-            _ => {}
         }
     }
     out
@@ -1508,7 +1494,8 @@ fn lower_trait_args(
 
 /// Every type parameter of a trait `impl` block must appear in its type or its trait's
 /// arguments (E0352, rustc's E0207): selection could not find what it stands for. `false`
-/// after reporting one; the block is then left out.
+/// after reporting one, or where a type of the header holds an error (reported; nothing
+/// is known about a parameter missing from it); the block is then left out.
 fn check_constrained(
     generics: &[DefId],
     self_ty: &Ty,
@@ -1521,7 +1508,9 @@ fn check_constrained(
         if self_ty.mentions(p) || trait_args.iter().any(|a| a.mentions(p)) {
             continue;
         }
-        if self_ty.is_error() || trait_args.iter().any(Ty::is_error) {
+        // The parameter may be an argument of a type that did not resolve
+        // (`W<Missing<T>>`), which was reported.
+        if self_ty.references_error() || trait_args.iter().any(Ty::references_error) {
             return false;
         }
         let name = &resolve.def(p).name;
@@ -2545,5 +2534,80 @@ mod tests {
         assert_ne!(component[0], component[1]);
         assert_ne!(component[1], component[2]);
         assert_eq!(strongly_connected_components(&[vec![0]]), vec![0]);
+    }
+
+    /// The type checker's postcondition (decision 94) for traits and trait `impl` blocks:
+    /// an error type left in a trait's default or supertrait argument, in a block's type,
+    /// its trait's arguments or its bounds' arguments, or a block left out, where no
+    /// error was reported, is an internal error at the item.
+    #[test]
+    fn unreported_errors_in_traits_and_impl_blocks() {
+        use sabiko_diagnostics::DiagnosticSink;
+        use sabiko_resolve::DefKind;
+        use sabiko_span::FileId;
+
+        use crate::ty::Ty;
+
+        let src = "\
+struct S;
+trait Sup<T> { }
+trait Tr<T = i32>: Sup<T> { }
+trait Conv<T> { }
+impl Sup<i32> for S { }
+impl Tr for S { }
+impl<U: Sup<bool>> Conv<U> for S { }
+";
+        let mut sink = DiagnosticSink::new();
+        let mut ast = sabiko_parser::parse_file(FileId(0), src, &mut sink);
+        let resolve = sabiko_resolve::resolve(&mut ast, &mut sink);
+        let mut results = crate::typeck(&ast, &resolve, &mut sink);
+        assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
+        let unreported =
+            |results: &crate::TypeckResults| crate::tests::unreported(src, &ast, &resolve, results);
+        assert!(unreported(&results).is_empty());
+        let tr = resolve
+            .defs_of_kind(DefKind::Trait)
+            .find(|d| resolve.def(*d).name == "Tr")
+            .unwrap();
+        let pair = |t: Ty| Ty::Tuple(Box::new(vec![Ty::I32, t]));
+        // The default of `Tr`'s parameter, then its supertrait's argument instead.
+        let items = &mut results.items;
+        let default = items.traits.get_mut(&tr).unwrap().defaults[0].replace(Ty::Error);
+        assert_eq!(
+            unreported(&results),
+            ["trait Tr<T = i32>: Sup<T> { }: the type is `{error}`"]
+        );
+        let items = &mut results.items;
+        let t = items.traits.get_mut(&tr).unwrap();
+        t.defaults[0] = default;
+        let sup_arg = std::mem::replace(&mut t.supertraits[0].1[0], pair(Ty::Error));
+        assert_eq!(
+            unreported(&results),
+            ["trait Tr<T = i32>: Sup<T> { }: the type is `(i32, {error})`"]
+        );
+        results.items.traits.get_mut(&tr).unwrap().supertraits[0].1[0] = sup_arg;
+        // A block's type, its trait's argument, and its bound's argument.
+        let items = &mut results.items;
+        items.impls[0].self_ty = Ty::Error;
+        items.impls[1].trait_args[0] = pair(Ty::Error);
+        let conv = items.impls[2].def;
+        items.predicates.get_mut(&conv).unwrap()[0].args[0] = Ty::shared_ref(Ty::Error);
+        assert_eq!(
+            unreported(&results),
+            [
+                "impl Sup<i32> for S { }: the type is `{error}`",
+                "impl Tr for S { }: the type is `(i32, {error})`",
+                "impl<U: Sup<bool>> Conv<U> for S { }: the type is `&{error}`",
+            ]
+        );
+        // A block whose trait resolved but that was not collected.
+        let results = crate::typeck(&ast, &resolve, &mut sink);
+        let mut results = results;
+        let dropped = results.items.impls[1].def;
+        results.items.impl_index.remove(&dropped);
+        assert_eq!(
+            unreported(&results),
+            ["impl Tr for S { }: the `impl` block was left out without an error"]
+        );
     }
 }

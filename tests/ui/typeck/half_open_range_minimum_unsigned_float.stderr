@@ -1,0 +1,49 @@
+[E0332] Error: exclusive upper bound for a range bound cannot be the minimum
+   ╭─[ tests/ui/typeck/half_open_range_minimum_unsigned_float.sabi:9:9 ]
+   │
+ 9 │         ..0 => 1, //~ ERROR E0332 exclusive upper bound for a range bound cannot be the minimum
+   │         ─┬─  
+   │          ╰─── this range is empty
+───╯
+[E0332] Error: exclusive upper bound for a range bound cannot be the minimum
+    ╭─[ tests/ui/typeck/half_open_range_minimum_unsigned_float.sabi:13:9 ]
+    │
+ 13 │         ..0 => 1, //~ ERROR E0332 exclusive upper bound for a range bound cannot be the minimum
+    │         ─┬─  
+    │          ╰─── this range is empty
+────╯
+[E0332] Error: exclusive upper bound for a range bound cannot be the minimum
+    ╭─[ tests/ui/typeck/half_open_range_minimum_unsigned_float.sabi:17:9 ]
+    │
+ 17 │         ..0 => 1, //~ ERROR E0332 exclusive upper bound for a range bound cannot be the minimum
+    │         ─┬─  
+    │          ╰─── this range is empty
+────╯
+[E0332] Error: exclusive upper bound for a range bound cannot be the minimum
+    ╭─[ tests/ui/typeck/half_open_range_minimum_unsigned_float.sabi:21:9 ]
+    │
+ 21 │         ..0 => 1, //~ ERROR E0332 exclusive upper bound for a range bound cannot be the minimum
+    │         ─┬─  
+    │          ╰─── this range is empty
+────╯
+[E0332] Error: exclusive upper bound for a range bound cannot be the minimum
+    ╭─[ tests/ui/typeck/half_open_range_minimum_unsigned_float.sabi:25:9 ]
+    │
+ 25 │         ..ZERO => 1, //~ ERROR E0332 exclusive upper bound for a range bound cannot be the minimum
+    │         ───┬──  
+    │            ╰──── this range is empty
+────╯
+[E0332] Error: exclusive upper bound for a range bound cannot be the minimum
+    ╭─[ tests/ui/typeck/half_open_range_minimum_unsigned_float.sabi:37:9 ]
+    │
+ 37 │         ..f64::NEG_INFINITY => 1, //~ ERROR E0332 exclusive upper bound for a range bound cannot be the minimum
+    │         ─────────┬─────────  
+    │                  ╰─────────── this range is empty
+────╯
+[E0332] Error: exclusive upper bound for a range bound cannot be the minimum
+    ╭─[ tests/ui/typeck/half_open_range_minimum_unsigned_float.sabi:41:9 ]
+    │
+ 41 │         ..f32::NEG_INFINITY => 1, //~ ERROR E0332 exclusive upper bound for a range bound cannot be the minimum
+    │         ─────────┬─────────  
+    │                  ╰─────────── this range is empty
+────╯

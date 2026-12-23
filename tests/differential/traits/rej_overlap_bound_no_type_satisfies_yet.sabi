@@ -1,0 +1,14 @@
+// No type implements `Show`, but another crate could implement it for a type of its own:
+// two blanket blocks overlap whatever the bound of one (the bound's type is left open,
+// so its failing is not knowable).
+//@ rustc: E0119
+//@ sabiko: E0215
+trait Show {}
+
+trait Loud {}
+
+impl<T: Show> Loud for T {}
+
+impl<U> Loud for U {}
+
+fn Main() {}

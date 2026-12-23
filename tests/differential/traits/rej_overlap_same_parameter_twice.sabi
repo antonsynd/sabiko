@@ -1,0 +1,11 @@
+// `T: Tr<T>` and `U: Tr<U>` are the same block twice: unifying binds `T` to `U`, then
+// meets `U` on both sides.
+//@ rustc: E0119
+//@ sabiko: E0215
+trait Tr<T> {}
+
+impl<T> Tr<T> for T {}
+
+impl<U> Tr<U> for U {}
+
+fn Main() {}
