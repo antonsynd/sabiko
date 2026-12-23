@@ -1,0 +1,64 @@
+// The read of a matched place where no arm matched (#201, decision 116): one error per
+// match, at the scrutinee, however many ways lead to the read (before the tests, from
+// where an arm's tests passed, after a failed guard), labelled with the moves that reach
+// it; a `let` with alternatives reads its initialiser the same way.
+struct N {
+    A: i32,
+}
+
+enum P {
+    X(i32),
+    Y(i32),
+}
+
+fn Take(n: N) {}
+
+fn Mv(n: N) -> bool {
+    false
+}
+
+fn MovedBefore(t: (N, Option<i32>)) -> i32 {
+    Take(t.0);
+    match t {
+        //~^ ERROR E0406 use of partially moved value: `t`
+        (_, Some(x)) => x,
+        (_, None) => 2,
+    }
+}
+
+fn MovedByGuard(t: (N, u8)) -> i32 {
+    match t {
+        //~^ ERROR E0406 use of partially moved value: `t`
+        (_, 0..=9) if Mv(t.0) => 1,
+        (_, 0..=9) => 2,
+        (_, 10..=255) => 3,
+    }
+}
+
+fn MovedByTwoGuards(t: (N, N, u8)) -> i32 {
+    match t {
+        //~^ ERROR E0406 use of partially moved value: `t`
+        (_, _, 0) if Mv(t.0) => 1,
+        (_, _, 1) if Mv(t.1) => 2,
+        (_, _, 2..) => 3,
+        (_, _, 0..=1) => 4,
+    }
+}
+
+fn LetAlternatives(t: (N, P)) -> i32 {
+    Take(t.0);
+    let (_, P::X(x) | P::Y(x)) = t;
+    //~^ ERROR E0406 use of partially moved value: `t`
+    x
+}
+
+fn Uninitialised() -> i32 {
+    let t: (N, Option<i32>);
+    match t {
+        //~^ ERROR E0405 used binding `t` isn't initialized
+        (_, Some(x)) => x,
+        (_, None) => 2,
+    }
+}
+
+fn Main() {}

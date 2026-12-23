@@ -145,6 +145,7 @@ fn Fill<T>(_1: &mut S<T>, _2: Option<T>) -> i32 {
 
     bb0 (cleanup c0): {
         PlaceMention(_2);
+        FakeRead(ForMatchedPlace, _2);
         StorageLive(_4);
         _4 = discriminant(_2);
         switchInt(copy _4) -> [1: bb3, otherwise: bb2];
@@ -277,6 +278,7 @@ fn Outer<T>(_1: &mut S<T>, _2: Option<(i32, T)>) -> i32 {
         StorageLive(_3);
         _3 = &_2;
         PlaceMention(_3);
+        FakeRead(ForMatchedPlace, _3);
         StorageLive(_5);
         _5 = discriminant((*_3));
         switchInt(copy _5) -> [1: bb3, otherwise: bb2];
@@ -451,6 +453,7 @@ fn Main() {
         StorageDead(_20);
         StorageDead(_19);
         PlaceMention(_4);
+        FakeRead(ForMatchedPlace, _4);
         StorageLive(_24);
         _24 = discriminant(_4);
         switchInt(copy _24) -> [1: bb14, otherwise: bb13];

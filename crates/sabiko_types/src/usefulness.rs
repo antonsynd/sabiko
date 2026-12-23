@@ -189,9 +189,6 @@ pub struct Report {
     /// Witnesses of non-exhaustiveness (empty when exhaustive), formatted and ordered as
     /// rustc prints them in E0004/E0005.
     pub witnesses: Vec<String>,
-    /// Whether an uninhabited constructor was left out of a column because its place is
-    /// known valid: a precondition of [`omits_empty`], which is costly to decide.
-    pub left_out_empty: bool,
 }
 
 /// Checks a `match` whose scrutinee place is known to hold a valid value: anything but a
@@ -202,20 +199,6 @@ pub struct Report {
 #[must_use]
 pub fn check_match(cx: &dyn PatCx, scrut_ty: &Ty, arms: &[Arm]) -> Report {
     check_match_with_validity(cx, scrut_ty, arms, true)
-}
-
-/// Whether `arms`, exhaustive on a valid scrutinee place (with `report`), are so only because an
-/// uninhabited constructor of a valid place may be left out (decision 106): they are not
-/// exhaustive on a place that may be invalid, where every constructor counts. rustc's MIR
-/// switches on such a place with an `otherwise` edge for the constructor left out, and
-/// reads the scrutinee there (`FakeRead(ForMatchedPlace)`).
-#[must_use]
-pub fn omits_empty(cx: &dyn PatCx, scrut_ty: &Ty, arms: &[Arm], report: &Report) -> bool {
-    report.witnesses.is_empty()
-        && report.left_out_empty
-        && !check_match_with_validity(cx, scrut_ty, arms, false)
-            .witnesses
-            .is_empty()
 }
 
 /// [`check_match`], saying whether the scrutinee place is known to hold a valid value.
@@ -286,7 +269,6 @@ pub fn check_match_with_validity(
     Report {
         unreachable,
         witnesses,
-        left_out_empty: checker.left_out_empty,
     }
 }
 
@@ -829,8 +811,6 @@ struct Checker<'a> {
     useful: Vec<bool>,
     next_opaque: u32,
     saw_error: bool,
-    /// For [`Report::left_out_empty`].
-    left_out_empty: bool,
 }
 
 impl<'a> Checker<'a> {
@@ -847,7 +827,6 @@ impl<'a> Checker<'a> {
             useful: Vec::new(),
             next_opaque: 0,
             saw_error: false,
-            left_out_empty: false,
         }
     }
 
@@ -1243,8 +1222,6 @@ impl<'a> Checker<'a> {
         let mut missing_ctors = split.missing;
         if !can_omit_empty_arms {
             missing_ctors.extend(split.missing_empty);
-        } else if place.valid && !split.missing_empty.is_empty() {
-            self.left_out_empty = true;
         }
         // List the missing constructors at the scrutinee and next to present ones;
         // elsewhere a column that mentions nothing is reported as `_`.

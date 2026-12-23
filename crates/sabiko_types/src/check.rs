@@ -192,13 +192,6 @@ pub struct BodyTypes {
     /// How many references an index expression's base looks through to reach the array
     /// or slice (`r[1]` for `r: &[T; 2]`), keyed by the `ExprKind::Index` node.
     pub index_derefs: HashMap<NodeId, usize>,
-    /// The scrutinees of matches, and the initialisers of irrefutable `let`s and the right
-    /// sides of destructuring assignments, whose patterns are exhaustive only by leaving
-    /// out an uninhabited constructor of a valid place (`match o { None => 1 }` for `o:
-    /// Option<Void>`), keyed by the expression; filled in by exhaustiveness checking
-    /// (`crate::patterns`, decision 106). MIR building reads such a scrutinee before its
-    /// tests, as rustc does in the `otherwise` block of the switch that leaves it out.
-    pub omits_empty: HashSet<NodeId>,
     /// `e.len()` on an array or slice, with how many references `e` looks through first,
     /// keyed by the `ExprKind::MethodCall` node.
     pub len_calls: HashMap<NodeId, usize>,
@@ -5581,12 +5574,14 @@ impl<'a> FnCtxt<'a> {
 
     /// The inherent method `name` of `base` taking a receiver (`self`, `&self`, ...), with
     /// its receiver type and the generic arguments of its block: a struct's or enum's at
-    /// the type's arguments, or for a slice the prelude's `impl<T> [T]` at its element
-    /// type (decision 93).
+    /// the type's arguments, for a slice the prelude's `impl<T> [T]` at its element
+    /// type (decision 93), for a primitive type the prelude's block for it (`impl i32`,
+    /// decision 117).
     fn inherent_method(&self, base: &Ty, name: &str) -> Option<(DefId, Ty, Vec<Ty>)> {
         let (def, args) = match base {
             Ty::Adt(adt, base_args) => (self.resolve.assoc_fn(*adt, name)?, base_args.to_vec()),
             Ty::Slice(elem) => (self.resolve.slice_method(name)?, vec![(**elem).clone()]),
+            Ty::Prim(prim) => (self.resolve.prim_method(*prim, name)?, Vec::new()),
             _ => return None,
         };
         let sig = self.items.fn_sig(def);
@@ -5668,6 +5663,24 @@ impl<'a> FnCtxt<'a> {
             return;
         }
         let shown = self.ty_str(recv_ty);
+        if let Some(example) = self.ambiguous_numeric_receiver(recv_ty, &name.name) {
+            // rustc's E0689: some integer or float type, or a trait, has the method, but
+            // which type the receiver is has not been decided where it is called.
+            self.error(
+                Diagnostic::error(
+                    ErrorCode::UNKNOWN_METHOD,
+                    format!(
+                        "can't call method `{}` on ambiguous numeric type `{shown}`",
+                        name.name
+                    ),
+                )
+                .with_label(name.span, "the receiver's type must be known here")
+                .with_note(format!(
+                    "specify a concrete type for the number, like `{example}`: as a suffix of the literal or as the type of the binding"
+                )),
+            );
+            return;
+        }
         let mut base = self.infer.resolve(recv_ty);
         while let Ty::Ref(_, inner) = base {
             base = *inner;
@@ -5709,10 +5722,31 @@ impl<'a> FnCtxt<'a> {
             });
         } else if adt.is_none() {
             d = d.with_note(
-                "methods come from inherent `impl` blocks of structs and enums, and from traits",
+                "methods come from inherent `impl` blocks of structs and enums, from the prelude's `impl` blocks of built-in types, and from traits",
             );
         }
         self.error(d);
+    }
+
+    /// Whether a method `name` nothing matched was called on a number whose type is
+    /// still open (`{integer}`, `{float}`, not a reference to one) while a primitive
+    /// type's inherent block or any trait has an item of that name: what rustc reports
+    /// as E0689 rather than as a missing method. `Some` of the type such a number
+    /// defaults to then, to name in the advice.
+    fn ambiguous_numeric_receiver(&mut self, recv_ty: &Ty, name: &str) -> Option<&'static str> {
+        let Ty::Infer(v) = self.shallow(recv_ty) else {
+            return None;
+        };
+        let example = match self.infer.kind(v) {
+            VarKind::Int => "i32",
+            VarKind::Float => "f64",
+            VarKind::General => return None,
+        };
+        let known = PrimTy::ALL
+            .iter()
+            .any(|&p| self.resolve.prim_method(p, name).is_some())
+            || !self.resolve.trait_items_named(name).is_empty();
+        known.then_some(example)
     }
 
     fn wrong_arg_count(what: &str, expected: usize, found: usize, span: Span) -> Diagnostic {
@@ -5887,19 +5921,8 @@ impl<'a> FnCtxt<'a> {
                     adt.fields.iter().map(|f| format!("`{}`", f.name)).collect();
                 // The type as written, references included (`&P`), as rustc reports it.
                 let shown = self.ty_str(base_ty);
-                let is_method = self
-                    .resolve
-                    .assoc_fn(d, name)
-                    .is_some_and(|m| self.items.fn_sig(m).self_kind.is_some());
-                if is_method {
-                    self.error(
-                        Diagnostic::error(
-                            ErrorCode::METHOD_AS_FIELD,
-                            format!("attempted to take value of method `{name}` on type `{shown}`"),
-                        )
-                        .with_label(name_span, "method, not a field")
-                        .with_note(format!("use parentheses to call the method: `{name}(..)`")),
-                    );
+                if self.takes_self(self.resolve.assoc_fn(d, name)) {
+                    self.method_as_field(name, name_span, &shown, "(..)");
                     return Ty::Error;
                 }
                 let mut d = Diagnostic::error(
@@ -5943,14 +5966,14 @@ impl<'a> FnCtxt<'a> {
             Ty::Error => Ty::Error,
             Ty::Array(..) | Ty::Slice(_) if name == "len" => {
                 let shown = self.ty_str(base_ty);
-                self.error(
-                    Diagnostic::error(
-                        ErrorCode::METHOD_AS_FIELD,
-                        format!("attempted to take value of method `len` on type `{shown}`"),
-                    )
-                    .with_label(name_span, "method, not a field")
-                    .with_note("use parentheses to call the method: `len()`"),
-                );
+                self.method_as_field(name, name_span, &shown, "()");
+                Ty::Error
+            }
+            // A method of the prelude's block for the primitive type (`x.pow`, decision
+            // 117), as for a struct's: rustc's E0615, with the type as written.
+            Ty::Prim(prim) if self.takes_self(self.resolve.prim_method(prim, name)) => {
+                let shown = self.ty_str(base_ty);
+                self.method_as_field(name, name_span, &shown, "(..)");
                 Ty::Error
             }
             // `!` has no fields (rustc's E0609); `loop {}.Y` must not reach MIR building
@@ -5967,6 +5990,26 @@ impl<'a> FnCtxt<'a> {
                 Ty::Error
             }
         }
+    }
+
+    /// Whether the inherent function found for a name, if any, is a method.
+    fn takes_self(&self, func: Option<DefId>) -> bool {
+        func.is_some_and(|m| self.items.fn_sig(m).self_kind.is_some())
+    }
+
+    /// E0320 (rustc's E0615): `name`, read as a field of a value of the type shown as
+    /// `shown`, is a method of the type; `args` is how the advice writes its call.
+    fn method_as_field(&mut self, name: &str, name_span: Span, shown: &str, args: &str) {
+        self.error(
+            Diagnostic::error(
+                ErrorCode::METHOD_AS_FIELD,
+                format!("attempted to take value of method `{name}` on type `{shown}`"),
+            )
+            .with_label(name_span, "method, not a field")
+            .with_note(format!(
+                "use parentheses to call the method: `{name}{args}`"
+            )),
+        );
     }
 
     fn check_if(
@@ -7013,7 +7056,6 @@ impl<'a> FnCtxt<'a> {
             variant_exprs: self.variant_exprs,
             pat_consts: HashMap::default(),
             index_derefs: self.index_derefs,
-            omits_empty: HashSet::default(),
             len_calls: self.len_calls,
             coercions: Self::resolved_coercions(&mut self.infer, self.coercions),
             repeat_counts: self.repeat_counts,

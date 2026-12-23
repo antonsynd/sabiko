@@ -773,6 +773,74 @@ fn partial_move_then_matched_place_read() {
     );
 }
 
+/// `match l { .. if g => .., .. }` whose read of `l` where no arm matched has a block of
+/// its own (decision 116): the start of the match goes on to it by a false edge and, when
+/// `after_guard`, so does the failed guard, which moved `l.A`.
+fn matched_place_read_block(after_guard: bool) -> (Fixture, Body, Span, Span) {
+    let fx = Fixture::new();
+    let mut mir = BodyBuilder::new(&fx, Ty::Unit);
+    let l = mir.user("l", fx.line_ty(), Mutability::Not);
+    let a = mir.user("a", fx.point_ty(), Mutability::Not);
+    let bb1 = make_line(&mut mir, &fx, l);
+    let read = mir.block();
+    let guard = mir.block();
+    let end = mir.block();
+    mir.stmt(bb1, StatementKind::PlaceMention(local(l)));
+    mir.terminate(
+        bb1,
+        TerminatorKind::FalseEdge {
+            real_target: guard,
+            imaginary_target: read,
+        },
+    );
+    let used = mir.stmt(
+        read,
+        StatementKind::FakeRead(FakeReadCause::ForMatchedPlace, local(l)),
+    );
+    mir.terminate(read, TerminatorKind::Unreachable);
+    let moved = mir.assign(guard, local(a), use_move(line_field(&fx, l, 0)));
+    if after_guard {
+        mir.terminate(
+            guard,
+            TerminatorKind::FalseEdge {
+                real_target: end,
+                imaginary_target: read,
+            },
+        );
+    } else {
+        mir.goto(guard, end);
+    }
+    mir.ret(end);
+    let body = mir.finish();
+    (fx, body, used, moved)
+}
+
+#[test]
+fn matched_place_read_after_a_failed_guard_sees_its_move() {
+    // The read is reached before the guard and after it: one error, for the move that
+    // reaches it along the second false edge.
+    let (fx, body, used, moved) = matched_place_read_block(true);
+    let diags = fx.check(&body);
+    assert_eq!(
+        diags.iter().map(render).collect::<Vec<_>>(),
+        ["E0406 use of partially moved value: `l`"]
+    );
+    assert_eq!(
+        labels(&diags[0]),
+        [
+            (used, "value used here after partial move"),
+            (moved, "value partially moved here"),
+        ]
+    );
+}
+
+#[test]
+fn matched_place_read_before_the_guard_misses_its_move() {
+    // Only the start of the match goes on to the read: the guard's move is not on the way.
+    let (fx, body, _, _) = matched_place_read_block(false);
+    fx.assert_clean(&body);
+}
+
 #[test]
 fn partial_move_then_borrow_of_parent() {
     // let a = l.A; let r = &l;

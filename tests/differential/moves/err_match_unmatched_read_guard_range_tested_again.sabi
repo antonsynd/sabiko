@@ -1,0 +1,18 @@
+// After the first arm's guard failed, the last arm's range is tested again (it is not the
+// range the first two arms share), and its failure reaches the read of the scrutinee the
+// guard moved part of (#201).
+struct N { A: i32 }
+
+fn Mv(n: N) -> bool {
+    false
+}
+
+fn F(t: (N, u8)) -> i32 {
+    match t {
+        (_, 0..=9) if Mv(t.0) => 1,
+        (_, 0..=9) => 2,
+        (_, 10..=255) => 3,
+    }
+}
+
+fn Main() {}

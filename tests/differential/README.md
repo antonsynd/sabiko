@@ -41,7 +41,9 @@ takes as its operand in a condition or a scrutinee, decision 115: `return` takes
 `break` leaves it to the body, and the operand of either is not restricted; the `rej_`
 programs are syntax errors, which rustc reports without a code). `moves/` also pins
 the read of a match's or `let`'s scrutinee where no pattern matched, which a partly moved
-scrutinee fails.
+scrutinee fails: the `*_unmatched_read_*` programs are the shapes of rustc's decision
+tree that decide whether that read is reached (a switch's `otherwise` edge, a test made
+again after a guard, alternatives that are merged or not; decision 116).
 
 The harness prepends this prelude, which defines Sabiko's builtin functions for rustc:
 
@@ -103,7 +105,13 @@ overflow-checks=off`): arithmetic wraps, division and shift checks stay
   panic locations (`run/panics/location_*` aim at the edge cases: parentheses, tabs, wide
   and zero-width characters, multi-line expressions; `run/prelude/panic_*` check that
   `unwrap` and `expect` and the program's own `#[track_caller]` functions report their
-  caller, at a method call's name).
+  caller, at a method call's name). The one exception is a panic inside a library
+  function that is not `#[track_caller]`, an overflow in an integer's `pow`: rustc's
+  location is in its `core` (`/rustc/<commit>/library/core/src/num/mod.rs`) and Sabiko's
+  in its prelude (`library/core/num.sabi`), so the messages must be identical and both
+  locations library ones, and lines and columns are not compared
+  (`run/prelude/panic_pow_overflow_*`); a library location on one side and a program
+  location on the other disagree.
 
 For the run-time tests the prelude goes *after* the program, so that its lines keep their
 numbers in `prog.rs`: the `#![allow(...)]` line becomes `-A` flags on the rustc command

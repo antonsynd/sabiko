@@ -1,0 +1,23 @@
+// Both guards move a part of the scrutinee on the way to the last arm's switch, whose
+// other outcome (the empty variant) reaches the read (#201).
+enum Void {}
+
+struct N { A: i32 }
+
+enum E { A(N), B(Void) }
+
+fn Take(n: N) {}
+
+fn Mv(n: N) -> bool {
+    false
+}
+
+fn F(t: (N, N, E), c: bool) -> i32 {
+    match t {
+        (_, _, _) if { Take(t.0); c } => 1,
+        (_, _, E::A(_)) if Mv(t.1) => 2,
+        (_, _, E::A(_)) => 3,
+    }
+}
+
+fn Main() {}

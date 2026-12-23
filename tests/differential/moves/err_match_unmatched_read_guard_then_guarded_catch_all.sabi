@@ -1,0 +1,21 @@
+// The first guard moves part of the scrutinee; the last arm's switch, reached after the
+// catch-all's guard failed too, leaves out the empty variant (#201).
+enum Void {}
+
+struct N { A: i32 }
+
+enum E { A(N), B(Void) }
+
+fn Mv(n: N) -> bool {
+    false
+}
+
+fn F(t: (N, E), c: bool) -> i32 {
+    match t {
+        (_, E::A(_)) if Mv(t.0) => 1,
+        (_, _) if c => 3,
+        (_, E::A(_)) => 2,
+    }
+}
+
+fn Main() {}

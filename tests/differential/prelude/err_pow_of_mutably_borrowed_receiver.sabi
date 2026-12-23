@@ -1,0 +1,8 @@
+// Reading the receiver for `pow` is a use of the local: an error while a mutable
+// reference to it is live.
+fn Main() {
+    let mut n: i32 = 3;
+    let m = &mut n;
+    PrintLine(n.pow(2));
+    *m += 1;
+}

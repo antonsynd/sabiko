@@ -1,0 +1,16 @@
+// A switch keeps its `otherwise` edge with every variant listed, so rustc's read of the
+// scrutinee where no arm matched is reachable and sees the part moved before the match:
+// E0382 (#201).
+struct N { A: i32 }
+
+fn Take(n: N) {}
+
+fn F(t: (N, Option<i32>)) -> i32 {
+    Take(t.0);
+    match t {
+        (_, Some(x)) => x,
+        (_, None) => 2,
+    }
+}
+
+fn Main() {}

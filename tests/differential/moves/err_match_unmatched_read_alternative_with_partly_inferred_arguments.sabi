@@ -1,0 +1,16 @@
+// Written generic arguments of which some but not all are `_` ascribe a type: the
+// alternatives are not merged (#201).
+struct N { A: i32 }
+
+fn Take(n: N) {}
+
+enum G2<T, U> { L(T), R(U) }
+
+fn F(t: (N, G2<i32, bool>)) -> i32 {
+    Take(t.0);
+    match t {
+        (_, _) | (_, G2::<_, bool>::L(_)) => 1,
+    }
+}
+
+fn Main() {}

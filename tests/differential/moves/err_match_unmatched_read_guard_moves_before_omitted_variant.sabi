@@ -1,0 +1,19 @@
+// A tested arm's guard moves part of the scrutinee; the last arm leaves out an empty
+// variant, so its switch's other outcome reaches the read (#201; Sabiko gave E0328 before
+// decision 106 and accepted it after).
+enum Void {}
+
+struct N { A: i32 }
+
+fn Mv(n: N) -> bool {
+    false
+}
+
+fn F(t: (bool, N, Option<Void>)) -> i32 {
+    match t {
+        (true, _, _) if Mv(t.1) => 1,
+        (_, _, None) => 2,
+    }
+}
+
+fn Main() {}

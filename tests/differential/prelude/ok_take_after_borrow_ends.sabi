@@ -1,0 +1,8 @@
+// Once the reference into the option is no longer used, the option can be taken.
+fn Main() {
+    let mut o = Some(3);
+    let r = o.as_ref();
+    PrintLine(*r.unwrap());
+    let a = o.take();
+    PrintLine(a.is_some());
+}

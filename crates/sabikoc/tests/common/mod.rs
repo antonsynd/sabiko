@@ -474,6 +474,10 @@ fn run_sabiko_allowing(
 pub struct PanicReport {
     /// The file name of the location, without its directories.
     pub file: String,
+    /// Whether the location is in the compiler's own library rather than in the program:
+    /// rustc's `/rustc/<commit>/library/core/src/num/mod.rs`, Sabiko's
+    /// `library/core/num.sabi` (the `core` prelude, decision 90).
+    pub library: bool,
     pub line: u32,
     pub col: u32,
     pub message: String,
@@ -503,12 +507,14 @@ pub fn panic_report(stderr: &str) -> Result<PanicReport, String> {
             return Err(format!("malformed location `{location}`"));
         };
         let file = path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned();
+        let library = path.starts_with("/rustc/") || path.starts_with("library/core/");
         let message = lines
             .next()
             .ok_or_else(|| format!("no message after `{line}`"))?
             .to_owned();
         return Ok(PanicReport {
             file,
+            library,
             line: row
                 .parse()
                 .map_err(|_| format!("bad line in `{location}`"))?,
@@ -523,7 +529,10 @@ pub fn panic_report(stderr: &str) -> Result<PanicReport, String> {
 
 /// Compares the panic reports of two panicking runs: the messages must be identical, the
 /// locations must have the same line and column, and each must name the file its compiler
-/// was given.
+/// was given. A panic inside a library function that is not `#[track_caller]` (an
+/// overflow in an integer's `pow`) is located in each compiler's own library, whose
+/// sources differ: both locations must be library ones then, and only the messages are
+/// compared.
 pub fn compare_panics(rust: &Run, sabi: &Run) -> Result<(), String> {
     let r = panic_report(&rust.stderr).map_err(|e| format!("rustc: {e}"))?;
     let s = panic_report(&sabi.stderr).map_err(|e| format!("sabiko: {e}"))?;
@@ -534,18 +543,33 @@ pub fn compare_panics(rust: &Run, sabi: &Run) -> Result<(), String> {
             r.message, s.message
         ));
     }
-    if (r.line, r.col) != (s.line, s.col) {
+    if r.library != s.library {
+        let place = |library| {
+            if library {
+                "its library"
+            } else {
+                "the program"
+            }
+        };
         failures.push(format!(
-            "panic locations differ: rustc {}:{} vs sabiko {}:{}",
-            r.line, r.col, s.line, s.col
+            "panic locations differ: rustc's is in {}, sabiko's in {}",
+            place(r.library),
+            place(s.library)
         ));
-    }
-    if r.file != rust.source || s.file != sabi.source {
-        failures.push(format!(
-            "panic locations name the wrong files: rustc `{}` (compiled `{}`), sabiko `{}` \
-             (compiled `{}`)",
-            r.file, rust.source, s.file, sabi.source
-        ));
+    } else if !r.library {
+        if (r.line, r.col) != (s.line, s.col) {
+            failures.push(format!(
+                "panic locations differ: rustc {}:{} vs sabiko {}:{}",
+                r.line, r.col, s.line, s.col
+            ));
+        }
+        if r.file != rust.source || s.file != sabi.source {
+            failures.push(format!(
+                "panic locations name the wrong files: rustc `{}` (compiled `{}`), sabiko `{}` \
+                 (compiled `{}`)",
+                r.file, rust.source, s.file, sabi.source
+            ));
+        }
     }
     if failures.is_empty() {
         Ok(())

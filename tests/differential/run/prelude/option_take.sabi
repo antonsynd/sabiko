@@ -1,0 +1,89 @@
+// `Option::take` (decision 117): the value moves out and `None` stays, through a local,
+// a `&mut` parameter, a field, an array element and a tuple field; a taken value with
+// a destructor is dropped once, where its new owner goes out of scope; options of
+// references, of `()` and of options.
+struct Noisy {
+    Id: i32,
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        Print("drop ");
+        PrintLine(self.Id);
+    }
+}
+
+struct Holder {
+    Slot: Option<Noisy>,
+    Count: Option<i64>,
+}
+
+fn TakeTwice(o: &mut Option<i32>) -> i32 {
+    let a = o.take();
+    let b = o.take();
+    a.unwrap_or(-1) + b.unwrap_or(-10)
+}
+
+fn Main() {
+    let mut q = Some(3);
+    PrintLine(q.take().unwrap());
+    PrintLine(q.is_none());
+    PrintLine(q.take().is_none());
+    let mut r = Some(7);
+    PrintLine(TakeTwice(&mut r));
+    PrintLine(r.is_none());
+
+    let mut h = Holder { Slot: Some(Noisy { Id: 1 }), Count: Some(5) };
+    let kept = h.Slot.take();
+    PrintLine("taken");
+    PrintLine(h.Slot.is_none());
+    h.Slot = Some(Noisy { Id: 2 });
+    PrintLine(h.Count.take().unwrap());
+    PrintLine(h.Count.is_none());
+    {
+        let inner = h.Slot.take();
+        PrintLine(inner.is_some());
+    }
+    PrintLine("after inner");
+    h.Slot = kept;
+    // Taking and dropping the result at once runs the destructor there.
+    h.Slot.take();
+    PrintLine("after discard");
+    h.Slot = Some(Noisy { Id: 3 });
+
+    let mut x = 10;
+    let y = 20;
+    let mut m = Some(&mut x);
+    let t = m.take();
+    PrintLine(m.is_none());
+    *t.unwrap() += 1;
+    PrintLine(x);
+    let mut s = Some(&y);
+    PrintLine(*s.take().unwrap());
+    PrintLine(s.is_none());
+    let mut u = Some(());
+    PrintLine(u.take().is_some());
+    PrintLine(u.is_none());
+
+    let mut arr = [Some(1u8), None, Some(3)];
+    PrintLine(arr[2].take().unwrap());
+    PrintLine(arr[2].is_none());
+    PrintLine(arr[1].take().is_none());
+    let mut tup = (Some((1i128, true)), 2);
+    let got = tup.0.take().unwrap();
+    PrintLine(got.0);
+    PrintLine(tup.0.is_none());
+    let mut nested = Some(Some(4));
+    let inner = nested.as_mut().unwrap().take();
+    PrintLine(inner.unwrap());
+    PrintLine(nested.unwrap().is_none());
+
+    // The taken value may go back where it came from.
+    let mut o = Some(9);
+    o = o.take();
+    PrintLine(o.unwrap());
+    let rm = &mut o;
+    *rm = rm.take();
+    PrintLine(o.unwrap());
+    PrintLine("end");
+}

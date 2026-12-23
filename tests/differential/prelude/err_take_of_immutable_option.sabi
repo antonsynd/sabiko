@@ -1,0 +1,6 @@
+// `take` needs `&mut self`: an option that is not declared `mut` cannot be taken from.
+fn Main() {
+    let o = Some(3);
+    let a = o.take();
+    PrintLine(a.is_some());
+}

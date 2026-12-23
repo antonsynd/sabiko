@@ -1,0 +1,38 @@
+// A guard moves part of the scrutinee, or writes back a part moved before, and every way
+// from it to the read where no arm matched is closed by a later arm or passes the write
+// (#201).
+enum Void {}
+
+struct N { A: i32 }
+
+enum E { A(N), B(Void) }
+
+fn Take(n: N) {}
+
+fn Mv(n: N) -> bool {
+    false
+}
+
+fn LaterArm(t: (N, E)) -> i32 { match t { (_, E::A(_)) if Mv(t.0) => 1, (_, E::A(_)) => 2 } }
+fn Bool(t: (N, bool)) -> i32 {
+    match t { (_, true) if Mv(t.0) => 1, (_, true) => 2, (_, false) => 3 }
+}
+fn Text(t: (N, &str)) -> i32 { match t { (_, "a") => 1, (_, "b") if Mv(t.0) => 2, _ => 3 } }
+fn Alternatives(t: (N, Option<i32>), c: bool) -> i32 {
+    Take(t.0);
+    match t { (_, _) | (_, Some(_)) if c => 1, _ => 2 }
+}
+fn WrittenBack(mut t: (N, bool, bool, Void)) -> i32 {
+    Take(t.0);
+    match t { (_, true | false, true | false, _) if { t.0 = N { A: 1 }; false } => 1 }
+}
+fn MovedAndWrittenBack(mut t: (N, E)) -> i32 {
+    Take(t.0);
+    match t {
+        (_, E::A(_)) if { t.0 = N { A: 1 }; Mv(t.0) } => 1,
+        (_, E::A(_)) => 2,
+        (_, _) if { t.0 = N { A: 2 }; false } => 3,
+    }
+}
+
+fn Main() {}

@@ -1,0 +1,12 @@
+// `u128::pow` panics with "attempt to exponentiate with overflow" in a debug build,
+// as rustc's does, when the power does not fit: `2^128` is one more than `u128::MAX`.
+fn Power(base: u128, exp: u32) -> u128 {
+    base.pow(exp)
+}
+
+fn Main() {
+    PrintLine(Power(2, 127));
+    PrintLine(u128::MAX.pow(1));
+    PrintLine(Power(2, 128));
+    PrintLine("unreachable");
+}
