@@ -1,0 +1,47 @@
+// The prelude's integer `pow` and `Option::take` (decision 116) where a call is wrong.
+// rustc: E0689 for a method of an `{integer}` or `{float}` whose type is still open when
+// some numeric type or trait has it (E0599 behind a reference, or when nothing has it),
+// E0061, E0308, E0107, E0599 for `f64` and `bool`, E0599 for a type parameter, E0390 for
+// a program's own block (checked with the pinned rustc).
+trait Named {
+    fn Describe(self) -> i32;
+}
+
+struct Unit {}
+
+impl Named for Unit {
+    fn Describe(self) -> i32 {
+        0
+    }
+}
+
+impl u8 { //~ ERROR E0211 cannot define inherent `impl` for primitive types
+    fn Twice(self) -> u8 { self * 2 }
+}
+
+fn Generic<T>(t: T) -> T {
+    t.pow(2) //~ ERROR E0319 no method named `pow` found for type parameter `T`
+}
+
+fn Main() {
+    let open = 2;
+    let a = open.pow(2); //~ ERROR E0319 can't call method `pow` on ambiguous numeric type `{integer}`
+    let b = 2.pow(2); //~ ERROR E0319 can't call method `pow` on ambiguous numeric type `{integer}`
+    let c = (&3).pow(2); //~ ERROR E0319 no method named `pow` found for reference `&{integer}`
+    let d = 2.0.pow(2); //~ ERROR E0319 can't call method `pow` on ambiguous numeric type `{float}`
+    let e = 4.Describe(); //~ ERROR E0319 can't call method `Describe` on ambiguous numeric type `{integer}`
+    let f = 4.Missing(); //~ ERROR E0319 no method named `Missing` found for type `{integer}`
+    let x: i32 = 3;
+    let g = x.pow(); //~ ERROR E0304 this method takes 1 argument but 0 arguments were supplied
+    let h = x.pow(2i32); //~ ERROR E0300 mismatched types
+    let i = x.pow::<u8>(2); //~ ERROR E0222 method takes 0 generic arguments but 1 generic argument was supplied
+    let j = 1.5f64.pow(2); //~ ERROR E0319 no method named `pow` found for type `f64`
+    let k = true.pow(2); //~ ERROR E0319 no method named `pow` found for type `bool`
+    let l: u8 = x.pow(2); //~ ERROR E0300 mismatched types
+    let m = i32::pow(2); //~ ERROR E0304 this function takes 2 arguments but 1 argument was supplied
+    let n = x.take(); //~ ERROR E0319 no method named `take` found for type `i32`
+    let mut o = Some(1);
+    let p: i32 = o.take(); //~ ERROR E0300 mismatched types
+    let q = o.take(1); //~ ERROR E0304 this method takes 0 arguments but 1 argument was supplied
+    let r = Option::take(o); //~ ERROR E0300 mismatched types
+}

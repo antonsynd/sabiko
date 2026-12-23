@@ -1,0 +1,8 @@
+// The squaring step of `pow` overflows before the last multiplication would:
+// `3037000500^2` is just over `i64::MAX`, and its only multiplication is the square.
+fn Main() {
+    let base: i64 = 3037000499;
+    PrintLine(base.pow(2));
+    PrintLine((base + 1).pow(2));
+    PrintLine("unreachable");
+}

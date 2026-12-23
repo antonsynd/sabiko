@@ -1,0 +1,12 @@
+// `u16::pow` panics with "attempt to exponentiate with overflow" in a debug build,
+// as rustc's does, when the power does not fit: `2^16` is one more than `u16::MAX`.
+fn Power(base: u16, exp: u32) -> u16 {
+    base.pow(exp)
+}
+
+fn Main() {
+    PrintLine(Power(2, 15));
+    PrintLine(u16::MAX.pow(1));
+    PrintLine(Power(2, 16));
+    PrintLine("unreachable");
+}

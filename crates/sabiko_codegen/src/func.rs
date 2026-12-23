@@ -639,7 +639,19 @@ impl FnCx<'_, '_> {
     /// `PanicDebug::<T>(msg, &value)` calls `Sabiko.Runtime.Panic::FailDebug(msg, value,
     /// location)`, whose overload for `T` formats the value as Rust's `{:?}` does; `()`
     /// passes its text, `"()"`. It never returns: the MIR call has no return edge.
-    fn intrinsic_call(&mut self, func: DefId, generic_args: &[Ty], args: &[Operand], span: Span) {
+    /// `MemReplace::<T>(dest, src)` reads `*dest` into a staging local, stores `src`
+    /// into `*dest` and then stores the old value into `destination`, which may be
+    /// `*dest` itself; a `T` without a value needs no code. `PowMul::<T>(a, b)` is the
+    /// multiplication `a * b` of the integer type `T`, whose overflow check fails as
+    /// [`Check::ExponentiateOverflow`].
+    fn intrinsic_call(
+        &mut self,
+        func: DefId,
+        generic_args: &[Ty],
+        args: &[Operand],
+        destination: &Place,
+        span: Span,
+    ) {
         match self.cx.resolve.intrinsic(func) {
             Some(Intrinsic::PanicDebug) => {
                 let ty = &generic_args[0];
@@ -699,6 +711,37 @@ impl FnCx<'_, '_> {
             Some(Intrinsic::ArrayIntoTuple) => {
                 self.cx
                     .unsupported("converting an array into a tuple", span);
+            }
+            Some(Intrinsic::MemReplace) => {
+                let ty = &generic_args[0];
+                if types::has_no_value(ty) {
+                    return;
+                }
+                let (Operand::Copy(dest) | Operand::Move(dest)) = &args[0] else {
+                    unreachable!("a `&mut` operand is a place")
+                };
+                let mut target = dest.clone();
+                target.projection.push(PlaceElem::Deref);
+                let old = self.scratch(ty, span);
+                self.load(&target, span);
+                self.stloc(old);
+                self.store(&target, span, |this| this.operand(&args[1], span));
+                self.store(destination, span, |this| this.ldloc(old));
+            }
+            Some(Intrinsic::PowMul) => {
+                let p = generic_args[0]
+                    .as_prim()
+                    .expect("`PowMul` multiplies integers");
+                self.store(destination, span, |this| {
+                    this.int_arith(
+                        BinOp::Mul,
+                        p,
+                        &args[0],
+                        &args[1],
+                        Check::ExponentiateOverflow,
+                        span,
+                    );
+                });
             }
             None => unreachable!("not an intrinsic"),
         }
@@ -2608,13 +2651,13 @@ impl FnCx<'_, '_> {
             self.div_rem(op, lp, lhs, rhs, span);
             return;
         }
-        if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul) && lp.is_integer() && self.checks() {
+        if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul) && lp.is_integer() {
             let check = match op {
                 BinOp::Add => Check::AddOverflow,
                 BinOp::Sub => Check::SubtractOverflow,
                 _ => Check::MultiplyOverflow,
             };
-            self.checked_arith(op, lp, Some(lhs), rhs, check, span);
+            self.int_arith(op, lp, lhs, rhs, check, span);
             return;
         }
         self.operand(lhs, span);
@@ -2662,6 +2705,26 @@ impl FnCx<'_, '_> {
             );
             self.ldc_i4(0);
             self.compare(op, PrimTy::I32);
+        }
+    }
+
+    /// `lhs op rhs` for `+`, `-` and `*` on the integer type `p`: failing `check` on
+    /// overflow in a debug build, wrapping in a release build.
+    fn int_arith(
+        &mut self,
+        op: BinOp,
+        p: PrimTy,
+        lhs: &Operand,
+        rhs: &Operand,
+        check: Check,
+        span: Span,
+    ) {
+        if self.checks() {
+            self.checked_arith(op, p, Some(lhs), rhs, check, span);
+        } else {
+            self.operand(lhs, span);
+            self.operand(rhs, span);
+            self.arith(op, p);
         }
     }
 
@@ -3204,7 +3267,7 @@ impl FnCx<'_, '_> {
                 }
             }
             None if self.cx.resolve.intrinsic(func).is_some() => {
-                self.intrinsic_call(func, generic_args, args, fn_span);
+                self.intrinsic_call(func, generic_args, args, destination, fn_span);
             }
             None => {
                 let mut sig = self.cx.typeck.items.fn_sig(func).clone();
@@ -3272,6 +3335,8 @@ pub(crate) enum Check {
     AddOverflow,
     SubtractOverflow,
     MultiplyOverflow,
+    /// A multiplication inside an integer's `pow` (the `PowMul` intrinsic).
+    ExponentiateOverflow,
     NegateOverflow,
     DivideByZero,
     DivideOverflow,
@@ -3283,10 +3348,11 @@ pub(crate) enum Check {
 
 impl Check {
     #[cfg(test)]
-    pub(crate) const ALL: [Check; 10] = [
+    pub(crate) const ALL: [Check; 11] = [
         Check::AddOverflow,
         Check::SubtractOverflow,
         Check::MultiplyOverflow,
+        Check::ExponentiateOverflow,
         Check::NegateOverflow,
         Check::DivideByZero,
         Check::DivideOverflow,
@@ -3302,6 +3368,7 @@ impl Check {
             Check::AddOverflow => "AddOverflow",
             Check::SubtractOverflow => "SubtractOverflow",
             Check::MultiplyOverflow => "MultiplyOverflow",
+            Check::ExponentiateOverflow => "ExponentiateOverflow",
             Check::NegateOverflow => "NegateOverflow",
             Check::DivideByZero => "DivideByZero",
             Check::DivideOverflow => "DivideOverflow",
@@ -3318,6 +3385,7 @@ impl Check {
             Check::AddOverflow => "attempt to add with overflow",
             Check::SubtractOverflow => "attempt to subtract with overflow",
             Check::MultiplyOverflow => "attempt to multiply with overflow",
+            Check::ExponentiateOverflow => "attempt to exponentiate with overflow",
             Check::NegateOverflow => "attempt to negate with overflow",
             Check::DivideByZero => "attempt to divide by zero",
             Check::DivideOverflow => "attempt to divide with overflow",

@@ -1,0 +1,11 @@
+//! `MemReplace`, Rust's `core::mem::replace`: what the methods that move a value out
+//! of a `&mut` and leave another in its place are written with (`Option::take`,
+//! decision 116). It is not exported, as in Rust, where it is `std::mem::replace` and
+//! outside the prelude.
+
+/// Moves `src` into `*dest` and returns the value that was there; neither is dropped.
+/// Code generation lowers each call; the body is never used.
+#[intrinsic]
+fn MemReplace<T>(dest: &mut T, src: T) -> T {
+    loop {}
+}

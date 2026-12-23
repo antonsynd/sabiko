@@ -1,0 +1,13 @@
+// `pow` is a call (decision 116): constant propagation does not look inside it, in either
+// compiler, so a power of constants that overflows is not linted, and its result is
+// unknown to the arithmetic and the index around it. Known operands are still linted.
+fn P1() -> i32 { 2i32.pow(40) }
+fn P2() -> u8 { let b: u8 = 16; b.pow(2) }
+fn P3() -> u8 { let b: u8 = 16; 255 + b.pow(0) }
+fn P4() -> i32 { let a = [1, 2, 3]; a[2usize.pow(3)] }
+fn P5() -> u8 { let x: u8 = 255; (x + 1).pow(2) }
+fn P6() -> i32 { i32::pow(i32::MAX, 2) }
+fn P7() -> i32 { let e = 32; 1i32.pow(e) << e }
+fn P8() -> u32 { let e: u32 = 0; 7u32.pow(e - 1) }
+fn P9() -> i64 { let z = 0; 10i64.pow(3) / z }
+fn Main() {}

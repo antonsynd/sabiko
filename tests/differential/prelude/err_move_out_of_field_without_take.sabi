@@ -1,0 +1,19 @@
+// Without `take`, moving the option out of a field behind `&mut self` is an error.
+struct Token {
+    Id: i32,
+}
+
+struct Holder {
+    Slot: Option<Token>,
+}
+
+impl Holder {
+    fn Release(&mut self) -> Option<Token> {
+        self.Slot
+    }
+}
+
+fn Main() {
+    let mut h = Holder { Slot: Some(Token { Id: 1 }) };
+    PrintLine(h.Release().is_some());
+}

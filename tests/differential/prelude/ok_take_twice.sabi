@@ -1,0 +1,9 @@
+// `take` borrows the option only for the call: it can be taken again, and read after.
+fn Main() {
+    let mut o = Some(3);
+    let a = o.take();
+    let b = o.take();
+    PrintLine(a.is_some());
+    PrintLine(b.is_none());
+    PrintLine(o.is_none());
+}

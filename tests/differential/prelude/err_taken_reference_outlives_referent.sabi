@@ -1,0 +1,9 @@
+// A `&mut` taken out of an option still borrows what it points to: the local cannot be
+// read while the taken reference is used later.
+fn Main() {
+    let mut x = 1;
+    let mut o = Some(&mut x);
+    let r = o.take();
+    PrintLine(x);
+    *r.unwrap() += 1;
+}

@@ -1,0 +1,12 @@
+// `u8::pow` panics with "attempt to exponentiate with overflow" in a debug build,
+// as rustc's does, when the power does not fit: `2^8` is one more than `u8::MAX`.
+fn Power(base: u8, exp: u32) -> u8 {
+    base.pow(exp)
+}
+
+fn Main() {
+    PrintLine(Power(2, 7));
+    PrintLine(u8::MAX.pow(1));
+    PrintLine(Power(2, 8));
+    PrintLine("unreachable");
+}

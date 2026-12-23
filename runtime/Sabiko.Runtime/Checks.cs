@@ -38,6 +38,13 @@ public static class Checks
     public static void MultiplyOverflow(string location) =>
         throw new PanicException("attempt to multiply with overflow", location);
 
+    /// <summary><c>attempt to exponentiate with overflow</c>: a multiplication inside an
+    /// integer's <c>pow</c>.</summary>
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void ExponentiateOverflow(string location) =>
+        throw new PanicException("attempt to exponentiate with overflow", location);
+
     /// <summary><c>attempt to negate with overflow</c>.</summary>
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]

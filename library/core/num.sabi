@@ -1,0 +1,122 @@
+//! Methods of the integer types, Rust's `core::num` (decision 116): an inherent block
+//! for each primitive type, which only the prelude may write. A method call on an
+//! integer, or a path `i32::pow`, finds these methods before any trait's, as in rustc.
+//!
+//! Sabiko has no macros, so each type's block is written out, around one generic
+//! function that does the work; only the instances a program calls are compiled
+//! (decision 98).
+
+/// `a * b` as `pow` multiplies, for an integer type `T`: in a debug build an overflow
+/// panics with "attempt to exponentiate with overflow", rustc's message for `pow`,
+/// where `a * b` would report a multiplication; in a release build it wraps. Code
+/// generation lowers each call; the body is never used.
+#[intrinsic]
+fn PowMul<T>(a: T, b: T) -> T {
+    loop {}
+}
+
+/// `base` raised to the power `exp` for an integer type `T`, whose `1` is `one`: Rust's
+/// loop, by repeated squaring. A result that does not fit the type panics in a debug
+/// build and wraps in a release build.
+fn Pow<T: Copy>(mut base: T, one: T, mut exp: u32) -> T {
+    if exp == 0 {
+        return one;
+    }
+    let mut acc = one;
+    loop {
+        if (exp & 1) == 1 {
+            acc = PowMul(acc, base);
+            // `exp` is not zero, so it ends at one: no square beyond the result is
+            // computed, which could overflow where the result does not.
+            if exp == 1 {
+                return acc;
+            }
+        }
+        exp /= 2;
+        base = PowMul(base, base);
+    }
+}
+
+impl i8 {
+    /// `self` raised to the power `exp`; see [`Pow`].
+    pub fn pow(self, exp: u32) -> i8 {
+        Pow(self, 1, exp)
+    }
+}
+
+impl i16 {
+    /// `self` raised to the power `exp`; see [`Pow`].
+    pub fn pow(self, exp: u32) -> i16 {
+        Pow(self, 1, exp)
+    }
+}
+
+impl i32 {
+    /// `self` raised to the power `exp`; see [`Pow`].
+    pub fn pow(self, exp: u32) -> i32 {
+        Pow(self, 1, exp)
+    }
+}
+
+impl i64 {
+    /// `self` raised to the power `exp`; see [`Pow`].
+    pub fn pow(self, exp: u32) -> i64 {
+        Pow(self, 1, exp)
+    }
+}
+
+impl i128 {
+    /// `self` raised to the power `exp`; see [`Pow`].
+    pub fn pow(self, exp: u32) -> i128 {
+        Pow(self, 1, exp)
+    }
+}
+
+impl isize {
+    /// `self` raised to the power `exp`; see [`Pow`].
+    pub fn pow(self, exp: u32) -> isize {
+        Pow(self, 1, exp)
+    }
+}
+
+impl u8 {
+    /// `self` raised to the power `exp`; see [`Pow`].
+    pub fn pow(self, exp: u32) -> u8 {
+        Pow(self, 1, exp)
+    }
+}
+
+impl u16 {
+    /// `self` raised to the power `exp`; see [`Pow`].
+    pub fn pow(self, exp: u32) -> u16 {
+        Pow(self, 1, exp)
+    }
+}
+
+impl u32 {
+    /// `self` raised to the power `exp`; see [`Pow`].
+    pub fn pow(self, exp: u32) -> u32 {
+        Pow(self, 1, exp)
+    }
+}
+
+impl u64 {
+    /// `self` raised to the power `exp`; see [`Pow`].
+    pub fn pow(self, exp: u32) -> u64 {
+        Pow(self, 1, exp)
+    }
+}
+
+impl u128 {
+    /// `self` raised to the power `exp`; see [`Pow`].
+    pub fn pow(self, exp: u32) -> u128 {
+        Pow(self, 1, exp)
+    }
+}
+
+impl usize {
+    /// `self` raised to the power `exp`; see [`Pow`].
+    pub fn pow(self, exp: u32) -> usize {
+        Pow(self, 1, exp)
+    }
+}

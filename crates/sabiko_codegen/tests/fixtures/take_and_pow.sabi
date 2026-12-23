@@ -1,0 +1,17 @@
+// `Option::take` and an integer's `pow` in IL (decision 116). `take`'s body is one call
+// of the `MemReplace` intrinsic, lowered in place: the old value is read through the
+// reference into a staging local, the new one stored through it, and the old one
+// returned. `pow` is an ordinary instance in the module class, `<i64>::pow`, which
+// calls the instance `Pow<i64>` of the prelude's loop; the loop's multiplications are
+// calls of the `PowMul` intrinsic, lowered to the checked multiplication of the type
+// with `Checks::ExponentiateOverflow` as the failing side.
+fn Take(q: &mut Option<i32>) -> Option<i32> {
+    q.take()
+}
+
+fn Main() {
+    let mut q = Some(3);
+    let v: i64 = 4;
+    PrintLine(Take(&mut q).unwrap());
+    PrintLine(v.pow(2));
+}

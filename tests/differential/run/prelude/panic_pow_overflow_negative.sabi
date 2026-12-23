@@ -1,0 +1,9 @@
+// A negative base overflows towards the negative side too: `(-3)^5` is `-243`, below
+// `i8::MIN`, though `(-3)^4` fits and `(-2)^7` is exactly `i8::MIN`.
+fn Main() {
+    let base: i8 = -3;
+    PrintLine(base.pow(4));
+    PrintLine((-2i8).pow(7));
+    PrintLine(i8::pow(base, 5));
+    PrintLine("unreachable");
+}

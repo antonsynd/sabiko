@@ -39,6 +39,7 @@ public static class Checks
     public static void AddOverflow(string location);        // attempt to add with overflow
     public static void SubtractOverflow(string location);   // attempt to subtract with overflow
     public static void MultiplyOverflow(string location);   // attempt to multiply with overflow
+    public static void ExponentiateOverflow(string location); // attempt to exponentiate with overflow
     public static void NegateOverflow(string location);     // attempt to negate with overflow
     public static void DivideByZero(string location);       // attempt to divide by zero
     public static void DivideOverflow(string location);     // attempt to divide with overflow

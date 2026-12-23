@@ -111,4 +111,9 @@ impl<T> Option<T> {
             _ => None,
         }
     }
+
+    /// The option's value, leaving `None` in its place.
+    pub fn take(&mut self) -> Option<T> {
+        MemReplace(self, None)
+    }
 }

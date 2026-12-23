@@ -1,0 +1,15 @@
+// `Option::take` and an integer's `pow` from the `core` prelude (#197, decision 116).
+fn Take(q: &mut Option<i32>) -> Option<i32> {
+    q.take()
+}
+
+fn Square(v: i64) -> i64 {
+    v.pow(2)
+}
+
+fn Main() {
+    let mut q = Some(3);
+    PrintLine(Take(&mut q).unwrap() + Square(4) as i32);
+    PrintLine(q.is_none());
+    PrintLine(u8::pow(2, 7));
+}

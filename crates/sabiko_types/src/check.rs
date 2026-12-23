@@ -5581,12 +5581,14 @@ impl<'a> FnCtxt<'a> {
 
     /// The inherent method `name` of `base` taking a receiver (`self`, `&self`, ...), with
     /// its receiver type and the generic arguments of its block: a struct's or enum's at
-    /// the type's arguments, or for a slice the prelude's `impl<T> [T]` at its element
-    /// type (decision 93).
+    /// the type's arguments, for a slice the prelude's `impl<T> [T]` at its element
+    /// type (decision 93), for a primitive type the prelude's block for it (`impl i32`,
+    /// decision 116).
     fn inherent_method(&self, base: &Ty, name: &str) -> Option<(DefId, Ty, Vec<Ty>)> {
         let (def, args) = match base {
             Ty::Adt(adt, base_args) => (self.resolve.assoc_fn(*adt, name)?, base_args.to_vec()),
             Ty::Slice(elem) => (self.resolve.slice_method(name)?, vec![(**elem).clone()]),
+            Ty::Prim(prim) => (self.resolve.prim_method(*prim, name)?, Vec::new()),
             _ => return None,
         };
         let sig = self.items.fn_sig(def);
@@ -5668,6 +5670,24 @@ impl<'a> FnCtxt<'a> {
             return;
         }
         let shown = self.ty_str(recv_ty);
+        if let Some(example) = self.ambiguous_numeric_receiver(recv_ty, &name.name) {
+            // rustc's E0689: some integer or float type, or a trait, has the method, but
+            // which type the receiver is has not been decided where it is called.
+            self.error(
+                Diagnostic::error(
+                    ErrorCode::UNKNOWN_METHOD,
+                    format!(
+                        "can't call method `{}` on ambiguous numeric type `{shown}`",
+                        name.name
+                    ),
+                )
+                .with_label(name.span, "the receiver's type must be known here")
+                .with_note(format!(
+                    "specify a concrete type for the number, like `{example}`: as a suffix of the literal or as the type of the binding"
+                )),
+            );
+            return;
+        }
         let mut base = self.infer.resolve(recv_ty);
         while let Ty::Ref(_, inner) = base {
             base = *inner;
@@ -5713,6 +5733,27 @@ impl<'a> FnCtxt<'a> {
             );
         }
         self.error(d);
+    }
+
+    /// Whether a method `name` nothing matched was called on a number whose type is
+    /// still open (`{integer}`, `{float}`, not a reference to one) while a primitive
+    /// type's inherent block or any trait has an item of that name: what rustc reports
+    /// as E0689 rather than as a missing method. `Some` of the type such a number
+    /// defaults to then, to name in the advice.
+    fn ambiguous_numeric_receiver(&mut self, recv_ty: &Ty, name: &str) -> Option<&'static str> {
+        let Ty::Infer(v) = self.shallow(recv_ty) else {
+            return None;
+        };
+        let example = match self.infer.kind(v) {
+            VarKind::Int => "i32",
+            VarKind::Float => "f64",
+            VarKind::General => return None,
+        };
+        let known = PrimTy::ALL
+            .iter()
+            .any(|&p| self.resolve.prim_method(p, name).is_some())
+            || !self.resolve.trait_items_named(name).is_empty();
+        known.then_some(example)
     }
 
     fn wrong_arg_count(what: &str, expected: usize, found: usize, span: Span) -> Diagnostic {

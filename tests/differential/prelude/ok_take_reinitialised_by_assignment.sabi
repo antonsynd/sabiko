@@ -1,0 +1,13 @@
+// `take` leaves the option initialised: it can be unwrapped (a move) and assigned again.
+struct Token {
+    Id: i32,
+}
+
+fn Main() {
+    let mut slot = Some(Token { Id: 1 });
+    let a = slot.take();
+    slot = Some(Token { Id: 2 });
+    let b = slot.take();
+    PrintLine(a.unwrap().Id + b.unwrap().Id);
+    PrintLine(slot.is_none());
+}
