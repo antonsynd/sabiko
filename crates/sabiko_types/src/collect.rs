@@ -1010,14 +1010,7 @@ fn collect_trait_defs(
     items: &mut ItemTypes,
 ) {
     // The traits with their defaults first: lowering any trait reference fills them in.
-    let decls: HashMap<DefId, &sabiko_ast::TraitDecl> = file
-        .items
-        .iter()
-        .filter_map(|item| match &item.kind {
-            ItemKind::Trait(t) => Some((resolve.def_of_item(item.id), t)),
-            _ => None,
-        })
-        .collect();
+    let decls = trait_decls(file, resolve);
     for tr in resolve.defs_of_kind(DefKind::Trait) {
         let info = resolve.def(tr);
         for &m in resolve.trait_members(tr) {
@@ -1069,6 +1062,20 @@ fn collect_trait_defs(
         };
         items.traits.get_mut(&tr).expect("collected").supertraits = supertraits;
     }
+}
+
+/// The file's trait declarations, by trait.
+fn trait_decls<'a>(
+    file: &'a SourceFile,
+    resolve: &ResolveResults,
+) -> HashMap<DefId, &'a sabiko_ast::TraitDecl> {
+    file.items
+        .iter()
+        .filter_map(|item| match &item.kind {
+            ItemKind::Trait(t) => Some((resolve.def_of_item(item.id), t)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// A trait whose supertraits lead back to it is E0354 (rustc's E0391, "cycle detected
@@ -1349,6 +1356,7 @@ fn collect_impls(
     items: &mut ItemTypes,
     sink: &mut DiagnosticSink,
 ) {
+    let decls = trait_decls(file, resolve);
     for item in &file.items {
         let ItemKind::Impl(imp) = &item.kind else {
             continue;
@@ -1370,16 +1378,35 @@ fn collect_impls(
         }
         let trait_args = lower_trait_args(items, trait_, tr, &self_ty, resolve, lens);
         let written = tr.path.args_of(tr.path.segments.len() - 1);
-        let arg_spans = written.map_or(Vec::new(), |a| a.args.iter().map(|t| t.span).collect());
+        let written: &[Type] = written.map_or(&[], |a| &a.args);
         let fits = trait_args.iter().enumerate().all(|(i, a)| {
-            let span = arg_spans.get(i).copied().unwrap_or(tr.path.span);
+            let span = written.get(i).map_or(tr.path.span, |t| t.span);
             check_impl_type(a, span, library, true, resolve, sink)
         });
         if !fits {
             continue;
         }
         let generics = resolve.generics(def).to_vec();
-        if !check_constrained(&generics, &self_ty, &trait_args, resolve, sink) {
+        // The header as written and as `lower_trait_args` reads it: the type, the
+        // trait's arguments (but none beyond its parameters), and the defaults of those
+        // left out.
+        let defaults = decls.get(&trait_).into_iter().flat_map(|t| {
+            let left_out = t.generics.iter().skip(written.len());
+            left_out.filter_map(|g| g.default.as_ref())
+        });
+        let header: Vec<&Type> = std::iter::once(&imp.self_ty)
+            .chain(written.iter().take(trait_args.len()))
+            .chain(defaults)
+            .collect();
+        if !check_constrained(
+            &generics,
+            &self_ty,
+            &trait_args,
+            &header,
+            resolve,
+            lens,
+            sink,
+        ) {
             continue;
         }
         items.impls.push(ImplDef {
@@ -1493,14 +1520,17 @@ fn lower_trait_args(
 }
 
 /// Every type parameter of a trait `impl` block must appear in its type or its trait's
-/// arguments (E0352, rustc's E0207): selection could not find what it stands for. `false`
-/// after reporting one, or where a type of the header holds an error (reported; nothing
-/// is known about a parameter missing from it); the block is then left out.
+/// arguments (E0352, rustc's E0207): selection could not find what it stands for. A
+/// parameter missing from those is not reported where the header as written (`header`)
+/// [`may_hold`] it: an error was reported there. `false` where a parameter is missing,
+/// reported or not; the block is then left out.
 fn check_constrained(
     generics: &[DefId],
     self_ty: &Ty,
     trait_args: &[Ty],
+    header: &[&Type],
     resolve: &ResolveResults,
+    lens: &ArrayLens,
     sink: &mut DiagnosticSink,
 ) -> bool {
     let mut ok = true;
@@ -1508,10 +1538,9 @@ fn check_constrained(
         if self_ty.mentions(p) || trait_args.iter().any(|a| a.mentions(p)) {
             continue;
         }
-        // The parameter may be an argument of a type that did not resolve
-        // (`W<Missing<T>>`), which was reported.
-        if self_ty.references_error() || trait_args.iter().any(Ty::references_error) {
-            return false;
+        ok = false;
+        if header.iter().any(|t| may_hold(t, p, resolve, lens)) {
+            continue;
         }
         let name = &resolve.def(p).name;
         sink.emit(
@@ -1522,9 +1551,35 @@ fn check_constrained(
             .with_label(resolve.def(p).span, "unconstrained type parameter")
             .with_note(format!("remove the unused type parameter `{name}`, or use it in the type or the trait's arguments")),
         );
-        ok = false;
     }
     ok
+}
+
+/// Whether the type written as `ty` names the type parameter `p` or, at any depth, a type
+/// that did not resolve (a name not found, the wrong number of generic arguments, `_`),
+/// which `p` may be an argument of (`W<Missing<T>>`). Asked of the syntax because the
+/// lowered type cannot tell such a type from an array whose length failed to evaluate:
+/// both are the error type, yet all but the length of the array is known. It holds `p`
+/// only where its element type does (`[T; Missing]`), and rustc reports E0207 next to
+/// the length's error otherwise (`impl<T> Tr for W<[i32; Missing]>`).
+fn may_hold(ty: &Type, p: DefId, resolve: &ResolveResults, lens: &ArrayLens) -> bool {
+    match &ty.kind {
+        TypeKind::Path(path) => {
+            // As the lowering reads the path: its arguments count where it does.
+            let mut inside = false;
+            let named = lower_path_type(ty, path, resolve, lens, &mut |arg| {
+                inside |= may_hold(arg, p, resolve, lens);
+                Ty::Unit
+            });
+            inside || named.is_error() || named == Ty::Param(p)
+        }
+        TypeKind::Ref { inner, .. } | TypeKind::Slice(inner) | TypeKind::Array(inner, _) => {
+            may_hold(inner, p, resolve, lens)
+        }
+        TypeKind::Tuple(elems) => elems.iter().any(|e| may_hold(e, p, resolve, lens)),
+        TypeKind::Infer => true,
+        TypeKind::Unit | TypeKind::Never => false,
+    }
 }
 
 /// A trait `impl` block's type and its trait's arguments may not be unsized, nor hold a

@@ -1,0 +1,20 @@
+// A block parameter missing from a header that names an unresolved type is not reported
+// as unconstrained, whatever else the header holds: it may be part of that type.
+//@ rustc: E0425
+//@ sabiko: E0201 E0202
+trait Tr {}
+trait Conv<T> {}
+trait Dflt<T = W<Gone>> {}
+trait Own<T = Self> {}
+
+struct W<T> { V: T }
+struct P<A, B> { X: A, Y: B }
+struct S;
+
+impl<T> Tr for W<Missing<T>> {}
+impl<T> Tr for P<Missing, Lost> {}
+impl<T> Tr for P<[i32; Missing], Lost> {}
+impl<T> Tr for W<[Lost; 2]> {}
+impl<T> Conv<W<Lost>> for W<[i32; Missing]> {}
+impl<T> Dflt for S {}
+impl<T> Own for W<Lost> {}

@@ -1976,7 +1976,10 @@ report anything); differential programs for coherence's negative reasoning, each
 rustc's verdict; UI tests for overlap reports, stricter method bounds, half-open range
 minimums and float range reachability; a `sabiko_mir` test for the qualified symbols of
 prelude types. One survivor was a dead test hiding a bug: `impl<T> Tr for W<Missing<T>>`
-reported `T` as unconstrained on top of the unresolved name, and no longer does. Five
+reported `T` as unconstrained on top of the unresolved name, and no longer does (beside
+an array length that fails to evaluate it still is, as in rustc: the header is asked as
+written, since both lower to the error type; a header that is such an array itself is
+#269). Five
 were dead code and are gone (`could_hold`'s arms for types whose `Copy` bound coherence
 never relies on, an arm of `heads_differ`, the trait arm of `trait_refs`), two are
 equivalent and excluded in `.cargo/mutants.toml`. The 22 timeouts are all real hangs or

@@ -1874,9 +1874,23 @@ and every outcome below was checked by applying the mutant (the counts are under
   block whose type or trait argument is an error at the top is left out before), so the
   test was dead, and what it meant to prevent happened: `impl<T> Tr for W<Missing<T>>`
   reported the unresolved `Missing` and then E0352, "the type parameter `T` is not
-  constrained", where rustc reports E0425 only. It now asks `references_error`, and
+  constrained", where rustc reports E0425 only. It now asks the header as written
+  (`may_hold`): a parameter missing from the lowered header is not reported where the
+  written one names it or a type that did not resolve.
   `ui/typeck/unconstrained_parameter_in_unresolved_type` has three such headers and one
-  resolved header that still gets E0352.
+  resolved header that still gets E0352. The lowered header cannot answer, as review of
+  the first fix (`references_error`) showed: an array whose length fails to evaluate is
+  the error type too, and rustc reports E0207 beside the length's error (`impl<T> Tr for
+  W<[i32; Missing]>`), unless the parameter is the array's element (`W<[T; Missing]>`).
+  `ui/typeck/unconstrained_parameter_beside_failed_array_length` pins each case by line
+  (rustc 1.99.1 reports E0207 on the same lines), and three differential programs pin
+  the two compilers' codes (`traits/rej_unconstrained_parameter_beside_failed_length`,
+  `rej_parameter_in_element_of_failed_length`,
+  `rej_unconstrained_parameter_beside_unresolved_type`). The eight mutants cargo-mutants
+  lists in `check_constrained` and `may_hold`, `trait_decls` as an empty map, and seven
+  more by hand (`|=` as `^=`, an arm of `may_hold` answering `false`, the defaults or
+  the surplus arguments read differently, the block kept) all fail the UI suite. Left as it was on mainline: a block whose type
+  or trait argument is itself such an array is left out before the check (#269).
 - Dead code removed (5):
   - `could_hold`'s arms for `str`, slices and `&mut` (never `Copy`/`Clone`), for tuples
     and for arrays (3). `check_overlap` uses the answer only where `knowable` holds, and a
