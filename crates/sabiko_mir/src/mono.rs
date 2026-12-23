@@ -232,7 +232,8 @@ pub fn monomorphize(
             };
             let params = &typeck.items.fn_sig(def).generics;
             let mut own = DiagnosticSink::new();
-            let instance = instantiate(template, params, &args, resolve, typeck, &mut own);
+            let mut instance = instantiate(template, params, &args, resolve, typeck, &mut own);
+            instance.instantiated_at = Some(origin.user_call);
             for mut d in own.into_vec() {
                 // An error found in a prelude body is the user's call's: point at it.
                 if resolve.is_prelude(def) {

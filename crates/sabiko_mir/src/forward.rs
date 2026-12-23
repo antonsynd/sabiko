@@ -387,6 +387,7 @@ mod tests {
             def: DefId(0),
             name: "F".to_owned(),
             instance: Vec::new(),
+            instantiated_at: None,
             locals: all,
             arg_count: 1,
             blocks,

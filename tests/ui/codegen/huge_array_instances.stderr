@@ -1,0 +1,216 @@
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:8:5 ]
+    │
+  8 │     Value: T, //~ ERROR E0500 an array of more than 2147483647 elements
+    │     ────┬───  
+    │         ╰───── cannot be compiled yet
+    │ 
+ 30 │     w.Value.len() //~ ERROR E0500 an array of more than 2147483647 elements
+    │     ───┬───  
+    │        ╰───── instantiated here
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:30:5 ]
+    │
+ 30 │     w.Value.len() //~ ERROR E0500 an array of more than 2147483647 elements
+    │     ───┬───  
+    │        ╰───── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:37:5 ]
+    │
+ 37 │     q.unwrap().len() //~ ERROR E0500 an array of more than 2147483647 elements
+    │     ─────┬────  
+    │          ╰────── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:42:10 ]
+    │
+ 42 │ fn First(s: &[[u8; 2147483648]]) -> bool { //~ ERROR E0500 an array of more than 2147483647 elements
+    │          ───────────┬──────────  
+    │                     ╰──────────── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:43:5 ]
+    │
+ 43 │     s.first().is_some() //~ ERROR E0500 an array of more than 2147483647 elements
+    │     ┬  
+    │     ╰── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:43:5 ]
+    │
+ 43 │     s.first().is_some() //~ ERROR E0500 an array of more than 2147483647 elements
+    │     ────┬────  
+    │         ╰────── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:53:25 ]
+    │
+ 53 │     let x = Some(5).zip(Some([0u8; 2147483648])); //~ ERROR E0500 an array of more than 2147483647 elements
+    │                         ───────────┬───────────  
+    │                                    ╰───────────── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:53:30 ]
+    │
+ 53 │     let x = Some(5).zip(Some([0u8; 2147483648])); //~ ERROR E0500 an array of more than 2147483647 elements
+    │                              ────────┬────────  
+    │                                      ╰────────── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:57:13 ]
+    │
+ 57 │     let y = Some([0u8; 2147483648]).ok_or(7); //~ ERROR E0500 an array of more than 2147483647 elements
+    │             ───────────┬───────────  
+    │                        ╰───────────── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:57:18 ]
+    │
+ 57 │     let y = Some([0u8; 2147483648]).ok_or(7); //~ ERROR E0500 an array of more than 2147483647 elements
+    │                  ────────┬────────  
+    │                          ╰────────── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:64:10 ]
+    │
+ 64 │ fn Id<T>(x: T) -> T { //~ ERROR E0500 an array of more than 2147483647 elements
+    │          ──┬─  
+    │            ╰─── cannot be compiled yet
+    │ 
+ 70 │     Id(q).len() //~ ERROR E0500 an array of more than 2147483647 elements
+    │     ──┬──  
+    │       ╰──── instantiated here
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:64:19 ]
+    │
+ 64 │ fn Id<T>(x: T) -> T { //~ ERROR E0500 an array of more than 2147483647 elements
+    │                   ┬  
+    │                   ╰── cannot be compiled yet
+    │ 
+ 70 │     Id(q).len() //~ ERROR E0500 an array of more than 2147483647 elements
+    │     ──┬──  
+    │       ╰──── instantiated here
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:69:14 ]
+    │
+ 69 │ fn ThroughId(q: [i8; 2147483648]) -> usize { //~ ERROR E0500 an array of more than 2147483647 elements
+    │              ─────────┬─────────  
+    │                       ╰─────────── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:70:5 ]
+    │
+ 70 │     Id(q).len() //~ ERROR E0500 an array of more than 2147483647 elements
+    │     ──┬──  
+    │       ╰──── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:76:12 ]
+    │
+ 76 │ fn Dropped(q: [Noisy; 2147483648]) {} //~ ERROR E0500 an array of more than 2147483647 elements
+    │            ───────────┬──────────  
+    │                       ╰──────────── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:80:5 ]
+    │
+ 80 │     B: [Noisy; 2147483648], //~ ERROR E0500 an array of more than 2147483647 elements
+    │     ───────────┬──────────  
+    │                ╰──────────── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:89:12 ]
+    │
+ 89 │ fn Partial(p: Pair, c: bool) -> i32 { //~ ERROR E0500 an array of more than 2147483647 elements
+    │            ───┬───  
+    │               ╰───── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_array_instances.sabi:99:13 ]
+    │
+ 99 │     let a = MakePair().A; //~ ERROR E0500 an array of more than 2147483647 elements
+    │             ─────┬────  
+    │                  ╰────── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ library/core/option.sabi:13:10 ]
+    │
+ 13 │     Some(T),
+    │          ┬  
+    │          ╰── cannot be compiled yet
+    │
+    ├─[ tests/ui/codegen/huge_array_instances.sabi:21:9 ]
+    │
+ 21 │     let q: Option<[i32; 2147483648]> = None; //~ ERROR E0500 an array of more than 2147483647 elements
+    │         ┬  
+    │         ╰── instantiated here
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ library/core/option.sabi:13:10 ]
+    │
+ 13 │     Some(T),
+    │          ┬  
+    │          ╰── cannot be compiled yet
+    │
+    ├─[ tests/ui/codegen/huge_array_instances.sabi:53:9 ]
+    │
+ 53 │     let x = Some(5).zip(Some([0u8; 2147483648])); //~ ERROR E0500 an array of more than 2147483647 elements
+    │         ┬  
+    │         ╰── instantiated here
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+     ╭─[ library/core/option.sabi:13:10 ]
+     │
+  13 │     Some(T),
+     │          ┬  
+     │          ╰── cannot be compiled yet
+     │
+     ├─[ tests/ui/codegen/huge_array_instances.sabi:106:9 ]
+     │
+ 106 │     let q = if c { let e = Panic("q"); Some((1, [e; 2147483648])) } else { None }; //~ ERROR E0500 an array of more than 2147483647 elements
+     │         ┬  
+     │         ╰── instantiated here
+─────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ library/core/option.sabi:77:18 ]
+    │
+ 77 │             Some(v) => Ok(v),
+    │                  ┬  
+    │                  ╰── cannot be compiled yet
+    │
+    ├─[ tests/ui/codegen/huge_array_instances.sabi:57:13 ]
+    │
+ 57 │     let y = Some([0u8; 2147483648]).ok_or(7); //~ ERROR E0500 an array of more than 2147483647 elements
+    │             ────────────────┬───────────────  
+    │                             ╰───────────────── instantiated here
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+     ╭─[ library/core/option.sabi:110:28 ]
+     │
+ 110 │             (Some(a), Some(b)) => Some((a, b)),
+     │                            ┬  
+     │                            ╰── cannot be compiled yet
+     │
+     ├─[ tests/ui/codegen/huge_array_instances.sabi:53:13 ]
+     │
+  53 │     let x = Some(5).zip(Some([0u8; 2147483648])); //~ ERROR E0500 an array of more than 2147483647 elements
+     │             ──────────────────┬─────────────────  
+     │                               ╰─────────────────── instantiated here
+─────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ library/core/result.sabi:13:8 ]
+    │
+ 13 │     Ok(T),
+    │        ┬  
+    │        ╰── cannot be compiled yet
+    │
+    ├─[ tests/ui/codegen/huge_array_instances.sabi:57:9 ]
+    │
+ 57 │     let y = Some([0u8; 2147483648]).ok_or(7); //~ ERROR E0500 an array of more than 2147483647 elements
+    │         ┬  
+    │         ╰── instantiated here
+────╯
