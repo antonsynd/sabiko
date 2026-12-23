@@ -210,7 +210,9 @@ round-trip test `jumps_ending_a_condition_roundtrip` (printed text); the round-t
 found the path case at 30,000 cases. `tests/ui/borrowck/ok_never_condition.sabi` relied on
 the old reading and now parenthesises its jumps. Not changed: loop labels are still E0107
 (rustc gives `break 'a` no `{` in a condition either); an unlabelled `break` in the
-condition of a `while` inside another loop is accepted where rustc reports E0590 (#254);
+condition of a `while` inside another loop is accepted where rustc reports E0590 (#254),
+and that gap now takes in a bare struct literal operand, `loop { while break S { X: 1 } {}
+}`, which was E0108 before (the right verdict for the wrong reason);
 `match (return) { Some(_) => .. }` leaves `Option`'s argument open where rustc reports
 E0282 (#255).
 
