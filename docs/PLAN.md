@@ -2518,9 +2518,26 @@ called is E0305 (rustc's E0618). Tests: `tests/ui/typeck/trait_member_kinds_of_o
 E0317), `tests/differential/run/traits/member_kinds_of_one_name.sabi`, and three `rej_`
 programs and one `ok_` more in `tests/differential/traits`; 2400 generated programs over
 the member kinds, the traits implemented and the forms of use gave no panic, no verdict
-that differs from rustc's and the same output for the 181 both accept. Gap: a block's
-member of the wrong kind (a constant for a required method) is not also reported as
-missing, where rustc gives E0323 and E0046 (#213).
+that differs from rustc's and the same output for the 181 both accept. Those programs
+wrote no generic arguments after the member. A second review found them still judged by
+the resolver against the first member of the name: `S::K::<u8>` on the constant `S` has
+was accepted where an earlier trait's `K` is a generic function (rustc: E0107), and
+`S::G::<u8>()` on the generic function `S` has was E0223 where an earlier trait's `G` is a
+constant; two functions of one name with other numbers of type parameters failed the same
+way before this work (#225). The resolver now leaves what follows a trait's member named
+through a type to the type checker, which judges it against the member it chooses
+(E0222 and E0223, rustc's E0107; an empty `::<>` is no list, as in rustc). Tests:
+`tests/ui/typeck/trait_member_generic_args.sabi` (rustc's errors on the same lines),
+`tests/differential/run/traits/member_generic_args.sabi` (the arguments decide the
+output), and two `rej_` programs and one `ok_` in `tests/differential/traits`; 780
+generated programs with a turbofish after the member (two or three traits with the name
+as a function of zero to two type parameters, a method or a constant) gave no panic, no
+verdict that differs from rustc's and the same output for the 97 both accept. Gaps: an
+empty `::<>` anywhere else that takes none or needs some (`C::<>`, `W::J::<>`,
+`F::<>(1u8)`) is still E0223 or E0222 (#218), and a wrong number of arguments that the
+resolver reports (a free function, `Trait::Name`) can add an E0313 that rustc does not
+give (#159). A block's member of the wrong kind (a constant for a required method) is not
+also reported as missing, where rustc gives E0323 and E0046 (#213).
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

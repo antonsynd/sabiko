@@ -4519,7 +4519,8 @@ impl<'a> FnCtxt<'a> {
                 args = vec![Ty::Error; parent];
             }
         }
-        // The resolver reported a turbofish of the wrong length; inference fills in.
+        // A turbofish of the wrong length is reported (by the resolver, or by
+        // `check_member_generic_args`); inference fills in, as for an empty one.
         let own = count - parent;
         match path.args_of(path.segments.len() - 1) {
             Some(written) if written.args.len() == own => {
@@ -4628,7 +4629,10 @@ impl<'a> FnCtxt<'a> {
         }
         let shown = self.ty_str(&self_ty);
         match found.as_slice() {
-            [one] => Some(one.clone()),
+            [one] => {
+                self.check_member_generic_args(path, one.0);
+                Some(one.clone())
+            }
             [] => {
                 let tr = self.resolve.def(def).parent.expect("a trait member");
                 let trait_name = self.resolve.def(tr).name.clone();
@@ -4648,6 +4652,24 @@ impl<'a> FnCtxt<'a> {
                 None
             }
         }
+    }
+
+    /// The generic arguments written after the name of the trait member `member`, the one
+    /// a path through a type names ([`Self::select_trait_item`]): a function takes its
+    /// own type parameters, a constant none (E0222 and E0223, rustc's E0107). The resolver
+    /// leaves this path's last segment to this check, since it knows only the first
+    /// member of that name (#225). An empty list `::<>` leaves them to inference, as in
+    /// rustc.
+    fn check_member_generic_args(&mut self, path: &sabiko_ast::Path, member: DefId) {
+        let Some(written) = path.args_of(path.segments.len() - 1) else {
+            return;
+        };
+        let want = self.resolve.own_generics(member).len();
+        if written.args.is_empty() || written.args.len() == want {
+            return;
+        }
+        let d = self.resolve.generic_arg_count_error(member, want, written);
+        self.error(d);
     }
 
     /// The members among `members` that a bound in scope on the type parameter `self_ty`

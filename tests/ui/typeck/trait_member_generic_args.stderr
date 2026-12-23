@@ -1,0 +1,178 @@
+[E0223] Error: type arguments are not allowed on constant `Sides`
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:38:20 ]
+    │
+ 38 │         Self::Sides::<u8> //~ ERROR E0223 type arguments are not allowed on constant `Sides`
+    │                    ───┬──  
+    │                       ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on constant `Sides`
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:67:26 ]
+    │
+ 67 │     let a = Square::Sides::<u8>; //~ ERROR E0223 type arguments are not allowed on constant `Sides`
+    │                          ───┬──  
+    │                             ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on constant `Sides`
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:68:21 ]
+    │
+ 68 │     let b = T::Sides::<bool>; //~ ERROR E0223 type arguments are not allowed on constant `Sides`
+    │                     ────┬───  
+    │                         ╰───── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on constant `Limit`
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:69:25 ]
+    │
+ 69 │     let c = Tally::Limit::<u8, u8>; //~ ERROR E0223 type arguments are not allowed on constant `Limit`
+    │                         ─────┬────  
+    │                              ╰────── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on constant `Size`
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:74:31 ]
+    │
+ 74 │     let a = [0u8; Square::Size::<u8>]; //~ ERROR E0223 type arguments are not allowed on constant `Size`
+    │                               ───┬──  
+    │                                  ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on constant `Sides`
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:76:22 ]
+    │
+ 76 │         Square::Sides::<u8> => a.len(), //~ ERROR E0223 type arguments are not allowed on constant `Sides`
+    │                      ───┬──  
+    │                         ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on constant `Limit`
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:77:25 ]
+    │
+ 77 │         5..=Tally::Limit::<u8> => 1, //~ ERROR E0223 type arguments are not allowed on constant `Limit`
+    │                         ───┬──  
+    │                            ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0326] Error: expected tuple struct or tuple variant, found constant `Sides`
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:78:9 ]
+    │
+ 78 │         Square::Sides::<u8>(_) => 2, //~ ERROR E0223 type arguments are not allowed on constant `Sides`
+    │         ─────────┬─────────  
+    │                  ╰─────────── not a tuple struct or tuple variant
+────╯
+[E0223] Error: type arguments are not allowed on constant `Sides`
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:78:22 ]
+    │
+ 78 │         Square::Sides::<u8>(_) => 2, //~ ERROR E0223 type arguments are not allowed on constant `Sides`
+    │                      ───┬──  
+    │                         ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0222] Error: function takes 2 generic arguments but 1 generic argument was supplied
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:85:17 ]
+    │
+ 33 │     fn Pair<X, Y>(x: X, y: Y) -> u32 { 2 }
+    │        ──┬─  
+    │          ╰─── function `Pair` defined here
+    │ 
+ 85 │     Square::Pair::<u8>(1, true) //~ ERROR E0222 function takes 2 generic arguments but 1 generic argument was supplied
+    │                 ───┬──  
+    │                    ╰──── expected 2 generic arguments
+────╯
+[E0222] Error: function takes 1 generic argument but 2 generic arguments were supplied
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:86:22 ]
+    │
+ 24 │     fn Pair<X>(x: X) -> u32 { 1 }
+    │        ──┬─  
+    │          ╰─── function `Pair` defined here
+    │ 
+ 86 │         + Tally::Pair::<u8, bool>(1) //~ ERROR E0222 function takes 1 generic argument but 2 generic arguments were supplied
+    │                      ──────┬─────  
+    │                            ╰─────── expected 1 generic argument
+────╯
+[E0223] Error: type arguments are not allowed on function `Plain`
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:87:23 ]
+    │
+ 87 │         + Tally::Plain::<u8>() //~ ERROR E0223 type arguments are not allowed on function `Plain`
+    │                       ───┬──  
+    │                          ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0222] Error: function takes 1 generic argument but 2 generic arguments were supplied
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:88:24 ]
+    │
+ 32 │     fn Limit<X: Id>() -> u32 { X::V }
+    │        ──┬──  
+    │          ╰──── function `Limit` defined here
+    │ 
+ 88 │         + Square::Limit::<u8, u8>() //~ ERROR E0222 function takes 1 generic argument but 2 generic arguments were supplied
+    │                        ─────┬────  
+    │                             ╰────── expected 1 generic argument
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:92:5 ]
+    │
+ 92 │     Square::Pair::<u8>(1u8, 2u8) //~ ERROR E0222 function takes 2 generic arguments but 1 generic argument was supplied
+    │     ──────────────┬─────────────  
+    │                   ╰─────────────── expected `bool`, found `u32`
+────╯
+[E0222] Error: function takes 2 generic arguments but 1 generic argument was supplied
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:92:17 ]
+    │
+ 33 │     fn Pair<X, Y>(x: X, y: Y) -> u32 { 2 }
+    │        ──┬─  
+    │          ╰─── function `Pair` defined here
+    │ 
+ 92 │     Square::Pair::<u8>(1u8, 2u8) //~ ERROR E0222 function takes 2 generic arguments but 1 generic argument was supplied
+    │                 ───┬──  
+    │                    ╰──── expected 2 generic arguments
+────╯
+[E0212] Error: no function or associated item named `Pair` found for type `Neither`
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:97:14 ]
+    │
+ 97 │     Neither::Pair::<u8>(1) //~ ERROR E0212 no function or associated item named `Pair` found for type `Neither`
+    │              ──┬─  
+    │                ╰─── function or associated item not found in `Neither`
+    │ 
+    │ Note: the trait `Counted` defines an item `Pair`, but `Neither` does not implement it
+────╯
+[E0342] Error: multiple applicable items in scope
+    ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:98:17 ]
+    │
+ 24 │     fn Pair<X>(x: X) -> u32 { 1 }
+    │        ──┬─  
+    │          ╰─── candidate #1 is defined in the trait `Counted`
+    │ 
+ 33 │     fn Pair<X, Y>(x: X, y: Y) -> u32 { 2 }
+    │        ──┬─  
+    │          ╰─── candidate #2 is defined in the trait `Shaped`
+    │ 
+ 98 │         + Both::Pair::<u8>(1) //~ ERROR E0342 multiple applicable items in scope
+    │                 ──┬─  
+    │                   ╰─── multiple `Pair` found
+    │ 
+    │ Note 1: disambiguate it with the trait's path: `Counted::Pair(..)` for `Both`
+    │ 
+    │ Note 2: disambiguate it with the trait's path: `Shaped::Pair(..)` for `Both`
+────╯
+[E0222] Error: function takes 1 generic argument but 2 generic arguments were supplied
+     ╭─[ tests/ui/typeck/trait_member_generic_args.sabi:103:18 ]
+     │
+  27 │     fn Show<X>(&self, x: X) -> u32 { 1 }
+     │        ──┬─  
+     │          ╰─── function `Show` defined here
+     │ 
+ 103 │     Counted::Show::<u8, u8>(&Tally, 1u8) //~ ERROR E0222 function takes 1 generic argument but 2 generic arguments were supplied
+     │                  ─────┬────  
+     │                       ╰────── expected 1 generic argument
+─────╯

@@ -917,7 +917,10 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   scope (E0212 when none does, E0342 when several do). The member is a function or a
   constant, whichever that trait has: with `fn N()` in one trait and `const N` in
   another, `S::N` is the constant when `S` implements the second, in an expression, a
-  pattern or a constant, and `S::N()` is then E0305 (rustc's E0618; #205, decision 110);
+  pattern or a constant, and `S::N()` is then E0305 (rustc's E0618; #205, decision 110).
+  Generic arguments after the name are that member's: a function's own type parameters
+  (E0222 for another number), none for a constant (E0223), whatever a member of that name
+  in another trait takes, and `::<>` leaves them to inference (rustc's E0107; #225);
   `Trait::Name(..)` names the trait's member and infers `Self` from the arguments and the
   expected type (E0313 when nothing decides it). Each use of a function with bounds
   requires its generic arguments to implement them, judged when the body is done (E0341,

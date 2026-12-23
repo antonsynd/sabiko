@@ -1,0 +1,106 @@
+// Generic arguments written after `Type::Name` naming a trait's member are judged against
+// the member of the trait the type implements, not against the first member of that name
+// in the file (#225), which may even be of the other kind (#205): a function takes its
+// own type parameters, a constant none. The resolver judged them against the first
+// member, so `Square::Sides::<u8>` was accepted and `Square::Limit::<u8>()` rejected.
+// rustc: E0107 on every line with E0222 or E0223 (E0164 beside it on the tuple pattern,
+// E0308 in `TypedWrongCount`), E0599 for `Neither`, E0034 for `Both`, nothing in
+// `Accepted`; checked line by line with the pinned rustc.
+trait Id {
+    const V: u32;
+}
+
+impl Id for u8 {
+    const V: u32 = 3;
+}
+
+impl Id for bool {
+    const V: u32 = 5;
+}
+
+trait Counted {
+    fn Sides<X: Id>() -> u32 { X::V }
+    const Limit: u32 = 9;
+    fn Pair<X>(x: X) -> u32 { 1 }
+    fn Plain() -> u32 { 1 }
+    fn Size<X>() -> usize { 1 }
+    fn Show<X>(&self, x: X) -> u32 { 1 }
+}
+
+trait Shaped {
+    const Sides: u32 = 4;
+    fn Limit<X: Id>() -> u32 { X::V }
+    fn Pair<X, Y>(x: X, y: Y) -> u32 { 2 }
+    fn Plain<X: Id>() -> u32 { X::V }
+    const Size: usize = 2;
+    fn Twice() -> u32 { Self::Limit::<u8>() * 2 }
+    fn OfSelf() -> u32 {
+        Self::Sides::<u8> //~ ERROR E0223 type arguments are not allowed on constant `Sides`
+    }
+}
+
+struct Square;
+struct Tally;
+struct Both;
+struct Neither;
+
+impl Shaped for Square {}
+impl Counted for Tally {}
+impl Shaped for Both {}
+impl Counted for Both {}
+
+fn Accepted<T: Shaped>() -> u32 {
+    Square::Limit::<u8>()
+        + T::Limit::<bool>()
+        + Square::Pair::<u8, bool>(1, true)
+        + Square::Pair::<_, _>(1u8, true)
+        + Square::Pair::<>(1u8, true)
+        + Tally::Pair::<u8>(1)
+        + Tally::Sides::<bool>()
+        + Square::Plain::<u8>()
+        + Tally::Plain::<>()
+        + Square::Sides::<>
+        + Square::Twice()
+}
+
+fn OnAConstant<T: Shaped>() -> u32 {
+    let a = Square::Sides::<u8>; //~ ERROR E0223 type arguments are not allowed on constant `Sides`
+    let b = T::Sides::<bool>; //~ ERROR E0223 type arguments are not allowed on constant `Sides`
+    let c = Tally::Limit::<u8, u8>; //~ ERROR E0223 type arguments are not allowed on constant `Limit`
+    a + b + c
+}
+
+fn InPatternsAndLengths(n: u32) -> usize {
+    let a = [0u8; Square::Size::<u8>]; //~ ERROR E0223 type arguments are not allowed on constant `Size`
+    match n {
+        Square::Sides::<u8> => a.len(), //~ ERROR E0223 type arguments are not allowed on constant `Sides`
+        5..=Tally::Limit::<u8> => 1, //~ ERROR E0223 type arguments are not allowed on constant `Limit`
+        Square::Sides::<u8>(_) => 2, //~ ERROR E0223 type arguments are not allowed on constant `Sides`
+        //~^ ERROR E0326 expected tuple struct or tuple variant, found constant `Sides`
+        _ => 0,
+    }
+}
+
+fn WrongCount() -> u32 {
+    Square::Pair::<u8>(1, true) //~ ERROR E0222 function takes 2 generic arguments but 1 generic argument was supplied
+        + Tally::Pair::<u8, bool>(1) //~ ERROR E0222 function takes 1 generic argument but 2 generic arguments were supplied
+        + Tally::Plain::<u8>() //~ ERROR E0223 type arguments are not allowed on function `Plain`
+        + Square::Limit::<u8, u8>() //~ ERROR E0222 function takes 1 generic argument but 2 generic arguments were supplied
+}
+
+fn TypedWrongCount() -> bool {
+    Square::Pair::<u8>(1u8, 2u8) //~ ERROR E0222 function takes 2 generic arguments but 1 generic argument was supplied
+    //~^ ERROR E0300 mismatched types
+}
+
+fn NotChosen() -> u32 {
+    Neither::Pair::<u8>(1) //~ ERROR E0212 no function or associated item named `Pair` found for type `Neither`
+        + Both::Pair::<u8>(1) //~ ERROR E0342 multiple applicable items in scope
+}
+
+fn ThroughTheTrait() -> u32 {
+    // Named through its trait, the member is the resolver's to judge, as before.
+    Counted::Show::<u8, u8>(&Tally, 1u8) //~ ERROR E0222 function takes 1 generic argument but 2 generic arguments were supplied
+}
+
+fn Main() {}

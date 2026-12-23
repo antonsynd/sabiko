@@ -1158,7 +1158,11 @@ applying the mutant by hand, then confirmed by re-running all 97 with `cargo mut
   `select_trait_member`'s `chosen != def`), and trait constants as range bounds;
   `differential/run/traits/member_kinds_of_one_name` has the names as a function in one
   trait and a constant in the other, so every reader of `BodyTypes::path_res` sees a
-  choice of the other kind than the resolver's. With `PatValues::value`'s `is_assoc_const` guard as `false`, that
+  choice of the other kind than the resolver's;
+  `differential/run/traits/member_generic_args` and `ui/typeck/trait_member_generic_args`
+  write generic arguments after such a name, which the type checker judges against the
+  chosen member (`check_member_generic_args`, the resolver's `is_member_through_type`),
+  and one path through the trait, which the resolver still judges. With `PatValues::value`'s `is_assoc_const` guard as `false`, that
   function lost its body with no diagnostic.
 - `ui/typeck/turbofish_and_unknown_methods`: a turbofish on a variant, an associated
   function and a method (`check_call`'s path arm, `instantiate`'s segment filter,

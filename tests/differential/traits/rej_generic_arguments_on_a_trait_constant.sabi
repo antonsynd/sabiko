@@ -1,0 +1,27 @@
+// Generic arguments after `Type::Name` naming the constant of the trait the type
+// implements, where an earlier trait has a generic function of that name (#225, #205).
+//@ rustc: E0107
+//@ sabiko: E0223
+trait Counted {
+    fn Sides<X>() -> usize { 1 }
+}
+
+trait Shaped {
+    const Sides: usize = 4;
+}
+
+struct Square;
+
+impl Shaped for Square {}
+
+fn Generic<T: Shaped>() -> usize {
+    T::Sides::<bool>
+}
+
+fn Run(n: usize) -> usize {
+    let a = [0u8; Square::Sides::<u8>];
+    match n {
+        Square::Sides::<u8> => a.len(),
+        _ => Square::Sides::<u8>,
+    }
+}

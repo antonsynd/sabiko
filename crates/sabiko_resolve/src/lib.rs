@@ -833,6 +833,44 @@ impl ResolveResults {
         self.def(def).parent.map(|p| self.def(p).kind)
     }
 
+    /// The error for the generic arguments `args` written after a path segment naming
+    /// `def`, which takes `want` of them and another number is written: E0222 (rustc's
+    /// E0107), or E0223 when it takes none. The resolver reports it for every segment
+    /// but a trait's member named through a type, which is the type checker's to choose
+    /// and so to judge (#225).
+    #[must_use]
+    pub fn generic_arg_count_error(
+        &self,
+        def: DefId,
+        want: usize,
+        args: &sabiko_ast::GenericArgs,
+    ) -> Diagnostic {
+        let info = self.def(def);
+        let what = info.kind.describe();
+        if want == 0 {
+            return generic_args_not_allowed(&format!("{what} `{}`", info.name), args);
+        }
+        let got = args.args.len();
+        let plural = |n: usize| if n == 1 { "argument" } else { "arguments" };
+        let mut d = Diagnostic::error(
+            ErrorCode::WRONG_GENERIC_ARG_COUNT,
+            format!(
+                "{what} takes {want} generic {} but {got} generic {} {} supplied",
+                plural(want),
+                plural(got),
+                if got == 1 { "was" } else { "were" }
+            ),
+        )
+        .with_label(
+            args.span,
+            format!("expected {want} generic {}", plural(want)),
+        );
+        if !info.span.is_dummy() {
+            d = d.with_label(info.span, format!("{what} `{}` defined here", info.name));
+        }
+        d
+    }
+
     /// The struct or enum whose inherent `impl` block `def` is a member of, or whose
     /// `impl Drop` block's `drop` it is: code generation makes that a method of the
     /// type's class (decision 55).
@@ -1023,6 +1061,16 @@ pub fn resolve_program(
     let results = r.results;
     path_patterns(file, &results);
     results
+}
+
+/// E0223: the generic arguments `args` are written after `what`, which takes none.
+fn generic_args_not_allowed(what: &str, args: &sabiko_ast::GenericArgs) -> Diagnostic {
+    Diagnostic::error(
+        ErrorCode::GENERIC_ARGS_NOT_ALLOWED,
+        format!("type arguments are not allowed on {what}"),
+    )
+    .with_label(args.span, "type argument not allowed")
+    .with_note("only generic functions, structs and enums take generic arguments")
 }
 
 /// How rustc names a kind of item in "cannot be used on ..." (E0224).
@@ -3501,11 +3549,16 @@ impl Resolver<'_> {
             return;
         }
         let last = path.segments.len() - 1;
+        let member_through_type = self.is_member_through_type(res);
         for index in 0..path.segments.len() {
             let seg = &path.segments[index];
             let written = path.args_of(index);
             let def = if index == last {
                 match res {
+                    // `S::N` is the member `N` of the trait `S` implements, which may
+                    // not be this one: the type checker chooses it and judges what is
+                    // written after it (#225).
+                    Res::Def(_) if member_through_type => continue,
                     Res::Def(d) => Some(d),
                     _ => None,
                 }
@@ -3558,28 +3611,11 @@ impl Resolver<'_> {
                     }
                 }
                 (Some((want, _)), Some(got)) if want == got => {}
-                (Some((want, _)), Some(got)) if want > 0 => {
+                (Some((want, _)), Some(_)) if want > 0 => {
                     let args = written.expect("written");
-                    let info = self.results.def(def.expect("takes arguments"));
-                    let what = info.kind.describe();
-                    let plural = |n: usize| if n == 1 { "argument" } else { "arguments" };
-                    let mut d = Diagnostic::error(
-                        ErrorCode::WRONG_GENERIC_ARG_COUNT,
-                        format!(
-                            "{what} takes {want} generic {} but {got} generic {} {} supplied",
-                            plural(want),
-                            plural(got),
-                            if got == 1 { "was" } else { "were" }
-                        ),
-                    )
-                    .with_label(
-                        args.span,
-                        format!("expected {want} generic {}", plural(want)),
-                    );
-                    if !info.span.is_dummy() {
-                        d = d.with_label(info.span, format!("{what} `{}` defined here", info.name));
-                    }
-                    self.sink.emit(d);
+                    let def = def.expect("takes arguments");
+                    self.sink
+                        .emit(self.results.generic_arg_count_error(def, want, args));
                 }
                 (_, None) => {}
                 (_, Some(_)) => {
@@ -3588,6 +3624,19 @@ impl Resolver<'_> {
                 }
             }
         }
+    }
+
+    /// Whether `res`, the resolution of the path being resolved, is a trait's member
+    /// named through a type (`S::N`, `T::N`, `Self::N`) and not through its trait
+    /// (`Tr::N`): the first member of that name among the traits in scope, where the
+    /// type checker takes the one of the trait the type implements.
+    fn is_member_through_type(&self, res: Res) -> bool {
+        let Res::Def(def) = res else {
+            return false;
+        };
+        let is_trait = |d: DefId| self.results.def(d).kind == DefKind::Trait;
+        self.results.def(def).parent.is_some_and(is_trait)
+            && !matches!(self.assoc_self, Some(Res::Def(d)) if is_trait(d))
     }
 
     /// The generic arguments written after the segment `seg` naming the trait `tr`: at
@@ -3662,14 +3711,7 @@ impl Resolver<'_> {
             (None, Res::Local(_)) if is_last => format!("local variable `{}`", seg.name),
             (None, _) => format!("`{}`", seg.name),
         };
-        self.sink.emit(
-            Diagnostic::error(
-                ErrorCode::GENERIC_ARGS_NOT_ALLOWED,
-                format!("type arguments are not allowed on {what}"),
-            )
-            .with_label(args.span, "type argument not allowed")
-            .with_note("only generic functions, structs and enums take generic arguments"),
-        );
+        self.sink.emit(generic_args_not_allowed(&what, args));
     }
 
     fn resolve_type_path_inner(&mut self, path: &Path) -> Res {
