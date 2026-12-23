@@ -247,157 +247,199 @@
     │     ──┬─  
     │       ╰─── a unit variant is a value: remove the `()`
 ────╯
-[E0305] Error: expected function, found `W`
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:65:5 ]
+[E0305] Error: expected function, found enum variant `Opt::No`
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:63:5 ]
     │
- 65 │     ({ W::Unit })(); //~ ERROR E0305 expected function, found `W`
+ 63 │     Opt::No::<i32>(); //~ ERROR E0305 expected function, found enum variant `Opt::No`
+    │     ───────┬──────  
+    │            ╰──────── a unit variant is a value: remove the `()`
+────╯
+[E0305] Error: expected function, found enum variant `Opt::No`
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:64:5 ]
+    │
+ 64 │     Opt::<i32>::No(); //~ ERROR E0305 expected function, found enum variant `Opt::No`
+    │     ───────┬──────  
+    │            ╰──────── a unit variant is a value: remove the `()`
+────╯
+[E0305] Error: expected function, found `W`
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:68:5 ]
+    │
+ 68 │     ({ W::Unit })(); //~ ERROR E0305 expected function, found `W`
     │     ──────┬──────  
     │           ╰──────── call expression requires function
 ────╯
 [E0305] Error: expected function, found `W`
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:66:5 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:69:5 ]
     │
- 66 │     (if c { W::Unit } else { W::Tuple(1) })(); //~ ERROR E0305 expected function, found `W`
+ 69 │     (if c { W::Unit } else { W::Tuple(1) })(); //~ ERROR E0305 expected function, found `W`
     │     ───────────────────┬───────────────────  
     │                        ╰───────────────────── call expression requires function
 ────╯
 [E0305] Error: expected function, found `W`
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:67:5 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:70:5 ]
     │
- 67 │     Zero()(); //~ ERROR E0305 expected function, found `W`
+ 70 │     Zero()(); //~ ERROR E0305 expected function, found `W`
     │     ───┬──  
     │        ╰──── call expression requires function
 ────╯
 [E0305] Error: expected function, found `&W`
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:68:5 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:71:5 ]
     │
- 68 │     (&W::Tuple(1))(); //~ ERROR E0305 expected function, found `&W`
+ 71 │     (&W::Tuple(1))(); //~ ERROR E0305 expected function, found `&W`
     │     ───────┬──────  
     │            ╰──────── call expression requires function
 ────╯
 [E0305] Error: expected function, found `(W, {integer})`
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:69:5 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:72:5 ]
     │
- 69 │     (W::Tuple(1), 2)(); //~ ERROR E0305 expected function, found `(W, {integer})`
+ 72 │     (W::Tuple(1), 2)(); //~ ERROR E0305 expected function, found `(W, {integer})`
     │     ────────┬───────  
     │             ╰───────── call expression requires function
 ────╯
 [E0305] Error: expected function, found `i32`
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:70:5 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:73:5 ]
     │
- 70 │     (p.X)(); //~ ERROR E0305 expected function, found `i32`
+ 73 │     (p.X)(); //~ ERROR E0305 expected function, found `i32`
     │     ──┬──  
     │       ╰──── call expression requires function
 ────╯
 [E0305] Error: expected function, found `P`
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:71:5 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:74:5 ]
     │
- 71 │     (P { X: 1 })(); //~ ERROR E0305 expected function, found `P`
+ 74 │     (P { X: 1 })(); //~ ERROR E0305 expected function, found `P`
     │     ──────┬─────  
     │           ╰─────── call expression requires function
 ────╯
 [E0305] Error: expected function, found `!`
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:72:5 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:75:5 ]
     │
- 72 │     (return)(); //~ ERROR E0305 expected function, found `!`
+ 75 │     (return)(); //~ ERROR E0305 expected function, found `!`
     │     ────┬───  
     │         ╰───── call expression requires function
 ────╯
-[E0305] Error: expected function, found `W`
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:76:5 ]
+[E0305] Error: expected function, found `&str`
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:80:5 ]
     │
- 76 │     W::Tuple(1)(undefined); //~ ERROR E0305 expected function, found `W`
+ 80 │     "x"(); //~ ERROR E0305 expected function, found `&str`
+    │     ─┬─  
+    │      ╰─── call expression requires function
+────╯
+[E0305] Error: expected function, found `&str`
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:81:5 ]
+    │
+ 81 │     s(); //~ ERROR E0305 expected function, found `&str`
+    │     ┬  
+    │     ╰── call expression requires function
+────╯
+[E0305] Error: expected function, found `{float}`
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:82:5 ]
+    │
+ 82 │     1.5(); //~ ERROR E0305 expected function, found `{float}`
+    │     ─┬─  
+    │      ╰─── call expression requires function
+────╯
+[E0305] Error: expected function, found `bool`
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:83:5 ]
+    │
+ 83 │     true(); //~ ERROR E0305 expected function, found `bool`
+    │     ──┬─  
+    │       ╰─── call expression requires function
+────╯
+[E0305] Error: expected function, found `W`
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:87:5 ]
+    │
+ 87 │     W::Tuple(1)(undefined); //~ ERROR E0305 expected function, found `W`
     │     ─────┬─────  
     │          ╰─────── call expression requires function
 ────╯
 [E0202] Error: cannot find value `undefined` in this scope
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:76:17 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:87:17 ]
     │
- 76 │     W::Tuple(1)(undefined); //~ ERROR E0305 expected function, found `W`
+ 87 │     W::Tuple(1)(undefined); //~ ERROR E0305 expected function, found `W`
     │                 ────┬────  
     │                     ╰────── not found in this scope
 ────╯
 [E0305] Error: expected function, found `W`
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:78:5 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:89:5 ]
     │
- 78 │     (W::Rec { A: 1 })(W::Unit()); //~ ERROR E0305 expected function, found `W`
+ 89 │     (W::Rec { A: 1 })(W::Unit()); //~ ERROR E0305 expected function, found `W`
     │     ────────┬────────  
     │             ╰────────── call expression requires function
 ────╯
 [E0305] Error: expected function, found enum variant `W::Unit`
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:78:23 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:89:23 ]
     │
- 78 │     (W::Rec { A: 1 })(W::Unit()); //~ ERROR E0305 expected function, found `W`
+ 89 │     (W::Rec { A: 1 })(W::Unit()); //~ ERROR E0305 expected function, found `W`
     │                       ───┬───  
     │                          ╰───── a unit variant is a value: remove the `()`
 ────╯
 [E0202] Error: cannot find value `undefined` in this scope
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:83:6 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:94:6 ]
     │
- 83 │     (undefined, 1)(); //~ ERROR E0202 cannot find value `undefined` in this scope
+ 94 │     (undefined, 1)(); //~ ERROR E0202 cannot find value `undefined` in this scope
     │      ────┬────  
     │          ╰────── not found in this scope
 ────╯
 [E0202] Error: cannot find value `undefined` in this scope
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:84:10 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:95:10 ]
     │
- 84 │     Some(undefined)(); //~ ERROR E0202 cannot find value `undefined` in this scope
+ 95 │     Some(undefined)(); //~ ERROR E0202 cannot find value `undefined` in this scope
     │          ────┬────  
     │              ╰────── not found in this scope
 ────╯
 [E0202] Error: cannot find value `undefined` in this scope
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:85:13 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:96:13 ]
     │
- 85 │     (G { A: undefined })(); //~ ERROR E0202 cannot find value `undefined` in this scope
+ 96 │     (G { A: undefined })(); //~ ERROR E0202 cannot find value `undefined` in this scope
     │             ────┬────  
     │                 ╰────── not found in this scope
 ────╯
 [E0202] Error: cannot find value `undefined` in this scope
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:86:6 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:97:6 ]
     │
- 86 │     [undefined](); //~ ERROR E0202 cannot find value `undefined` in this scope
+ 97 │     [undefined](); //~ ERROR E0202 cannot find value `undefined` in this scope
     │      ────┬────  
     │          ╰────── not found in this scope
 ────╯
 [E0202] Error: cannot find value `undefined` in this scope
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:87:7 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:98:7 ]
     │
- 87 │     (&undefined)(); //~ ERROR E0202 cannot find value `undefined` in this scope
+ 98 │     (&undefined)(); //~ ERROR E0202 cannot find value `undefined` in this scope
     │       ────┬────  
     │           ╰────── not found in this scope
 ────╯
 [E0202] Error: cannot find value `undefined` in this scope
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:88:18 ]
+    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:99:18 ]
     │
- 88 │     let x = Some(undefined); //~ ERROR E0202 cannot find value `undefined` in this scope
+ 99 │     let x = Some(undefined); //~ ERROR E0202 cannot find value `undefined` in this scope
     │                  ────┬────  
     │                      ╰────── not found in this scope
 ────╯
 [E0305] Error: expected function, found `Option<_>`
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:90:10 ]
-    │
- 90 │     Some(Some(1)(2))(3); //~ ERROR E0305 expected function, found `Option<_>`
-    │          ───┬───  
-    │             ╰───── call expression requires function
-────╯
+     ╭─[ tests/ui/typeck/callee_not_a_function.sabi:101:10 ]
+     │
+ 101 │     Some(Some(1)(2))(3); //~ ERROR E0305 expected function, found `Option<_>`
+     │          ───┬───  
+     │             ╰───── call expression requires function
+─────╯
 [E0305] Error: expected function, found `{integer}`
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:91:6 ]
-    │
- 91 │     (1(), 2)(); //~ ERROR E0305 expected function, found `{integer}`
-    │      ┬  
-    │      ╰── call expression requires function
-────╯
+     ╭─[ tests/ui/typeck/callee_not_a_function.sabi:102:6 ]
+     │
+ 102 │     (1(), 2)(); //~ ERROR E0305 expected function, found `{integer}`
+     │      ┬  
+     │      ╰── call expression requires function
+─────╯
 [E0202] Error: cannot find value `undefined` in this scope
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:92:14 ]
-    │
- 92 │     Opt::Yes(undefined)(W::Unit()); //~ ERROR E0202 cannot find value `undefined` in this scope
-    │              ────┬────  
-    │                  ╰────── not found in this scope
-────╯
+     ╭─[ tests/ui/typeck/callee_not_a_function.sabi:103:14 ]
+     │
+ 103 │     Opt::Yes(undefined)(W::Unit()); //~ ERROR E0202 cannot find value `undefined` in this scope
+     │              ────┬────  
+     │                  ╰────── not found in this scope
+─────╯
 [E0305] Error: expected function, found enum variant `W::Unit`
-    ╭─[ tests/ui/typeck/callee_not_a_function.sabi:92:25 ]
-    │
- 92 │     Opt::Yes(undefined)(W::Unit()); //~ ERROR E0202 cannot find value `undefined` in this scope
-    │                         ───┬───  
-    │                            ╰───── a unit variant is a value: remove the `()`
-────╯
+     ╭─[ tests/ui/typeck/callee_not_a_function.sabi:103:25 ]
+     │
+ 103 │     Opt::Yes(undefined)(W::Unit()); //~ ERROR E0202 cannot find value `undefined` in this scope
+     │                         ───┬───  
+     │                            ╰───── a unit variant is a value: remove the `()`
+─────╯

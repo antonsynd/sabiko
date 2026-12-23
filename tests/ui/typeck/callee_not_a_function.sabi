@@ -59,6 +59,9 @@ fn UnitVariants() {
     W::Unit(1)(2); //~ ERROR E0305 expected function, found enum variant `W::Unit`
     Opt::No(); //~ ERROR E0305 expected function, found enum variant `Opt::No`
     None()(); //~ ERROR E0305 expected function, found enum variant `None`
+    // rustc prints the generic arguments too: `Opt::No<i32>`, `Opt<i32>::No`.
+    Opt::No::<i32>(); //~ ERROR E0305 expected function, found enum variant `Opt::No`
+    Opt::<i32>::No(); //~ ERROR E0305 expected function, found enum variant `Opt::No`
 }
 
 fn OtherCallees(c: bool, p: P) {
@@ -70,6 +73,14 @@ fn OtherCallees(c: bool, p: P) {
     (p.X)(); //~ ERROR E0305 expected function, found `i32`
     (P { X: 1 })(); //~ ERROR E0305 expected function, found `P`
     (return)(); //~ ERROR E0305 expected function, found `!`
+}
+
+fn Literals(s: &str) {
+    // rustc names the literal's lifetime: `&'static str`.
+    "x"(); //~ ERROR E0305 expected function, found `&str`
+    s(); //~ ERROR E0305 expected function, found `&str`
+    1.5(); //~ ERROR E0305 expected function, found `{float}`
+    true(); //~ ERROR E0305 expected function, found `bool`
 }
 
 fn Arguments() {

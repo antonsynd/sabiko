@@ -2532,12 +2532,16 @@ nor does Sabiko now, which decision 94 makes safe. Error counts match rustc for 
 table in the PR (callees: constructor calls with the right and the wrong number of
 arguments, variant literals, unit variants, parenthesised paths, blocks, `if`, fields,
 references, tuples, `!`; arguments with their own errors; error types). Tests: UI
-`typeck/callee_not_a_function` (55 errors, the same lines and counts as rustc);
+`typeck/callee_not_a_function` (61 errors, the same lines and counts as rustc);
 differential `enums/rej_call_of_{constructor_call,constructor_call_wrong_count,variant_literal,unit_variant}`
-and `builtins/rej_call_of_error_typed_callee`. Gaps, wording only: a generic argument
-still undecided between the integer types prints as `_` (`Option<_>` where rustc says
-`Option<{integer}>`), and a unit struct's call says "found `U`" where rustc says "found
-struct `U`". Found on the way: a struct literal with an unknown field is also reported
+and `builtins/rej_call_of_error_typed_callee`. Gaps, wording only (the code and the
+count are rustc's in each): a generic argument still undecided between the integer
+types prints as `_` (`Option<_>` where rustc says `Option<{integer}>`); a unit struct's
+call says "found `U`" where rustc says "found struct `U`"; a unit variant named with
+generic arguments is printed without them (`Opt::No::<i32>()` and `Opt::<i32>::No()`
+both say "found enum variant `Opt::No`" where rustc says `Opt::No<i32>` and
+`Opt<i32>::No`); and a string literal callee says "found `&str`" where rustc says
+"found `&'static str`". Found on the way: a struct literal with an unknown field is also reported
 for the fields it leaves out, where rustc reports the unknown field alone (#231).
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
