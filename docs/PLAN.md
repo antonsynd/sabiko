@@ -2500,7 +2500,11 @@ was labelled only in the prelude's source. Now every conversion goes through
 `Cx::array_len`, an error found in an instance of a function or a type, or in drop glue,
 carries the program's code that needed it ("instantiated here", or the label itself for
 glue), and code generation reports an error once per message and place (it was up to
-eight times for one function). Pinned by `tests/ui/codegen/huge_arrays.sabi` and
+eight times for one function); the place of an error in the prelude's source is its
+site, so a call of a prelude method reports once however many places of the method's
+body have the type, and not again when the call itself is reported (`s.first().is_some()`
+on a slice of such arrays: three errors, for the parameter, `s` and the call, where each
+place of `first`'s body made it ten). Pinned by `tests/ui/codegen/huge_arrays.sabi` and
 `huge_array_instances.sabi`, rustc's verdicts by
 `tests/differential/builtins/ok_huge_array_types.sabi`, and the nightly's three mutated
 corpus programs by `no_panic.rs` (`huge_arrays_are_errors_in_the_program`). The UI

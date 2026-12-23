@@ -184,9 +184,9 @@ pub(crate) struct Cx<'a> {
     /// type's drop glue. An error found there is labelled with it (decision 110), so it
     /// never points only into the `core` prelude, or nowhere.
     pub(crate) site: Option<Span>,
-    /// The errors reported so far, by message and labels: lowering reaches one type at one
-    /// place several times (a local, its scratch copy, a span over it), and each would
-    /// report it again.
+    /// The errors reported so far, by message and labels (for one in the prelude's source,
+    /// by message and site): lowering reaches one type at one place several times (a
+    /// local, its scratch copy, a span over it), and each would report it again.
     reported: HashSet<(String, Option<Span>, Option<Span>)>,
     /// Tuple types containing references, each lowered to a generated `ref struct`
     /// (decision 52), in order of first use, with their type names.
@@ -214,20 +214,30 @@ pub(crate) struct Cx<'a> {
 }
 
 impl Cx<'_> {
-    /// Reports an error at `span`, once per message and place. Inside an instance or a
-    /// type's drop glue ([`Cx::site`]) the program's code that asked for it is labelled
-    /// "instantiated here", as monomorphisation labels what it finds in an instance
-    /// (decision 98); generated code without a span of its own (drop glue) is reported
-    /// there.
+    /// Reports an error at `span`, once per message and place of the program. Inside an
+    /// instance or a type's drop glue ([`Cx::site`]) the program's code that asked for it
+    /// is labelled "instantiated here", as monomorphisation labels what it finds in an
+    /// instance (decision 98); generated code without a span of its own (drop glue) is
+    /// reported there. The place of an error in the prelude's source is its site: it is
+    /// reported once for that code of the program, and not at all when the program's own
+    /// code there has the same error.
     pub(crate) fn error(&mut self, code: ErrorCode, message: &str, span: Span, label: &str) {
         self.had_error = true;
         let own = (!span.is_dummy()).then_some(span);
         let primary = own.or(self.site);
         let instantiated = self.site.filter(|&site| Some(site) != primary);
-        if !self
-            .reported
-            .insert((message.to_owned(), primary, instantiated))
-        {
+        // A site is in the program, so a primary label in another file is in the `core`
+        // prelude: the error is the one at its site, however many places of the
+        // prelude's code it is found at.
+        let in_prelude = primary
+            .zip(instantiated)
+            .is_some_and(|(primary, site)| primary.file != site.file);
+        let key = if in_prelude {
+            (message.to_owned(), instantiated, None)
+        } else {
+            (message.to_owned(), primary, instantiated)
+        };
+        if !self.reported.insert(key) {
             return;
         }
         let mut diagnostic = Diagnostic::error(code, message);

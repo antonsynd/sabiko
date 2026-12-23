@@ -558,7 +558,10 @@ as in rustc, and reported where code generation lowers it, once at each place: a
 parameter, a local, an expression of the type, an indexed or sliced place. Where that
 place is in an instance (a field of `Option<[T; N]>` or of the program's own generic
 type, a local of a generic function or of a prelude method), the error also labels the
-program's code that needed the instance, "instantiated here" (decision 110).
+program's code that needed the instance, "instantiated here" (decision 110). In an
+instance of the prelude's code it is reported once for that code of the program, not once
+for each place of the prelude's source, and only when the program's code there is not
+reported itself.
 
 Arrays and slices of references (#43, decision 77). An element type that holds a reference
 (a reference, `&str`, `&[T]`, a tuple or array with references) is stored as a reference

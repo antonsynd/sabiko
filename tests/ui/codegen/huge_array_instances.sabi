@@ -30,10 +30,31 @@ fn InWrap(w: &Wrap<[u8; 2147483648]>) -> usize {
     w.Value.len() //~ ERROR E0500 an array of more than 2147483647 elements
 }
 
-// A prelude method at the type: the `Option` instance, the call's result, and in the
-// method's body its return type and its binding.
+// A prelude method at the type: once, for the call. The `Option` instance and, in the
+// method's body, its return type and its binding are the same error at the same code of
+// the program, wherever they are in the prelude's source.
 fn Unwrapped(q: Option<[u16; 2147483648]>) -> usize {
     q.unwrap().len() //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+// The same through two methods, `<[T]>::first` with six places of the type in its body:
+// the receiver, and the call.
+fn First(s: &[[u8; 2147483648]]) -> bool { //~ ERROR E0500 an array of more than 2147483647 elements
+    s.first().is_some() //~ ERROR E0500 an array of more than 2147483647 elements
+    //~^ ERROR E0500 an array of more than 2147483647 elements
+}
+
+// Found only in the instances, where the call's own type is one code generation never
+// lowers on its own (`Option<(i32, [u8; N])>`, a `Result` only bound): the array and the
+// `Some` around it in the program, then one error for each of `Option::zip` (labelled in
+// its body), the `Option` of the pair, `Option::ok_or` and the `Result`, each
+// "instantiated here" at a different place of the program.
+fn OnlyInInstances() {
+    let x = Some(5).zip(Some([0u8; 2147483648])); //~ ERROR E0500 an array of more than 2147483647 elements
+    //~^ ERROR E0500 an array of more than 2147483647 elements
+    //~^^ ERROR E0500 an array of more than 2147483647 elements
+    //~^^^ ERROR E0500 an array of more than 2147483647 elements
+    let y = Some([0u8; 2147483648]).ok_or(7); //~ ERROR E0500 an array of more than 2147483647 elements
     //~^ ERROR E0500 an array of more than 2147483647 elements
     //~^^ ERROR E0500 an array of more than 2147483647 elements
     //~^^^ ERROR E0500 an array of more than 2147483647 elements

@@ -298,7 +298,8 @@ fn deferred_prelude_bodies_ignore_program_traits() {
 /// count. Code generation used to panic converting the length where a place of the type
 /// was indexed, and labelled the E0500 for `Option<(i32, [!; N])>` and `Option<[i32; N]>`
 /// only at the prelude's `Some(T)`. Each is E0500 at the program's code (`compile` asserts
-/// that no diagnostic points only into the prelude), reported once per place.
+/// that no diagnostic points only into the prelude), reported once per place of the
+/// program.
 #[test]
 fn huge_arrays_are_errors_in_the_program() {
     let mutated = |file: &str, from: &str, to: &str| {

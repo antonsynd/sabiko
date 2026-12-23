@@ -11,6 +11,12 @@ fn InOption(q: Option<[i32; 2147483648]>) -> i32 {
     }
 }
 fn Unwrapped(q: Option<[u16; 2147483648]>) -> usize { q.unwrap().len() }
+fn First(s: &[[u8; 2147483648]]) -> bool { s.first().is_some() }
+fn OnlyInInstances() -> bool {
+    let x = Some(5).zip(Some([0u8; 2147483648]));
+    let y = Some([0u8; 2147483648]).ok_or(7);
+    x.is_some() && y.is_ok()
+}
 fn Local() -> i64 {
     let n = 7i64;
     let computed = [n; 2147483648];
