@@ -488,6 +488,11 @@ window; re-measure and update after a generator change that moves the counts. Me
   text that parses and prints as itself, the `parse` target's property. Both came with the
   printer gluing `t.0 .0x1` into `t.0.0x1` (#237, decision 113), which the generated trees
   could not show: their tuple indices were `0`, `1` and `12`.
+  The generated trees do put jumps at the end of conditions and scrutinees, and that is
+  how the printer's rule for them was checked when the parser took rustc's reading of
+  `if x == return {}` (#198, decision 115): 30,000 cases found `match break a {}`, a path
+  ending a jump's operand that the following `{` turns into a struct literal
+  (`jumps_ending_a_condition_roundtrip` pins the printed text of each form).
 - Whole pipeline never panics on arbitrary text, token soup, or random mutations of every
   corpus program; accepted programs produce non-empty IL; the two runs per input (to MIR
   and to IL) report identical diagnostics, in the same order, up to code generation

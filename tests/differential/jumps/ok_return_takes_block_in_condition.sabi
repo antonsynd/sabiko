@@ -1,0 +1,25 @@
+// `return` takes a `{` as its operand in a condition or a scrutinee; the next block is the body.
+fn If(i: i32) -> i32 {
+    if return { i } {}
+    0
+}
+
+fn ElseIf(i: i32) -> i32 {
+    if i > 0 {} else if i == return { 1 } + 1 {}
+    0
+}
+
+fn While(i: i32) -> i32 {
+    while i > 0 && return { 2 } {}
+    0
+}
+
+fn Lets(o: Option<i32>) -> i32 {
+    if let Some(1) = return { 3 } {}
+    while let Some(2) = o && let Some(3) = return { 4 } {}
+    0
+}
+
+fn Match(i: i32) -> i32 {
+    match return { i } {}
+}

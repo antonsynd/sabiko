@@ -1,0 +1,48 @@
+// What a `break` or `return` takes as its operand in a condition or a scrutinee (#198, as
+// in rustc): `return` a `{`, so the second block is the body; `break` not, so the first
+// one is. The operand of either is parsed with no restriction: a struct literal is bare
+// in it and a `break` takes a `{`. A match guard restricts nothing, a `let` in it neither.
+struct S { X: i32 }
+
+fn Return(i: i32) -> i32 {
+    if return { 1 } {}
+    if i == return { 2 } {} else if return { 3 } {}
+    while return { 4 } {}
+    if let _ = return { 5 } {}
+    while i > 0 && let _ = return { 6 } {}
+    match return { 7 } {}
+}
+
+fn Break(i: i32) {
+    loop { if break {} }
+    loop { if i == break {} }
+    loop { if !break {} }
+    loop { if let _ = break {} }
+    loop { match break {} }
+    loop { if continue {} }
+}
+
+fn Unrestricted(i: i32) -> S {
+    if return S { X: 1 } {}
+    if i == return S { X: 2 }.Same() {}
+    match return S { X: 3 } {}
+    let s: S = loop { if let _ = break S { X: 4 } {} };
+    let a: i32 = loop { if return break { s.X } {} };
+    loop { if break return S { X: a } {} }
+}
+
+fn Guard(i: i32) -> i32 {
+    loop {
+        match i {
+            _ if let S { X: 1 } = S { X: i } => {}
+            _ if let _ = break { 1 } => {}
+            _ if break { 2 } => {}
+            _ if return { 3 } => {}
+            _ => {}
+        }
+    }
+}
+
+impl S {
+    fn Same(self) -> S { self }
+}

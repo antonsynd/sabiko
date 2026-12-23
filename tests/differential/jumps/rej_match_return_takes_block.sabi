@@ -1,0 +1,6 @@
+// `return` takes the `{` after a match scrutinee as its operand: the match has no arms.
+//@ rustc: "expected one of `.`, `?`, `{`, or an operator, found `}`"
+//@ sabiko: E0100
+fn F() {
+    match return {}
+}

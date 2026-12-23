@@ -1,0 +1,6 @@
+// The block before `else` is the operand of the `return` that ends the condition.
+//@ rustc: "this `if` expression is missing a block after the condition"
+//@ sabiko: E0100
+fn F() {
+    if return {} else {}
+}

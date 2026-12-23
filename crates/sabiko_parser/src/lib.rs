@@ -422,6 +422,56 @@ mod tests {
         );
     }
 
+    /// What the `{` after a jump in a condition or a scrutinee belongs to (#198, rustc's
+    /// reading): `return` takes it, `break` leaves it to the body, and the operand of
+    /// either is read with no restriction.
+    #[test]
+    fn jump_operands_in_conditions() {
+        assert_eq!(
+            expr("if return {} {}"),
+            "If\n  Return\n    Block\n  Block\n"
+        );
+        assert_eq!(expr("if break {}"), "If\n  Break\n  Block\n");
+        assert_eq!(expr("while continue {}"), "While\n  Continue\n  Block\n");
+        assert_eq!(
+            expr("match return break {} {}"),
+            "Match\n  Return\n    Break\n      Block\n"
+        );
+        assert_eq!(
+            expr("if break return {} {}"),
+            "If\n  Break\n    Return\n      Block\n  Block\n"
+        );
+        assert_eq!(
+            expr("while let _ = break S {} {}"),
+            "While\n  Let\n    Pat _\n    Break\n      Struct S\n  Block\n"
+        );
+        assert_eq!(
+            expr("if return self {} {}"),
+            "If\n  Return\n    Struct self\n  Block\n"
+        );
+        // The restriction holds again once the operand has ended.
+        assert_eq!(
+            expr("if (return a) == b {}"),
+            "If\n  Binary ==\n    Paren\n      Return\n        Path a\n    Path b\n  Block\n"
+        );
+        for src in [
+            "if return {}",
+            "if a == return {}",
+            "while return {}",
+            "match return {}",
+            "if let _ = return {}",
+            "if return break {}",
+            "if break return {}",
+            "if break a {}",
+            "match return self {}",
+            "if return let _ = a {}",
+        ] {
+            let mut sink = DiagnosticSink::new();
+            let _ = parse_expr(FileId(0), src, &mut sink);
+            assert!(sink.has_errors(), "no error reported for {src:?}");
+        }
+    }
+
     #[test]
     fn double_ampersand_in_prefix_position_is_two_borrows() {
         assert_eq!(expr("&&x"), "Ref\n  Ref\n    Path x\n");

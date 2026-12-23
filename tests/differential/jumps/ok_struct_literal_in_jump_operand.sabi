@@ -1,0 +1,18 @@
+// The operand of `break` or `return` is not restricted: a struct literal is bare in it.
+struct S { X: i32 }
+
+fn Return(i: i32) -> S {
+    if return S { X: i } {}
+    while i == return S { X: 1 } {}
+    S { X: 2 }
+}
+
+fn ReturnField(i: i32) -> i32 {
+    match return S { X: i }.X {}
+}
+
+fn Break(o: Option<i32>) -> S {
+    let s = loop { if break S { X: 3 } {} };
+    let t = loop { if let Some(1) = break S { X: s.X } {} };
+    loop { match break S { X: t.X } {} }
+}

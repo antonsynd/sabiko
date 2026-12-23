@@ -1,0 +1,59 @@
+// `return` takes whatever can begin an expression as its operand, also the `{` after a
+// condition or a scrutinee, which then has no body; only `break` leaves that `{` to the
+// body (#198, as in rustc). The operand of either is parsed with no restriction: a `break`
+// in it takes a `{` too, and a path before a `{` is a struct literal's.
+fn IfReturn(i: i32) {
+    if i == return {}
+} //~ ERROR E0100 expected `{`, found `}`
+
+fn IfReturnElse(i: i32) {
+    if return {} else {} //~ ERROR E0100 expected `{`, found `else`
+}
+
+fn WhileReturn() {
+    while return {}
+} //~ ERROR E0100 expected `{`, found `}`
+
+fn MatchReturn() {
+    match return {}
+} //~ ERROR E0100 expected `{`, found `}`
+
+fn MatchReturnArms() {
+    match return { _ => {} } //~ ERROR E0100 expected `;`, found `=>`
+} //~ ERROR E0100 expected `{`, found `}`
+
+fn IfLetReturn() {
+    if let _ = return {}
+} //~ ERROR E0100 expected `{`, found `}`
+
+fn WhileLetReturn() {
+    while true && let _ = return {}
+} //~ ERROR E0100 expected `{`, found `}`
+
+fn ReturnBreak() {
+    loop {
+        if return break {}
+    } //~ ERROR E0100 expected `{`, found `}`
+}
+
+fn BreakReturn() {
+    loop {
+        if break return {}
+    } //~ ERROR E0100 expected `{`, found `}`
+}
+
+fn BreakPath(i: i32) -> i32 {
+    loop {
+        if break i {}
+    } //~ ERROR E0100 expected `{`, found `}`
+}
+
+struct S { X: i32 }
+
+impl S {
+    fn BreakSelf(self) -> S {
+        loop {
+            match break self {}
+        } //~ ERROR E0100 expected `{`, found `}`
+    }
+}
