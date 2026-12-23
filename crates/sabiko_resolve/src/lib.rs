@@ -3671,13 +3671,17 @@ impl Resolver<'_> {
     /// Whether `res`, the resolution of the path being resolved, is a trait's member
     /// named through a type (`S::N`, `T::N`, `Self::N`) and not through its trait
     /// (`Tr::N`): the first member of that name among the traits in scope, where the
-    /// type checker takes the one of the trait the type implements.
+    /// type checker takes the one of the trait the type implements. A trait's other
+    /// children, its `Self` and its own type parameters, are no members: arguments after
+    /// one (`Self::<u8>`, `T::<u8>`) are judged here.
     fn is_member_through_type(&self, res: Res) -> bool {
         let Res::Def(def) = res else {
             return false;
         };
+        let info = self.results.def(def);
         let is_trait = |d: DefId| self.results.def(d).kind == DefKind::Trait;
-        self.results.def(def).parent.is_some_and(is_trait)
+        matches!(info.kind, DefKind::Fn | DefKind::Const)
+            && info.parent.is_some_and(is_trait)
             && !matches!(self.assoc_self, Some(Res::Def(d)) if is_trait(d))
     }
 

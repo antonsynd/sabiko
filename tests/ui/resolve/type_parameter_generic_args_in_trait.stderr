@@ -1,0 +1,99 @@
+[E0223] Error: type arguments are not allowed on type parameter `T`
+   ╭─[ tests/ui/resolve/type_parameter_generic_args_in_trait.sabi:9:22 ]
+   │
+ 9 │     fn Go(&self, x: T::<u8, bool>) -> Self::<i64>; //~ ERROR E0223 type arguments are not allowed on type parameter `T`
+   │                      ──────┬─────  
+   │                            ╰─────── type argument not allowed
+   │ 
+   │ Note: only generic functions, structs and enums take generic arguments
+───╯
+[E0223] Error: type arguments are not allowed on type parameter `Self`
+   ╭─[ tests/ui/resolve/type_parameter_generic_args_in_trait.sabi:9:43 ]
+   │
+ 9 │     fn Go(&self, x: T::<u8, bool>) -> Self::<i64>; //~ ERROR E0223 type arguments are not allowed on type parameter `T`
+   │                                           ───┬───  
+   │                                              ╰───── type argument not allowed
+   │ 
+   │ Note: only generic functions, structs and enums take generic arguments
+───╯
+[E0223] Error: type arguments are not allowed on type parameter `T`
+    ╭─[ tests/ui/resolve/type_parameter_generic_args_in_trait.sabi:13:17 ]
+    │
+ 13 │         let y: T::<bool> = x; //~ ERROR E0223 type arguments are not allowed on type parameter `T`
+    │                 ────┬───  
+    │                     ╰───── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on type parameter `T`
+    ╭─[ tests/ui/resolve/type_parameter_generic_args_in_trait.sabi:17:29 ]
+    │
+ 17 │     fn Elements(&self, x: [T::<u8>; 2]) -> u32; //~ ERROR E0223 type arguments are not allowed on type parameter `T`
+    │                             ───┬──  
+    │                                ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on type parameter `Self`
+    ╭─[ tests/ui/resolve/type_parameter_generic_args_in_trait.sabi:19:33 ]
+    │
+ 19 │     fn Reference(&self, x: &Self::<u8>) -> u32; //~ ERROR E0223 type arguments are not allowed on type parameter `Self`
+    │                                 ───┬──  
+    │                                    ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on type parameter `Self`
+    ╭─[ tests/ui/resolve/type_parameter_generic_args_in_trait.sabi:21:37 ]
+    │
+ 21 │     fn Nested(&self, x: Option<&Self::<u8>>) -> Option<T::<u8>>; //~ ERROR E0223 type arguments are not allowed on type parameter `Self`
+    │                                     ───┬──  
+    │                                        ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on type parameter `T`
+    ╭─[ tests/ui/resolve/type_parameter_generic_args_in_trait.sabi:21:57 ]
+    │
+ 21 │     fn Nested(&self, x: Option<&Self::<u8>>) -> Option<T::<u8>>; //~ ERROR E0223 type arguments are not allowed on type parameter `Self`
+    │                                                         ───┬──  
+    │                                                            ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on type parameter `U`
+    ╭─[ tests/ui/resolve/type_parameter_generic_args_in_trait.sabi:25:26 ]
+    │
+ 25 │     fn Own<U>(&self, x: U::<u8>) -> u32; //~ ERROR E0223 type arguments are not allowed on type parameter `U`
+    │                          ───┬──  
+    │                             ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on `Self`
+    ╭─[ tests/ui/resolve/type_parameter_generic_args_in_trait.sabi:29:13 ]
+    │
+ 29 │         Self::<u8>::N //~ ERROR E0223 type arguments are not allowed on `Self`
+    │             ───┬──  
+    │                ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on type parameter `T`
+    ╭─[ tests/ui/resolve/type_parameter_generic_args_in_trait.sabi:44:22 ]
+    │
+ 44 │     fn Go(&self, x: T::<u8, bool>) -> Self::<i64> { //~ ERROR E0223 type arguments are not allowed on type parameter `T`
+    │                      ──────┬─────  
+    │                            ╰─────── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on implementation `Self`
+    ╭─[ tests/ui/resolve/type_parameter_generic_args_in_trait.sabi:44:43 ]
+    │
+ 44 │     fn Go(&self, x: T::<u8, bool>) -> Self::<i64> { //~ ERROR E0223 type arguments are not allowed on type parameter `T`
+    │                                           ───┬───  
+    │                                              ╰───── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯

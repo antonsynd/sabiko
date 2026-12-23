@@ -1,0 +1,24 @@
+// Generic arguments after a trait's `Self` and its own type parameter, in types: both
+// are the trait's children, as its members are, and the arguments were accepted and
+// dropped (review of #205; `S::Keep(5u32)` compiled and printed 5).
+//@ rustc: E0109
+//@ sabiko: E0223
+trait Conv<T> {
+    fn Go(&self, x: T::<u8, bool>) -> Self::<i64>;
+    fn Keep(x: T) -> T {
+        let y: T::<bool> = x;
+        y
+    }
+}
+
+struct S;
+
+impl Conv<u32> for S {
+    fn Go(&self, x: u32) -> S {
+        S
+    }
+}
+
+fn Main() {
+    PrintLine(S::Keep(5u32));
+}

@@ -39,7 +39,8 @@ what the blanket blocks would otherwise accept). `traits/` has `rej_` programs f
 a second member of one name in a trait or a trait `impl` block, a method call naming a
 trait's constant, `Self` as a value in a trait, a function and a constant of one name in
 two traits named through a type (#205, decision 111), and generic arguments after such a
-name that fit another trait's member (#225). `moves/` also pins
+name that fit another trait's member (#225) or after a trait's `Self` or type parameter
+in a type. `moves/` also pins
 the read of a match's or `let`'s scrutinee where no pattern matched, which a partly moved
 scrutinee fails.
 

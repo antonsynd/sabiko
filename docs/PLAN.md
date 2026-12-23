@@ -2561,9 +2561,16 @@ through a type to the type checker, which judges it against the member it choose
 output), and two `rej_` programs and one `ok_` in `tests/differential/traits`; 780
 generated programs with a turbofish after the member (two or three traits with the name
 as a function of zero to two type parameters, a method or a constant) gave no panic, no
-verdict that differs from rustc's and the same output for the 97 both accept. Gaps: an
-empty `::<>` anywhere else that takes none or needs some (`C::<>`, `W::J::<>`,
-`F::<>(1u8)`) is still E0223 or E0222 (#218), and a wrong number of arguments that the
+verdict that differs from rustc's and the same output for the 97 both accept. A third
+review found that change too wide: a trait's `Self` and its own type parameters are its
+children as its members are, so `Self::<u8>` and `T::<u8>` in a type inside a trait were
+left to a type checker that never sees them, and a program with them compiled and ran
+(rustc: E0109). Only a function or a constant is a member now, and the arguments are
+E0223 again (`tests/ui/resolve/type_parameter_generic_args_in_trait.sabi`, rustc's
+errors on the same lines, and a `rej_` program). Gaps: an empty `::<>` anywhere else
+that takes none or needs some (`C::<>`, `W::J::<>`, `F::<>(1u8)`, a method call
+`s.M::<>(x)`, `Trait::N::<>(..)`) is still E0223 or E0222 where `Type::Name::<>` on a
+trait's member is now accepted (#218), and a wrong number of arguments that the
 resolver reports (a free function, `Trait::Name`) can add an E0313 that rustc does not
 give (#159). A block's member of the wrong kind (a constant for a required method) is not
 also reported as missing, where rustc gives E0323 and E0046 (#213).
