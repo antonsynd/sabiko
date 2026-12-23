@@ -802,8 +802,6 @@ impl Printer {
         }
     }
 
-    /// Conditions of `if`/`while` may not contain a bare struct literal, and a `break`/
-    /// `return` operand may not start with `{` there; wrap such conditions.
     /// The operand of `break` or `return`: a `_` cannot start one (rustc and the parser
     /// end the operand-less jump there), so `break (_ = 0)` keeps its parentheses.
     fn operand_of_jump(&mut self, e: &Expr) {
@@ -816,6 +814,9 @@ impl Printer {
         }
     }
 
+    /// The condition of an `if` or `while`, or a match scrutinee. A struct literal may not
+    /// be bare in it and a `{` follows it, so a condition the parser would read differently
+    /// for either reason is wrapped in parentheses.
     fn cond(&mut self, cond: &Expr) {
         if let Some(operands) = cond.let_chain() {
             // A `let` must stay a bare operand of the chain; the other operands bind
@@ -836,7 +837,7 @@ impl Printer {
             }
             return;
         }
-        if needs_cond_parens(cond) {
+        if needs_cond_parens(cond) || rightmost_takes_block(cond, 0, true) {
             self.out.push('(');
             self.expr(cond, 0);
             self.out.push(')');
@@ -847,8 +848,10 @@ impl Printer {
 }
 
 /// Whether printing `e` bare as an `if`/`while` condition would be mis-parsed: a struct
-/// literal outside parentheses, blocks or argument lists, or a `break`/`return` whose
-/// operand starts with `{`.
+/// literal outside parentheses, blocks or argument lists, or a `break` whose operand
+/// starts with `{` (the parser leaves that `{` to the body). The operand of a `break` or
+/// `return` is not inspected further: the parser lifts the restriction there, as rustc
+/// does (`if break S { X: 1 } {}`).
 fn needs_cond_parens(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Struct { .. } => true,
@@ -871,8 +874,36 @@ fn needs_cond_parens(e: &Expr) -> bool {
         ExprKind::DestructuringAssign(p, r) => {
             matches!(p.kind, PatKind::Struct { .. }) || needs_cond_parens(r)
         }
+        ExprKind::Break(Some(x)) => leftmost_is_block(x),
+        _ => false,
+    }
+}
+
+/// Whether the parser would give a `{` printed after `e` to the end of `e`, which is
+/// printed with `min_prec`. A `return` without an operand takes it as its operand (`if
+/// return {}` has no body, #198). The parser lifts the restrictions of a condition or
+/// scrutinee in the operand of a `break` or `return`, as rustc does, so where `e` ends
+/// in one (`restricted` is then false) a `break` takes the `{` too (`if return break {}`)
+/// and a path becomes a struct literal (`match break a {}`). A `let` never ends in such
+/// an operand: its scrutinee binds tighter than every jump. Nor does a range, which is
+/// only parsed inside an index.
+fn rightmost_takes_block(e: &Expr, min_prec: u8, restricted: bool) -> bool {
+    if precedence(e) < min_prec {
+        return false;
+    }
+    match &e.kind {
+        ExprKind::Return(None) => true,
+        ExprKind::Break(None) | ExprKind::Path(_) => !restricted,
+        // `break (_ = a)` ends in the parenthesis `operand_of_jump` prints.
         ExprKind::Break(Some(x)) | ExprKind::Return(Some(x)) => {
-            leftmost_is_block(x) || needs_cond_parens(x)
+            !leftmost_is_underscore(x) && rightmost_takes_block(x, 0, false)
+        }
+        ExprKind::Assign(_, r)
+        | ExprKind::DestructuringAssign(_, r)
+        | ExprKind::AssignOp(_, _, r) => rightmost_takes_block(r, 0, restricted),
+        ExprKind::Binary(op, _, r) => rightmost_takes_block(r, op.precedence() + 1, restricted),
+        ExprKind::Unary(_, x) | ExprKind::Ref { expr: x, .. } | ExprKind::Deref(x) => {
+            rightmost_takes_block(x, UNARY_PRECEDENCE, restricted)
         }
         _ => false,
     }

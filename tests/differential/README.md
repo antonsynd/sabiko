@@ -33,10 +33,13 @@ type `!`), `unsized/` (mentions and bindings of unsized places, #170), `enums/`
 patterns, a `match` whose arms all diverge, `&` patterns, half-open and float ranges,
 variants with an empty-enum payload left out where the place is valid and required where
 it is reached through a reference, nesting of empty generic instances, calls of a unit
-variant and of the value a constructor call or a variant literal builds, #226), and
+variant and of the value a constructor call or a variant literal builds, #226),
 `where_clauses/` (a type parameter's bound deciding a trait's arguments before an `impl`
 block or the expected type can, decision 105: mostly `rej_` programs, since rustc rejects
-what the blanket blocks would otherwise accept). `moves/` also pins
+what the blanket blocks would otherwise accept), and `jumps/` (what a `break` or `return`
+takes as its operand in a condition or a scrutinee, decision 115: `return` takes the `{`,
+`break` leaves it to the body, and the operand of either is not restricted; the `rej_`
+programs are syntax errors, which rustc reports without a code). `moves/` also pins
 the read of a match's or `let`'s scrutinee where no pattern matched, which a partly moved
 scrutinee fails.
 

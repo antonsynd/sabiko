@@ -1441,3 +1441,59 @@ fn tuple_index_spacing_roundtrips() {
         assert_eq!(file, format!("fn F() {{\n    {printed};\n}}\n"), "{src}");
     }
 }
+
+/// Regression (#198): where a `{` follows a condition or a scrutinee, a `return` at its end
+/// takes that `{` as its operand, and so does whatever ends the operand of a `break` or
+/// `return` there, which the parser reads with no restriction, as rustc does: a `break`,
+/// or a path (a struct literal's). The printer keeps those conditions in parentheses, and
+/// prints bare what the parser reads back the same way.
+#[test]
+fn jumps_ending_a_condition_roundtrip() {
+    for (src, printed) in [
+        // `return` without an operand ends the condition.
+        ("if (return) {}", "if (return) {}"),
+        ("while (return) {}", "while (return) {}"),
+        ("match (return) {}", "match (return) {}"),
+        ("if (a = return) {}", "if (a = return) {}"),
+        ("if (a += return) {}", "if (a += return) {}"),
+        ("if ((a, b) = return) {}", "if ((a, b) = return) {}"),
+        ("if (break return) {}", "if (break return) {}"),
+        // Precedence parenthesises the jump itself.
+        ("if a == (return) {}", "if a == (return) {}"),
+        ("if !(return) {}", "if !(return) {}"),
+        ("if let _ = (return) {}", "if let _ = (return) {}"),
+        ("if a && let _ = (return) {}", "if a && let _ = (return) {}"),
+        // The end of an operand is not restricted.
+        ("if (return break) {}", "if (return break) {}"),
+        ("if (break a) {}", "if (break a) {}"),
+        ("match (return a) {}", "match (return a) {}"),
+        ("if (return a + b) {}", "if (return a + b) {}"),
+        ("if (return -a) {}", "if (return -a) {}"),
+        ("if (return &mut a) {}", "if (return &mut a) {}"),
+        ("if (return b = a) {}", "if (return b = a) {}"),
+        ("if (return self) {}", "if (return self) {}"),
+        // A `break` leaves the `{` to the body; its own block operand needs parentheses.
+        ("if break {}", "if break {}"),
+        ("if (break {}) {}", "if (break {}) {}"),
+        // Nothing to take the `{`: these print bare.
+        ("if return {} {}", "if return {} {}"),
+        ("match return {} {}", "match return {} {}"),
+        ("if return S { X: 1 } {}", "if return S { X: 1 } {}"),
+        ("if break S {} {}", "if break S {} {}"),
+        ("if return a.b {}", "if return a.b {}"),
+        ("if return a as T {}", "if return a as T {}"),
+        ("if return a(b) {}", "if return a(b) {}"),
+        ("if return (_ = a) {}", "if return (_ = a) {}"),
+        ("if return break {} {}", "if return break {} {}"),
+        ("if a = b {}", "if a = b {}"),
+    ] {
+        let file = assert_roundtrips(&format!("fn F() {{ {src} }}"));
+        assert_eq!(file, format!("fn F() {{\n    {printed}\n}}\n"), "{src}");
+    }
+    // A match guard restricts nothing, nor does a `let` in one: `=>` follows it.
+    let printed = assert_roundtrips(
+        "fn F() { match 0 { _ if let _ = break {} => 1, _ if let S { X: 1 } = S { X: 2 } => 2, _ if return a => 3, _ => 4 }; }",
+    );
+    assert!(printed.contains("let _ = (break {}) => 1,"), "{printed}");
+    assert!(printed.contains("_ if return a => 3,"), "{printed}");
+}

@@ -1,0 +1,6 @@
+// `return` in the scrutinee of an `if let` takes the `{` that follows it.
+//@ rustc: "expected `{`, found `}`"
+//@ sabiko: E0100
+fn F(o: Option<i32>) {
+    if let Some(1) = return {}
+}

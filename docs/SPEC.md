@@ -106,6 +106,17 @@ names which phase owns which section.
   condition or guard) is E0102 "expected an expression, found `let` statement", as in
   rustc. The initialiser of a `let`-`else` may
   not end with `}` or be a lazy boolean (E0100)
+- `break e` and `return e` take an operand when the next token can begin an expression
+  (`return as i32` is a cast of `!`, #50). Where a struct literal may not be bare (an
+  `if`/`while` condition, a `let`'s scrutinee in one, a match scrutinee), `break` leaves a
+  `{` to the body (`loop { if break {} }`) and `return` takes it as its operand, so `if x
+  == return {}` has no body (E0100) and the second block of `if return { 1 } {}` is one
+  (#198, decision 115, rustc's rule). The operand of either is parsed with no restriction,
+  whatever the jump is in: a struct literal is bare in it (`match return S { X: 1 } {}`), a
+  path before a `{` is a struct literal's (`if break n {}` has no body; `self { .. }` is
+  one too and names no struct, E0201), a `break` in it takes a `{` (`if return break {}
+  {}`), and `let` is not an expression there. A match guard restricts nothing, nor does
+  the scrutinee of a `let` in one (`p if let S { X: 1 } = S { X: n } => ..`)
 - Types: primitives, references, tuples (`(A,)`, `(A, B)`, ...; `(A)` is `A`), arrays
   `[T; N]`, slices `[T]`, named types, generics
 - Arrays and slices (Phase 5, #9): array literals `[a, b, c]` and `[]` (a trailing comma

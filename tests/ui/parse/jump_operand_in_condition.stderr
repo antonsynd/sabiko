@@ -1,0 +1,86 @@
+[E0100] Error: expected `{`, found `}`
+   ╭─[ tests/ui/parse/jump_operand_in_condition.sabi:7:1 ]
+   │
+ 7 │ } //~ ERROR E0100 expected `{`, found `}`
+   │ ┬  
+   │ ╰── expected `{` here
+───╯
+[E0100] Error: expected `{`, found `else`
+    ╭─[ tests/ui/parse/jump_operand_in_condition.sabi:10:18 ]
+    │
+ 10 │     if return {} else {} //~ ERROR E0100 expected `{`, found `else`
+    │                  ──┬─  
+    │                    ╰─── expected `{` here
+────╯
+[E0100] Error: expected `{`, found `}`
+    ╭─[ tests/ui/parse/jump_operand_in_condition.sabi:15:1 ]
+    │
+ 15 │ } //~ ERROR E0100 expected `{`, found `}`
+    │ ┬  
+    │ ╰── expected `{` here
+────╯
+[E0100] Error: expected `{`, found `}`
+    ╭─[ tests/ui/parse/jump_operand_in_condition.sabi:19:1 ]
+    │
+ 19 │ } //~ ERROR E0100 expected `{`, found `}`
+    │ ┬  
+    │ ╰── expected `{` here
+────╯
+[E0100] Error: expected `;`, found `=>`
+    ╭─[ tests/ui/parse/jump_operand_in_condition.sabi:22:21 ]
+    │
+ 22 │     match return { _ => {} } //~ ERROR E0100 expected `;`, found `=>`
+    │                     │─┬  
+    │                     ╰──── expected `;` here
+    │                       │  
+    │                       ╰── unexpected token
+────╯
+[E0100] Error: expected `{`, found `}`
+    ╭─[ tests/ui/parse/jump_operand_in_condition.sabi:23:1 ]
+    │
+ 23 │ } //~ ERROR E0100 expected `{`, found `}`
+    │ ┬  
+    │ ╰── expected `{` here
+────╯
+[E0100] Error: expected `{`, found `}`
+    ╭─[ tests/ui/parse/jump_operand_in_condition.sabi:27:1 ]
+    │
+ 27 │ } //~ ERROR E0100 expected `{`, found `}`
+    │ ┬  
+    │ ╰── expected `{` here
+────╯
+[E0100] Error: expected `{`, found `}`
+    ╭─[ tests/ui/parse/jump_operand_in_condition.sabi:31:1 ]
+    │
+ 31 │ } //~ ERROR E0100 expected `{`, found `}`
+    │ ┬  
+    │ ╰── expected `{` here
+────╯
+[E0100] Error: expected `{`, found `}`
+    ╭─[ tests/ui/parse/jump_operand_in_condition.sabi:36:5 ]
+    │
+ 36 │     } //~ ERROR E0100 expected `{`, found `}`
+    │     ┬  
+    │     ╰── expected `{` here
+────╯
+[E0100] Error: expected `{`, found `}`
+    ╭─[ tests/ui/parse/jump_operand_in_condition.sabi:42:5 ]
+    │
+ 42 │     } //~ ERROR E0100 expected `{`, found `}`
+    │     ┬  
+    │     ╰── expected `{` here
+────╯
+[E0100] Error: expected `{`, found `}`
+    ╭─[ tests/ui/parse/jump_operand_in_condition.sabi:48:5 ]
+    │
+ 48 │     } //~ ERROR E0100 expected `{`, found `}`
+    │     ┬  
+    │     ╰── expected `{` here
+────╯
+[E0100] Error: expected `{`, found `}`
+    ╭─[ tests/ui/parse/jump_operand_in_condition.sabi:57:9 ]
+    │
+ 57 │         } //~ ERROR E0100 expected `{`, found `}`
+    │         ┬  
+    │         ╰── expected `{` here
+────╯
