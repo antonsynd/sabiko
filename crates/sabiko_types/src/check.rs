@@ -5124,26 +5124,17 @@ impl<'a> FnCtxt<'a> {
         span: Span,
     ) -> Ty {
         let target = strip_parens(callee);
-        let callee_ty = if let ExprKind::Path(_) = &target.kind {
+        let callee_ty = if let ExprKind::Path(path) = &target.kind {
             let t = self.check_path(target, true);
             self.record(target, t.clone());
             if !std::ptr::eq(target, callee) {
                 self.record(callee, t.clone());
             }
-            t
-        } else {
-            self.check_expr(callee, None)
-        };
-        let def = match self.shallow(&callee_ty) {
-            Ty::FnDef(d) => d,
-            Ty::Adt(..)
-                if strip_parens(callee).id == target.id
-                    && self.variant_exprs.contains_key(&target.id) =>
-            {
+            // Only here does an entry of `variant_exprs` mean a unit variant's name: the
+            // table also holds constructor calls (`E::V(..)`) and variant literals
+            // (`E::V { .. }`), which as callees are values of the enum like any other.
+            if self.variant_exprs.contains_key(&target.id) {
                 // `E::Unit()`: a unit variant is a value, not a constructor.
-                let ExprKind::Path(path) = &target.kind else {
-                    unreachable!("recorded for a path")
-                };
                 let name = path
                     .segments
                     .iter()
@@ -5162,21 +5153,26 @@ impl<'a> FnCtxt<'a> {
                 }
                 return Ty::Error;
             }
-            Ty::Error => {
-                for a in args {
-                    self.check_expr(a, None);
-                }
-                return Ty::Error;
-            }
+            t
+        } else {
+            self.check_expr(callee, None)
+        };
+        let def = match self.shallow(&callee_ty) {
+            Ty::FnDef(d) => d,
             other => {
-                let s = self.ty_str(&other);
-                self.error(
-                    Diagnostic::error(
-                        ErrorCode::NOT_CALLABLE,
-                        format!("expected function, found `{s}`"),
-                    )
-                    .with_label(callee.span, "call expression requires function"),
-                );
+                // A callee whose type holds an error has been reported already
+                // (`(undefined, 1)()`, `Some(1)(2)(3)`): rustc says nothing more.
+                let other = self.infer.resolve(&other);
+                if !other.references_error() {
+                    let s = self.ty_str(&other);
+                    self.error(
+                        Diagnostic::error(
+                            ErrorCode::NOT_CALLABLE,
+                            format!("expected function, found `{s}`"),
+                        )
+                        .with_label(callee.span, "call expression requires function"),
+                    );
+                }
                 for a in args {
                     self.check_expr(a, None);
                 }

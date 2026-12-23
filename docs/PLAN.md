@@ -173,7 +173,7 @@ tokenisation, a leading BOM, CRLF line continuations in strings, sign-prefixed h
 escapes, a leaking diagnostics source cache, the CLI counting warnings as errors, and
 an unversioned toolchain download cache.
 
-Update (2026-12-23), spaces between tuple indices in the pretty printer (#237, decision 111;
+Update (2026-12-23), spaces between tuple indices in the pretty printer (#237, decision 112;
 the 2026-11-27 nightly's `parse` fuzz target): `(t).0 .0b1` was printed as `(t).0.0b1`,
 which lexes as the float `0.0` and the identifier `b1` and does not parse. The parser agrees
 with rustc on both spellings; the printer glued any two tuple indices, which is only right
@@ -2530,6 +2530,33 @@ file's resolution and type errors are not (semantic analysis needs a file withou
 errors), where rustc reports them together; and a required method's unsized parameter
 or return type (`fn F(a: [i32]);`) is E0208 where rustc, which needs no size without a
 body, accepts it (#214).
+
+Update (2026-12-23), callees that are not functions (#226, decision 111; nightly fuzzing
+of 2026-12-01). Calling the value a variant's constructor call builds (`W::E(1)(2)`,
+`Some(1)(2)`, the fuzzer's `Wrapped::Empty()( )`) or a variant literal
+(`(W::S { A: 1 })()`) panicked in `check_call` ("recorded for a path"): the arm for
+`E::Unit()` took an entry of `variant_exprs` for the callee to mean a unit variant's
+path, but that table also records constructor calls and variant literals, whose nodes
+are not paths. The unit-variant message is now decided where the callee is known to be
+a path, and every other callee of an enum type gets the general E0305 "expected
+function, found `W`", as rustc's E0618. The same arm reported a callee whose type holds
+an error (`(undefined, 1)()` was E0305 "found `({error}, {integer})`" after E0202;
+`Some(Some(1)(2))(3)` would have been two E0305): rustc reports nothing for those, and
+nor does Sabiko now, which decision 94 makes safe. Error counts match rustc for the
+table in the PR (callees: constructor calls with the right and the wrong number of
+arguments, variant literals, unit variants, parenthesised paths, blocks, `if`, fields,
+references, tuples, `!`; arguments with their own errors; error types). Tests: UI
+`typeck/callee_not_a_function` (61 errors, the same lines and counts as rustc);
+differential `enums/rej_call_of_{constructor_call,constructor_call_wrong_count,variant_literal,unit_variant}`
+and `builtins/rej_call_of_error_typed_callee`. Gaps, wording only (the code and the
+count are rustc's in each): a generic argument still undecided between the integer
+types prints as `_` (`Option<_>` where rustc says `Option<{integer}>`); a unit struct's
+call says "found `U`" where rustc says "found struct `U`"; a unit variant named with
+generic arguments is printed without them (`Opt::No::<i32>()` and `Opt::<i32>::No()`
+both say "found enum variant `Opt::No`" where rustc says `Opt::No<i32>` and
+`Opt<i32>::No`); and a string literal callee says "found `&str`" where rustc says
+"found `&'static str`". Found on the way: a struct literal with an unknown field is also reported
+for the fields it leaves out, where rustc reports the unknown field alone (#231).
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

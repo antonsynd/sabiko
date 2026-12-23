@@ -1,0 +1,14 @@
+// The value a tuple variant's constructor call builds is not a function: calling it is
+// rejected (#226), in parentheses and for the prelude's `Some` too.
+//@ rustc: E0618
+//@ sabiko: E0305
+enum W { E(i32), V }
+
+fn F() -> W {
+    W::E(1)(2)
+}
+
+fn G() {
+    (W::E(1))();
+    Some(1)(2);
+}

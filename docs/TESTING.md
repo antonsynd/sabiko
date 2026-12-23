@@ -486,7 +486,7 @@ window; re-measure and update after a generator change that moves the counts. Me
   field accesses and tuple indices with and without spaces (`1.5 .0`, `t.0 .0x1`), and
   `corpus_round_trips` checks that every `.sabi` the fuzz targets are seeded with prints to
   text that parses and prints as itself, the `parse` target's property. Both came with the
-  printer gluing `t.0 .0x1` into `t.0.0x1` (#237, decision 111), which the generated trees
+  printer gluing `t.0 .0x1` into `t.0.0x1` (#237, decision 112), which the generated trees
   could not show: their tuple indices were `0`, `1` and `12`.
 - Whole pipeline never panics on arbitrary text, token soup, or random mutations of every
   corpus program; accepted programs produce non-empty IL; the two runs per input (to MIR

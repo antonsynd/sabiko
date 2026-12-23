@@ -1,0 +1,105 @@
+// Calling a value that is not a function (rustc's E0618, Sabiko's E0305) when the callee
+// is not a path: the result of a variant's constructor call, a variant literal, a block,
+// a field, a tuple (#226). One error per call, as rustc: the callee's own errors are
+// reported as well (the wrong number of arguments, E0304 for E0061), the arguments are
+// still checked, and a callee whose type holds an error is not reported again.
+struct P { X: i32 }
+
+struct G<T> { A: T }
+
+enum W { Unit, Tuple(i32), Rec { A: i32 } }
+
+enum Opt<T> { No, Yes(T) }
+
+impl W {
+    fn Make() -> W { Self::Tuple(1)() } //~ ERROR E0305 expected function, found `W`
+    fn Dot() -> W { Self::Unit() } //~ ERROR E0305 expected function, found enum variant `Self::Unit`
+}
+
+fn Zero() -> W { W::Unit }
+
+fn ConstructorCalls() {
+    W::Tuple(1)(); //~ ERROR E0305 expected function, found `W`
+    W::Tuple(1)(2); //~ ERROR E0305 expected function, found `W`
+    (W::Tuple(1))(); //~ ERROR E0305 expected function, found `W`
+    ((W::Tuple(1)))(2, 3); //~ ERROR E0305 expected function, found `W`
+    W::Tuple(1)(2)(3); //~ ERROR E0305 expected function, found `W`
+    Some(1)(2); //~ ERROR E0305 expected function, found `Option<_>`
+    Ok(1)(2); //~ ERROR E0305 expected function, found `Result<_, _>`
+    Opt::Yes(true)(); //~ ERROR E0305 expected function, found `Opt<bool>`
+    Opt::<u8>::Yes(1)(); //~ ERROR E0305 expected function, found `Opt<u8>`
+    let a: i32 = W::Tuple(1)(2); //~ ERROR E0305 expected function, found `W`
+    W::Tuple(1)().Nope(); //~ ERROR E0305 expected function, found `W`
+}
+
+fn WrongArgumentCounts() {
+    W::Tuple()(); //~ ERROR E0304 this enum variant takes 1 argument but 0 arguments were supplied
+    //~^ ERROR E0305 expected function, found `W`
+    W::Tuple(1, 2)(3); //~ ERROR E0304 this enum variant takes 1 argument but 2 arguments were supplied
+    //~^ ERROR E0305 expected function, found `W`
+    (W::Tuple)()(); //~ ERROR E0304 this enum variant takes 1 argument but 0 arguments were supplied
+    //~^ ERROR E0305 expected function, found `W`
+    Some()(); //~ ERROR E0304 this enum variant takes 1 argument but 0 arguments were supplied
+    //~^ ERROR E0305 expected function, found `Option<_>`
+}
+
+fn VariantLiterals() {
+    (W::Rec { A: 1 })(); //~ ERROR E0305 expected function, found `W`
+    ((W::Rec { A: 1 }))(2); //~ ERROR E0305 expected function, found `W`
+    (W::Rec { A: true })(); //~ ERROR E0305 expected function, found `W`
+    //~^ ERROR E0300 mismatched types
+    (W::Rec {})(); //~ ERROR E0305 expected function, found `W`
+    //~^ ERROR E0302 missing field `A` in initializer of `W`
+}
+
+fn UnitVariants() {
+    W::Unit(); //~ ERROR E0305 expected function, found enum variant `W::Unit`
+    (W::Unit)(); //~ ERROR E0305 expected function, found enum variant `W::Unit`
+    W::Unit()(); //~ ERROR E0305 expected function, found enum variant `W::Unit`
+    W::Unit(1)(2); //~ ERROR E0305 expected function, found enum variant `W::Unit`
+    Opt::No(); //~ ERROR E0305 expected function, found enum variant `Opt::No`
+    None()(); //~ ERROR E0305 expected function, found enum variant `None`
+    // rustc prints the generic arguments too: `Opt::No<i32>`, `Opt<i32>::No`.
+    Opt::No::<i32>(); //~ ERROR E0305 expected function, found enum variant `Opt::No`
+    Opt::<i32>::No(); //~ ERROR E0305 expected function, found enum variant `Opt::No`
+}
+
+fn OtherCallees(c: bool, p: P) {
+    ({ W::Unit })(); //~ ERROR E0305 expected function, found `W`
+    (if c { W::Unit } else { W::Tuple(1) })(); //~ ERROR E0305 expected function, found `W`
+    Zero()(); //~ ERROR E0305 expected function, found `W`
+    (&W::Tuple(1))(); //~ ERROR E0305 expected function, found `&W`
+    (W::Tuple(1), 2)(); //~ ERROR E0305 expected function, found `(W, {integer})`
+    (p.X)(); //~ ERROR E0305 expected function, found `i32`
+    (P { X: 1 })(); //~ ERROR E0305 expected function, found `P`
+    (return)(); //~ ERROR E0305 expected function, found `!`
+}
+
+fn Literals(s: &str) {
+    // rustc names the literal's lifetime: `&'static str`.
+    "x"(); //~ ERROR E0305 expected function, found `&str`
+    s(); //~ ERROR E0305 expected function, found `&str`
+    1.5(); //~ ERROR E0305 expected function, found `{float}`
+    true(); //~ ERROR E0305 expected function, found `bool`
+}
+
+fn Arguments() {
+    W::Tuple(1)(undefined); //~ ERROR E0305 expected function, found `W`
+    //~^ ERROR E0202 cannot find value `undefined` in this scope
+    (W::Rec { A: 1 })(W::Unit()); //~ ERROR E0305 expected function, found `W`
+    //~^ ERROR E0305 expected function, found enum variant `W::Unit`
+}
+
+fn ErrorTypes() {
+    (undefined, 1)(); //~ ERROR E0202 cannot find value `undefined` in this scope
+    Some(undefined)(); //~ ERROR E0202 cannot find value `undefined` in this scope
+    (G { A: undefined })(); //~ ERROR E0202 cannot find value `undefined` in this scope
+    [undefined](); //~ ERROR E0202 cannot find value `undefined` in this scope
+    (&undefined)(); //~ ERROR E0202 cannot find value `undefined` in this scope
+    let x = Some(undefined); //~ ERROR E0202 cannot find value `undefined` in this scope
+    x();
+    Some(Some(1)(2))(3); //~ ERROR E0305 expected function, found `Option<_>`
+    (1(), 2)(); //~ ERROR E0305 expected function, found `{integer}`
+    Opt::Yes(undefined)(W::Unit()); //~ ERROR E0202 cannot find value `undefined` in this scope
+    //~^ ERROR E0305 expected function, found enum variant `W::Unit`
+}
