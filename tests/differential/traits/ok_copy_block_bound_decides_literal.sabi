@@ -1,0 +1,20 @@
+// A `Copy` block is confirmed like any other: its bound decides the literal's type (`i64`).
+#[derive(Clone)]
+struct W<T> {
+    V: T,
+}
+
+trait Tr {}
+
+impl Tr for i64 {}
+
+impl<T: Tr + Copy> Copy for W<T> {}
+
+fn NeedCopy<T: Copy>(x: &T) {}
+
+fn F() {
+    let w = W { V: 5 };
+    NeedCopy(&w);
+    let a = w;
+    let b = w;
+}

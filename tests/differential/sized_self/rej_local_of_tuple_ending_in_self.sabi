@@ -1,0 +1,9 @@
+// A tuple ending in `Self` is unsized, so a local of that type needs `Self: Sized`.
+//@ rustc: E0277
+//@ sabiko: E0208
+trait Tr {
+    fn A(&self, x: &(i32, Self)) -> i32 {
+        let y = *x;
+        1
+    }
+}

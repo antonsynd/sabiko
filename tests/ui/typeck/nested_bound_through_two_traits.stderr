@@ -1,0 +1,9 @@
+[E0341] Error: the trait bound `S: C` is not satisfied
+    ╭─[ tests/ui/typeck/nested_bound_through_two_traits.sabi:23:5 ]
+    │
+ 23 │     Need(w); //~ ERROR E0341 the trait bound `S: C` is not satisfied
+    │     ──┬─  
+    │       ╰─── the trait `C` is not implemented for `S`
+    │ 
+    │ Note: required for `W<S>` to implement `B`
+────╯

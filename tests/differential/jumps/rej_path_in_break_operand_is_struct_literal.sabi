@@ -1,0 +1,8 @@
+// The operand of `break` is not restricted: `n {}` is a struct literal, the `if` has no body.
+//@ rustc: "expected `{`, found `}`"
+//@ sabiko: E0100
+fn F(n: i32) -> i32 {
+    loop {
+        if break n {}
+    }
+}

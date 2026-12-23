@@ -1,0 +1,14 @@
+[E0313] Error: type annotations needed
+    ╭─[ tests/ui/typeck/print_argument_never_decided.sabi:13:15 ]
+    │
+ 13 │     PrintLine(S.Mk()); //~ ERROR E0313 type annotations needed
+    │               ───┬──  
+    │                  ╰──── cannot infer the type of this argument to `PrintLine`
+────╯
+[E0313] Error: type annotations needed
+    ╭─[ tests/ui/typeck/print_argument_never_decided.sabi:17:11 ]
+    │
+ 17 │     Print(&S.Mk()); //~ ERROR E0313 type annotations needed
+    │           ───┬───  
+    │              ╰───── cannot infer the type of this argument to `Print`
+────╯

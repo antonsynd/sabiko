@@ -161,8 +161,9 @@ with `//~ ERROR` annotations and golden `.stderr` files under `tests/ui/parse`, 
 libFuzzer target in `fuzz/` (needs nightly; the nightly workflow runs it). Decisions made while
 implementing, all matching rustc: a block-like expression at statement start ends the
 statement (so `{ a } - 1` is two statements, `{ a }.Foo()` one); a block-like statement
-absorbs a following lone `;`; `break`/`return` do not take a `{` operand inside
-conditions; an unterminated string or block comment is fatal for the file. Everything
+absorbs a following lone `;`; `break` does not take a `{` operand inside conditions
+(`return` does: the update of 2026-12-23 below, #198); an unterminated string or block
+comment is fatal for the file. Everything
 rustc accepts that Sabiko does not yet implement is a dedicated `E0107` diagnostic naming
 the phase that will add it. Identifiers are ASCII-only for now.
 A post-implementation code review found ten issues, all fixed with regression tests:
@@ -172,6 +173,48 @@ construct to its own closer), struct literals wrongly rejected inside `[]` in co
 tokenisation, a leading BOM, CRLF line continuations in strings, sign-prefixed hex
 escapes, a leaking diagnostics source cache, the CLI counting warnings as errors, and
 an unversioned toolchain download cache.
+
+Update (2026-12-23), spaces between tuple indices in the pretty printer (#237, decision 113;
+the 2026-11-27 nightly's `parse` fuzz target): `(t).0 .0b1` was printed as `(t).0.0b1`,
+which lexes as the float `0.0` and the identifier `b1` and does not parse. The parser agrees
+with rustc on both spellings; the printer glued any two tuple indices, which is only right
+when both are plain decimal (`t.0.1`). It now keeps the space before or after an index in
+another base (`t.0 .0x1`, and `t.0x1 .0`, which rustc would otherwise read as a hexadecimal
+float). Tests: `tuple_index_spacing_roundtrips` pins the printed text, the round-trip
+generator draws `0x1` and `0b1` as field names, `field_chains_round_trip` writes chains of
+field accesses with and without spaces, and `corpus_round_trips` holds every `.sabi` the
+fuzz targets are seeded with to the `parse` target's property, with the reproducer in
+`tests/ui/parse/ok_tuple_field_access.sabi`. Not changed: Sabiko's lexer reads `0x1.0` as an
+integer and a field access where rustc reports a hexadecimal float literal (#238; both
+compilers reject every such program).
+
+Update (2026-12-23), jumps in conditions (#198, decision 115): the parser gave no `{` to a
+`break` or a `return` in an `if`/`while` condition or a match scrutinee, which is rustc's
+rule for `break` only. `if i == return {}` was accepted (rustc: "expected `{`", the block
+is the operand), and `match return {} { .. }` rejected. rustc's table, which the parser now
+follows: `return` takes whatever can begin an expression, a `{` included; `break` leaves a
+`{` to the body where struct literals are restricted; the operand of either is parsed with
+no restriction (rustc's `parse_expr`), so in it a struct literal is bare (`if break S { X:
+1 } {}`), a path before a `{` is a struct literal's (`if break n {}` has no body, `self {}`
+included, which names no struct: E0201 for rustc's E0574), a `break` takes a `{` (`if
+return break {} {}`) and `let` is not an expression. A match guard restricts nothing, and
+neither does the scrutinee of a `let` in one (`p if let S { X: 1 } = S { X: n } =>`, which
+was E0100). The printer parenthesises a condition or scrutinee whose end would take the
+`{` after it (`if (return) {}`, `match (break n) {}`, `if (return break) {}`) and no longer
+one whose jump operand holds a struct literal. Tests: `tests/differential/jumps/` (rustc's
+verdicts, the `rej_` ones with both compilers' codes), `let_chains/
+ok_guard_let_struct_literal_scrutinee.sabi`, `run/control/jump_operands_in_conditions.sabi`
+(the operand block runs, the body does not), `tests/ui/parse/jump_operand_in_condition.sabi`
+and its `ok_` twin, the parser's `jump_operands_in_conditions` (tree shapes) and the
+round-trip test `jumps_ending_a_condition_roundtrip` (printed text); the round-trip property
+found the path case at 30,000 cases. `tests/ui/borrowck/ok_never_condition.sabi` relied on
+the old reading and now parenthesises its jumps. Not changed: loop labels are still E0107
+(rustc gives `break 'a` no `{` in a condition either); an unlabelled `break` in the
+condition of a `while` inside another loop is accepted where rustc reports E0590 (#254),
+and that gap now takes in a bare struct literal operand, `loop { while break S { X: 1 } {}
+}`, which was E0108 before (the right verdict for the wrong reason);
+`match (return) { Some(_) => .. }` leaves `Option`'s argument open where rustc reports
+E0282 (#255).
 
 ### Phase 2: Semantic analysis and MIR
 
@@ -1888,6 +1931,42 @@ instead of 85 s on the development machine. `sabiko_types` runs as twelve shards
 The crate's score on the partial results is 93.5% against a minimum of 98% (#166), so it
 is expected to fail on its survivors once it is judged.
 
+Update (2026-12-23), the `sabiko_types` survivors in the second half of `check.rs` (#166):
+the shards finish since decision 108, and nightly run 67 judged the crate at 93.7% against
+98 (2577 mutants, 145 missed). This part takes the 42 from line 4751 on. Tests kill 22
+(eight UI fixtures and fifteen differential programs, each checked against rustc: an
+unknown receiver in a body that already has an error, obligations that wait on a
+variable inside an array or a struct instance, `Print` arguments decided late or never,
+ambiguities with an unknown `Self` reported once per body, and the `Self: Sized` checks
+of a provided method for tuples, arrays and slices of `Self`). Nineteen were dead or
+redundant code, removed or rewritten: `tied_to_reported_impl` with its two helpers, a
+`match` arm in `check_branches`, two guards, and the depth bookkeeping of
+`unsatisfied_nested`, now a bounded loop that `sabiko_driver/tests/nested_bound_depth.rs`
+pins at rustc's recursion limit. One was a fix: a `Copy` or `Clone` block is confirmed in
+selection like any other block (decision 114), so its bound decides a literal as in
+rustc; a block reached through a built-in rule (a tuple, an array, a derive, the
+prelude's `Option` and `Result`) or required by a repeat operand still does not, as
+before (#250). No exclusion was added and the stale `check_if` one is gone; the
+threshold stays at 98. All 129 mutants of the functions touched are caught or unviable.
+The crate stays below its minimum until the other parts of #166 land (103 of the 145 are
+theirs). Found on the way: a generic argument naming `&[Self]`, `&W<Self>` or `&(Self, i32)` in a
+provided method is accepted where rustc reports E0277 (#240), and five more error-count
+differences, added to #159.
+
+Update (2026-12-23), the `sabiko_types` survivors of the 2026-12-22 nightly in `check.rs`
+from `coerce_or_mismatch` to `structurally_resolve` (#166): the nightly judged the crate
+at 93.7% against 98, with 145 missed of 2577; this part of `check.rs` had 38 of them.
+Tests kill 21 (eighteen new differential and UI programs, each with rustc's verdict),
+12 went with code that could not run (`check_pending_tries`' reports, a queued
+comparison in `check_binary`, the print flag of `select_judging`, a path-length test in
+`select_trait_item`), 3 are equivalent and excluded, and 2 stay: under each the compiler
+agrees with rustc where it does not today (#241, an open index judged at a coercion
+whose source is known; #204, selection in `structurally_resolve`). Three more
+differences from rustc were found and filed: #242 (a block with a diverging tail under an
+expected type is `!`, a false rejection), #243 (a mismatch reported twice) and #244 (an
+ordering comparison of references with an open right operand is not checked, and reaches
+E0500). The list is in `docs/TESTING.md`, Mutation testing.
+
 Update (2026-12-23), the `sabiko_types` survivors outside `check.rs` (#166): nightly runs
 67 and 68 judged the crate on all twelve shards, 93.7% against 98 with 146 survivors and
 22 timeouts. Of the 67 outside `check.rs`, tests kill 60: unit tests for the inference
@@ -1902,9 +1981,9 @@ were dead code and are gone (`could_hold`'s arms for types whose `Copy` bound co
 never relies on, an arm of `heads_differ`, the trait arm of `trait_refs`), two are
 equivalent and excluded in `.cargo/mutants.toml`. The 22 timeouts are all real hangs or
 blow-ups caused by the mutant, none a slow suite: each stops one test for at least ten
-times its binary's normal time (`docs/TESTING.md` lists the mechanism of each). `check.rs`'
-80 survivors are triaged separately, and the crate stays below its minimum until they
-are: about 96.5% after this part.
+times its binary's normal time (`docs/TESTING.md` lists the mechanism of each). With the
+two `check.rs` parts above, two of the nightly's survivors are left (#241, #204); the next
+nightly measures the crate.
 
 Update (2026-11-11), after review of #141: the side tables of adjustments
 (`BodyTypes::coercions`, `reborrows`) are keyed by the expression inside any parentheses

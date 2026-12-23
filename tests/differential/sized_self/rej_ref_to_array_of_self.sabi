@@ -1,0 +1,8 @@
+// An array's element is sized, behind a reference too.
+//@ rustc: E0277
+//@ sabiko: E0208
+trait Tr {
+    fn A(&self, x: &[Self; 2]) -> i32 {
+        1
+    }
+}

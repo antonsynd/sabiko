@@ -1,0 +1,34 @@
+// An index decided within a statement is judged, with what its element decides in turn
+// (a bound's impl, another index, an operation), before the statement needs that type.
+trait Map<T> {
+    fn Map(self) -> T;
+}
+
+impl Map<i64> for u8 {
+    fn Map(self) -> i64 { 1 }
+}
+
+fn Mk<T>() -> T {
+    Panic("x")
+}
+
+fn ThroughABound(a: [u8; 3], k: usize) -> i64 {
+    let mut v = Mk();
+    let x = a[v];
+    let y = Map::Map(x);
+    (v = k, -y).1
+}
+
+fn ThroughAnIndex(a: [usize; 3], b: [i64; 3], k: usize) -> i64 {
+    let mut v = Mk();
+    let x = a[v];
+    let y = b[x];
+    (v = k, -y).1
+}
+
+fn ThroughAnOperation(a: [u8; 3], k: usize, j: u8) -> u8 {
+    let mut v = Mk();
+    let x = a[v];
+    let y = x + j;
+    (v = k, !y).1
+}

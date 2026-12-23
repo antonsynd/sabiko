@@ -1,0 +1,6 @@
+// `return` takes the `{` after a `while` condition as its operand: no loop body.
+//@ rustc: "expected `{`, found `}`"
+//@ sabiko: E0100
+fn F() {
+    while return {}
+}

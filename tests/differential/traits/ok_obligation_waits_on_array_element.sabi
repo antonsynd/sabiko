@@ -1,0 +1,27 @@
+// A bound on an array waits on its element's variable, and is selected once it is decided.
+trait Conv<T> {
+    fn Conv(&self) -> T;
+}
+
+impl Conv<i64> for [i32; 2] {
+    fn Conv(&self) -> i64 {
+        1
+    }
+}
+
+impl Conv<bool> for [u8; 2] {
+    fn Conv(&self) -> bool {
+        true
+    }
+}
+
+fn Mk<T>() -> T {
+    loop {}
+}
+
+fn F() -> bool {
+    let x = [Mk(), Mk()];
+    let a = x.Conv();
+    let v: u8 = x[0];
+    !a
+}

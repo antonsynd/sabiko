@@ -1,0 +1,15 @@
+// `&x == &return` when `x` has an error type, or a type nothing decides: the comparison
+// with `!` is not reported on top of that error (rustc reports one error each).
+fn Mk<T>() -> T {
+    Panic("x")
+}
+
+fn ErrorType(n: i32) -> bool {
+    let x = n.Bad; //~ ERROR E0301 no field `Bad` on type `i32`
+    &x == &return true
+}
+
+fn Unknown() -> bool {
+    let x = Mk(); //~ ERROR E0313 type annotations needed
+    &x == &return true
+}

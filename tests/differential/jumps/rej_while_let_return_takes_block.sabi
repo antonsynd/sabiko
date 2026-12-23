@@ -1,0 +1,6 @@
+// `return` in the scrutinee of a `while let` takes the `{` that follows it.
+//@ rustc: "expected `{`, found `}`"
+//@ sabiko: E0100
+fn F(n: i32) {
+    while n > 0 && let 1 = return {}
+}

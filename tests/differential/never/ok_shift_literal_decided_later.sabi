@@ -1,0 +1,22 @@
+// A shift whose left operand is a literal's variable and whose right one is open waits
+// for both: the literal is not an `i32` until the fallback, so a later use may still
+// make it a `u8`, also once other bounds have been selected in between.
+trait Tr {}
+
+impl Tr for u8 {}
+
+fn Show<T: Tr>(t: T) {}
+
+fn Mk<T>() -> T {
+    Panic("x")
+}
+
+fn F() -> u8 {
+    let mut x = Mk();
+    let mut n = 1;
+    let s = n << x;
+    x = 2u8;
+    Show(0u8);
+    n = 5u8;
+    s
+}

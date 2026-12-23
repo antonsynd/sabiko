@@ -79,15 +79,14 @@ exclude_re = [
     # that stops matching (code removed or rewritten) only brings the mutant back. Check a
     # change here with `cargo mutants --list -p sabiko_types` before and after.
     # Run 23's list: guards only programs the type checker rejects reach, bits that never
-    # overlap, a parenthesised callee's unused type, `!` coercing to anything, and the
-    # older pattern-checking survivors.
+    # overlap, a parenthesised callee's unused type, and the older pattern-checking
+    # survivors. (`check_if`'s `(_, !)` arm was here; the arm is gone since #166.)
     "sabiko_types/src/check\\.rs:\\d+:\\d+: replace match guard !mutable with true in FnCtxt<'a>::check_pat_in_mode$",
     "sabiko_types/src/check\\.rs:\\d+:\\d+: replace match guard self\\.resolve\\.def\\(ctor\\)\\.kind == DefKind::Variant with true in FnCtxt<'a>::check_pat_in_mode$",
     "sabiko_types/src/check\\.rs:\\d+:\\d+: delete match arm Some\\(Res::Def\\(def\\)\\) in FnCtxt<'a>::check_pat_in_mode$",
     "sabiko_types/src/check\\.rs:\\d+:\\d+: replace match guard self\\.resolve\\.def\\(def\\)\\.kind == DefKind::Struct with true in FnCtxt<'a>::check_pat_in_mode$",
     "sabiko_types/src/check\\.rs:\\d+:\\d+: replace > with >= in FnCtxt<'a>::peel_pat_refs$",
     "sabiko_types/src/check\\.rs:\\d+:\\d+: delete ! in FnCtxt<'a>::check_call$",
-    "sabiko_types/src/check\\.rs:\\d+:\\d+: delete match arm \\(_, Ty::Never\\) in FnCtxt<'a>::check_if$",
     "sabiko_types/src/check\\.rs:\\d+:\\d+: replace > with >= in rest_positions$",
     "sabiko_types/src/consts\\.rs:\\d+:\\d+: replace match guard access\\.autoderefs == 0 && access\\.index < elems\\.len\\(\\) with true in Evaluator<'a, 'b, 'c>::eval_kind$",
     "sabiko_types/src/consts\\.rs:\\d+:\\d+: replace && with \\|\\| in Evaluator<'a, 'b, 'c>::eval_kind$",
@@ -123,6 +122,10 @@ exclude_re = [
     "sabiko_types/src/lib\\.rs:\\d+:\\d+: replace == with != in signature_lens$",
     # #142: the trait's default `generics` already returns an empty vector.
     "sabiko_types/src/usefulness\\.rs:\\d+:\\d+: replace PatCx::generics -> Vec<DefId> with vec!\\[\\]$",
+    # #166, `check.rs` up to `structurally_resolve`: which of two watch lists of open
+    # indexes is appended to the other (the shorter one, for speed). The lists' order is
+    # never read: the woken slots are sorted before they are judged.
+    "sabiko_types/src/check\\.rs:\\d+:\\d+: replace < with (==|>|<=) in FnCtxt<'a>::judge_open_indexes$",
     # sabiko_borrowck: equivalent mutants (#166), each argued in docs/TESTING.md, Mutation
     # testing (nightly runs 27 to 32): the placeholder loans' numbering, which only
     # Polonius' location-insensitive pass reads, and the two-phase reservation's first

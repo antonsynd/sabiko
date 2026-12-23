@@ -1,0 +1,7 @@
+// `r == x` for a reference `r` and a diverging `x`: `&u8` has two `PartialEq` impls, so
+// nothing wants `x` to be a `&u8` and the comparison is one with `!` (rustc's E0277),
+// not a mismatch.
+fn F(r: &u8) -> bool {
+    let x = return true;
+    r == x //~ ERROR E0306 can't compare `&u8` with `!`
+}

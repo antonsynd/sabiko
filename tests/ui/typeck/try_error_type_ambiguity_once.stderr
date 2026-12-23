@@ -1,0 +1,14 @@
+[E0313] Error: type annotations needed
+   ╭─[ tests/ui/typeck/try_error_type_ambiguity_once.sabi:5:13 ]
+   │
+ 5 │     let x = Ok(1)?; //~ ERROR E0313 type annotations needed
+   │             ──┬──  
+   │               ╰──── cannot infer the error type of this `Result`
+───╯
+[E0313] Error: type annotations needed
+    ╭─[ tests/ui/typeck/try_error_type_ambiguity_once.sabi:11:9 ]
+    │
+ 11 │     let a; //~ ERROR E0313 type annotations needed
+    │         ┬  
+    │         ╰── consider giving `a` an explicit type
+────╯

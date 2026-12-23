@@ -1,0 +1,9 @@
+[E0300] Error: `PrintLine` cannot print a value of type `S`
+    ╭─[ tests/ui/typeck/print_argument_decided_later.sabi:19:15 ]
+    │
+ 19 │     PrintLine(x); //~ ERROR E0300 `PrintLine` cannot print a value of type `S`
+    │               ┬  
+    │               ╰── expected a printable value, found `S`
+    │ 
+    │ Note: printable types are integers, floats, `bool`, `char` and `&str`, and references to them
+────╯

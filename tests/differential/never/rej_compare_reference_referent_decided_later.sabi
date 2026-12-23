@@ -1,0 +1,16 @@
+// An ordering comparison of references whose referent is decided later, as a struct:
+// the referents have no impl to compare them (rustc's E0277).
+//@ rustc: E0277
+//@ sabiko: E0306
+struct S;
+
+fn Mk<T>() -> T {
+    Panic("x")
+}
+
+fn F() {
+    let mut t = Mk();
+    let x = Mk();
+    let b = &&t < &x;
+    t = S;
+}

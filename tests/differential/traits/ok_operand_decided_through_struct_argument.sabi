@@ -1,0 +1,31 @@
+// A pending bound naming an operand's type as a struct's argument is selected before the operator.
+struct W<T> {
+    V: T,
+}
+
+trait Conv<T> {
+    fn Conv(&self) -> T;
+}
+
+impl Conv<W<i64>> for i32 {
+    fn Conv(&self) -> W<i64> {
+        W { V: 1 }
+    }
+}
+
+impl Conv<W<bool>> for u8 {
+    fn Conv(&self) -> W<bool> {
+        W { V: true }
+    }
+}
+
+fn Mk<T>() -> T {
+    loop {}
+}
+
+fn F() -> bool {
+    let x = Mk();
+    let w: W<_> = Conv::Conv(&x);
+    let v: u8 = x;
+    !w.V
+}

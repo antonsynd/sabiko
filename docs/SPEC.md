@@ -106,6 +106,17 @@ names which phase owns which section.
   condition or guard) is E0102 "expected an expression, found `let` statement", as in
   rustc. The initialiser of a `let`-`else` may
   not end with `}` or be a lazy boolean (E0100)
+- `break e` and `return e` take an operand when the next token can begin an expression
+  (`return as i32` is a cast of `!`, #50). Where a struct literal may not be bare (an
+  `if`/`while` condition, a `let`'s scrutinee in one, a match scrutinee), `break` leaves a
+  `{` to the body (`loop { if break {} }`) and `return` takes it as its operand, so `if x
+  == return {}` has no body (E0100) and the second block of `if return { 1 } {}` is one
+  (#198, decision 115, rustc's rule). The operand of either is parsed with no restriction,
+  whatever the jump is in: a struct literal is bare in it (`match return S { X: 1 } {}`), a
+  path before a `{` is a struct literal's (`if break n {}` has no body; `self { .. }` is
+  one too and names no struct, E0201), a `break` in it takes a `{` (`if return break {}
+  {}`), and `let` is not an expression there. A match guard restricts nothing, nor does
+  the scrutinee of a `let` in one (`p if let S { X: 1 } = S { X: n } => ..`)
 - Types: primitives, references, tuples (`(A,)`, `(A, B)`, ...; `(A)` is `A`), arrays
   `[T; N]`, slices `[T]`, named types, generics
 - Arrays and slices (Phase 5, #9): array literals `[a, b, c]` and `[]` (a trailing comma
@@ -971,9 +982,13 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   and `Clone` already; `&mut T`, slices and `str` are neither. A struct or enum is `Copy`
   or `Clone` through `#[derive(Copy)]`/`#[derive(Clone)]` (when its type arguments are,
   as rustc's derive bounds each parameter) or a block of its own, `impl Clone for S {
-  fn clone(&self) -> S { .. } }` or `impl Copy for S {}`; a block of either for another
-  type is E0214 (rustc's E0117), a derive and a block of one trait for one type E0215
-  (E0119), a derived `Copy` without `Clone` E0341 (E0277), and a `Copy` type needs `Copy`
+  fn clone(&self) -> S { .. } }` or `impl Copy for S {}`, which takes part in selection
+  like any other block (decision 114: under `impl<T: Tr> Clone for W<T>` with only `impl
+  Tr for i64`, the literal of `NeedClone(&W { V: 5 })` is an `i64`; not yet when the block
+  is reached through a tuple, an array, a derive or a repeat operand, `NeedClone(&(W { V:
+  5 }, true))`, which rustc accepts and Sabiko reports as E0341, #250); a block of either
+  for another type is E0214 (rustc's E0117), a derive and a block of one trait for one type
+  E0215 (E0119), a derived `Copy` without `Clone` E0341 (E0277), and a `Copy` type needs `Copy`
   fields (E0417, E0204) and no `impl Drop` (E0324, E0184). `T: Copy` makes `T` copied in
   generic code, `T: Clone` gives `x.clone()`, and a trait with `Clone` or `Copy` among
   its supertraits has a `Sized` `Self`, as in rustc (a provided method may return `Self`

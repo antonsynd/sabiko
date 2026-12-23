@@ -1,0 +1,9 @@
+[E0306] Error: can't compare `&u8` with `!`
+   ╭─[ tests/ui/typeck/never_operand_reference_compared.sabi:6:5 ]
+   │
+ 6 │     r == x //~ ERROR E0306 can't compare `&u8` with `!`
+   │     ───┬──  
+   │        ╰──── no implementation for `&u8 == !`
+   │ 
+   │ Note: `!` does not coerce to the other operand's type here: the operator needs an implementation for `!` itself
+───╯

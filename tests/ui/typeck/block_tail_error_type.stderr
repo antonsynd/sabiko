@@ -1,0 +1,23 @@
+[E0301] Error: no field `X` on type `i32`
+   ╭─[ tests/ui/typeck/block_tail_error_type.sabi:4:24 ]
+   │
+ 4 │     let y: bool = -{ n.X }; //~ ERROR E0301 no field `X` on type `i32`
+   │                        ┬  
+   │                        ╰── unknown field
+───╯
+[E0301] Error: no field `X` on type `i32`
+   ╭─[ tests/ui/typeck/block_tail_error_type.sabi:8:28 ]
+   │
+ 8 │     let z: (u8, u8) = !{ n.X }; //~ ERROR E0301 no field `X` on type `i32`
+   │                            ┬  
+   │                            ╰── unknown field
+───╯
+[E0336] Error: cannot index into a value of type `i32`
+    ╭─[ tests/ui/typeck/block_tail_error_type.sabi:12:22 ]
+    │
+ 12 │     let r: bool = -{ n[0] }; //~ ERROR E0336 cannot index into a value of type `i32`
+    │                      ──┬─  
+    │                        ╰─── not an array or a slice
+    │ 
+    │ Note: only arrays and slices can be indexed
+────╯

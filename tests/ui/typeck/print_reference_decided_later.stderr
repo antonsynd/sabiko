@@ -1,0 +1,9 @@
+[E0300] Error: `PrintLine` cannot print a value of type `&(i32, i32)`
+   ╭─[ tests/ui/typeck/print_reference_decided_later.sabi:9:15 ]
+   │
+ 9 │     PrintLine(&x); //~ ERROR E0300 `PrintLine` cannot print a value of type `&(i32, i32)`
+   │               ─┬  
+   │                ╰── expected a printable value, found `&(i32, i32)`
+   │ 
+   │ Note: printable types are integers, floats, `bool`, `char` and `&str`, and references to them
+───╯

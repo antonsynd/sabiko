@@ -1,0 +1,12 @@
+// `self {}` in the operand of `break` is a struct literal too: the match has no arms.
+//@ rustc: "expected one of `.`, `?`, `{`, or an operator, found `}`"
+//@ sabiko: E0100
+struct S { X: i32 }
+
+impl S {
+    fn F(self) -> S {
+        loop {
+            match break self {}
+        }
+    }
+}

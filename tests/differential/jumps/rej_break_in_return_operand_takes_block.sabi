@@ -1,0 +1,8 @@
+// The operand of `return` is not restricted, so the `break` in it takes the `{`.
+//@ rustc: "expected `{`, found `}`"
+//@ sabiko: E0100
+fn F() {
+    loop {
+        if return break {}
+    }
+}
