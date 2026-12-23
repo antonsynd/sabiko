@@ -1,0 +1,12 @@
+// A generic argument that is an array of `Self` holds `Self` by value.
+//@ rustc: E0277
+//@ sabiko: E0208
+fn Nothing<T>() -> i32 {
+    1
+}
+
+trait Tr {
+    fn A(&self) -> i32 {
+        Nothing::<[Self; 2]>()
+    }
+}

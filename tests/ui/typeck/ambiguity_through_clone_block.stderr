@@ -1,0 +1,23 @@
+[E0313] Error: type annotations needed
+    ╭─[ tests/ui/typeck/ambiguity_through_clone_block.sabi:29:5 ]
+    │
+ 29 │     NeedClone(&W { V: S.Mk() }); //~ ERROR E0313 type annotations needed
+    │     ────┬────  
+    │         ╰────── cannot infer type of the type parameter `T` declared on the function `NeedClone`
+    │ 
+    │ Note: specify it with a turbofish: `NeedClone::<..>`
+────╯
+[E0313] Error: type annotations needed
+    ╭─[ tests/ui/typeck/ambiguity_through_clone_block.sabi:34:9 ]
+    │
+ 34 │     let a; //~ ERROR E0313 type annotations needed
+    │         ┬  
+    │         ╰── consider giving `a` an explicit type
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/ambiguity_through_clone_block.sabi:41:17 ]
+    │
+ 41 │     let v: u8 = w.V; //~ ERROR E0300 mismatched types
+    │                 ─┬─  
+    │                  ╰─── expected `u8`, found `i32`
+────╯

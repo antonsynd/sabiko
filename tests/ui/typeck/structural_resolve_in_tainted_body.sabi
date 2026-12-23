@@ -1,0 +1,31 @@
+// A receiver, operand or field base whose type a pending bound leaves open is E0313 (rustc's
+// E0282), but not in a body that has an error already: rustc's `structurally_resolve_type`
+// reports nothing once its inference context is tainted.
+trait Mk {
+    fn Mk() -> Self;
+}
+
+impl Mk for i32 {
+    fn Mk() -> Self {
+        0
+    }
+}
+
+impl Mk for i64 {
+    fn Mk() -> Self {
+        0
+    }
+}
+
+fn Clean() {
+    let x = Mk::Mk();
+    let y = x.A; //~ ERROR E0313 type annotations needed
+}
+
+fn Tainted() {
+    let a: i32 = true; //~ ERROR E0300 mismatched types
+    let x = Mk::Mk();
+    let y = x.A;
+}
+
+fn Main() {}
