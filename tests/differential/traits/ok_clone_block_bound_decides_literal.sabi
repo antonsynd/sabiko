@@ -1,0 +1,21 @@
+// A `Clone` block is confirmed like any other: its bound decides the literal's type (`i64`).
+struct W<T> {
+    V: T,
+}
+
+trait Tr {}
+
+impl Tr for i64 {}
+
+impl<T: Tr> Clone for W<T> {
+    fn clone(&self) -> Self {
+        loop {}
+    }
+}
+
+fn NeedClone<T: Clone>(x: &T) {}
+
+fn F() {
+    let w = W { V: 5 };
+    NeedClone(&w);
+}

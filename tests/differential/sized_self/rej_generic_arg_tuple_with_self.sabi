@@ -1,0 +1,12 @@
+// A generic argument that is a tuple ending in `Self` is unsized.
+//@ rustc: E0277
+//@ sabiko: E0208
+fn Nothing<T>() -> i32 {
+    1
+}
+
+trait Tr {
+    fn A(&self) -> i32 {
+        Nothing::<(i32, Self)>()
+    }
+}

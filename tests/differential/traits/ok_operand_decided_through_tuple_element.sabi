@@ -1,0 +1,27 @@
+// A pending bound naming an operand's type as a tuple's element is selected before the operator.
+trait Conv<T> {
+    fn Conv(&self) -> T;
+}
+
+impl Conv<(i64, i32)> for i32 {
+    fn Conv(&self) -> (i64, i32) {
+        (1, 2)
+    }
+}
+
+impl Conv<(bool, i32)> for u8 {
+    fn Conv(&self) -> (bool, i32) {
+        (true, 2)
+    }
+}
+
+fn Mk<T>() -> T {
+    loop {}
+}
+
+fn F() -> bool {
+    let x = Mk();
+    let w: (_, i32) = Conv::Conv(&x);
+    let v: u8 = x;
+    !w.0
+}

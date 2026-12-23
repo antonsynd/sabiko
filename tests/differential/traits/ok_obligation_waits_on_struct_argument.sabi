@@ -1,0 +1,31 @@
+// A bound on a struct instance waits on its argument's variable, and is selected once it is decided.
+struct W<T> {
+    V: T,
+}
+
+trait Conv<T> {
+    fn Conv(&self) -> T;
+}
+
+impl Conv<i64> for W<i32> {
+    fn Conv(&self) -> i64 {
+        1
+    }
+}
+
+impl Conv<bool> for W<u8> {
+    fn Conv(&self) -> bool {
+        true
+    }
+}
+
+fn Mk<T>() -> T {
+    loop {}
+}
+
+fn F() -> bool {
+    let w = W { V: Mk() };
+    let a = w.Conv();
+    let v: u8 = w.V;
+    !a
+}
