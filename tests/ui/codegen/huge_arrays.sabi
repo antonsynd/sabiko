@@ -1,4 +1,4 @@
-// An array of more than `i32::MAX` elements (#210, decision 111): the CLR counts an inline
+// An array of more than `i32::MAX` elements (#210, decision 112): the CLR counts an inline
 // array's elements, and a span's, with an `int32`, so the type is E0500 wherever code
 // generation lowers it, once at each place, and never a panic. rustc accepts every
 // function here (`tests/differential/builtins/ok_huge_array_types.sabi`).

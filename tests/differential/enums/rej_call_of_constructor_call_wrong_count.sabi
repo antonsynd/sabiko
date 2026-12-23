@@ -1,0 +1,9 @@
+// A constructor call with the wrong number of arguments still builds a value of the
+// enum, which is not a function: both errors are reported (#226).
+//@ rustc: E0061 E0618
+//@ sabiko: E0304 E0305
+enum Wrapped { Empty(()), Value(i32, ()) }
+
+fn Units(x: i32) -> Wrapped {
+    if x > 0 { Wrapped::Value(x, ()) } else { Wrapped::Empty()() }
+}

@@ -1,4 +1,4 @@
-// An array of more than `i32::MAX` elements as a generic argument (#210, decision 111):
+// An array of more than `i32::MAX` elements as a generic argument (#210, decision 112):
 // the E0500 found while lowering the instance (a field of `Option<[T; N]>`, a local of
 // `Option::unwrap`'s body) is labelled "instantiated here" at the program's code that
 // first needed the instance, as monomorphisation labels its errors (decision 98); it never
