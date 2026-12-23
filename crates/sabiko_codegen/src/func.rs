@@ -639,8 +639,8 @@ impl FnCx<'_, '_> {
     /// `PanicDebug::<T>(msg, &value)` calls `Sabiko.Runtime.Panic::FailDebug(msg, value,
     /// location)`, whose overload for `T` formats the value as Rust's `{:?}` does; `()`
     /// passes its text, `"()"`. It never returns: the MIR call has no return edge.
-    /// `MemReplace::<T>(dest, src)` reads `*dest` into a staging local, stores `src`
-    /// into `*dest` and then stores the old value into `destination`, which may be
+    /// `MemReplace::<T>(dest, src)` reads `*dest` into a local of the call's own, stores
+    /// `src` into `*dest` and then stores the old value into `destination`, which may be
     /// `*dest` itself; a `T` without a value needs no code. `PowMul::<T>(a, b)` is the
     /// multiplication `a * b` of the integer type `T`, whose overflow check fails as
     /// [`Check::ExponentiateOverflow`].
@@ -722,7 +722,12 @@ impl FnCx<'_, '_> {
                 };
                 let mut target = dest.clone();
                 target.projection.push(PlaceElem::Deref);
-                let old = self.scratch(ty, span);
+                // A local of its own: lowering `src` or the address of `*dest` may stage
+                // a value of type `T` in the local `scratch` shares between all uses.
+                let name = format!("$old{}", self.locals.len());
+                let Slot::Local(old) = self.new_local(ty, &name, span) else {
+                    unreachable!()
+                };
                 self.load(&target, span);
                 self.stloc(old);
                 self.store(&target, span, |this| this.operand(&args[1], span));

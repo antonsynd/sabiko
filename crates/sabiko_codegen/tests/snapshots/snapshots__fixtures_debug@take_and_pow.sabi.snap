@@ -23,7 +23,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/take_and_pow.sabi
     .locals init (
       [0] valuetype 'core::Option<i32>'& '_2',
       [1] valuetype 'core::Option<i32>' '_3',
-      [2] valuetype 'core::Option<i32>' '$tmp0'
+      [2] valuetype 'core::Option<i32>' '$old3'
     )
   BB0:
     ldarg.0

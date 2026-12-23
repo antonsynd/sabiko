@@ -144,7 +144,7 @@ fn panic_reports_are_compared_exactly() {
     // only the messages are compared, and a location in the program does not agree with
     // one in the library, either way round.
     let in_core = run(
-        "\nthread 'main' (7) panicked at /rustc/2d8144b7/library/core/src/num/mod.rs:425:5:\n\
+        "\nthread 'main' (7) panicked at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/num/mod.rs:429:5:\n\
          attempt to exponentiate with overflow\n",
         "prog.rs",
     );
@@ -158,7 +158,7 @@ fn panic_reports_are_compared_exactly() {
         "attempt to add with overflow",
     );
     assert!(common::compare_panics(&in_core, &other_message).is_err());
-    let in_program = sabiko("/c/add.sabi:425:5", "attempt to exponentiate with overflow");
+    let in_program = sabiko("/c/add.sabi:429:5", "attempt to exponentiate with overflow");
     assert!(common::compare_panics(&in_core, &in_program).is_err());
     let rust_in_program = run(
         "\nthread 'main' (7) panicked at /tmp/x/prog.rs:75:20:\nattempt to exponentiate with overflow\n",

@@ -1287,7 +1287,8 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   ("this method takes N arguments", E0304). No method of that name, or a receiver that is
   not a struct, is E0319 (rustc's E0599), labelled "field, not a method" or "this is an
   associated function, not a method" when that is the case; `e.Name` naming a method is
-  E0320 (rustc's E0615); a receiver of unknown type is E0313. Called as `P::Name(..)`, a
+  E0320 (rustc's E0615), also for a method of the prelude's block for a primitive type
+  (`x.pow` on an `i32`); a receiver of unknown type is E0313. Called as `P::Name(..)`, a
   method takes its receiver as an ordinary first argument: no autoref or autoderef
   (E0300 for `P::Get(p)` where `&P` is expected).
 - Operators, by operand type:

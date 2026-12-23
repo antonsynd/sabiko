@@ -5729,7 +5729,7 @@ impl<'a> FnCtxt<'a> {
             });
         } else if adt.is_none() {
             d = d.with_note(
-                "methods come from inherent `impl` blocks of structs and enums, and from traits",
+                "methods come from inherent `impl` blocks of structs and enums, from the prelude's `impl` blocks of built-in types, and from traits",
             );
         }
         self.error(d);
@@ -5928,19 +5928,8 @@ impl<'a> FnCtxt<'a> {
                     adt.fields.iter().map(|f| format!("`{}`", f.name)).collect();
                 // The type as written, references included (`&P`), as rustc reports it.
                 let shown = self.ty_str(base_ty);
-                let is_method = self
-                    .resolve
-                    .assoc_fn(d, name)
-                    .is_some_and(|m| self.items.fn_sig(m).self_kind.is_some());
-                if is_method {
-                    self.error(
-                        Diagnostic::error(
-                            ErrorCode::METHOD_AS_FIELD,
-                            format!("attempted to take value of method `{name}` on type `{shown}`"),
-                        )
-                        .with_label(name_span, "method, not a field")
-                        .with_note(format!("use parentheses to call the method: `{name}(..)`")),
-                    );
+                if self.takes_self(self.resolve.assoc_fn(d, name)) {
+                    self.method_as_field(name, name_span, &shown, "(..)");
                     return Ty::Error;
                 }
                 let mut d = Diagnostic::error(
@@ -5984,14 +5973,14 @@ impl<'a> FnCtxt<'a> {
             Ty::Error => Ty::Error,
             Ty::Array(..) | Ty::Slice(_) if name == "len" => {
                 let shown = self.ty_str(base_ty);
-                self.error(
-                    Diagnostic::error(
-                        ErrorCode::METHOD_AS_FIELD,
-                        format!("attempted to take value of method `len` on type `{shown}`"),
-                    )
-                    .with_label(name_span, "method, not a field")
-                    .with_note("use parentheses to call the method: `len()`"),
-                );
+                self.method_as_field(name, name_span, &shown, "()");
+                Ty::Error
+            }
+            // A method of the prelude's block for the primitive type (`x.pow`, decision
+            // 116), as for a struct's: rustc's E0615, with the type as written.
+            Ty::Prim(prim) if self.takes_self(self.resolve.prim_method(prim, name)) => {
+                let shown = self.ty_str(base_ty);
+                self.method_as_field(name, name_span, &shown, "(..)");
                 Ty::Error
             }
             // `!` has no fields (rustc's E0609); `loop {}.Y` must not reach MIR building
@@ -6008,6 +5997,26 @@ impl<'a> FnCtxt<'a> {
                 Ty::Error
             }
         }
+    }
+
+    /// Whether the inherent function found for a name, if any, is a method.
+    fn takes_self(&self, func: Option<DefId>) -> bool {
+        func.is_some_and(|m| self.items.fn_sig(m).self_kind.is_some())
+    }
+
+    /// E0320 (rustc's E0615): `name`, read as a field of a value of the type shown as
+    /// `shown`, is a method of the type; `args` is how the advice writes its call.
+    fn method_as_field(&mut self, name: &str, name_span: Span, shown: &str, args: &str) {
+        self.error(
+            Diagnostic::error(
+                ErrorCode::METHOD_AS_FIELD,
+                format!("attempted to take value of method `{name}` on type `{shown}`"),
+            )
+            .with_label(name_span, "method, not a field")
+            .with_note(format!(
+                "use parentheses to call the method: `{name}{args}`"
+            )),
+        );
     }
 
     fn check_if(
