@@ -1499,7 +1499,7 @@ the generator's `GenOpt<T>`, `GenBox<T>` and `GenOr` helpers. Open: the instance
 names (`'Pair<i32, bool>'`) are not C# identifiers, so the exit gate's C# interop test
 needs Phase 8's naming of exported instances, or a C#-friendly mangling earlier.
 
-Update (2026-12-23), an `impl` block for its own type parameter (#217, decision 109; the
+Update (2026-12-23), an `impl` block for its own type parameter (#217, decision 110; the
 2026-12-03 nightly's `corpus_mutations_never_panic`). `impl<T> T { fn Go(self) { self.A;
 } }`, also as `impl<P> P` beside a `struct P` (the parameter hides the struct) and with
 arguments (`impl<T, U> T<U>`), panicked in the type checker: the resolver made the type
@@ -2478,6 +2478,37 @@ compile-time gaps met in review: a match with many guarded arms compiles in roug
 cubic time (#202),
 and an executable whose generic instances nest deeply (each level doubling its argument)
 fails in ilasm on class names over 1023 characters, without an E0500 (#203).
+
+Update (2026-12-23), parameter patterns of required methods (#209, decision 109; nightly
+fuzzing of 2026-11-23 and 2026-12-08). A trait method without a body took any parameter
+pattern: a literal or range (`fn Set(&mut self, 0: i32);`) panicked in type checking,
+where `pattern_values` asked for the type of a literal no body had given one, and
+`(a, b)`, `&a`, `ref a`, `mut a`, `a @ _`, struct and variant patterns were accepted where
+rustc gives E0642. The parser now reports each such pattern as E0115 ("patterns aren't
+allowed in functions without bodies"), keeping the method so that every pattern of the
+file is reported: only `name` and `_` are allowed, and a parenthesised `(name)` is a
+pattern as in rustc (the tree drops the parentheses, so the parser compares the
+pattern's span as written). `mut name` is rustc's deny-by-default lint
+`patterns_in_fns_without_body`; it is the same hard error here, as an overflowing
+literal is (decision 19), and so is a `mut self` receiver, which the lint reports too
+(the receiver is not among the parameters in the tree, so it is checked on its own). The later stages no longer look at these parameters at all, as
+rustc does not: the resolver binds nothing for them, so `fn F(a: i32, a: i32);` is
+accepted (it was E0205) and a parameter named like a constant, a unit struct or a
+variant is not a path pattern, and `pattern_values` and the exhaustiveness check skip
+a function without a body. A function with a body is unchanged (a refutable parameter
+pattern is E0329 in free functions, `impl` methods and provided methods alike). Tests:
+UI `parse/pattern_without_body` (every pattern kind, with both fuzz inputs) and
+`resolve/ok_required_method_parameter_names`; differential
+`traits/rej_required_method_{literal,tuple,reference,ref_binding,parenthesised,mut}_parameter`,
+`traits/rej_required_method_mut_receiver`, `traits/ok_required_method_parameter_names`,
+`traits/ok_required_method_receiver_mut_in_impl` and
+`traits/ok_provided_method_parameter_patterns`; run
+`traits/required_method_parameter_names`. A `rej_` file can now pin an error rustc
+reports without a code by its message in double quotes. Gaps: with E0115 reported, the
+file's resolution and type errors are not (semantic analysis needs a file without syntax
+errors), where rustc reports them together; and a required method's unsized parameter
+or return type (`fn F(a: [i32]);`) is E0208 where rustc, which needs no size without a
+body, accepts it (#214).
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

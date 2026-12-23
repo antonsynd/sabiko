@@ -1,0 +1,7 @@
+// `mut self` as a required method's receiver: rustc's deny-by-default lint
+// `patterns_in_fns_without_body`, an error in Sabiko (decision 109).
+//@ rustc: "patterns aren't allowed in functions without bodies"
+//@ sabiko: E0115
+trait Bump {
+    fn Bump(mut self) -> i32;
+}

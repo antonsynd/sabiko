@@ -1,0 +1,12 @@
+// The parameter names of a required method bind nothing, as in rustc: they may repeat, and
+// one that names a constant, a unit struct or a variant is not a path pattern (#209).
+const LIMIT: i32 = 1;
+
+struct Unit;
+
+trait Tr {
+    fn Repeated(a: i32, a: i32, _: i32, _: i32);
+    fn Items(&self, LIMIT: bool, Unit: i32, None: u8, LIMIT: i32);
+}
+
+fn Main() {}

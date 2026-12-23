@@ -1,0 +1,7 @@
+// A required method has no body for a literal parameter pattern to be matched in (#209).
+//@ rustc: E0642
+//@ sabiko: E0115
+trait Cell {
+    fn Get(&self) -> i32;
+    fn Set(&mut self, 0: i32);
+}

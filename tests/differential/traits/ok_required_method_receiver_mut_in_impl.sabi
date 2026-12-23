@@ -1,0 +1,26 @@
+// A required method's receiver is `self`, and its implementation may declare it
+// `mut self`.
+struct Counter {
+    N: i32,
+}
+
+trait Bump {
+    fn Bump(self) -> i32;
+    fn BumpBy(self, by: i32) -> i32;
+}
+
+impl Bump for Counter {
+    fn Bump(mut self) -> i32 {
+        self.N += 1;
+        self.N
+    }
+    fn BumpBy(mut self, mut by: i32) -> i32 {
+        by += 1;
+        self.N += by;
+        self.N
+    }
+}
+
+fn Use(c: Counter, d: Counter) -> i32 {
+    c.Bump() + d.BumpBy(2)
+}
