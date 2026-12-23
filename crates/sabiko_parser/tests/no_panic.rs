@@ -176,7 +176,8 @@ fn corpus_round_trips() {
     let failures: Vec<String> = files
         .iter()
         .filter_map(|path| {
-            let src = std::fs::read_to_string(path).unwrap();
+            // As the target does, skip a seed that is not UTF-8: it never reaches the parser.
+            let src = String::from_utf8(std::fs::read(path).unwrap()).ok()?;
             round_trip(&src)
                 .err()
                 .map(|failure| format!("{}: {failure}", path.display()))
