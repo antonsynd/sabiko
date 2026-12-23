@@ -1980,8 +1980,10 @@ packages: 6 caught. The other 33 (`collect.rs`, `patterns.rs`, `ty.rs`, `could_h
 `could_have_impl`, and the four above) applied one at a time from cargo-mutants' diffs,
 the test binaries run until one fails: 33 caught, by `ui` (18), `differential` (12),
 `symbols` (2) and `inhabitedness_scaling` (1). With mainline 5be5585 merged in (the two
-`check.rs` parts above), the crate's list is 2510 mutants with 41 excluded: their 39 and
-the 2 above. The crate as a whole is left to the nightly: twelve shards are about twenty
+`check.rs` parts above), all of these were applied once more, 89 mutants with the unit
+tests run first: 88 caught (60 by the unit tests, 13 by `ui`, 13 by `differential`, 2 by
+`symbols`, 1 by `inhabitedness_scaling`) and the one hang. The crate's list is then 2510
+mutants with 41 excluded: their 39 and the 2 above. The crate as a whole is left to the nightly: twelve shards are about twenty
 runner-hours. Of run 68's 146 survivors 66 are gone here (59 killed, 5 removed, 2
 excluded), and of `check.rs`' 80 the entries above leave two (#241, #204), so the next
 nightly should find the crate above its minimum. The threshold stays at 98.
