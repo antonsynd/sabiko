@@ -161,8 +161,9 @@ with `//~ ERROR` annotations and golden `.stderr` files under `tests/ui/parse`, 
 libFuzzer target in `fuzz/` (needs nightly; the nightly workflow runs it). Decisions made while
 implementing, all matching rustc: a block-like expression at statement start ends the
 statement (so `{ a } - 1` is two statements, `{ a }.Foo()` one); a block-like statement
-absorbs a following lone `;`; `break`/`return` do not take a `{` operand inside
-conditions; an unterminated string or block comment is fatal for the file. Everything
+absorbs a following lone `;`; `break` does not take a `{` operand inside conditions
+(`return` does: the update of 2026-12-23 below, #198); an unterminated string or block
+comment is fatal for the file. Everything
 rustc accepts that Sabiko does not yet implement is a dedicated `E0107` diagnostic naming
 the phase that will add it. Identifiers are ASCII-only for now.
 A post-implementation code review found ten issues, all fixed with regression tests:
@@ -186,6 +187,34 @@ fuzz targets are seeded with to the `parse` target's property, with the reproduc
 `tests/ui/parse/ok_tuple_field_access.sabi`. Not changed: Sabiko's lexer reads `0x1.0` as an
 integer and a field access where rustc reports a hexadecimal float literal (#238; both
 compilers reject every such program).
+
+Update (2026-12-23), jumps in conditions (#198, decision 115): the parser gave no `{` to a
+`break` or a `return` in an `if`/`while` condition or a match scrutinee, which is rustc's
+rule for `break` only. `if i == return {}` was accepted (rustc: "expected `{`", the block
+is the operand), and `match return {} { .. }` rejected. rustc's table, which the parser now
+follows: `return` takes whatever can begin an expression, a `{` included; `break` leaves a
+`{` to the body where struct literals are restricted; the operand of either is parsed with
+no restriction (rustc's `parse_expr`), so in it a struct literal is bare (`if break S { X:
+1 } {}`), a path before a `{` is a struct literal's (`if break n {}` has no body, `self {}`
+included, which names no struct: E0201 for rustc's E0574), a `break` takes a `{` (`if
+return break {} {}`) and `let` is not an expression. A match guard restricts nothing, and
+neither does the scrutinee of a `let` in one (`p if let S { X: 1 } = S { X: n } =>`, which
+was E0100). The printer parenthesises a condition or scrutinee whose end would take the
+`{` after it (`if (return) {}`, `match (break n) {}`, `if (return break) {}`) and no longer
+one whose jump operand holds a struct literal. Tests: `tests/differential/jumps/` (rustc's
+verdicts, the `rej_` ones with both compilers' codes), `let_chains/
+ok_guard_let_struct_literal_scrutinee.sabi`, `run/control/jump_operands_in_conditions.sabi`
+(the operand block runs, the body does not), `tests/ui/parse/jump_operand_in_condition.sabi`
+and its `ok_` twin, the parser's `jump_operands_in_conditions` (tree shapes) and the
+round-trip test `jumps_ending_a_condition_roundtrip` (printed text); the round-trip property
+found the path case at 30,000 cases. `tests/ui/borrowck/ok_never_condition.sabi` relied on
+the old reading and now parenthesises its jumps. Not changed: loop labels are still E0107
+(rustc gives `break 'a` no `{` in a condition either); an unlabelled `break` in the
+condition of a `while` inside another loop is accepted where rustc reports E0590 (#254),
+and that gap now takes in a bare struct literal operand, `loop { while break S { X: 1 } {}
+}`, which was E0108 before (the right verdict for the wrong reason);
+`match (return) { Some(_) => .. }` leaves `Option`'s argument open where rustc reports
+E0282 (#255).
 
 ### Phase 2: Semantic analysis and MIR
 

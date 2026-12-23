@@ -1,0 +1,71 @@
+// The `{` after a jump in a condition or a scrutinee (#198): `return` takes it as its
+// operand, so that block runs and the next one is the body; `break` leaves it to the
+// body, which never runs. The operand of either is not restricted: a struct literal is
+// bare in it, and a `break` takes a `{` there too.
+struct Pair { A: i32, B: i32 }
+
+fn IfReturn(i: i32) -> i32 {
+    if i == return { PrintLine("operand of return"); i + 1 } { PrintLine("unreachable body"); }
+    0
+}
+
+fn WhileReturn(i: i32) -> i32 {
+    while i > 0 && return { PrintLine("in a while"); i * 2 } {}
+    -1
+}
+
+fn MatchReturn(i: i32) -> i32 {
+    match return { PrintLine("in a scrutinee"); i - 1 } {}
+}
+
+fn LetReturn(o: Option<i32>) -> i32 {
+    if let Some(n) = o && let Some(1) = return { PrintLine("in a let chain"); n } {}
+    -2
+}
+
+fn IfBreak(i: i32) -> i32 {
+    let mut n = i;
+    loop {
+        n += 1;
+        if n > 3 && break { PrintLine("unreachable body of a break condition"); }
+    }
+    n
+}
+
+fn BreakStruct(i: i32) -> i32 {
+    let p = loop { if break Pair { A: i, B: i + 1 } {} };
+    let q = loop { match break Pair { A: p.B, B: p.A } {} };
+    q.A * 10 + q.B
+}
+
+fn ReturnBreak(i: i32) -> i32 {
+    let n: i32 = loop {
+        if i > 5 && return break { PrintLine("break in the operand of return"); i } {}
+        break 7;
+    };
+    n + 100
+}
+
+fn GuardLet(i: i32) -> i32 {
+    match i {
+        n if let Pair { A: 1, B: b } = Pair { A: n, B: n + 4 } => b,
+        n if n > 2 && return { PrintLine("in a guard"); n } => 0,
+        _ => -3,
+    }
+}
+
+fn Main() {
+    PrintLine(IfReturn(4));
+    PrintLine(WhileReturn(6));
+    PrintLine(WhileReturn(0));
+    PrintLine(MatchReturn(8));
+    PrintLine(LetReturn(Some(9)));
+    PrintLine(LetReturn(None));
+    PrintLine(IfBreak(0));
+    PrintLine(BreakStruct(2));
+    PrintLine(ReturnBreak(6));
+    PrintLine(ReturnBreak(1));
+    PrintLine(GuardLet(1));
+    PrintLine(GuardLet(3));
+    PrintLine(GuardLet(2));
+}

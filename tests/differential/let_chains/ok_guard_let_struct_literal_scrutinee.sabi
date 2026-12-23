@@ -1,0 +1,21 @@
+// A match guard restricts no struct literal (`=>` follows it), nor does a `let` in one.
+struct S { X: i32 }
+
+fn F(i: i32) -> i32 {
+    match i {
+        0 if let S { X: 1 } = S { X: i } => 1,
+        1 if i > 0 && let S { X: x } = S { X: i + 1 } && x > 1 => x,
+        n if S { X: n }.X > 5 => 2,
+        _ => 3,
+    }
+}
+
+fn G(i: i32) -> i32 {
+    loop {
+        match i {
+            0 if let 1 = break { 4 } => {}
+            _ if break { 5 } => {}
+            _ => {}
+        }
+    }
+}

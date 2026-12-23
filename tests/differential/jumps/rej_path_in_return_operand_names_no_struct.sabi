@@ -1,0 +1,7 @@
+// `n {}` in the operand of `return` is a struct literal, and `n` names no struct.
+//@ rustc: E0574
+//@ sabiko: E0201
+fn F(n: i32) -> i32 {
+    while return n {} {}
+    0
+}
