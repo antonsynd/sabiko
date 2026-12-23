@@ -66,8 +66,8 @@ impl ErrorCode {
     /// Two associated items of one name for the same type, in one `impl` block or in two
     /// (rustc's E0592).
     pub const DUPLICATE_ASSOC_ITEM: Self = Self(210);
-    /// An inherent `impl` for something other than a struct of this file (rustc's E0390
-    /// for primitives).
+    /// An inherent `impl` for something other than a struct or enum of this file (rustc's
+    /// E0390 for primitives, E0116 for a type of the prelude, E0118 for a type parameter).
     pub const INVALID_IMPL_TARGET: Self = Self(211);
     /// `Type::Name` where the type has no associated function `Name` (rustc's E0599 for
     /// paths).

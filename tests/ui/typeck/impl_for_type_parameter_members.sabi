@@ -1,0 +1,42 @@
+// The members of an inherent `impl` block for one of its own type parameters (#217, a
+// compiler panic before): the block is reported (E0211, rustc's E0118, or E0223 for
+// arguments after the parameter, rustc's E0109), it has no type, and its members are
+// nobody's. Their bodies are checked with a `self` of no known type, so the field, the
+// match, the method call and `Self` in them are not reported again (rustc reports E0609
+// and E0599 against the type parameter); the struct the parameter hides does not get them.
+struct P { A: i32 }
+struct S<T, U> { A: T, B: Option<U> }
+enum E { X, Y(i32) }
+
+impl<T> T { //~ ERROR E0211 no nominal type found for inherent implementation
+    const C: i32 = 1;
+    fn Field(self) -> i32 { self.A }
+    fn Match(self) -> i32 { match self { _ => 1 } }
+    fn Call(&self) -> i32 { self.Other() + Self::C }
+    fn Other(&self) -> i32 { 1 }
+    fn Same(self) -> Self { self }
+    fn Make(t: T) -> T { t }
+}
+
+impl<P> P { //~ ERROR E0211 no nominal type found for inherent implementation
+    fn Field(self) -> i32 { self.A }
+    fn Destructure(self) -> i32 { let Self { A } = self; A }
+}
+
+impl<E> E { //~ ERROR E0211 no nominal type found for inherent implementation
+    fn Match(self) -> i32 { match self { Self::X => 1, Self::Y(n) => n } }
+}
+
+// The nightly's program: `T` renamed to `P` in `impl<T: Into<U>, U> P<T, U>`.
+impl<S: Into<U>, U> S<T, U> { //~ ERROR E0223 type arguments are not allowed on type parameter `S`
+//~^ ERROR E0201 cannot find type `T` in this scope
+    fn Go(self) -> U { self.A.into() }
+}
+
+fn Main() {
+    let p = P { A: 1 };
+    p.Field(); //~ ERROR E0319 no method named `Field` found for struct `P`
+    let a = P::C; //~ ERROR E0212 no associated function or constant named `C` found for struct `P`
+    let e = E::Y(2);
+    e.Match(); //~ ERROR E0319 no method named `Match` found for enum `E`
+}

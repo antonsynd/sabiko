@@ -1,0 +1,20 @@
+// An `impl` block's parameter named like the struct hides it: the block is for no struct,
+// and the struct does not get its methods (#217).
+//@ rustc: E0118 E0599
+//@ sabiko: E0211 E0319
+struct P {
+    A: i32,
+}
+
+impl<P> P {
+    fn Go(self) -> i32 {
+        match self {
+            _ => 1,
+        }
+    }
+}
+
+fn Main() {
+    let p = P { A: 1 };
+    p.Go();
+}
