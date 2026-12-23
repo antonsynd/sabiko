@@ -1,0 +1,17 @@
+// The third arm is tried where `t.1` is true and `t.2` is not, and tests `t.2` again;
+// nothing takes that test's other outcome, which leads to the read of the partly moved
+// scrutinee (#201).
+struct N { A: i32 }
+
+fn Take(n: N) {}
+
+fn F(t: (N, bool, bool)) -> i32 {
+    Take(t.0);
+    match t {
+        (_, true, true) => 1,
+        (_, false, _) => 2,
+        (_, _, false) => 3,
+    }
+}
+
+fn Main() {}

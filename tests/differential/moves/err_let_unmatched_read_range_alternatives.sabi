@@ -1,0 +1,14 @@
+// Two ranges that cover `u8` between them in a `let`: the second is tested where the
+// first failed, and its failure reaches the read of the partly moved initialiser (#201).
+// `let (_, 0..=255) = t;` tests nothing and is accepted.
+struct N { A: i32 }
+
+fn Take(n: N) {}
+
+fn F(t: (N, u8)) -> i32 {
+    Take(t.0);
+    let (_, 0..=9 | 10..) = t;
+    1
+}
+
+fn Main() {}

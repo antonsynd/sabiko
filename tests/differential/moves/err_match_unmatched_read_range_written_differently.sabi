@@ -1,0 +1,15 @@
+// `10..` is not the range `0..=9` failed on, so it is tested where that failed, and its
+// own failure reaches the read of the partly moved scrutinee (#201).
+struct N { A: i32 }
+
+fn Take(n: N) {}
+
+fn F(t: (N, u8)) -> i32 {
+    Take(t.0);
+    match t {
+        (_, 0..=9) => 1,
+        (_, 10..) => 2,
+    }
+}
+
+fn Main() {}

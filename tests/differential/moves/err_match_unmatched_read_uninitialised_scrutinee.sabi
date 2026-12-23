@@ -1,0 +1,13 @@
+// The read where no arm matched needs the scrutinee initialised (rustc's E0381); with
+// only a `_` arm there is no such read, and the match is accepted.
+struct N { A: i32 }
+
+fn F() -> i32 {
+    let t: (N, Option<i32>);
+    match t {
+        (_, Some(_)) => 1,
+        (_, None) => 2,
+    }
+}
+
+fn Main() {}

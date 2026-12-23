@@ -1,0 +1,65 @@
+// Where a match reads its scrutinee (`FakeRead(ForMatchedPlace)`: it must be initialised
+// and not moved, even in part): where rustc's decision tree for the same arms reaches its
+// `otherwise` block (#201, decision 116). Without a guard on the way that is one statement
+// before the tests, when some test's failure is left over (`Listed`: a switch keeps its
+// `otherwise` edge), and nothing when none is (`CatchAll`). With guards the read has a
+// block of its own, entered by false edges: from the start (`GuardedLater`, by the second
+// arm's false edge to the switch), from an arm that a guarded arm comes before
+// (`Retested`: the second arm's false edge leads to the last arm's range test, which may
+// fail), and from a failed guard (`GuardFails`: the third arm takes the value, but the
+// second arm's range is tested first). A `let` with alternatives is lowered the same way.
+struct N {
+    A: i32,
+}
+
+enum P {
+    X(i32),
+    Y(i32),
+}
+
+fn Check(n: &N) -> bool {
+    n.A > 0
+}
+
+fn Listed(t: (N, Option<i32>)) -> i32 {
+    match t {
+        (_, Some(x)) => x,
+        (_, None) => 2,
+    }
+}
+
+fn CatchAll(t: (N, Option<i32>)) -> i32 {
+    match t {
+        (_, Some(x)) => x,
+        _ => 2,
+    }
+}
+
+fn Retested(t: (N, u8)) -> i32 {
+    match t {
+        (_, 0..=9) if Check(&t.0) => 1,
+        (_, 0..=9) => 2,
+        (_, 10..=255) => 3,
+    }
+}
+
+fn GuardedLater(t: (N, Option<i32>)) -> i32 {
+    match t {
+        (_, None) => 0,
+        (_, _) if Check(&t.0) => 1,
+        (_, Some(_)) => 2,
+    }
+}
+
+fn GuardFails(t: (N, u8)) -> i32 {
+    match t {
+        (_, 0) if Check(&t.0) => 1,
+        (_, 1..=255) => 2,
+        (_, 0) => 3,
+    }
+}
+
+fn LetAlternatives(t: (N, P)) -> i32 {
+    let (_, P::X(x) | P::Y(x)) = t;
+    x
+}

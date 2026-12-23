@@ -1,0 +1,34 @@
+// A partly moved scrutinee where no test's failure is left over: a catch-all arm after
+// comparisons, a constant or a `char` range before `_`, alternatives that cover `bool`, a
+// match on another field, and `let`-`else`, `if let` in a chain and `while let`, whose
+// failure goes on to other code (#201).
+struct N { A: i32 }
+
+enum P { X(i32), Y(i32) }
+
+fn Take(n: N) {}
+
+const C: u8 = 3;
+
+fn Text(t: (N, &str), c: bool) -> i32 {
+    Take(t.0);
+    match t { (_, "a") => 1, (_, "b") if c => 2, _ => 3 }
+}
+fn Constant(t: (N, u8)) -> i32 { Take(t.0); match t { (_, C) => 1, _ => 2 } }
+fn Chars(t: (N, char)) -> i32 { Take(t.0); match t { (_, 'a') => 1, (_, 'b'..='z') => 2, _ => 3 } }
+fn Floats(t: (N, f64)) -> i32 { Take(t.0); match t { (_, 0.0) => 1, (_, 1.0..=2.0) => 2, _ => 3 } }
+fn Binding(t: (N, Option<i32>)) -> i32 { Take(t.0); match t { (_, x) => 1 } }
+fn LetBools(t: (N, bool)) -> i32 { Take(t.0); let (_, true | false) = t; 1 }
+fn LetField(t: (N, P)) -> i32 { Take(t.0); let (P::X(x) | P::Y(x)) = t.1; x }
+fn LetElse(t: (N, P)) -> i32 { Take(t.0); let (_, P::X(x)) = t else { return 2 }; x }
+fn Chain(t: (N, Option<i32>), c: bool) -> i32 {
+    Take(t.0);
+    if c && let (_, Some(x)) = t { x } else { 2 }
+}
+fn WhileLet(t: (N, Option<i32>)) -> i32 {
+    Take(t.0);
+    while let (_, Some(x)) = t { return x; }
+    2
+}
+
+fn Main() {}

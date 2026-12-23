@@ -1,0 +1,18 @@
+// Or-patterns in two fields under one guard that writes `t.0` before it moves it: each of
+// the guard's four runs finds `t.0` initialised, so the guard itself is fine, and the one
+// error is the read after the last run, where no arm matched, which sees the move (#201).
+enum Void {}
+
+struct N { A: i32 }
+
+fn Mv(n: N) -> bool {
+    false
+}
+
+fn F(mut t: (N, bool, bool, Void)) -> i32 {
+    match t {
+        (_, true | false, true | false, _) if { t.0 = N { A: 1 }; Mv(t.0) } => 1,
+    }
+}
+
+fn Main() {}

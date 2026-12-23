@@ -1,0 +1,19 @@
+// A variant named through `Self` in a generic `impl` block ascribes a type, so the
+// alternatives are not merged (#201); through `Self` of a type without parameters, or by
+// the enum's name, they are.
+struct N { A: i32 }
+
+enum G<T> { L(T), R(T) }
+
+fn Take(n: N) {}
+
+impl<T> G<T> {
+    fn M(t: (N, Self)) -> i32 {
+        Take(t.0);
+        match t {
+            (_, _) | (_, Self::L(_)) => 1,
+        }
+    }
+}
+
+fn Main() {}

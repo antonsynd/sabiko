@@ -67,6 +67,7 @@ fn Get(_1: Opt<i32>) -> i32 {
 
     bb0: {
         PlaceMention(_1);
+        FakeRead(ForMatchedPlace, _1);
         StorageLive(_3);
         _3 = discriminant(_1);
         switchInt(copy _3) -> [1: bb3, otherwise: bb2];

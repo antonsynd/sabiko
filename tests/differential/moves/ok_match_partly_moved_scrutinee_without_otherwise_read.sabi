@@ -1,7 +1,6 @@
 // Matches that rustc accepts although the scrutinee is partly moved, before the match or
 // by a guard: no path reaches its `otherwise` block after the move (tests branch both
-// ways, or a later arm catches what a failed guard leaves), so no read sees it. Sabiko
-// reads only where an arm is left out because it is empty, or every arm has a guard.
+// ways, or a later arm catches what a failed guard leaves), so no read sees it.
 struct N { A: i32 }
 
 fn Take(n: N) {}

@@ -1,0 +1,20 @@
+// Or-patterns in two fields under one guard: the guard runs once for each of the four
+// combinations, and after the last one nothing is left but the read, which sees the
+// guard's move (#201). The guard's second run uses what its first moved, so this program
+// is rejected with or without the read (rustc reports both; Sabiko reports the guard's,
+// #267); `..._guard_writes_then_moves_under_alternatives` has the read alone.
+enum Void {}
+
+struct N { A: i32 }
+
+fn Mv(n: N) -> bool {
+    false
+}
+
+fn F(t: (N, bool, bool, Void)) -> i32 {
+    match t {
+        (_, true | false, true | false, _) if Mv(t.0) => 1,
+    }
+}
+
+fn Main() {}
