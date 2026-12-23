@@ -1,0 +1,17 @@
+// Range bounds that are constants are compared by value: `C..` is tested where `0..C`
+// failed, and its failure reaches the read of the partly moved scrutinee (#201).
+struct N { A: i32 }
+
+fn Take(n: N) {}
+
+const C: u8 = 3;
+
+fn F(t: (N, u8)) -> i32 {
+    Take(t.0);
+    match t {
+        (_, 0..C) => 1,
+        (_, C..) => 2,
+    }
+}
+
+fn Main() {}

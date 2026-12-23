@@ -41,7 +41,9 @@ takes as its operand in a condition or a scrutinee, decision 115: `return` takes
 `break` leaves it to the body, and the operand of either is not restricted; the `rej_`
 programs are syntax errors, which rustc reports without a code). `moves/` also pins
 the read of a match's or `let`'s scrutinee where no pattern matched, which a partly moved
-scrutinee fails.
+scrutinee fails: the `*_unmatched_read_*` programs are the shapes of rustc's decision
+tree that decide whether that read is reached (a switch's `otherwise` edge, a test made
+again after a guard, alternatives that are merged or not; decision 116).
 
 The harness prepends this prelude, which defines Sabiko's builtin functions for rustc:
 

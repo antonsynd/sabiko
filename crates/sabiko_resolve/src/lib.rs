@@ -327,11 +327,11 @@ pub enum Intrinsic {
     ArrayIntoTuple,
     /// `fn MemReplace<T>(dest: &mut T, src: T) -> T`, Rust's `core::mem::replace`: moves
     /// `src` into `*dest` and returns the value that was there, dropping neither
-    /// (decision 116). `Option::take` is written with it. Code generation lowers each
+    /// (decision 117). `Option::take` is written with it. Code generation lowers each
     /// call to a load and a store through the reference.
     MemReplace,
     /// `fn PowMul<T>(a: T, b: T) -> T`: `a * b` for an integer type `T`, as the
-    /// integers' `pow` multiplies (decision 116): an overflow panics with "attempt to
+    /// integers' `pow` multiplies (decision 117): an overflow panics with "attempt to
     /// exponentiate with overflow" in a debug build, rustc's message for `pow`, and
     /// wraps in a release build. Code generation lowers each call to the multiplication.
     PowMul,
@@ -557,7 +557,7 @@ pub struct ResolveResults {
     /// The methods of the prelude's `impl<T> [T]` block, by name (decision 93).
     slice_methods: HashMap<String, DefId>,
     /// The methods of the prelude's inherent blocks for primitive types (`impl i32`,
-    /// decision 116), by type and name.
+    /// decision 117), by type and name.
     prim_methods: HashMap<PrimTy, HashMap<String, DefId>>,
     /// Identifier patterns that name a constant or a unit struct instead of binding
     /// (`LIMIT => ..`), and the path of every path, tuple-struct and struct pattern, keyed
@@ -688,7 +688,7 @@ impl ResolveResults {
     }
 
     /// The method or associated function `name` of the prelude's inherent block for the
-    /// primitive type `prim` (`i32::pow`, decision 116), if it has one.
+    /// primitive type `prim` (`i32::pow`, decision 117), if it has one.
     #[must_use]
     pub fn prim_method(&self, prim: PrimTy, name: &str) -> Option<DefId> {
         self.prim_methods.get(&prim)?.get(name).copied()
@@ -2010,7 +2010,7 @@ impl Resolver<'_> {
     /// Whether the item at `index` is an inherent block of the prelude for a type that is
     /// no struct or enum, which only the prelude may write (a user file's is E0211): its
     /// `impl<T> [T]`, the home of the slice methods (`get`, `first`, ..., decision 93),
-    /// or a block for a primitive type (`impl i32`, decision 116).
+    /// or a block for a primitive type (`impl i32`, decision 117).
     fn is_builtin_impl(&self, index: usize, imp: &ImplDecl) -> bool {
         index >= self.results.prelude_start
             && imp.trait_ref.is_none()

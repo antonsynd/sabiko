@@ -1,4 +1,4 @@
-// `Option::take` and an integer's `pow` from the `core` prelude (#197, decision 116).
+// `Option::take` and an integer's `pow` from the `core` prelude (#197, decision 117).
 fn Take(q: &mut Option<i32>) -> Option<i32> {
     q.take()
 }

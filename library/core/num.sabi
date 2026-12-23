@@ -1,4 +1,4 @@
-//! Methods of the integer types, Rust's `core::num` (decision 116): an inherent block
+//! Methods of the integer types, Rust's `core::num` (decision 117): an inherent block
 //! for each primitive type, which only the prelude may write. A method call on an
 //! integer, or a path `i32::pow`, finds these methods before any trait's, as in rustc.
 //!

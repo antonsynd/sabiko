@@ -1,4 +1,4 @@
-// `Option::take` over payloads the backend stores in different ways (decision 116):
+// `Option::take` over payloads the backend stores in different ways (decision 117):
 // tuples of `()`, a reference to `()`, an empty array, `&str` and `&[T]` (spans), a
 // float, a 128-bit integer, and an option whose payload type falls back to `!`.
 fn TakeNothing() -> bool {

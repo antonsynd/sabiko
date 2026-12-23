@@ -1,4 +1,4 @@
-// `Self::Name` in a trait `impl` block for a primitive type (decision 116) names the
+// `Self::Name` in a trait `impl` block for a primitive type (decision 117) names the
 // type's own constants (`Self::MAX`, `Self::BITS`) and prelude functions (`Self::pow`)
 // as well as the members of the traits implemented for it, as in rustc.
 trait Limits {

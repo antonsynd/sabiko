@@ -40,7 +40,7 @@ Sabiko is a syntactic subset of Rust, so `rustc` is a free second implementation
   exit codes must match, and when both panic so must the panic report: the message and
   the location's line and column (each compiler's file name must be its own input; a
   panic inside a library function, an overflow in `pow`, must be located in each
-  compiler's own library, and only its message is compared, decision 116). An
+  compiler's own library, and only its message is compared, decision 117). An
   abort (a panic in a `drop` during unwinding, decision 56) is exit code 134 on every
   platform (`common::exit_code` maps a signal to 128 + its number and Windows' fail-fast
   statuses to 134), and the first panic's report must match then too. The

@@ -1,4 +1,4 @@
-// `Option::take` and an integer's `pow` in IL (decision 116). `take`'s body is one call
+// `Option::take` and an integer's `pow` in IL (decision 117). `take`'s body is one call
 // of the `MemReplace` intrinsic, lowered in place: the old value is read through the
 // reference into a staging local, the new one stored through it, and the old one
 // returned. `pow` is an ordinary instance in the module class, `<i64>::pow`, which

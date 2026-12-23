@@ -1,0 +1,22 @@
+// The guard moves a field of the variant the scrutinee is in (through a match of its
+// own); the second arm leaves out the empty variant, and the read beyond its switch sees
+// the move (#201).
+enum Void {}
+
+struct N { A: i32 }
+
+fn Mv(n: N) -> bool {
+    false
+}
+
+enum H { P(N, Option<Void>), Q }
+
+fn F(h: H) -> i32 {
+    match h {
+        H::P(_, _) if match h { H::P(n, _) => Mv(n), H::Q => false } => 1,
+        H::P(_, None) => 2,
+        H::Q => 3,
+    }
+}
+
+fn Main() {}

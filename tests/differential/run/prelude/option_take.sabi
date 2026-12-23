@@ -1,4 +1,4 @@
-// `Option::take` (decision 116): the value moves out and `None` stays, through a local,
+// `Option::take` (decision 117): the value moves out and `None` stays, through a local,
 // a `&mut` parameter, a field, an array element and a tuple field; a taken value with
 // a destructor is dropped once, where its new owner goes out of scope; options of
 // references, of `()` and of options.

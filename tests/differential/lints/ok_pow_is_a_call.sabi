@@ -1,4 +1,4 @@
-// `pow` is a call (decision 116): constant propagation does not look inside it, in either
+// `pow` is a call (decision 117): constant propagation does not look inside it, in either
 // compiler, so a power of constants that overflows is not linted, and its result is
 // unknown to the arithmetic and the index around it. Known operands are still linted.
 fn P1() -> i32 { 2i32.pow(40) }

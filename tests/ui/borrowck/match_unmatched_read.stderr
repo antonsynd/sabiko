@@ -1,0 +1,60 @@
+[E0406] Error: use of partially moved value: `t`
+    ╭─[ tests/ui/borrowck/match_unmatched_read.sabi:22:11 ]
+    │
+ 21 │     Take(t.0);
+    │          ─┬─  
+    │           ╰─── value partially moved here
+ 22 │     match t {
+    │           ┬  
+    │           ╰── value used here after partial move
+    │ 
+    │ Note: partial move occurs because `t.0` has type `N`, which does not implement the `Copy` trait
+────╯
+[E0406] Error: use of partially moved value: `t`
+    ╭─[ tests/ui/borrowck/match_unmatched_read.sabi:30:11 ]
+    │
+ 30 │     match t {
+    │           ┬  
+    │           ╰── value used here after partial move
+    │ 
+ 32 │         (_, 0..=9) if Mv(t.0) => 1,
+    │                          ─┬─  
+    │                           ╰─── value partially moved here
+    │ 
+    │ Note: partial move occurs because `t.0` has type `N`, which does not implement the `Copy` trait
+────╯
+[E0406] Error: use of partially moved value: `t`
+    ╭─[ tests/ui/borrowck/match_unmatched_read.sabi:39:11 ]
+    │
+ 39 │     match t {
+    │           ┬  
+    │           ╰── value used here after partial move
+    │ 
+ 41 │         (_, _, 0) if Mv(t.0) => 1,
+    │                         ─┬─  
+    │                          ╰─── value partially moved here
+    │ 
+    │ Note: partial move occurs because `t.0` has type `N`, which does not implement the `Copy` trait
+────╯
+[E0406] Error: use of partially moved value: `t`
+    ╭─[ tests/ui/borrowck/match_unmatched_read.sabi:50:34 ]
+    │
+ 49 │     Take(t.0);
+    │          ─┬─  
+    │           ╰─── value partially moved here
+ 50 │     let (_, P::X(x) | P::Y(x)) = t;
+    │                                  ┬  
+    │                                  ╰── value used here after partial move
+    │ 
+    │ Note: partial move occurs because `t.0` has type `N`, which does not implement the `Copy` trait
+────╯
+[E0405] Error: used binding `t` isn't initialized
+    ╭─[ tests/ui/borrowck/match_unmatched_read.sabi:57:11 ]
+    │
+ 56 │     let t: (N, Option<i32>);
+    │         ┬  
+    │         ╰── binding declared here but left uninitialized
+ 57 │     match t {
+    │           ┬  
+    │           ╰── `t` used here but it isn't initialized
+────╯

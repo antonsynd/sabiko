@@ -1,4 +1,4 @@
-// `pow` of every integer type (decision 116): exponents zero and one, the bases 0, 1 and
+// `pow` of every integer type (decision 117): exponents zero and one, the bases 0, 1 and
 // -1 with huge exponents, the largest powers that fit, a signed type's minimum as a
 // power of -2, receivers behind references and in fields, and `Type::pow(base, exp)`.
 struct Cell {

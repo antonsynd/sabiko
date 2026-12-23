@@ -1,4 +1,4 @@
-// The method probe with the prelude's `take` and `pow` (decision 116): an inherent
+// The method probe with the prelude's `take` and `pow` (decision 117): an inherent
 // method is found before a trait's at the same step, and a by-value step before the
 // autoref ones, as in rustc. So a trait's `take(self)` and `take(&self)` win over
 // `Option::take(&mut self)`, which wins over a trait's `take(&mut self)`; an integer's

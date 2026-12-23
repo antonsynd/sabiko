@@ -1,0 +1,31 @@
+// Alternatives without bindings, guards or type ascriptions are merged into one leaf with
+// no false edge between them: a first alternative that matches everything keeps the tests
+// of the others off every path, and the partly moved scrutinee is never read (#201).
+struct N { A: i32 }
+
+enum G<T> { L(T), R(T) }
+
+enum P { X(i32), Y(i32) }
+
+fn Take(n: N) {}
+
+enum G2<T, U> { L(T), R(U) }
+
+fn Plain(t: (N, Option<i32>)) -> i32 { Take(t.0); match t { (_, _) | (_, Some(_)) => 1 } }
+fn NoArguments(t: (N, G<&str>)) -> i32 { Take(t.0); match t { (_, _) | (_, G::L(_)) => 1 } }
+fn Concrete(t: (N, G<i32>)) -> i32 { Take(t.0); match t { (_, _) | (_, G::<i32>::L(_)) => 1 } }
+fn Inferred(t: (N, G<i32>)) -> i32 { Take(t.0); match t { (_, _) | (_, G::<_>::L(_)) => 1 } }
+fn OnVariant(t: (N, G<i32>)) -> i32 { Take(t.0); match t { (_, _) | (_, G::L::<i32>(_)) => 1 } }
+fn Two(t: (N, G2<i32, bool>)) -> i32 { Take(t.0); match t { (_, _) | (_, G2::<_, _>::L(_)) => 1 } }
+fn Parameter<T>(t: (N, G<T>)) -> i32 { Take(t.0); match t { (_, _) | (_, G::L(_)) => 1 } }
+fn Reference(t: (N, &bool)) -> i32 { Take(t.0); match t { (_, _) | (_, &true) => 1 } }
+
+impl P {
+    fn SelfOfPlainType(t: (N, Self)) -> i32 { Take(t.0); match t { (_, _) | (_, Self::X(_)) => 1 } }
+}
+
+impl<T> G<T> {
+    fn ByName(t: (N, Self)) -> i32 { Take(t.0); match t { (_, _) | (_, G::L(_)) => 1 } }
+}
+
+fn Main() {}

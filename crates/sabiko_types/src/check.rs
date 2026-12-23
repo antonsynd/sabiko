@@ -192,13 +192,6 @@ pub struct BodyTypes {
     /// How many references an index expression's base looks through to reach the array
     /// or slice (`r[1]` for `r: &[T; 2]`), keyed by the `ExprKind::Index` node.
     pub index_derefs: HashMap<NodeId, usize>,
-    /// The scrutinees of matches, and the initialisers of irrefutable `let`s and the right
-    /// sides of destructuring assignments, whose patterns are exhaustive only by leaving
-    /// out an uninhabited constructor of a valid place (`match o { None => 1 }` for `o:
-    /// Option<Void>`), keyed by the expression; filled in by exhaustiveness checking
-    /// (`crate::patterns`, decision 106). MIR building reads such a scrutinee before its
-    /// tests, as rustc does in the `otherwise` block of the switch that leaves it out.
-    pub omits_empty: HashSet<NodeId>,
     /// `e.len()` on an array or slice, with how many references `e` looks through first,
     /// keyed by the `ExprKind::MethodCall` node.
     pub len_calls: HashMap<NodeId, usize>,
@@ -5583,7 +5576,7 @@ impl<'a> FnCtxt<'a> {
     /// its receiver type and the generic arguments of its block: a struct's or enum's at
     /// the type's arguments, for a slice the prelude's `impl<T> [T]` at its element
     /// type (decision 93), for a primitive type the prelude's block for it (`impl i32`,
-    /// decision 116).
+    /// decision 117).
     fn inherent_method(&self, base: &Ty, name: &str) -> Option<(DefId, Ty, Vec<Ty>)> {
         let (def, args) = match base {
             Ty::Adt(adt, base_args) => (self.resolve.assoc_fn(*adt, name)?, base_args.to_vec()),
@@ -5977,7 +5970,7 @@ impl<'a> FnCtxt<'a> {
                 Ty::Error
             }
             // A method of the prelude's block for the primitive type (`x.pow`, decision
-            // 116), as for a struct's: rustc's E0615, with the type as written.
+            // 117), as for a struct's: rustc's E0615, with the type as written.
             Ty::Prim(prim) if self.takes_self(self.resolve.prim_method(prim, name)) => {
                 let shown = self.ty_str(base_ty);
                 self.method_as_field(name, name_span, &shown, "(..)");
@@ -7063,7 +7056,6 @@ impl<'a> FnCtxt<'a> {
             variant_exprs: self.variant_exprs,
             pat_consts: HashMap::default(),
             index_derefs: self.index_derefs,
-            omits_empty: HashSet::default(),
             len_calls: self.len_calls,
             coercions: Self::resolved_coercions(&mut self.infer, self.coercions),
             repeat_counts: self.repeat_counts,

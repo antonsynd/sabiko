@@ -1,4 +1,4 @@
-// The prelude's integer `pow` and `Option::take` (decision 116) where a call is wrong.
+// The prelude's integer `pow` and `Option::take` (decision 117) where a call is wrong.
 // rustc: E0689 for a method of an `{integer}` or `{float}` whose type is still open when
 // some numeric type or trait has it (E0599 behind a reference, or when nothing has it),
 // E0061, E0308, E0107, E0599 for `f64` and `bool`, E0599 for a type parameter, E0390 for
