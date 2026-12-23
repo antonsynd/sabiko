@@ -3462,6 +3462,10 @@ impl<'a> FnCtxt<'a> {
     /// stage runs, so what is recorded for such a `?` is never read.
     fn check_pending_tries(&mut self) -> HashMap<NodeId, (DefId, Vec<Ty>)> {
         let mut conversions = HashMap::default();
+        let from_fn = self
+            .resolve
+            .core_item(CoreItem::From)
+            .and_then(|tr| self.resolve.trait_item(tr, "from"));
         for t in std::mem::take(&mut self.pending_tries) {
             let from = self.infer.resolve_with_defaults(&t.from);
             let to = self.infer.resolve_with_defaults(&t.to);
@@ -3473,11 +3477,7 @@ impl<'a> FnCtxt<'a> {
                 continue;
             }
             // A `?` is pending only where `From` is (`check_try`).
-            let from_fn = self
-                .resolve
-                .core_item(CoreItem::From)
-                .and_then(|tr| self.resolve.trait_item(tr, "from"))
-                .expect("the prelude's `From` has `from`");
+            let from_fn = from_fn.expect("the prelude's `From` has `from`");
             conversions.insert(t.node, (from_fn, vec![to, from]));
         }
         conversions
