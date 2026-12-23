@@ -394,7 +394,6 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
         def: DefId,
         body: &BodyTypes,
     ) -> Result<ConstValue, ConstError> {
-        let def = body.path_defs.get(&expr.id).copied().unwrap_or(def);
         if is_assoc_const(self.cx.resolve, def) {
             let args: Vec<Ty> = body
                 .generic_args
@@ -471,7 +470,7 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
             }),
             ExprKind::Unit => Ok(ConstValue::Unit),
             ExprKind::Paren(inner) => self.eval(inner, body),
-            ExprKind::Path(_) => match self.cx.resolve.res(expr.id) {
+            ExprKind::Path(_) => match body.path_res(expr.id, self.cx.resolve.res(expr.id)) {
                 Res::Def(d) if self.cx.resolve.def(d).kind == DefKind::Const => {
                     self.eval_path_const(expr, d, body)
                 }

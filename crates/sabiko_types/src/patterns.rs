@@ -346,7 +346,8 @@ impl PatValues<'_, '_> {
     /// the type checker gave it.
     /// An identifier or path pattern naming a constant: its value.
     fn const_pat(&mut self, pat: &Pat) {
-        if let Some(Res::Def(def)) = self.resolve.pat_res(pat.id) {
+        let res = self.resolve.pat_res(pat.id);
+        if let Some(Res::Def(def)) = res.map(|r| self.body.path_res(pat.id, r)) {
             if self.resolve.def(def).kind == DefKind::Const {
                 let value = if crate::consts::is_assoc_const(self.resolve, def) {
                     self.trait_const(pat.id, pat.span, def)
@@ -373,7 +374,6 @@ impl PatValues<'_, '_> {
         span: Span,
         def: DefId,
     ) -> Option<ConstValue> {
-        let def = self.body.path_defs.get(&node).copied().unwrap_or(def);
         let args = self
             .body
             .generic_args
@@ -410,7 +410,7 @@ impl PatValues<'_, '_> {
                 ExprKind::Lit(lit) => Some(lit_value(lit, &ty, true)),
                 _ => None,
             },
-            ExprKind::Path(_) => match self.resolve.res(e.id) {
+            ExprKind::Path(_) => match self.body.path_res(e.id, self.resolve.res(e.id)) {
                 Res::Def(def) if crate::consts::is_assoc_const(self.resolve, def) => {
                     self.trait_const(e.id, e.span, def)
                 }
@@ -1034,7 +1034,11 @@ impl Exhaustive<'_, '_> {
                     variant: Some(index),
                     fields: Vec::new(),
                 },
-                None => match self.resolve.pat_res(pat.id) {
+                None => match self
+                    .resolve
+                    .pat_res(pat.id)
+                    .map(|r| self.body.path_res(pat.id, r))
+                {
                     Some(Res::Def(def)) if self.resolve.def(def).kind == DefKind::Const => {
                         self.value(pat)
                     }

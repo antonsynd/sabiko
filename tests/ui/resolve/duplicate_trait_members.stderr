@@ -1,0 +1,184 @@
+[E0200] Error: the name `Perimeter` is defined multiple times
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:12:8 ]
+    │
+ 11 │     const Perimeter: u32;
+    │           ────┬────  
+    │               ╰────── previous definition of `Perimeter` here
+ 12 │     fn Perimeter(&self, side: u32) -> u32 { side } //~ ERROR E0200 the name `Perimeter` is defined multiple times
+    │        ────┬────  
+    │            ╰────── `Perimeter` redefined here
+    │ 
+    │ Note: a trait's members must have distinct names
+────╯
+[E0200] Error: the name `Get` is defined multiple times
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:22:8 ]
+    │
+ 21 │     fn Get(&self) -> u32 { 1 }
+    │        ─┬─  
+    │         ╰─── previous definition of `Get` here
+ 22 │     fn Get(&self) -> u32; //~ ERROR E0200 the name `Get` is defined multiple times
+    │        ─┬─  
+    │         ╰─── `Get` redefined here
+    │ 
+    │ Note: a trait's members must have distinct names
+────╯
+[E0216] Error: not all trait items implemented, missing: `Get`
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:25:1 ]
+    │
+ 20 │ trait ProvidedThenRequired {
+    │       ──────────┬─────────  
+    │                 ╰─────────── trait `ProvidedThenRequired` declared here
+    │ 
+ 25 │ impl ProvidedThenRequired for S {} //~ ERROR E0216 not all trait items implemented, missing: `Get`
+    │ ───────────────┬───────────────  
+    │                ╰───────────────── missing `Get` in implementation
+────╯
+[E0216] Error: not all trait items implemented, missing: `Get`
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:27:1 ]
+    │
+ 20 │ trait ProvidedThenRequired {
+    │       ──────────┬─────────  
+    │                 ╰─────────── trait `ProvidedThenRequired` declared here
+    │ 
+ 27 │ impl ProvidedThenRequired for u8 { //~ ERROR E0216 not all trait items implemented, missing: `Get`
+    │ ────────────────┬───────────────  
+    │                 ╰───────────────── missing `Get` in implementation
+────╯
+[E0200] Error: the name `Get` is defined multiple times
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:34:8 ]
+    │
+ 33 │     fn Get(&self) -> u32;
+    │        ─┬─  
+    │         ╰─── previous definition of `Get` here
+ 34 │     fn Get(&self) -> u32; //~ ERROR E0200 the name `Get` is defined multiple times
+    │        ─┬─  
+    │         ╰─── `Get` redefined here
+    │ 
+    │ Note: a trait's members must have distinct names
+────╯
+[E0216] Error: not all trait items implemented, missing: `Get`
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:37:1 ]
+    │
+ 32 │ trait BothRequired {
+    │       ──────┬─────  
+    │             ╰─────── trait `BothRequired` declared here
+    │ 
+ 37 │ impl BothRequired for S { //~ ERROR E0216 not all trait items implemented, missing: `Get`
+    │ ───────────┬───────────  
+    │            ╰───────────── missing `Get` in implementation
+────╯
+[E0216] Error: not all trait items implemented, missing: `Get`, `Get`
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:41:1 ]
+    │
+ 32 │ trait BothRequired {
+    │       ──────┬─────  
+    │             ╰─────── trait `BothRequired` declared here
+    │ 
+ 41 │ impl BothRequired for u8 {} //~ ERROR E0216 not all trait items implemented, missing: `Get`, `Get`
+    │ ────────────┬───────────  
+    │             ╰───────────── missing `Get`, `Get` in implementation
+────╯
+[E0200] Error: the name `First` is defined multiple times
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:46:8 ]
+    │
+ 45 │     fn First(&self);
+    │        ──┬──  
+    │          ╰──── previous definition of `First` here
+ 46 │     fn First(&self); //~ ERROR E0200 the name `First` is defined multiple times
+    │        ──┬──  
+    │          ╰──── `First` redefined here
+    │ 
+    │ Note: a trait's members must have distinct names
+────╯
+[E0216] Error: not all trait items implemented, missing: `First`, `First`, `Second`
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:50:1 ]
+    │
+ 44 │ trait Ordered {
+    │       ───┬───  
+    │          ╰───── trait `Ordered` declared here
+    │ 
+ 50 │ impl Ordered for S {} //~ ERROR E0216 not all trait items implemented, missing: `First`, `First`, `Second`
+    │ ─────────┬────────  
+    │          ╰────────── missing `First`, `First`, `Second` in implementation
+────╯
+[E0200] Error: the name `Get` is defined multiple times
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:55:8 ]
+    │
+ 54 │     fn Get(&self) -> u32;
+    │        ─┬─  
+    │         ╰─── previous definition of `Get` here
+ 55 │     fn Get(&self) -> u32 { 4 } //~ ERROR E0200 the name `Get` is defined multiple times
+    │        ─┬─  
+    │         ╰─── `Get` redefined here
+    │ 
+    │ Note: a trait's members must have distinct names
+────╯
+[E0200] Error: the name `Sides` is defined multiple times
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:65:11 ]
+    │
+ 64 │     fn Sides(&self) -> u32 { 6 }
+    │        ──┬──  
+    │          ╰──── previous definition of `Sides` here
+ 65 │     const Sides: u32; //~ ERROR E0200 the name `Sides` is defined multiple times
+    │           ──┬──  
+    │             ╰──── `Sides` redefined here
+    │ 
+    │ Note: a trait's members must have distinct names
+────╯
+[E0216] Error: not all trait items implemented, missing: `Sides`
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:68:1 ]
+    │
+ 63 │ trait Fourth {
+    │       ───┬──  
+    │          ╰──── trait `Fourth` declared here
+    │ 
+ 68 │ impl Fourth for S { //~ ERROR E0216 not all trait items implemented, missing: `Sides`
+    │ ────────┬────────  
+    │         ╰────────── missing `Sides` in implementation
+────╯
+[E0217] Error: item `Sides` is an associated const, which doesn't match its trait `Fourth`
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:69:11 ]
+    │
+ 64 │     fn Sides(&self) -> u32 { 6 }
+    │        ──┬──  
+    │          ╰──── item in trait is an associated method
+    │ 
+ 69 │     const Sides: u32 = 4; //~ ERROR E0217 item `Sides` is an associated const, which doesn't match its trait `Fourth`
+    │           ──┬──  
+    │             ╰──── does not match trait
+────╯
+[E0200] Error: the name `Name` is defined multiple times
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:75:11 ]
+    │
+ 74 │     fn Name(&self) -> u32 { 7 }
+    │        ──┬─  
+    │          ╰─── previous definition of `Name` here
+ 75 │     const Name: u32 = 8; //~ ERROR E0200 the name `Name` is defined multiple times
+    │           ──┬─  
+    │             ╰─── `Name` redefined here
+    │ 
+    │ Note: a trait's members must have distinct names
+────╯
+[E0200] Error: the name `Name` is defined multiple times
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:76:8 ]
+    │
+ 74 │     fn Name(&self) -> u32 { 7 }
+    │        ──┬─  
+    │          ╰─── previous definition of `Name` here
+    │ 
+ 76 │     fn Name() -> bool { true } //~ ERROR E0200 the name `Name` is defined multiple times
+    │        ──┬─  
+    │          ╰─── `Name` redefined here
+    │ 
+    │ Note: a trait's members must have distinct names
+────╯
+[E0210] Error: duplicate definitions with name `Get`
+    ╭─[ tests/ui/resolve/duplicate_trait_members.sabi:86:8 ]
+    │
+ 85 │     fn Get(&self) -> u32 { 9 }
+    │        ─┬─  
+    │         ╰─── previous definition of `Get` here
+ 86 │     fn Get(&self, extra: u32) -> bool { true } //~ ERROR E0210 duplicate definitions with name `Get`
+    │        ─┬─  
+    │         ╰─── duplicate definitions for `Get`
+────╯

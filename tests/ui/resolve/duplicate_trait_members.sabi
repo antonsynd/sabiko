@@ -1,0 +1,87 @@
+// Two members of one name in a trait (#205): the second is E0200 (rustc's E0428), and
+// the name is the first one's. A required second member cannot be defined by an `impl`
+// block, whose member of that name is the first one's, so every block lacks it (E0216,
+// rustc's E0046), as in rustc.
+// rustc: E0428 for each second member; E0046 for the blocks marked below; E0323 for
+// `Fourth`'s constant and E0201 for `Fifth`'s second `Get` (checked with the pinned rustc).
+struct S;
+
+// A constant and a provided method.
+trait ConstThenMethod {
+    const Perimeter: u32;
+    fn Perimeter(&self, side: u32) -> u32 { side } //~ ERROR E0200 the name `Perimeter` is defined multiple times
+}
+
+impl ConstThenMethod for S {
+    const Perimeter: u32 = 4;
+}
+
+// A provided method, then a required one: nothing can define the second.
+trait ProvidedThenRequired {
+    fn Get(&self) -> u32 { 1 }
+    fn Get(&self) -> u32; //~ ERROR E0200 the name `Get` is defined multiple times
+}
+
+impl ProvidedThenRequired for S {} //~ ERROR E0216 not all trait items implemented, missing: `Get`
+
+impl ProvidedThenRequired for u8 { //~ ERROR E0216 not all trait items implemented, missing: `Get`
+    fn Get(&self) -> u32 { 2 }
+}
+
+// Both required: a block that defines one lacks the other, an empty one lacks both.
+trait BothRequired {
+    fn Get(&self) -> u32;
+    fn Get(&self) -> u32; //~ ERROR E0200 the name `Get` is defined multiple times
+}
+
+impl BothRequired for S { //~ ERROR E0216 not all trait items implemented, missing: `Get`
+    fn Get(&self) -> u32 { 3 }
+}
+
+impl BothRequired for u8 {} //~ ERROR E0216 not all trait items implemented, missing: `Get`, `Get`
+
+// The missing members are listed in declaration order.
+trait Ordered {
+    fn First(&self);
+    fn First(&self); //~ ERROR E0200 the name `First` is defined multiple times
+    fn Second(&self);
+}
+
+impl Ordered for S {} //~ ERROR E0216 not all trait items implemented, missing: `First`, `First`, `Second`
+
+// A required method, then a provided one: the block defines the first.
+trait RequiredThenProvided {
+    fn Get(&self) -> u32;
+    fn Get(&self) -> u32 { 4 } //~ ERROR E0200 the name `Get` is defined multiple times
+}
+
+impl RequiredThenProvided for S {
+    fn Get(&self) -> u32 { 5 }
+}
+
+// A method, then a required constant: the block's constant is compared with the method.
+trait Fourth {
+    fn Sides(&self) -> u32 { 6 }
+    const Sides: u32; //~ ERROR E0200 the name `Sides` is defined multiple times
+}
+
+impl Fourth for S { //~ ERROR E0216 not all trait items implemented, missing: `Sides`
+    const Sides: u32 = 4; //~ ERROR E0217 item `Sides` is an associated const, which doesn't match its trait `Fourth`
+}
+
+// Three members of one name: each later one is reported against the first.
+trait Three {
+    fn Name(&self) -> u32 { 7 }
+    const Name: u32 = 8; //~ ERROR E0200 the name `Name` is defined multiple times
+    fn Name() -> bool { true } //~ ERROR E0200 the name `Name` is defined multiple times
+}
+
+// Two members of one name in a trait `impl` block are E0210 (rustc's E0201).
+trait Fifth {
+    fn Get(&self) -> u32;
+}
+
+impl Fifth for S {
+    fn Get(&self) -> u32 { 9 }
+    fn Get(&self, extra: u32) -> bool { true } //~ ERROR E0210 duplicate definitions with name `Get`
+}

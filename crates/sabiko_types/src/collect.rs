@@ -1894,6 +1894,11 @@ fn check_impl_methods(resolve: &ResolveResults, items: &ItemTypes, sink: &mut Di
         let trait_name = items.traits[&imp.trait_].name.clone();
         for &def in members.get(&imp.def).map_or(&[][..], Vec::as_slice) {
             let info = resolve.def(def);
+            if resolve.impl_item(imp.def, &info.name) != Some(def) {
+                // A second member of one name (E0210) is not the block's definition of
+                // the trait's, and rustc does not compare it either.
+                continue;
+            }
             let Some(decl) = resolve.trait_item(imp.trait_, &info.name) else {
                 continue;
             };

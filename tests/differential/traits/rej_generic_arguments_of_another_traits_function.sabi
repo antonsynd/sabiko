@@ -1,0 +1,25 @@
+// A turbofish that fits an earlier trait's function of that name, not the function of
+// the trait the type implements (#225).
+//@ rustc: E0107
+//@ sabiko: E0222 E0223
+trait Counted {
+    fn Pair<X>(x: X) -> u32 { 1 }
+    fn Plain<X>() -> u32 { 1 }
+}
+
+trait Shaped {
+    fn Pair<X, Y>(x: X, y: Y) -> u32 { 2 }
+    fn Plain() -> u32 { 2 }
+}
+
+struct Square;
+
+impl Shaped for Square {}
+
+fn Generic<T: Shaped>() -> u32 {
+    T::Pair::<u8>(1, true)
+}
+
+fn Run() -> u32 {
+    Square::Pair::<u8>(1, true) + Square::Plain::<u8>()
+}

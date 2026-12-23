@@ -1,0 +1,66 @@
+// Generic arguments after a trait's `Self` or one of its own type parameters, in a type
+// (review of #205: both are children of the trait, like its members, and the arguments
+// were left to the type checker, which never sees them; the program compiled and ran).
+// rustc: E0109 "type arguments are not allowed on self type" / "on type parameter `T`"
+// on each of these lines, and nothing on the others (checked with the pinned rustc).
+trait Conv<T> {
+    const N: u32;
+
+    fn Go(&self, x: T::<u8, bool>) -> Self::<i64>; //~ ERROR E0223 type arguments are not allowed on type parameter `T`
+    //~^ ERROR E0223 type arguments are not allowed on type parameter `Self`
+
+    fn Keep(x: T) -> T {
+        let y: T::<bool> = x; //~ ERROR E0223 type arguments are not allowed on type parameter `T`
+        y
+    }
+
+    fn Elements(&self, x: [T::<u8>; 2]) -> u32; //~ ERROR E0223 type arguments are not allowed on type parameter `T`
+
+    fn Reference(&self, x: &Self::<u8>) -> u32; //~ ERROR E0223 type arguments are not allowed on type parameter `Self`
+
+    fn Nested(&self, x: Option<&Self::<u8>>) -> Option<T::<u8>>; //~ ERROR E0223 type arguments are not allowed on type parameter `Self`
+    //~^ ERROR E0223 type arguments are not allowed on type parameter `T`
+
+    // A member's own parameter was never the trait's child.
+    fn Own<U>(&self, x: U::<u8>) -> u32; //~ ERROR E0223 type arguments are not allowed on type parameter `U`
+
+    // Before `::Name` the arguments are the first segment's.
+    fn First(&self) -> u32 {
+        Self::<u8>::N //~ ERROR E0223 type arguments are not allowed on `Self`
+    }
+
+    // The trait's member named through `Self` takes what its signature says (#225).
+    fn Member(&self) -> u32 {
+        Self::N
+    }
+}
+
+struct S;
+
+// The same in the trait's `impl` block, whose `Self` and `T` are the block's.
+impl<T> Conv<T> for S {
+    const N: u32 = 1;
+
+    fn Go(&self, x: T::<u8, bool>) -> Self::<i64> { //~ ERROR E0223 type arguments are not allowed on type parameter `T`
+        //~^ ERROR E0223 type arguments are not allowed on implementation `Self`
+        S
+    }
+
+    fn Elements(&self, x: [T; 2]) -> u32 {
+        1
+    }
+
+    fn Reference(&self, x: &Self) -> u32 {
+        2
+    }
+
+    fn Nested(&self, x: Option<&Self>) -> Option<T> {
+        None
+    }
+
+    fn Own<U>(&self, x: U) -> u32 {
+        3
+    }
+}
+
+fn Main() {}

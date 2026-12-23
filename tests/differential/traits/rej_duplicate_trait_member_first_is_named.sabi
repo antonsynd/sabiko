@@ -1,0 +1,19 @@
+// A trait's first member of a name is the one a call finds; the second's body is checked.
+//@ rustc: E0428 E0308
+//@ sabiko: E0200 E0300
+trait Get {
+    fn Value(&self) -> u32 {
+        1
+    }
+    fn Value(&self) -> bool {
+        true
+    }
+}
+
+struct S;
+
+impl Get for S {}
+
+fn Run() -> bool {
+    S.Value()
+}

@@ -1,0 +1,43 @@
+// `Self` as a value in a trait, where it is the trait's type parameter (nightly fuzz,
+// 2026-12-11: it reached the type checker and panicked there). In a trait `impl` block
+// for a unit struct it is that struct's value.
+// rustc: E0423 "expected value, found self type `Self`" for each (for the call: "expected
+// function, tuple struct or tuple variant, found self type `Self`"), and E0071 for the
+// struct literal (checked with the pinned rustc).
+trait Tr {
+    const C: i32 = Self; //~ ERROR E0203 expected value, found self type `Self`
+
+    fn Tail(&self) -> i32 {
+        Self //~ ERROR E0203 expected value, found self type `Self`
+    }
+
+    fn Called(&self) -> i32 {
+        Self(1) //~ ERROR E0203 expected value, found self type `Self`
+    }
+
+    fn Bound(&self) {
+        let x = Self; //~ ERROR E0203 expected value, found self type `Self`
+    }
+
+    fn WithArguments(&self) -> i32 {
+        Self::<i32> //~ ERROR E0203 expected value, found self type `Self`
+    }
+
+    fn Literal(&self) {
+        let x = Self {}; //~ ERROR E0203 expected struct, found `Self`
+    }
+
+    fn Make() -> Self;
+}
+
+trait Lengths {
+    fn Length(&self) -> [i32; Self]; //~ ERROR E0203 expected value, found self type `Self`
+}
+
+struct Unit;
+
+impl Tr for Unit {
+    fn Make() -> Self {
+        Self
+    }
+}

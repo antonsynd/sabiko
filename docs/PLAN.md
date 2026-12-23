@@ -2748,6 +2748,64 @@ and any method of `f32`, `f64`, `bool` or `char`; generation of `take` and `pow`
 `sabiko_testgen`. Met on the way, already tracked: `Some(&())` and `Some(&5)` bound to a
 local are E0413 where rustc promotes the temporary (#106).
 
+Update (2026-12-23), two nightly panics in one reproducer (#205, decision 118). The
+property test's corpus mutations (2026-11-18, -11-30, -12-15) renamed a trait's constant to
+the name of one of its methods and the compiler panicked with "no signature recorded";
+the fuzzer (2026-12-11) found a trait with two methods `A`, one of them ending in a bare
+`Self`, that reached an `unreachable!` in `check_path`. Neither came from the duplicate.
+The method probe took every trait member of the call's name as a method, so `x.N()`
+panicked whenever a trait had a constant `N` (`trait Shape { const Sides: u32; }`,
+`Square.Sides()`): it now takes functions only, and the call is E0319 (rustc's E0599).
+`Self` as a value in a trait resolved to the trait's `Self` parameter, which the type
+checker cannot type: the resolver now reports E0203 (rustc's E0423). The duplicate
+members themselves were compared with rustc over some forty programs (the table is in the
+PR): a trait's second member of a name was already kept out of the member tables with its
+body still checked, as rustc does. Two counts differed and are fixed: a required second
+member is now missing from every `impl` block of the trait (E0216, rustc's E0046), and a
+trait `impl` block's second member is no longer compared with the trait's (rustc reports
+E0201 alone). Tests: `tests/ui/resolve/duplicate_trait_members.sabi` and
+`self_value_in_trait.sabi`, `tests/ui/typeck/trait_const_named_as_method.sabi`, each with
+rustc's errors on the same lines, and six `rej_` programs and one `ok_` in
+`tests/differential/traits`. Review found the first panic, and its mirror for a
+constant's type, still reachable through a path: with `fn N()` in one trait and `const N`
+in another, `S::N` and `S::N()` asked the member of the trait `S` implements for the kind
+the resolver had found in the first trait of the file. The type checker now chooses the
+member first and takes its kind, in expressions and patterns, and the stages after it
+read that choice (`BodyTypes::path_res`) instead of the resolver's: `S::N` is the
+constant or the function of the trait `S` implements, as in rustc, and a constant that is
+called is E0305 (rustc's E0618). Tests: `tests/ui/typeck/trait_member_kinds_of_one_name.sabi`
+(rustc's errors on the same lines, but for a function used as a value, which is still
+E0317), `tests/differential/run/traits/member_kinds_of_one_name.sabi`, and three `rej_`
+programs and one `ok_` more in `tests/differential/traits`; 2400 generated programs over
+the member kinds, the traits implemented and the forms of use gave no panic, no verdict
+that differs from rustc's and the same output for the 181 both accept. Those programs
+wrote no generic arguments after the member. A second review found them still judged by
+the resolver against the first member of the name: `S::K::<u8>` on the constant `S` has
+was accepted where an earlier trait's `K` is a generic function (rustc: E0107), and
+`S::G::<u8>()` on the generic function `S` has was E0223 where an earlier trait's `G` is a
+constant; two functions of one name with other numbers of type parameters failed the same
+way before this work (#225). The resolver now leaves what follows a trait's member named
+through a type to the type checker, which judges it against the member it chooses
+(E0222 and E0223, rustc's E0107; an empty `::<>` is no list, as in rustc). Tests:
+`tests/ui/typeck/trait_member_generic_args.sabi` (rustc's errors on the same lines),
+`tests/differential/run/traits/member_generic_args.sabi` (the arguments decide the
+output), and two `rej_` programs and one `ok_` in `tests/differential/traits`; 780
+generated programs with a turbofish after the member (two or three traits with the name
+as a function of zero to two type parameters, a method or a constant) gave no panic, no
+verdict that differs from rustc's and the same output for the 97 both accept. A third
+review found that change too wide: a trait's `Self` and its own type parameters are its
+children as its members are, so `Self::<u8>` and `T::<u8>` in a type inside a trait were
+left to a type checker that never sees them, and a program with them compiled and ran
+(rustc: E0109). Only a function or a constant is a member now, and the arguments are
+E0223 again (`tests/ui/resolve/type_parameter_generic_args_in_trait.sabi`, rustc's
+errors on the same lines, and a `rej_` program). Gaps: an empty `::<>` anywhere else
+that takes none or needs some (`C::<>`, `W::J::<>`, `F::<>(1u8)`, a method call
+`s.M::<>(x)`, `Trait::N::<>(..)`) is still E0223 or E0222 where `Type::Name::<>` on a
+trait's member is now accepted (#218), and a wrong number of arguments that the
+resolver reports (a free function, `Trait::Name`) can add an E0313 that rustc does not
+give (#159). A block's member of the wrong kind (a constant for a required method) is not
+also reported as missing, where rustc gives E0323 and E0046 (#213).
+
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 
 Work

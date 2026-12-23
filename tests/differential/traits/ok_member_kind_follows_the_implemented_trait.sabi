@@ -1,0 +1,28 @@
+// A function and a constant of one name in two traits: `Type::Name` is the member of the
+// trait the type implements, whichever the file declares first (#205).
+trait Counted {
+    fn Sides() -> u32 { 1 }
+    const Limit: u32;
+}
+
+trait Shaped {
+    const Sides: u32;
+    fn Limit() -> u32 { 40 }
+}
+
+struct Square;
+
+impl Shaped for Square {
+    const Sides: u32 = 4;
+}
+
+fn Generic<T: Shaped>() -> u32 {
+    T::Sides + T::Limit()
+}
+
+fn Run() -> u32 {
+    match Square::Limit() {
+        Square::Sides => 0,
+        _ => Square::Sides + Generic::<Square>(),
+    }
+}

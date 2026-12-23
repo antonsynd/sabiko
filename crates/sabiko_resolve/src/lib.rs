@@ -512,6 +512,9 @@ pub struct ResolveResults {
     variants: HashMap<DefId, Vec<DefId>>,
     /// The members of each trait, in declaration order.
     trait_members: HashMap<DefId, Vec<DefId>>,
+    /// The members of each trait that repeat the name of an earlier one (E0200), in
+    /// declaration order. No name finds one, so no `impl` block can define it.
+    duplicate_members: HashMap<DefId, Vec<DefId>>,
     /// The required methods of the traits (declared without a body).
     required: sabiko_span::fx::HashSet<DefId>,
     /// The supertraits of each trait, as written.
@@ -858,6 +861,44 @@ impl ResolveResults {
         self.def(def).parent.map(|p| self.def(p).kind)
     }
 
+    /// The error for the generic arguments `args` written after a path segment naming
+    /// `def`, which takes `want` of them and another number is written: E0222 (rustc's
+    /// E0107), or E0223 when it takes none. The resolver reports it for every segment
+    /// but a trait's member named through a type, which is the type checker's to choose
+    /// and so to judge (#225).
+    #[must_use]
+    pub fn generic_arg_count_error(
+        &self,
+        def: DefId,
+        want: usize,
+        args: &sabiko_ast::GenericArgs,
+    ) -> Diagnostic {
+        let info = self.def(def);
+        let what = info.kind.describe();
+        if want == 0 {
+            return generic_args_not_allowed(&format!("{what} `{}`", info.name), args);
+        }
+        let got = args.args.len();
+        let plural = |n: usize| if n == 1 { "argument" } else { "arguments" };
+        let mut d = Diagnostic::error(
+            ErrorCode::WRONG_GENERIC_ARG_COUNT,
+            format!(
+                "{what} takes {want} generic {} but {got} generic {} {} supplied",
+                plural(want),
+                plural(got),
+                if got == 1 { "was" } else { "were" }
+            ),
+        )
+        .with_label(
+            args.span,
+            format!("expected {want} generic {}", plural(want)),
+        );
+        if !info.span.is_dummy() {
+            d = d.with_label(info.span, format!("{what} `{}` defined here", info.name));
+        }
+        d
+    }
+
     /// The struct or enum whose inherent `impl` block `def` is a member of, or whose
     /// `impl Drop` block's `drop` it is: code generation makes that a method of the
     /// type's class (decision 55).
@@ -1049,6 +1090,16 @@ pub fn resolve_program(
     let results = r.results;
     path_patterns(file, &results);
     results
+}
+
+/// E0223: the generic arguments `args` are written after `what`, which takes none.
+fn generic_args_not_allowed(what: &str, args: &sabiko_ast::GenericArgs) -> Diagnostic {
+    Diagnostic::error(
+        ErrorCode::GENERIC_ARGS_NOT_ALLOWED,
+        format!("type arguments are not allowed on {what}"),
+    )
+    .with_label(args.span, "type argument not allowed")
+    .with_note("only generic functions, structs and enums take generic arguments")
 }
 
 /// How rustc names a kind of item in "cannot be used on ..." (E0224).
@@ -1699,13 +1750,16 @@ impl Resolver<'_> {
     }
 
     /// The members of the trait `tr`, each a definition with the trait as parent. A second
-    /// member of one name is E0210 (rustc's E0428) and gets no entry among its members.
+    /// member of one name is E0200 (rustc's E0428) and gets no entry among its members: as
+    /// in rustc, its signature and body are still checked, but the name is the first
+    /// one's, and an `impl` block cannot define it (`report_missing_items`).
     fn collect_trait_members(&mut self, tr: DefId, index: usize, t: &sabiko_ast::TraitDecl) {
         // The prelude's `From`, which `?` converts errors with (decision 95).
         if t.name.name == CoreItem::From.name() && index >= self.results.prelude_start {
             self.results.core_items.insert(CoreItem::From, tr);
         }
         let mut members: Vec<DefId> = Vec::new();
+        let mut duplicates: Vec<DefId> = Vec::new();
         for (member_index, member) in t.items.iter().enumerate() {
             let (kind, name, required) = match &member.kind {
                 ItemKind::Fn(f) => (DefKind::Fn, &f.name, f.body.is_none()),
@@ -1743,11 +1797,15 @@ impl Resolver<'_> {
                     )
                     .with_note("a trait's members must have distinct names"),
                 );
+                duplicates.push(id);
                 continue;
             }
             members.push(id);
         }
         self.results.trait_members.insert(tr, members);
+        if !duplicates.is_empty() {
+            self.results.duplicate_members.insert(tr, duplicates);
+        }
     }
 
     /// A definition for every trait `impl` block, and for the prelude's inherent blocks for
@@ -2170,15 +2228,26 @@ impl Resolver<'_> {
     }
 
     /// The required members of the trait `t` the trait `impl` block `imp_def` does not
-    /// define (E0216, rustc's E0046).
+    /// define (E0216, rustc's E0046), in declaration order. A required member that
+    /// repeats an earlier one's name (E0200) is always among them, as in rustc: the
+    /// block's member of that name is the first one's.
     fn report_missing_items(&mut self, imp_def: DefId, t: DefId, trait_name: &str) {
-        let missing: Vec<String> = self
-            .results
+        let results = &self.results;
+        let undefined = results
             .trait_members(t)
             .iter()
-            .filter(|&&m| self.results.is_required(m))
-            .map(|&m| self.results.def(m).name.clone())
-            .filter(|name| self.results.impl_item(imp_def, name).is_none())
+            .filter(|&&m| results.impl_item(imp_def, &results.def(m).name).is_none());
+        let duplicates = results.duplicate_members.get(&t).into_iter().flatten();
+        let mut missing: Vec<DefId> = undefined
+            .chain(duplicates)
+            .copied()
+            .filter(|&m| results.is_required(m))
+            .collect();
+        // A trait's members are numbered in declaration order.
+        missing.sort_unstable();
+        let missing: Vec<&str> = missing
+            .iter()
+            .map(|&m| results.def(m).name.as_str())
             .collect();
         if !missing.is_empty() {
             let list: Vec<String> = missing.iter().map(|n| format!("`{n}`")).collect();
@@ -3241,12 +3310,17 @@ impl Resolver<'_> {
                         .values
                         .get(&path.segments[0].name)
                         .is_some_and(|&d| self.results.def(d).kind == DefKind::Variant);
+                self.assoc_self = None;
                 let res = if path.is_single() && !imported {
                     self.unknown_tuple_variant(path)
                 } else {
                     self.resolve_value_path(path)
                 };
                 self.results.pat_res.insert(pat.id, res);
+                // `S::N(..)` naming a trait's member: the type checker's error says which.
+                if let Some(ty_res) = self.assoc_self.take() {
+                    self.results.assoc_self.insert(pat.id, ty_res);
+                }
                 for p in elems {
                     self.walk_pat(p, source, reuse, out);
                 }
@@ -3583,11 +3657,16 @@ impl Resolver<'_> {
             return;
         }
         let last = path.segments.len() - 1;
+        let member_through_type = self.is_member_through_type(res);
         for index in 0..path.segments.len() {
             let seg = &path.segments[index];
             let written = path.args_of(index);
             let def = if index == last {
                 match res {
+                    // `S::N` is the member `N` of the trait `S` implements, which may
+                    // not be this one: the type checker chooses it and judges what is
+                    // written after it (#225).
+                    Res::Def(_) if member_through_type => continue,
                     Res::Def(d) => Some(d),
                     _ => None,
                 }
@@ -3640,28 +3719,11 @@ impl Resolver<'_> {
                     }
                 }
                 (Some((want, _)), Some(got)) if want == got => {}
-                (Some((want, _)), Some(got)) if want > 0 => {
+                (Some((want, _)), Some(_)) if want > 0 => {
                     let args = written.expect("written");
-                    let info = self.results.def(def.expect("takes arguments"));
-                    let what = info.kind.describe();
-                    let plural = |n: usize| if n == 1 { "argument" } else { "arguments" };
-                    let mut d = Diagnostic::error(
-                        ErrorCode::WRONG_GENERIC_ARG_COUNT,
-                        format!(
-                            "{what} takes {want} generic {} but {got} generic {} {} supplied",
-                            plural(want),
-                            plural(got),
-                            if got == 1 { "was" } else { "were" }
-                        ),
-                    )
-                    .with_label(
-                        args.span,
-                        format!("expected {want} generic {}", plural(want)),
-                    );
-                    if !info.span.is_dummy() {
-                        d = d.with_label(info.span, format!("{what} `{}` defined here", info.name));
-                    }
-                    self.sink.emit(d);
+                    let def = def.expect("takes arguments");
+                    self.sink
+                        .emit(self.results.generic_arg_count_error(def, want, args));
                 }
                 (_, None) => {}
                 (_, Some(_)) => {
@@ -3670,6 +3732,23 @@ impl Resolver<'_> {
                 }
             }
         }
+    }
+
+    /// Whether `res`, the resolution of the path being resolved, is a trait's member
+    /// named through a type (`S::N`, `T::N`, `Self::N`) and not through its trait
+    /// (`Tr::N`): the first member of that name among the traits in scope, where the
+    /// type checker takes the one of the trait the type implements. A trait's other
+    /// children, its `Self` and its own type parameters, are no members: arguments after
+    /// one (`Self::<u8>`, `T::<u8>`) are judged here.
+    fn is_member_through_type(&self, res: Res) -> bool {
+        let Res::Def(def) = res else {
+            return false;
+        };
+        let info = self.results.def(def);
+        let is_trait = |d: DefId| self.results.def(d).kind == DefKind::Trait;
+        matches!(info.kind, DefKind::Fn | DefKind::Const)
+            && info.parent.is_some_and(is_trait)
+            && !matches!(self.assoc_self, Some(Res::Def(d)) if is_trait(d))
     }
 
     /// The generic arguments written after the segment `seg` naming the trait `tr`: at
@@ -3744,14 +3823,7 @@ impl Resolver<'_> {
             (None, Res::Local(_)) if is_last => format!("local variable `{}`", seg.name),
             (None, _) => format!("`{}`", seg.name),
         };
-        self.sink.emit(
-            Diagnostic::error(
-                ErrorCode::GENERIC_ARGS_NOT_ALLOWED,
-                format!("type arguments are not allowed on {what}"),
-            )
-            .with_label(args.span, "type argument not allowed")
-            .with_note("only generic functions, structs and enums take generic arguments"),
-        );
+        self.sink.emit(generic_args_not_allowed(&what, args));
     }
 
     fn resolve_type_path_inner(&mut self, path: &Path) -> Res {
@@ -3867,7 +3939,25 @@ impl Resolver<'_> {
         }
         if name.name == "Self" {
             // A unit struct as a value; the type checker rejects any other struct.
-            return self.resolve_self_adt(name.span);
+            return match self.resolve_self_adt(name.span) {
+                // In a trait `Self` is its type parameter, never a value (rustc's E0423).
+                // No `impl` block's `Self` is a type parameter: `impl<T> T` has no type
+                // (decision 110).
+                Res::Def(def) if self.results.def(def).kind == DefKind::TyParam => {
+                    self.sink.emit(
+                        Diagnostic::error(
+                            ErrorCode::WRONG_NAMESPACE,
+                            "expected value, found self type `Self`",
+                        )
+                        .with_label(name.span, "not a value")
+                        .with_note(
+                            "in a trait `Self` is the implementing type, which is not known here",
+                        ),
+                    );
+                    Res::Err
+                }
+                res => res,
+            };
         }
         // A type parameter is only a type (decision 100): a value of its name (the
         // prelude's `None` under `fn F<None>`, a function) is still that value.

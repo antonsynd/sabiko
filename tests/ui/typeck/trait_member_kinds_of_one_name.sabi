@@ -1,0 +1,98 @@
+// A function in one trait and a constant of the same name in another (#205: the resolver
+// names the first member in the file, a function here, and the type checker asked the
+// member the type implements, a constant, for a signature, or the other way round for a
+// constant's type, and panicked). `Type::Name` is the member of the trait the type
+// implements, of whichever kind.
+// rustc: E0618 for a constant that is called, E0034 where the type implements both
+// traits, E0599 where it implements neither, E0533 and E0164 for the patterns, and
+// nothing for `AsAValue` and E0308 for `TypedAsAValue`, where Sabiko has no function
+// items as values yet (E0317); checked line by line with the pinned rustc.
+trait Counted {
+    fn Sides() -> u32 { 1 }
+    const Limit: u32;
+}
+
+trait Shaped {
+    const Sides: u32;
+    fn Limit() -> u32 { 40 }
+}
+
+struct Square;
+struct Tally;
+struct Both;
+struct Neither;
+
+impl Shaped for Square {
+    const Sides: u32 = 4;
+}
+
+impl Counted for Tally {
+    const Limit: u32 = 9;
+}
+
+impl Counted for Both {
+    const Limit: u32 = 1;
+}
+
+impl Shaped for Both {
+    const Sides: u32 = 2;
+}
+
+fn Accepted<T: Shaped>(n: u32) -> u32 {
+    match n {
+        Square::Sides => Tally::Limit + Tally::Sides() + Square::Limit(),
+        _ => T::Sides + T::Limit(),
+    }
+}
+
+fn ConstantCalled() -> u32 {
+    Square::Sides() //~ ERROR E0305 expected function, found `u32`
+}
+
+fn ConstantCalledOnAParameter<T: Shaped>() -> u32 {
+    T::Sides() //~ ERROR E0305 expected function, found `u32`
+}
+
+fn OtherConstantCalled<T: Counted>() -> u32 {
+    Tally::Limit() + T::Limit() //~ ERROR E0305 expected function, found `u32`
+    //~^ ERROR E0305 expected function, found `u32`
+}
+
+fn AsAValue() {
+    let _ = Square::Limit; //~ ERROR E0317 function `Limit` cannot be used as a value yet
+}
+
+fn TypedAsAValue<T: Counted>() -> u32 {
+    T::Sides //~ ERROR E0317 function `Sides` cannot be used as a value yet
+}
+
+fn OfBoth() -> u32 {
+    let a = Both::Sides; //~ ERROR E0342 multiple applicable items in scope
+    let b = Both::Limit(); //~ ERROR E0342 multiple applicable items in scope
+    a + b
+}
+
+fn OfBothBounds<T: Counted + Shaped>() -> u32 {
+    T::Sides() //~ ERROR E0342 multiple applicable items in scope
+}
+
+fn OfNeither() -> u32 {
+    let a = Neither::Sides; //~ ERROR E0212 no function or associated item named `Sides` found for type `Neither`
+    let b = Neither::Limit(); //~ ERROR E0212 no function or associated item named `Limit` found for type `Neither`
+    a + b
+}
+
+fn Patterns(n: u32) -> u32 {
+    match n {
+        Tally::Sides => 1, //~ ERROR E0326 expected unit struct, unit variant or constant, found function `Sides`
+        Square::Sides(a) => a, //~ ERROR E0326 expected tuple struct or tuple variant, found constant `Sides`
+        Tally::Sides(a) => a, //~ ERROR E0326 expected tuple struct or tuple variant, found function `Sides`
+        Both::Sides => 2, //~ ERROR E0342 multiple applicable items in scope
+        Both::Limit(a) => a, //~ ERROR E0342 multiple applicable items in scope
+        Neither::Sides => 3, //~ ERROR E0212 no function or associated item named `Sides` found for type `Neither`
+        Neither::Limit(a) => a, //~ ERROR E0212 no function or associated item named `Limit` found for type `Neither`
+        _ => 0,
+    }
+}
+
+fn Main() {}

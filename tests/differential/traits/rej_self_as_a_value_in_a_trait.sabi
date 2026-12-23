@@ -1,0 +1,12 @@
+// `Self` is a type parameter in a trait, not a value (nightly fuzz, 2026-12-11).
+//@ rustc: E0423
+//@ sabiko: E0203
+trait Tr {
+    const C: i32 = Self;
+    fn A(&self) -> i32 {
+        Self
+    }
+    fn B(&self) -> i32 {
+        Self(1)
+    }
+}

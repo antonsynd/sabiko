@@ -1,0 +1,15 @@
+// A required member that repeats a name cannot be defined: every `impl` block lacks it.
+//@ rustc: E0428 E0046
+//@ sabiko: E0200 E0216
+trait Get {
+    fn Value(&self) -> u32;
+    fn Value(&self) -> u32;
+}
+
+struct S;
+
+impl Get for S {
+    fn Value(&self) -> u32 {
+        1
+    }
+}

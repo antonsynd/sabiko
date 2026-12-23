@@ -1,0 +1,82 @@
+// A method call whose name is a trait's constant (#205: the probe asked for the
+// constant's signature and panicked), also where a method of that name is a second
+// member of the trait, which no name finds (E0200); and the bodies of second members,
+// which are checked like any other.
+// rustc: E0599 for each call, E0428 for each second member, E0308 for the bodies' types
+// and E0061 for the call with one argument too many; nothing for the second `Get` of
+// `impl Compared for Square` beyond E0201, although its signature is not the trait's
+// (checked with the pinned rustc).
+trait Shape {
+    const Sides: u32;
+}
+
+struct Square;
+
+impl Shape for Square {
+    const Sides: u32 = 4;
+}
+
+fn OnAStruct() -> u32 {
+    Square.Sides() //~ ERROR E0319 no method named `Sides` found for struct `Square`
+}
+
+fn OnAParameter<T: Shape>(t: &T) -> u32 {
+    t.Sides() //~ ERROR E0319 no method named `Sides` found for reference `&T`
+}
+
+fn OnAnArray(a: [Square; 2]) -> u32 {
+    a.Sides() //~ ERROR E0319 no method named `Sides` found for type `[Square; 2]`
+}
+
+// The reproducer of #205: the constant comes first, so the method has no name.
+trait Named {
+    const Perimeter: u32;
+    fn Perimeter(&self, side: u32) -> u32 { side } //~ ERROR E0200 the name `Perimeter` is defined multiple times
+}
+
+impl Named for Square {
+    const Perimeter: u32 = 4;
+}
+
+fn Reproducer() {
+    PrintLine(Square.Perimeter(2)); //~ ERROR E0319 no method named `Perimeter` found for struct `Square`
+}
+
+// The other way round the method is the name's, and the constant is not.
+trait MethodFirst {
+    fn Area(&self) -> u32 { 1 }
+    const Area: bool = true; //~ ERROR E0200 the name `Area` is defined multiple times
+}
+
+impl MethodFirst for Square {}
+
+fn MethodWins() -> u32 {
+    let wrong: bool = Square::Area; //~ ERROR E0317
+    Square.Area()
+}
+
+// A second member's signature and body are checked.
+trait Bodies {
+    fn Get(&self) -> u32;
+    fn Get(&self, x: u32) -> bool { //~ ERROR E0200 the name `Get` is defined multiple times
+        self.Get(1) //~ ERROR E0304
+        //~^ ERROR E0300 mismatched types
+    }
+    const Limit: u32 = 1;
+    const Limit: bool = 5; //~ ERROR E0200 the name `Limit` is defined multiple times
+    //~^ ERROR E0300 mismatched types
+}
+
+// A second member of a trait `impl` block is not compared with the trait's.
+trait Compared {
+    const Count: u32;
+    fn Get(&self) -> u32;
+}
+
+impl Compared for Square {
+    const Count: u32 = 2;
+    const Count: bool = false; //~ ERROR E0210 duplicate definitions with name `Count`
+    fn Get(&self) -> u32 { 1 }
+    fn Get(&self, x: u32) -> bool { 2 } //~ ERROR E0210 duplicate definitions with name `Get`
+    //~^ ERROR E0300 mismatched types
+}

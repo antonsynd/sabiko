@@ -1,0 +1,26 @@
+// Generic arguments after `Type::Name` are counted against the member of the trait the
+// type implements, not an earlier trait's function or constant of that name (#225).
+trait Counted {
+    const Limit: u32 = 9;
+    fn Pair<X>(x: X) -> u32 { 1 }
+    fn Plain() -> u32 { 1 }
+}
+
+trait Shaped {
+    fn Limit<X>() -> u32 { 4 }
+    fn Pair<X, Y>(x: X, y: Y) -> u32 { 2 }
+    fn Plain<X>() -> u32 { 3 }
+    fn Twice() -> u32 { Self::Limit::<i8>() * 2 }
+}
+
+struct Square;
+
+impl Shaped for Square {}
+
+fn Generic<T: Shaped>() -> u32 {
+    T::Limit::<u8>() + T::Pair::<u8, bool>(1, true) + T::Plain::<bool>()
+}
+
+fn Run() -> u32 {
+    Square::Limit::<u8>() + Square::Pair::<u8, bool>(1, true) + Square::Plain::<u8>()
+}

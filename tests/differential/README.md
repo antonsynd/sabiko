@@ -39,7 +39,12 @@ block or the expected type can, decision 105: mostly `rej_` programs, since rust
 what the blanket blocks would otherwise accept), and `jumps/` (what a `break` or `return`
 takes as its operand in a condition or a scrutinee, decision 115: `return` takes the `{`,
 `break` leaves it to the body, and the operand of either is not restricted; the `rej_`
-programs are syntax errors, which rustc reports without a code). `moves/` also pins
+programs are syntax errors, which rustc reports without a code). `traits/` has `rej_`
+programs for a second member of one name in a trait or a trait `impl` block, a method
+call naming a trait's constant, `Self` as a value in a trait, a function and a constant
+of one name in two traits named through a type (#205, decision 118), and generic
+arguments after such a name that fit another trait's member (#225) or after a trait's
+`Self` or type parameter in a type. `moves/` also pins
 the read of a match's or `let`'s scrutinee where no pattern matched, which a partly moved
 scrutinee fails: the `*_unmatched_read_*` programs are the shapes of rustc's decision
 tree that decide whether that read is reached (a switch's `otherwise` edge, a test made

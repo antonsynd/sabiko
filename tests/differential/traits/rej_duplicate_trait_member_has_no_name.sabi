@@ -1,0 +1,19 @@
+// A trait's second member of one name is no member a call finds (#205's reproducer).
+//@ rustc: E0428 E0599
+//@ sabiko: E0200 E0319
+trait Shape {
+    const Perimeter: u32;
+    fn Perimeter(&self, side: u32) -> u32 {
+        side
+    }
+}
+
+struct Square;
+
+impl Shape for Square {
+    const Perimeter: u32 = 4;
+}
+
+fn Run() {
+    PrintLine(Square.Perimeter(2));
+}

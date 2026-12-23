@@ -1,0 +1,20 @@
+// A method call does not find a trait's constant of that name (#205).
+//@ rustc: E0599
+//@ sabiko: E0319
+trait Shape {
+    const Sides: u32;
+}
+
+struct Square;
+
+impl Shape for Square {
+    const Sides: u32 = 4;
+}
+
+fn Count<T: Shape>(t: &T) -> u32 {
+    t.Sides()
+}
+
+fn Run() -> u32 {
+    Square.Sides()
+}

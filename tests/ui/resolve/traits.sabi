@@ -20,7 +20,8 @@ impl Missing for S {} //~ ERROR E0201 cannot find trait `Missing` in this scope
 
 impl S for i32 {} //~ ERROR E0203 expected trait, found struct `S`
 
-impl Show for S {
+// The second `Show` of the trait is required and no block can define it (#205).
+impl Show for S { //~ ERROR E0216 not all trait items implemented, missing: `Show`
     fn Show(&self) -> i32 {
         1
     }

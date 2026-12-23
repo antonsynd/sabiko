@@ -1,0 +1,20 @@
+// A trait `impl` block's second member of a name is not compared with the trait's.
+//@ rustc: E0201
+//@ sabiko: E0210
+trait Get {
+    const Count: u32;
+    fn Value(&self) -> u32;
+}
+
+struct S;
+
+impl Get for S {
+    const Count: u32 = 1;
+    const Count: bool = true;
+    fn Value(&self) -> u32 {
+        1
+    }
+    fn Value(&self, extra: u32) -> bool {
+        true
+    }
+}

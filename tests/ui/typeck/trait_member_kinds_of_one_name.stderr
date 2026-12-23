@@ -1,0 +1,198 @@
+[E0305] Error: expected function, found `u32`
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:49:5 ]
+    │
+ 49 │     Square::Sides() //~ ERROR E0305 expected function, found `u32`
+    │     ──────┬──────  
+    │           ╰──────── call expression requires function
+────╯
+[E0305] Error: expected function, found `u32`
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:53:5 ]
+    │
+ 53 │     T::Sides() //~ ERROR E0305 expected function, found `u32`
+    │     ────┬───  
+    │         ╰───── call expression requires function
+────╯
+[E0305] Error: expected function, found `u32`
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:57:5 ]
+    │
+ 57 │     Tally::Limit() + T::Limit() //~ ERROR E0305 expected function, found `u32`
+    │     ──────┬─────  
+    │           ╰─────── call expression requires function
+────╯
+[E0305] Error: expected function, found `u32`
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:57:22 ]
+    │
+ 57 │     Tally::Limit() + T::Limit() //~ ERROR E0305 expected function, found `u32`
+    │                      ────┬───  
+    │                          ╰───── call expression requires function
+────╯
+[E0317] Error: function `Limit` cannot be used as a value yet
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:62:13 ]
+    │
+ 62 │     let _ = Square::Limit; //~ ERROR E0317 function `Limit` cannot be used as a value yet
+    │             ──────┬──────  
+    │                   ╰──────── function items are only callable
+    │ 
+    │ Note: function pointers and closures are planned for Phase 6; see docs/PLAN.md
+────╯
+[E0317] Error: function `Sides` cannot be used as a value yet
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:66:5 ]
+    │
+ 66 │     T::Sides //~ ERROR E0317 function `Sides` cannot be used as a value yet
+    │     ────┬───  
+    │         ╰───── function items are only callable
+    │ 
+    │ Note: function pointers and closures are planned for Phase 6; see docs/PLAN.md
+────╯
+[E0342] Error: multiple applicable items in scope
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:70:19 ]
+    │
+ 11 │     fn Sides() -> u32 { 1 }
+    │        ──┬──  
+    │          ╰──── candidate #1 is defined in the trait `Counted`
+    │ 
+ 16 │     const Sides: u32;
+    │           ──┬──  
+    │             ╰──── candidate #2 is defined in the trait `Shaped`
+    │ 
+ 70 │     let a = Both::Sides; //~ ERROR E0342 multiple applicable items in scope
+    │                   ──┬──  
+    │                     ╰──── multiple `Sides` found
+    │ 
+    │ Note 1: disambiguate it with the trait's path: `Counted::Sides(..)` for `Both`
+    │ 
+    │ Note 2: disambiguate it with the trait's path: `Shaped::Sides(..)` for `Both`
+────╯
+[E0342] Error: multiple applicable items in scope
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:71:19 ]
+    │
+ 12 │     const Limit: u32;
+    │           ──┬──  
+    │             ╰──── candidate #1 is defined in the trait `Counted`
+    │ 
+ 17 │     fn Limit() -> u32 { 40 }
+    │        ──┬──  
+    │          ╰──── candidate #2 is defined in the trait `Shaped`
+    │ 
+ 71 │     let b = Both::Limit(); //~ ERROR E0342 multiple applicable items in scope
+    │                   ──┬──  
+    │                     ╰──── multiple `Limit` found
+    │ 
+    │ Note 1: disambiguate it with the trait's path: `Counted::Limit(..)` for `Both`
+    │ 
+    │ Note 2: disambiguate it with the trait's path: `Shaped::Limit(..)` for `Both`
+────╯
+[E0342] Error: multiple applicable items in scope
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:76:8 ]
+    │
+ 11 │     fn Sides() -> u32 { 1 }
+    │        ──┬──  
+    │          ╰──── candidate #1 is defined in the trait `Counted`
+    │ 
+ 16 │     const Sides: u32;
+    │           ──┬──  
+    │             ╰──── candidate #2 is defined in the trait `Shaped`
+    │ 
+ 76 │     T::Sides() //~ ERROR E0342 multiple applicable items in scope
+    │        ──┬──  
+    │          ╰──── multiple `Sides` found
+    │ 
+    │ Note 1: disambiguate it with the trait's path: `Counted::Sides(..)` for `T`
+    │ 
+    │ Note 2: disambiguate it with the trait's path: `Shaped::Sides(..)` for `T`
+────╯
+[E0212] Error: no function or associated item named `Sides` found for type `Neither`
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:80:22 ]
+    │
+ 80 │     let a = Neither::Sides; //~ ERROR E0212 no function or associated item named `Sides` found for type `Neither`
+    │                      ──┬──  
+    │                        ╰──── function or associated item not found in `Neither`
+    │ 
+    │ Note: the trait `Counted` defines an item `Sides`, but `Neither` does not implement it
+────╯
+[E0212] Error: no function or associated item named `Limit` found for type `Neither`
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:81:22 ]
+    │
+ 81 │     let b = Neither::Limit(); //~ ERROR E0212 no function or associated item named `Limit` found for type `Neither`
+    │                      ──┬──  
+    │                        ╰──── function or associated item not found in `Neither`
+    │ 
+    │ Note: the trait `Counted` defines an item `Limit`, but `Neither` does not implement it
+────╯
+[E0326] Error: expected unit struct, unit variant or constant, found function `Sides`
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:87:9 ]
+    │
+ 87 │         Tally::Sides => 1, //~ ERROR E0326 expected unit struct, unit variant or constant, found function `Sides`
+    │         ──────┬─────  
+    │               ╰─────── not a unit struct, unit variant or constant
+────╯
+[E0326] Error: expected tuple struct or tuple variant, found constant `Sides`
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:88:9 ]
+    │
+ 88 │         Square::Sides(a) => a, //~ ERROR E0326 expected tuple struct or tuple variant, found constant `Sides`
+    │         ──────┬──────  
+    │               ╰──────── not a tuple struct or tuple variant
+────╯
+[E0326] Error: expected tuple struct or tuple variant, found function `Sides`
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:89:9 ]
+    │
+ 89 │         Tally::Sides(a) => a, //~ ERROR E0326 expected tuple struct or tuple variant, found function `Sides`
+    │         ──────┬─────  
+    │               ╰─────── not a tuple struct or tuple variant
+────╯
+[E0342] Error: multiple applicable items in scope
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:90:15 ]
+    │
+ 11 │     fn Sides() -> u32 { 1 }
+    │        ──┬──  
+    │          ╰──── candidate #1 is defined in the trait `Counted`
+    │ 
+ 16 │     const Sides: u32;
+    │           ──┬──  
+    │             ╰──── candidate #2 is defined in the trait `Shaped`
+    │ 
+ 90 │         Both::Sides => 2, //~ ERROR E0342 multiple applicable items in scope
+    │               ──┬──  
+    │                 ╰──── multiple `Sides` found
+    │ 
+    │ Note 1: disambiguate it with the trait's path: `Counted::Sides(..)` for `Both`
+    │ 
+    │ Note 2: disambiguate it with the trait's path: `Shaped::Sides(..)` for `Both`
+────╯
+[E0342] Error: multiple applicable items in scope
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:91:15 ]
+    │
+ 12 │     const Limit: u32;
+    │           ──┬──  
+    │             ╰──── candidate #1 is defined in the trait `Counted`
+    │ 
+ 17 │     fn Limit() -> u32 { 40 }
+    │        ──┬──  
+    │          ╰──── candidate #2 is defined in the trait `Shaped`
+    │ 
+ 91 │         Both::Limit(a) => a, //~ ERROR E0342 multiple applicable items in scope
+    │               ──┬──  
+    │                 ╰──── multiple `Limit` found
+    │ 
+    │ Note 1: disambiguate it with the trait's path: `Counted::Limit(..)` for `Both`
+    │ 
+    │ Note 2: disambiguate it with the trait's path: `Shaped::Limit(..)` for `Both`
+────╯
+[E0212] Error: no function or associated item named `Sides` found for type `Neither`
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:92:18 ]
+    │
+ 92 │         Neither::Sides => 3, //~ ERROR E0212 no function or associated item named `Sides` found for type `Neither`
+    │                  ──┬──  
+    │                    ╰──── function or associated item not found in `Neither`
+    │ 
+    │ Note: the trait `Counted` defines an item `Sides`, but `Neither` does not implement it
+────╯
+[E0212] Error: no function or associated item named `Limit` found for type `Neither`
+    ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:93:18 ]
+    │
+ 93 │         Neither::Limit(a) => a, //~ ERROR E0212 no function or associated item named `Limit` found for type `Neither`
+    │                  ──┬──  
+    │                    ╰──── function or associated item not found in `Neither`
+    │ 
+    │ Note: the trait `Counted` defines an item `Limit`, but `Neither` does not implement it
+────╯

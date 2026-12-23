@@ -1,0 +1,69 @@
+// Generic arguments after `Type::Name` are those of the member of the trait the type
+// implements, whatever an earlier trait's member of that name takes (#225) or is (#205):
+// a function with other type parameters, with none, or a constant. The arguments decide
+// what is printed, so one that is dropped or given to the other member shows.
+trait Id {
+    const V: u32;
+}
+
+impl Id for u8 {
+    const V: u32 = 3;
+}
+
+impl Id for bool {
+    const V: u32 = 5;
+}
+
+trait Counted {
+    const Limit: u32 = 9;
+    fn Pair<X: Id>(x: X) -> u32 { X::V }
+    fn Plain() -> u32 { 1 }
+    fn Sides<X: Id>() -> u32 { X::V + 100 }
+}
+
+trait Shaped {
+    fn Limit<X: Id>() -> u32 { X::V }
+    fn Pair<X: Id, Y: Id>(x: X, y: Y) -> u32 { X::V * 10 + Y::V }
+    fn Plain<X: Id>() -> u32 { X::V + 20 }
+    const Sides: u32 = 4;
+    fn Twice() -> u32 { Self::Limit::<bool>() * 2 }
+}
+
+struct Square;
+struct Tally;
+struct Wrap<T> {
+    Value: T,
+}
+
+impl Shaped for Square {}
+impl Counted for Tally {}
+impl Shaped for u8 {}
+impl<T> Shaped for Wrap<T> {}
+
+fn OfShaped<T: Shaped>() -> u32 {
+    T::Limit::<u8>() + T::Pair::<bool, u8>(true, 1) + T::Plain::<bool>() + T::Sides::<>
+}
+
+fn OfCounted<T: Counted>() -> u32 {
+    T::Pair::<bool>(false) + T::Plain::<>() + T::Sides::<u8>() + T::Limit
+}
+
+fn Main() {
+    PrintLine(Square::Limit::<u8>());
+    PrintLine(Square::Limit::<bool>());
+    PrintLine(Square::Pair::<u8, bool>(1, true));
+    PrintLine(Square::Pair::<_, u8>(true, 2));
+    PrintLine(Square::Pair::<>(1u8, 2u8));
+    PrintLine(Square::Plain::<u8>());
+    PrintLine(Square::Sides::<>);
+    PrintLine(Square::Twice());
+    PrintLine(Tally::Pair::<u8>(1));
+    PrintLine(Tally::Plain::<>());
+    PrintLine(Tally::Sides::<bool>());
+    PrintLine(u8::Limit::<bool>() + u8::Plain::<u8>());
+    PrintLine(Wrap::<i64>::Pair::<bool, bool>(true, false));
+    PrintLine(OfShaped::<Square>());
+    PrintLine(OfCounted::<Tally>());
+    let w = Wrap { Value: 7u32 };
+    PrintLine(w.Value);
+}
