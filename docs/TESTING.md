@@ -1720,10 +1720,12 @@ final tree (11 caught, 5 unviable).
     program without `From`, and there is none: only the prelude's `Result` is a
     `CoreItem::Result`, and `resolve_program` takes `From` from the same prelude (it is
     an `expect` now). The two tests skipped a `?` whose types hold an error type or one
-    still unknown. Such a type was reported by then (decision 94), and nothing after
-    type checking runs for a body with errors, so whether a conversion is recorded for
-    that `?` cannot be seen. `check_try` now queues a `?` only where it adds the `From`
-    obligation, and `PendingTry` lost the three fields the report used.
+    still unknown. Such a type is reported by the end of the body's check (decision 94),
+    and nothing after type checking runs for a body with errors, so whether a conversion
+    is recorded for that `?` cannot be seen: `BodyTypes::try_conversions` says so, being
+    the one table of types that is not scrubbed. `check_try` now queues a `?` only where
+    it adds the `From` obligation, and `PendingTry` lost the three fields the report
+    used.
   - `check_binary`'s `self.infer.kind(v) == VarKind::General` with `!=`: the branch queued
     a comparison whose left type is an open variable, which returned as an open
     operation some lines before; a literal's variable is comparable. The branch is gone.
@@ -1757,6 +1759,9 @@ The tests found three more differences from rustc, filed and not pinned: #242 (a
 with a diverging tail keeps type `!` under an expected type), #243 (`let w: bool = k + 2;`
 reports the mismatch twice) and #244 (`&p < x` with an open `x` is not checked for
 comparable referents).
+
+With the other part of the file merged in (mainline 306d3f0), the crate's list is 2558
+mutants with 39 excluded: that part's 36 and the 3 above.
 
 ## Interop
 

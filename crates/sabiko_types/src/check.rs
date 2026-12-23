@@ -215,7 +215,11 @@ pub struct BodyTypes {
     pub try_exprs: HashMap<NodeId, CoreItem>,
     /// The error conversion of each `e?` on a `Result`, keyed by the `ExprKind::Try`
     /// node: `From::from` and its generic arguments, the function's error type and the
-    /// operand's (decision 95).
+    /// operand's (decision 95). Unlike the tables of types above, the two are recorded as
+    /// inference left them: in a body with errors either may be an error type or still
+    /// unknown. MIR building, the only reader, does not run for such a body; and the
+    /// first is in the function's signature, the second in the operand's type in
+    /// `expr_types`, both of which decision 94's check covers.
     pub try_conversions: HashMap<NodeId, (DefId, Vec<Ty>)>,
     /// `true` when at least one error was reported inside this body.
     pub has_errors: bool,
@@ -3458,8 +3462,10 @@ impl<'a> FnCtxt<'a> {
 
     /// The error conversion of each `?` on a `Result`, once inference is done: `<To as
     /// From<E>>::from` (decision 95), whose obligation `check_obligations` judged. A type
-    /// that is an error type or still unknown here was reported (decision 94): no later
-    /// stage runs, so what is recorded for such a `?` is never read.
+    /// that is an error type or still unknown here is reported by the end of `finish`
+    /// (decision 94; an unknown one with its expression at the latest,
+    /// `report_unknown_exprs`): no later stage runs, so what is recorded for such a `?`
+    /// is never read (see [`BodyTypes::try_conversions`]).
     fn check_pending_tries(&mut self) -> HashMap<NodeId, (DefId, Vec<Ty>)> {
         let mut conversions = HashMap::default();
         let from_fn = self
