@@ -1,0 +1,17 @@
+// A unit variant is a value, not a constructor: `W::V()` is rejected, in parentheses, with
+// arguments and for a generic enum whose argument nothing decides too.
+//@ rustc: E0618
+//@ sabiko: E0305
+enum W { E(i32), V }
+
+enum Opt<T> { No, Yes(T) }
+
+fn F() -> W {
+    W::V()
+}
+
+fn G() {
+    (W::V)();
+    W::V(1);
+    Opt::No();
+}

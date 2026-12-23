@@ -1,0 +1,9 @@
+// A callee whose type holds an error has been reported: the call adds no "expected
+// function" error (rustc's E0618) for the tuple, the option or the reference.
+//@ rustc: E0425
+//@ sabiko: E0202
+fn F() {
+    (undefined, 1)();
+    Some(undefined)();
+    (&undefined)();
+}

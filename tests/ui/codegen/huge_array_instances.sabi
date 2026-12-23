@@ -1,0 +1,112 @@
+// An array of more than `i32::MAX` elements as a generic argument (#210, decision 112):
+// the E0500 found while lowering the instance (a field of `Option<[T; N]>`, a local of
+// `Option::unwrap`'s body) is labelled "instantiated here" at the program's code that
+// first needed the instance, as monomorphisation labels its errors (decision 98); it never
+// points only into the `core` prelude's source. rustc accepts every function here.
+
+struct Wrap<T> {
+    Value: T, //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+struct Noisy {
+    Id: i32,
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {}
+}
+
+// A field of the prelude's `Option<[i32; N]>`: the reported error.
+fn InOption() -> i32 {
+    let q: Option<[i32; 2147483648]> = None; //~ ERROR E0500 an array of more than 2147483647 elements
+    match q {
+        None => 9,
+        Some(_) => 0,
+    }
+}
+
+// A field of the program's own generic type: at the field, and where it was used.
+fn InWrap(w: &Wrap<[u8; 2147483648]>) -> usize {
+    w.Value.len() //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+// A prelude method at the type: once, for the call. The `Option` instance and, in the
+// method's body, its return type and its binding are the same error at the same code of
+// the program, wherever they are in the prelude's source.
+fn Unwrapped(q: Option<[u16; 2147483648]>) -> usize {
+    q.unwrap().len() //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+// The same through two methods, `<[T]>::first` with six places of the type in its body:
+// the receiver, and the call.
+fn First(s: &[[u8; 2147483648]]) -> bool { //~ ERROR E0500 an array of more than 2147483647 elements
+    s.first().is_some() //~ ERROR E0500 an array of more than 2147483647 elements
+    //~^ ERROR E0500 an array of more than 2147483647 elements
+}
+
+// Found only in the instances, where the call's own type is one code generation never
+// lowers on its own (`Option<(i32, [u8; N])>`, a `Result` only bound): the array and the
+// `Some` around it in the program, then one error for each of `Option::zip` (labelled in
+// its body), the `Option` of the pair, `Option::ok_or` and the `Result`, each
+// "instantiated here" at a different place of the program.
+fn OnlyInInstances() {
+    let x = Some(5).zip(Some([0u8; 2147483648])); //~ ERROR E0500 an array of more than 2147483647 elements
+    //~^ ERROR E0500 an array of more than 2147483647 elements
+    //~^^ ERROR E0500 an array of more than 2147483647 elements
+    //~^^^ ERROR E0500 an array of more than 2147483647 elements
+    let y = Some([0u8; 2147483648]).ok_or(7); //~ ERROR E0500 an array of more than 2147483647 elements
+    //~^ ERROR E0500 an array of more than 2147483647 elements
+    //~^^ ERROR E0500 an array of more than 2147483647 elements
+    //~^^^ ERROR E0500 an array of more than 2147483647 elements
+}
+
+// The body of the program's own generic function at the type.
+fn Id<T>(x: T) -> T { //~ ERROR E0500 an array of more than 2147483647 elements
+    //~^ ERROR E0500 an array of more than 2147483647 elements
+    x
+}
+
+fn ThroughId(q: [i8; 2147483648]) -> usize { //~ ERROR E0500 an array of more than 2147483647 elements
+    Id(q).len() //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+// Drop glue has no source of its own, and a drop's span is the block or the function whose
+// end drops the value: what a drop cannot lower is reported where the dropped variable is
+// declared, here once with the parameter's own type.
+fn Dropped(q: [Noisy; 2147483648]) {} //~ ERROR E0500 an array of more than 2147483647 elements
+
+struct Pair {
+    A: Noisy,
+    B: [Noisy; 2147483648], //~ ERROR E0500 an array of more than 2147483647 elements
+}
+
+fn MakePair() -> Pair {
+    Panic("no pair")
+}
+
+// A value moved out of in part is dropped field by field: at `return`, at the end of the
+// block and while unwinding, all three the one error at the parameter.
+fn Partial(p: Pair, c: bool) -> i32 { //~ ERROR E0500 an array of more than 2147483647 elements
+    if c {
+        let a = p.A;
+        return a.Id;
+    }
+    0
+}
+
+// A temporary is declared by its expression.
+fn Temporary() -> i32 {
+    let a = MakePair().A; //~ ERROR E0500 an array of more than 2147483647 elements
+    a.Id
+}
+
+// In the `!` payload of a variant no value has (`tests/differential/run/matches/
+// uninhabited_variants_omitted.sabi` with one literal replaced, the nightly's input).
+fn Uninhabited(c: bool) -> i32 {
+    let q = if c { let e = Panic("q"); Some((1, [e; 2147483648])) } else { None }; //~ ERROR E0500 an array of more than 2147483647 elements
+    match q {
+        None => 9,
+    }
+}
+
+fn Main() {}
