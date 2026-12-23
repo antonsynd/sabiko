@@ -51,9 +51,9 @@ impl ErrorCode {
     /// A generic parameter without a default after one with a default (rustc's uncoded
     /// "generic parameters with a default must be trailing").
     pub const DEFAULT_NOT_TRAILING: Self = Self(114);
-    /// A parameter pattern other than `name` or `_` in a function without a body: a
-    /// required method of a trait (rustc's E0642; for `mut name` its deny-by-default lint
-    /// `patterns_in_fns_without_body`).
+    /// A parameter pattern other than `name` or `_`, or a `mut self` receiver, in a
+    /// function without a body: a required method of a trait (rustc's E0642; for
+    /// `mut name` and `mut self` its deny-by-default lint `patterns_in_fns_without_body`).
     pub const PATTERN_WITHOUT_BODY: Self = Self(115);
 
     // Name resolution (E02xx)

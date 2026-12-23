@@ -734,6 +734,16 @@ impl Parser<'_, '_> {
             let span = self.peek().span;
             if members == Members::Trait {
                 self.bump();
+                // `mut self` is a pattern as `mut name` is (rustc reports both through
+                // `patterns_in_fns_without_body`).
+                if let Some(SelfParam {
+                    kind: SelfKind::Value { mutable: true },
+                    span,
+                    ..
+                }) = self_param
+                {
+                    self.error_pattern_without_body(span, remove_mut_note("self"));
+                }
                 for (param, written) in params.iter().zip(written) {
                     self.check_pattern_without_body(&param.pat, written);
                 }
@@ -791,20 +801,22 @@ impl Parser<'_, '_> {
                 mutable: true,
                 name,
                 sub: None,
-            } if bare => format!(
-                "remove `mut` from the parameter: `{}`; an implementation of the method may \
-                 declare it `mut`",
-                name.name
-            ),
+            } if bare => remove_mut_note(&name.name),
             _ => "a required method names each parameter with an identifier or `_`; an \
                   implementation of the method may use any irrefutable pattern"
                 .to_owned(),
         };
+        self.error_pattern_without_body(written, note);
+    }
+
+    /// E0115 for the parameter pattern at `span` of a function without a body. It is not
+    /// fatal: the function is kept.
+    fn error_pattern_without_body(&mut self, span: Span, note: String) {
         let d = Diagnostic::error(
             ErrorCode::PATTERN_WITHOUT_BODY,
             "patterns aren't allowed in functions without bodies",
         )
-        .with_label(written, "pattern not allowed in function without body")
+        .with_label(span, "pattern not allowed in function without body")
         .with_note(note);
         self.sink.emit(d);
     }
@@ -1755,6 +1767,15 @@ impl Parser<'_, '_> {
             }
         }
     }
+}
+
+/// The note for `mut name` or `mut self` in a function without a body, after rustc's
+/// help ("remove `mut` from the parameter: `name`").
+fn remove_mut_note(name: &str) -> String {
+    format!(
+        "remove `mut` from the parameter: `{name}`; an implementation of the method may \
+         declare it `mut`"
+    )
 }
 
 /// rustc rejects `let p = { .. } else { .. };` and `let p = a && b else { .. };`: the

@@ -805,7 +805,15 @@ fn member(in_trait: bool) -> impl Strategy<Value = Item> {
         (fn_decl(true), any::<bool>()).prop_map(move |(mut f, bodyless)| {
             if in_trait && bodyless {
                 f.body = None;
-                // Without a body the parameters are names and `_` (E0115).
+                // Without a body the parameters are names and `_`, and the receiver is
+                // not `mut self` (E0115).
+                if let Some(SelfParam {
+                    kind: SelfKind::Value { mutable },
+                    ..
+                }) = &mut f.self_param
+                {
+                    *mutable = false;
+                }
                 for p in &mut f.params {
                     p.pat.kind = match std::mem::replace(&mut p.pat.kind, PatKind::Wild) {
                         PatKind::Ident { name, .. } => PatKind::Ident {

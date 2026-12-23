@@ -250,3 +250,30 @@
     │ 
     │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
 ────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:50:20 ]
+    │
+ 50 │     fn MutReceiver(mut self) -> i32; //~ ERROR E0115
+    │                    ────┬───  
+    │                        ╰───── pattern not allowed in function without body
+    │ 
+    │ Note: remove `mut` from the parameter: `self`; an implementation of the method may declare it `mut`
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:51:27 ]
+    │
+ 51 │     fn MutReceiverAndMore(mut self, mut a: i32, b: i32,) -> Self;
+    │                           ────┬───  
+    │                               ╰───── pattern not allowed in function without body
+    │ 
+    │ Note: remove `mut` from the parameter: `self`; an implementation of the method may declare it `mut`
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:51:37 ]
+    │
+ 51 │     fn MutReceiverAndMore(mut self, mut a: i32, b: i32,) -> Self;
+    │                                     ──┬──  
+    │                                       ╰──── pattern not allowed in function without body
+    │ 
+    │ Note: remove `mut` from the parameter: `a`; an implementation of the method may declare it `mut`
+────╯

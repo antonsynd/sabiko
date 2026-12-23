@@ -2468,7 +2468,8 @@ file is reported: only `name` and `_` are allowed, and a parenthesised `(name)` 
 pattern as in rustc (the tree drops the parentheses, so the parser compares the
 pattern's span as written). `mut name` is rustc's deny-by-default lint
 `patterns_in_fns_without_body`; it is the same hard error here, as an overflowing
-literal is (decision 19). The later stages no longer look at these parameters at all, as
+literal is (decision 19), and so is a `mut self` receiver, which the lint reports too
+(the receiver is not among the parameters in the tree, so it is checked on its own). The later stages no longer look at these parameters at all, as
 rustc does not: the resolver binds nothing for them, so `fn F(a: i32, a: i32);` is
 accepted (it was E0205) and a parameter named like a constant, a unit struct or a
 variant is not a path pattern, and `pattern_values` and the exhaustiveness check skip
@@ -2477,7 +2478,8 @@ pattern is E0329 in free functions, `impl` methods and provided methods alike). 
 UI `parse/pattern_without_body` (every pattern kind, with both fuzz inputs) and
 `resolve/ok_required_method_parameter_names`; differential
 `traits/rej_required_method_{literal,tuple,reference,ref_binding,parenthesised,mut}_parameter`,
-`traits/ok_required_method_parameter_names` and
+`traits/rej_required_method_mut_receiver`, `traits/ok_required_method_parameter_names`,
+`traits/ok_required_method_receiver_mut_in_impl` and
 `traits/ok_provided_method_parameter_patterns`; run
 `traits/required_method_parameter_names`. A `rej_` file can now pin an error rustc
 reports without a code by its message in double quotes. Gaps: with E0115 reported, the

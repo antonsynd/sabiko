@@ -28,8 +28,8 @@ names which phase owns which section.
   generic parameters of its own; and `impl<T: B> Name for Type where T: C { .. }`, whose
   members are the trait's methods and constants. A required method's parameters are
   `name: Type` or `_: Type`: any other pattern, `mut name` and a parenthesised `(name)`
-  included, is E0115 (rustc's E0642 and its lint `patterns_in_fns_without_body`, decision
-  109). A trait may declare associated constants
+  included, is E0115, and so is the receiver `mut self` (rustc's E0642 and its lint
+  `patterns_in_fns_without_body`, decision 109). A trait may declare associated constants
   (#116, decision 85), required (`const N: u32;`) or provided (`const N: u32 = 4;`); a
   constant elsewhere needs its value (E0100, rustc's "free constant item without body").
   A trait may be generic (#117, decision 95): `trait From<T>`, `trait Add<Rhs = Self>`,
