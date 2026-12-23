@@ -2696,7 +2696,7 @@ allocator threshold the larger AST crosses, not work per item), the rest mostly 
 (0.35), resolution (0.2) and item collection (0.15). Twelve copies of the loop instead
 of the generic `Pow` cost 2.04 million. Not yet: `Option::replace`, `insert` and
 `get_or_insert` (nothing new needed); `pow` in a constant or an array length (E0315,
-function calls in constants); `i32::pow` as a value (E0317); the other integer methods
+function calls in constants, #261); `i32::pow` as a value (E0317); the other integer methods
 and any method of `f32`, `f64`, `bool` or `char`; generation of `take` and `pow` by
 `sabiko_testgen`. Met on the way, already tracked: `Some(&())` and `Some(&5)` bound to a
 local are E0413 where rustc promotes the temporary (#106).
