@@ -666,6 +666,16 @@ fn compare(a: &ConstValue, b: &ConstValue) -> Option<Ordering> {
     }
 }
 
+/// Whether `value` is below the upper bound `hi`, or is it when the bound is `inclusive`;
+/// `None` when they cannot be compared.
+fn within(value: &ConstValue, hi: &ConstValue, inclusive: bool) -> Option<bool> {
+    Some(match compare(value, hi)? {
+        Ordering::Less => true,
+        Ordering::Equal => inclusive,
+        Ordering::Greater => false,
+    })
+}
+
 impl Range {
     /// The bounds with a missing one replaced by the end of `ty`, as rustc evaluates its
     /// infinite boundaries; `None` for a type without ranges.
@@ -691,31 +701,15 @@ impl Range {
     /// Whether the range holds `value`; `None` when they cannot be compared.
     fn contains(&self, value: &ConstValue, ty: &Ty) -> Option<bool> {
         let (lo, hi) = self.bounds(ty)?;
-        Some(
-            compare(&lo, value)?.is_le()
-                && match compare(value, &hi)? {
-                    Ordering::Less => true,
-                    Ordering::Equal => self.inclusive,
-                    Ordering::Greater => false,
-                },
-        )
+        Some(compare(&lo, value)?.is_le() && within(value, &hi, self.inclusive)?)
     }
 
     /// Whether the two ranges share a value; `None` when they cannot be compared.
     fn overlaps(&self, other: &Range, ty: &Ty) -> Option<bool> {
         let (lo, hi) = self.bounds(ty)?;
         let (other_lo, other_hi) = other.bounds(ty)?;
-        Some(
-            match compare(&other_lo, &hi)? {
-                Ordering::Less => true,
-                Ordering::Equal => self.inclusive,
-                Ordering::Greater => false,
-            } && match compare(&lo, &other_hi)? {
-                Ordering::Less => true,
-                Ordering::Equal => other.inclusive,
-                Ordering::Greater => false,
-            },
-        )
+        let starts_within = within(&other_lo, &hi, self.inclusive)?;
+        Some(starts_within && within(&lo, &other_hi, other.inclusive)?)
     }
 
     /// Whether the two ranges are written with the same bounds: `10..` and `10..=255`

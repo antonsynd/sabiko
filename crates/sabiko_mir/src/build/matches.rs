@@ -901,27 +901,11 @@ impl Builder<'_> {
                 None => (None, Leaf::default()),
             };
             if index < last || edge_after_last {
-                let next = self.new_block();
                 self.note_fail();
-                self.terminate(
-                    TerminatorKind::FalseEdge {
-                        real_target: next,
-                        imaginary_target: fail,
-                    },
-                    pat.span,
-                );
-                self.enter(next);
+                self.false_edge(fail, pat.span);
             }
             if let Some(read) = read.filter(|_| entries.pre_binding) {
-                let next = self.new_block();
-                self.terminate(
-                    TerminatorKind::FalseEdge {
-                        real_target: next,
-                        imaginary_target: read,
-                    },
-                    pat.span,
-                );
-                self.enter(next);
+                self.false_edge(read, pat.span);
             }
             if let Some((guard, fakes)) = guard {
                 let read = read.filter(|_| entries.guard_fails);
@@ -936,6 +920,20 @@ impl Builder<'_> {
             self.enter(fail);
             self.tests.known = self.tests.at_fail.take().unwrap_or_default();
         }
+    }
+
+    /// Ends the current block in a false edge: the builder continues in a new block, and
+    /// the borrow checker also follows the edge to `imaginary_target`.
+    fn false_edge(&mut self, imaginary_target: BasicBlock, span: Span) {
+        let real_target = self.new_block();
+        self.terminate(
+            TerminatorKind::FalseEdge {
+                real_target,
+                imaginary_target,
+            },
+            span,
+        );
+        self.enter(real_target);
     }
 
     /// The guard of a candidate whose tests passed, fake-borrowing `fakes` while it runs:
@@ -1267,15 +1265,7 @@ impl Builder<'_> {
         self.terminate(TerminatorKind::Unreachable, span);
         self.current = current;
         if start {
-            let next = self.new_block();
-            self.terminate(
-                TerminatorKind::FalseEdge {
-                    real_target: next,
-                    imaginary_target: read,
-                },
-                span,
-            );
-            self.enter(next);
+            self.false_edge(read, span);
         }
         Some((read, entries))
     }
