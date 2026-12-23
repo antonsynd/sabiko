@@ -2506,8 +2506,21 @@ trait `impl` block's second member is no longer compared with the trait's (rustc
 E0201 alone). Tests: `tests/ui/resolve/duplicate_trait_members.sabi` and
 `self_value_in_trait.sabi`, `tests/ui/typeck/trait_const_named_as_method.sabi`, each with
 rustc's errors on the same lines, and six `rej_` programs and one `ok_` in
-`tests/differential/traits`. Gap: a block's member of the wrong kind (a constant for a
-required method) is not also reported as missing, where rustc gives E0323 and E0046 (#213).
+`tests/differential/traits`. Review found the first panic, and its mirror for a
+constant's type, still reachable through a path: with `fn N()` in one trait and `const N`
+in another, `S::N` and `S::N()` asked the member of the trait `S` implements for the kind
+the resolver had found in the first trait of the file. The type checker now chooses the
+member first and takes its kind, in expressions and patterns, and the stages after it
+read that choice (`BodyTypes::path_res`) instead of the resolver's: `S::N` is the
+constant or the function of the trait `S` implements, as in rustc, and a constant that is
+called is E0305 (rustc's E0618). Tests: `tests/ui/typeck/trait_member_kinds_of_one_name.sabi`
+(rustc's errors on the same lines, but for a function used as a value, which is still
+E0317), `tests/differential/run/traits/member_kinds_of_one_name.sabi`, and three `rej_`
+programs and one `ok_` more in `tests/differential/traits`; 2400 generated programs over
+the member kinds, the traits implemented and the forms of use gave no panic, no verdict
+that differs from rustc's and the same output for the 181 both accept. Gap: a block's
+member of the wrong kind (a constant for a required method) is not also reported as
+missing, where rustc gives E0323 and E0046 (#213).
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

@@ -1155,8 +1155,10 @@ applying the mutant by hand, then confirmed by re-running all 97 with `cargo mut
   `clone` through `&mut [_; 2]` (`may_be_copy_like`'s `&mut` arm).
 - `differential/run/traits/shared_item_names` and the MIR fixture `trait_item_paths`:
   items of two traits with the same names (`select_trait_item`, `may_implement`'s `> 0`,
-  `check_fn_path`'s and `check_trait_const_path`'s `chosen != def`), and trait constants
-  as range bounds. With `PatValues::value`'s `is_assoc_const` guard as `false`, that
+  `select_trait_member`'s `chosen != def`), and trait constants as range bounds;
+  `differential/run/traits/member_kinds_of_one_name` has the names as a function in one
+  trait and a constant in the other, so every reader of `BodyTypes::path_res` sees a
+  choice of the other kind than the resolver's. With `PatValues::value`'s `is_assoc_const` guard as `false`, that
   function lost its body with no diagnostic.
 - `ui/typeck/turbofish_and_unknown_methods`: a turbofish on a variant, an associated
   function and a method (`check_call`'s path arm, `instantiate`'s segment filter,

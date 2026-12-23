@@ -169,9 +169,11 @@ pub struct BodyTypes {
     pub(crate) reborrows: HashMap<NodeId, Mutability>,
     /// The callee of every method call, keyed by the `ExprKind::MethodCall` node.
     pub method_calls: HashMap<NodeId, MethodCallee>,
-    /// The function a path names where the type checker chose it rather than the
-    /// resolver: `Type::Name` naming a trait's method, among the traits with a method of
-    /// that name the one the type implements. Keyed by the `ExprKind::Path` node.
+    /// The trait member a path names where the type checker chose another than the
+    /// resolver's: for `Type::Name`, among the traits with a member of that name, the one
+    /// the type implements. It may be of the other kind, a constant where the resolver
+    /// found a function (#205), so what a path names is read through
+    /// [`BodyTypes::path_res`]. Keyed by the `ExprKind::Path` or `PatKind::Path` node.
     pub path_defs: HashMap<NodeId, DefId>,
     /// The generic arguments of each use of a generic function, one per type parameter:
     /// keyed by the callee's `ExprKind::Path` node for a call, by the
@@ -237,6 +239,15 @@ pub enum PatConst {
 }
 
 impl BodyTypes {
+    /// What the path expression or path pattern `node` names, where the resolver found
+    /// `res`: the type checker's choice among the traits' members of that name (see
+    /// `path_defs`), else `res`. Anything that asks whether a path names a function or
+    /// a constant asks this, not the resolver.
+    #[must_use]
+    pub fn path_res(&self, node: NodeId, res: Res) -> Res {
+        self.path_defs.get(&node).map_or(res, |&d| Res::Def(d))
+    }
+
     /// The pointer coercion `expr`'s value gets where it is used (see `coercions`). Side
     /// tables of adjustments are keyed by the expression inside any parentheses, so `(r)`
     /// and `r` agree (a reader keying by the parenthesised node missed them).
@@ -1752,11 +1763,16 @@ impl<'a> FnCtxt<'a> {
             return Ty::Error;
         };
         self.repeat_counts.insert(expr.id, n);
-        let names_const = matches!(strip_parens(value).kind, ExprKind::Path(_))
-            && matches!(
-                self.resolve.res(strip_parens(value).id),
-                Res::Def(d) if self.resolve.def(d).kind == DefKind::Const
-            );
+        // What the operand names is the type checker's choice for a trait's member.
+        let named = strip_parens(value);
+        let names_const = matches!(named.kind, ExprKind::Path(_)) && {
+            let def = self.path_defs.get(&named.id).copied();
+            let def = def.or(match self.resolve.res(named.id) {
+                Res::Def(d) => Some(d),
+                _ => None,
+            });
+            def.is_some_and(|d| self.resolve.def(d).kind == DefKind::Const)
+        };
         if n > 1 && !names_const {
             self.pending_repeats.push((value.span, elem.clone()));
         }
@@ -2346,16 +2362,28 @@ impl<'a> FnCtxt<'a> {
                 };
                 self.check_subpats(elems, &elem_tys, by_ref, init_span);
             }
-            PatKind::Path(_) => {
+            PatKind::Path(path) => {
                 let res = self.resolve.pat_res(pat.id).unwrap_or(Res::Err);
+                let (res, trait_args) = self.select_pat_trait_member(pat, path, res);
                 let ty = self.peel_unless_const(pat, res, ty, by_ref);
-                self.check_path_pat(pat, res, &ty, init_span);
+                self.check_path_pat(pat, res, trait_args, &ty, init_span);
             }
             PatKind::TupleStruct(path, elems) => {
                 let (ty, by_ref) = self.peel_pat_refs(pat, ty, by_ref);
                 let rest = elems.iter().position(|p| matches!(p.kind, PatKind::Rest));
                 let fixed = elems.len() - usize::from(rest.is_some());
-                let field_tys = match self.resolve.pat_res(pat.id) {
+                // `S::N(..)` naming a trait's member is never a constructor: the error
+                // names the member the type has, or says that it has none, as rustc's does.
+                let res = match self.resolve.pat_res(pat.id) {
+                    Some(Res::Def(def))
+                        if self.resolve.parent_kind(def) == Some(DefKind::Trait) =>
+                    {
+                        self.select_trait_item(pat.id, path, def)
+                            .map(|(chosen, _)| Res::Def(chosen))
+                    }
+                    res => res,
+                };
+                let field_tys = match res {
                     Some(Res::Def(ctor)) if self.resolve.def(ctor).kind == DefKind::Variant => {
                         let (adt_def, index) = self.variant_of(ctor);
                         let adt = self.items.adt(adt_def).clone();
@@ -2691,7 +2719,36 @@ impl<'a> FnCtxt<'a> {
         self.peel_pat_refs(pat, ty, by_ref).0
     }
 
-    fn check_path_pat(&mut self, pat: &Pat, res: Res, ty: &Ty, init_span: Option<Span>) {
+    /// What the path pattern `pat` names when the resolver's `res` is a trait's member
+    /// (`S::N`): the member [`Self::select_trait_member`] chooses and its trait's
+    /// arguments, or nothing (reported). Any other `res` is returned as it is.
+    fn select_pat_trait_member(
+        &mut self,
+        pat: &Pat,
+        path: &sabiko_ast::Path,
+        res: Res,
+    ) -> (Res, Option<Vec<Ty>>) {
+        match res {
+            Res::Def(def) if self.resolve.parent_kind(def) == Some(DefKind::Trait) => {
+                match self.select_trait_member(pat.id, path, def) {
+                    Some((chosen, args)) => (Res::Def(chosen), Some(args)),
+                    None => (Res::Err, None),
+                }
+            }
+            res => (res, None),
+        }
+    }
+
+    /// The path pattern `pat` naming `res`, with the trait's arguments when `res` is a
+    /// trait's member ([`Self::select_pat_trait_member`]), against a value of type `ty`.
+    fn check_path_pat(
+        &mut self,
+        pat: &Pat,
+        res: Res,
+        trait_args: Option<Vec<Ty>>,
+        ty: &Ty,
+        init_span: Option<Span>,
+    ) {
         let Res::Def(def) = res else {
             return;
         };
@@ -2719,11 +2776,9 @@ impl<'a> FnCtxt<'a> {
                 }
             }
             DefKind::Const => {
-                let cty = match pat_path(pat) {
-                    Some(path) if self.resolve.parent_kind(def) == Some(DefKind::Trait) => {
-                        self.check_trait_const_path(pat.id, pat.span, path, def)
-                    }
-                    Some(path) if !self.resolve.generics(def).is_empty() => {
+                let cty = match (trait_args, pat_path(pat)) {
+                    (Some(args), _) => self.trait_const_ty(pat.id, pat.span, def, args),
+                    (None, Some(path)) if !self.resolve.generics(def).is_empty() => {
                         self.check_generic_const_path(pat.id, pat.span, path, def)
                     }
                     _ => self.items.const_ty(def).clone(),
@@ -3086,10 +3141,13 @@ impl<'a> FnCtxt<'a> {
         };
         match self.resolve.res(expr.id) {
             Res::Local(l) => self.local_types[&l].clone(),
+            Res::Def(d) if self.resolve.parent_kind(d) == Some(DefKind::Trait) => {
+                self.check_trait_member_path(expr, path, d, callee)
+            }
             Res::Def(d) => {
                 let info = self.resolve.def(d);
                 match info.kind {
-                    DefKind::Fn => self.check_fn_path(expr, path, d, callee),
+                    DefKind::Fn => self.check_fn_path(expr, path, d, callee, None),
                     DefKind::TyParam | DefKind::Trait => {
                         unreachable!("the resolver rejects a type parameter or a trait as a value")
                     }
@@ -3102,9 +3160,6 @@ impl<'a> FnCtxt<'a> {
                             .with_label(path.span, "`Self` is not a unit struct here"),
                         );
                         Ty::Error
-                    }
-                    DefKind::Const if self.resolve.parent_kind(d) == Some(DefKind::Trait) => {
-                        self.check_trait_const_path(expr.id, expr.span, path, d)
                     }
                     DefKind::Const if !self.resolve.generics(d).is_empty() => {
                         self.check_generic_const_path(expr.id, expr.span, path, d)
@@ -3183,14 +3238,16 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
-    /// A path naming the function `def`: callable only (E0317), and for a trait's member
-    /// the member the type implements, with its `Self`.
+    /// A path naming the function `def`: callable only (E0317). `trait_args` are its
+    /// trait's generic arguments when it is a trait's member
+    /// ([`Self::check_trait_member_path`]).
     fn check_fn_path(
         &mut self,
         expr: &Expr,
         path: &sabiko_ast::Path,
         def: DefId,
         callee: bool,
+        trait_args: Option<Vec<Ty>>,
     ) -> Ty {
         if !callee {
             let name = self.resolve.def(def).name.clone();
@@ -3206,38 +3263,47 @@ impl<'a> FnCtxt<'a> {
             );
             return Ty::Error;
         }
-        let mut def = def;
-        let mut trait_args = None;
-        if self.resolve.parent_kind(def) == Some(DefKind::Trait) {
-            let Some((chosen, args)) = self.select_trait_item(expr.id, path, def) else {
-                return Ty::Error;
-            };
-            if chosen != def {
-                self.path_defs.insert(expr.id, chosen);
-            }
-            def = chosen;
-            trait_args = Some(args);
-        }
         self.instantiate(expr.id, def, path, expr.span, trait_args);
         Ty::FnDef(def)
     }
 
-    /// `T::N`, `Self::N` or `S::N` naming a trait's associated constant (#116): the
-    /// constant of the trait among those with one of that name that the type implements,
-    /// at that type, which must implement it. `Trait::N` names no type to take it from
-    /// (E0347, rustc's E0790).
-    fn check_trait_const_path(
+    /// A path expression naming a trait's member, `def` to the resolver: a function or a
+    /// constant, whichever [`Self::select_trait_member`] chooses.
+    fn check_trait_member_path(
         &mut self,
-        node: NodeId,
-        span: Span,
+        expr: &Expr,
         path: &sabiko_ast::Path,
         def: DefId,
+        callee: bool,
     ) -> Ty {
+        let Some((chosen, args)) = self.select_trait_member(expr.id, path, def) else {
+            return Ty::Error;
+        };
+        if self.resolve.def(chosen).kind == DefKind::Fn {
+            self.check_fn_path(expr, path, chosen, callee, Some(args))
+        } else {
+            self.trait_const_ty(expr.id, expr.span, chosen, args)
+        }
+    }
+
+    /// The trait member the path at `node` (an expression or a pattern) names, and its
+    /// trait's generic arguments, `Self` first. The resolver's `def` is the first member
+    /// of that name among the traits in scope; the path names the one of the trait its
+    /// type implements ([`Self::select_trait_item`]), which may be of the other kind: with
+    /// `fn N()` in one trait and `const N` in another, `S::N` is whichever `S` has (#205).
+    /// The choice is recorded for [`BodyTypes::path_res`]. `Trait::N` naming a constant
+    /// names no type to take it from (E0347, rustc's E0790).
+    fn select_trait_member(
+        &mut self,
+        node: NodeId,
+        path: &sabiko_ast::Path,
+        def: DefId,
+    ) -> Option<(DefId, Vec<Ty>)> {
         let by_trait = matches!(
             self.resolve.assoc_self(node),
             Some(Res::Def(d)) if self.resolve.def(d).kind == DefKind::Trait
         );
-        if by_trait {
+        if by_trait && self.resolve.def(def).kind == DefKind::Const {
             let name = self.resolve.def(def).name.clone();
             let tr = self.resolve.def(def).parent.expect("a trait member");
             let trait_name = self.resolve.def(tr).name.clone();
@@ -3251,15 +3317,19 @@ impl<'a> FnCtxt<'a> {
                     "name the type that implements `{trait_name}`: `Type::{name}`"
                 )),
             );
-            return Ty::Error;
+            return None;
         }
-        let Some((chosen, args)) = self.select_trait_item(node, path, def) else {
-            return Ty::Error;
-        };
+        let (chosen, args) = self.select_trait_item(node, path, def)?;
         if chosen != def {
             self.path_defs.insert(node, chosen);
         }
-        let tr = self.resolve.def(chosen).parent.expect("a trait member");
+        Some((chosen, args))
+    }
+
+    /// The type of the trait's associated constant `def` (#116) at the trait's generic
+    /// arguments `args` (`Self` first), which `Self` must implement the trait at.
+    fn trait_const_ty(&mut self, node: NodeId, span: Span, def: DefId, args: Vec<Ty>) -> Ty {
+        let tr = self.resolve.def(def).parent.expect("a trait member");
         self.push_obligation(Obligation {
             ty: args[0].clone(),
             trait_: tr,
@@ -3270,10 +3340,12 @@ impl<'a> FnCtxt<'a> {
             depth: 0,
             seq: 0,
         });
-        self.generic_args.insert(node, (args.clone(), chosen, span));
-        self.items
-            .const_ty(chosen)
-            .subst(self.resolve.generics(tr), &args)
+        let ty = self
+            .items
+            .const_ty(def)
+            .subst(self.resolve.generics(tr), &args);
+        self.generic_args.insert(node, (args, def, span));
+        ty
     }
 
     /// `W::<i32>::N` or `Self::N` naming a constant of a generic struct's or enum's

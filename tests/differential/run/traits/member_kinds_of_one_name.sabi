@@ -1,0 +1,95 @@
+// A function in one trait and a constant of the same name in another (#205): `Type::Name`
+// is the member of the trait the type implements, whichever kind the first trait in the
+// file has, in an expression, a call, a pattern, a range pattern, an array length, a
+// constant and through a type parameter or `Self`; repeated in an array it is a constant,
+// which need not be `Copy`.
+trait Counted {
+    fn Sides() -> u32 { 1 }
+    const Limit: u32;
+    fn Size(&self) -> usize { 3 }
+}
+
+trait Shaped {
+    const Sides: u32;
+    fn Limit() -> u32 { 40 }
+    const Size: usize = 2;
+    fn Twice() -> u32 { Self::Sides * 2 }
+}
+
+trait Zeroed {
+    const Sides: Self;
+}
+
+struct Square;
+struct Tally;
+
+impl Shaped for Square {
+    const Sides: u32 = 4;
+}
+
+impl Counted for Tally {
+    const Limit: u32 = 9;
+}
+
+impl Shaped for u8 {
+    const Sides: u32 = 8;
+}
+
+impl Counted for i16 {
+    const Limit: u32 = 16;
+}
+
+impl Zeroed for u16 {
+    const Sides: u16 = 0;
+}
+
+impl Square {
+    fn Sum() -> u32 { Self::Sides + Self::Limit() }
+}
+
+const Corners: u32 = Square::Sides;
+
+fn OfShaped<T: Shaped>() -> u32 {
+    T::Sides + T::Limit()
+}
+
+fn OfCounted<T: Counted>(t: &T) -> u32 {
+    T::Sides() + T::Limit + T::Size(t) as u32
+}
+
+fn Fill<T: Zeroed>() -> [T; 3] {
+    [T::Sides; 3]
+}
+
+fn Classify(n: u32) -> u32 {
+    match n {
+        Square::Sides => 1,
+        Tally::Limit => 2,
+        5..=u8::Sides => 3,
+        _ => 0,
+    }
+}
+
+fn Main() {
+    PrintLine(Square::Sides);
+    PrintLine(Square::Limit());
+    PrintLine(Tally::Sides());
+    PrintLine(Tally::Limit);
+    PrintLine(Tally::Size(&Tally));
+    PrintLine(Tally.Size());
+    PrintLine(u8::Sides + i16::Limit + i16::Sides() + u8::Limit());
+    PrintLine(Square::Twice());
+    PrintLine(Square::Sum());
+    PrintLine(Corners);
+    PrintLine(OfShaped::<Square>() + OfShaped::<u8>());
+    PrintLine(OfCounted(&Tally) + OfCounted(&7i16));
+    PrintLine(Classify(4) * 1000 + Classify(9) * 100 + Classify(7) * 10 + Classify(3));
+    let a = [7u8; Square::Size];
+    let b = &Square::Sides;
+    PrintLine(a.len() as u32 + *b);
+    PrintLine(Fill::<u16>()[2] + 5);
+    let (Square::Sides, Tally::Limit) = (4u32, 9u32) else {
+        return;
+    };
+    PrintLine(if Square::Sides == 4 { 1 } else { 0 });
+}

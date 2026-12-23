@@ -1,0 +1,22 @@
+// A path pattern naming the function of the trait the type implements, where another
+// trait has a constant of that name (#205).
+//@ rustc: E0533
+//@ sabiko: E0326
+trait Shaped {
+    const Sides: u32;
+}
+
+trait Counted {
+    fn Sides() -> u32 { 1 }
+}
+
+struct Tally;
+
+impl Counted for Tally {}
+
+fn Run(n: u32) -> u32 {
+    match n {
+        Tally::Sides => 1,
+        _ => 0,
+    }
+}

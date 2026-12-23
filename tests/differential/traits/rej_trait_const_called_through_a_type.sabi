@@ -1,0 +1,25 @@
+// `Type::Name()` where the trait the type implements has a constant of that name and
+// another trait a function: the constant is not callable (#205).
+//@ rustc: E0618
+//@ sabiko: E0305
+trait Counted {
+    fn Sides() -> u32 { 1 }
+}
+
+trait Shaped {
+    const Sides: u32;
+}
+
+struct Square;
+
+impl Shaped for Square {
+    const Sides: u32 = 4;
+}
+
+fn Generic<T: Shaped>() -> u32 {
+    T::Sides()
+}
+
+fn Run() -> u32 {
+    Square::Sides()
+}

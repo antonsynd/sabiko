@@ -3154,12 +3154,17 @@ impl Resolver<'_> {
                         .values
                         .get(&path.segments[0].name)
                         .is_some_and(|&d| self.results.def(d).kind == DefKind::Variant);
+                self.assoc_self = None;
                 let res = if path.is_single() && !imported {
                     self.unknown_tuple_variant(path)
                 } else {
                     self.resolve_value_path(path)
                 };
                 self.results.pat_res.insert(pat.id, res);
+                // `S::N(..)` naming a trait's member: the type checker's error says which.
+                if let Some(ty_res) = self.assoc_self.take() {
+                    self.results.assoc_self.insert(pat.id, ty_res);
+                }
                 for p in elems {
                     self.walk_pat(p, source, reuse, out);
                 }
@@ -3781,7 +3786,8 @@ impl Resolver<'_> {
         if name.name == "Self" {
             // A unit struct as a value; the type checker rejects any other struct.
             return match self.resolve_self_adt(name.span) {
-                // In a trait `Self` is its type parameter, never a value (rustc's E0423).
+                // In a trait `Self` is its type parameter, never a value (rustc's E0423);
+                // so is the type of an `impl<T> T` block, an error of its own.
                 Res::Def(def) if self.results.def(def).kind == DefKind::TyParam => {
                     self.sink.emit(
                         Diagnostic::error(
@@ -3789,9 +3795,11 @@ impl Resolver<'_> {
                             "expected value, found self type `Self`",
                         )
                         .with_label(name.span, "not a value")
-                        .with_note(
-                            "in a trait `Self` is the implementing type, which is not known here",
-                        ),
+                        .with_note(if matches!(self.impl_scope, ImplScope::Trait(_)) {
+                            "in a trait `Self` is the implementing type, which is not known here"
+                        } else {
+                            "`Self` is a type parameter here, which is not a unit struct"
+                        }),
                     );
                     Res::Err
                 }

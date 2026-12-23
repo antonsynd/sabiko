@@ -1073,7 +1073,6 @@ impl<'a> Builder<'a> {
     /// trait's constant is left for `mono::eval_assoc_consts` to evaluate at its `Self`
     /// (#116).
     fn const_constant(&mut self, node: NodeId, def: DefId, ty: &Ty, span: Span) -> Constant {
-        let def = self.types.path_defs.get(&node).copied().unwrap_or(def);
         if sabiko_types::consts::is_assoc_const(self.resolve, def) {
             let args = self
                 .types
@@ -1118,13 +1117,8 @@ impl<'a> Builder<'a> {
 
     fn path_res(&self, expr: &Expr) -> Option<Res> {
         match &expr.kind {
-            // A trait's method the type checker chose for `Type::Name`.
-            ExprKind::Path(_) => Some(
-                self.types
-                    .path_defs
-                    .get(&expr.id)
-                    .map_or_else(|| self.resolve.res(expr.id), |&d| Res::Def(d)),
-            ),
+            // For `Type::Name` naming a trait's member, the one the type checker chose.
+            ExprKind::Path(_) => Some(self.types.path_res(expr.id, self.resolve.res(expr.id))),
             ExprKind::Paren(inner) => self.path_res(inner),
             _ => None,
         }
@@ -1192,9 +1186,9 @@ impl<'a> Builder<'a> {
                 value: ConstValue::Unit,
                 span: expr.span,
             }),
-            ExprKind::Path(_) if matches!(self.resolve.res(expr.id), Res::Def(def) if self.def_kind(def) == DefKind::Const) =>
+            ExprKind::Path(_) if matches!(self.path_res(expr), Some(Res::Def(def)) if self.def_kind(def) == DefKind::Const) =>
             {
-                let Res::Def(def) = self.resolve.res(expr.id) else {
+                let Some(Res::Def(def)) = self.path_res(expr) else {
                     unreachable!()
                 };
                 let ty = self.ty(expr).clone();
@@ -1413,7 +1407,7 @@ impl<'a> Builder<'a> {
             ExprKind::Array(_) | ExprKind::Tuple(_) | ExprKind::Struct { .. } => {
                 unreachable!("an aggregate is lowered by `aggregate_rvalue`")
             }
-            ExprKind::Path(_) => match self.resolve.res(expr.id) {
+            ExprKind::Path(_) => match self.types.path_res(expr.id, self.resolve.res(expr.id)) {
                 Res::Local(id) => {
                     let op = self.place_operand(self.binding_place(id));
                     self.assign(dest.clone(), Rvalue::Use(op), span);
