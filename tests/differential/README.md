@@ -43,7 +43,7 @@ programs are syntax errors, which rustc reports without a code). `moves/` also p
 the read of a match's or `let`'s scrutinee where no pattern matched, which a partly moved
 scrutinee fails: the `*_unmatched_read_*` programs are the shapes of rustc's decision
 tree that decide whether that read is reached (a switch's `otherwise` edge, a test made
-again after a guard, alternatives that are merged or not; decision 115).
+again after a guard, alternatives that are merged or not; decision 116).
 
 The harness prepends this prelude, which defines Sabiko's builtin functions for rustc:
 

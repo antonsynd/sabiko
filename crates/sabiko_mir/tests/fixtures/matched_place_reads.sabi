@@ -1,6 +1,6 @@
 // Where a match reads its scrutinee (`FakeRead(ForMatchedPlace)`: it must be initialised
 // and not moved, even in part): where rustc's decision tree for the same arms reaches its
-// `otherwise` block (#201, decision 115). Without a guard on the way that is one statement
+// `otherwise` block (#201, decision 116). Without a guard on the way that is one statement
 // before the tests, when some test's failure is left over (`Listed`: a switch keeps its
 // `otherwise` edge), and nothing when none is (`CatchAll`). With guards the read has a
 // block of its own, entered by false edges: from the start (`GuardedLater`, by the second

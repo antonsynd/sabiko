@@ -774,7 +774,7 @@ fn partial_move_then_matched_place_read() {
 }
 
 /// `match l { .. if g => .., .. }` whose read of `l` where no arm matched has a block of
-/// its own (decision 115): the start of the match goes on to it by a false edge and, when
+/// its own (decision 116): the start of the match goes on to it by a false edge and, when
 /// `after_guard`, so does the failed guard, which moved `l.A`.
 fn matched_place_read_block(after_guard: bool) -> (Fixture, Body, Span, Span) {
     let fx = Fixture::new();

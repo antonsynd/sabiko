@@ -1219,7 +1219,7 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   and not moved, even in part, though no value takes such a path (`let v: Void; match v
   {}` is E0405, rustc's E0381; `Take(t.0); match t { (_, Some(x)) => x, (_, None) => 2 }`
   is E0406, rustc's E0382). The paths are those of rustc's decision tree for the arms,
-  which Sabiko builds to place the read (decision 115). A switch on an enum's variants
+  which Sabiko builds to place the read (decision 116). A switch on an enum's variants
   can always fail, with every variant listed too (an enum with one variant is not
   switched on); a comparison or a range test can fail unless an arm takes its other
   outcome (`bool` tested both ways, or a later arm that tests nothing there), and a

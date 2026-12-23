@@ -1,13 +1,16 @@
 // An arm's body moves part of the scrutinee and the loop comes round: the next
-// iteration's read where no arm matched sees it (#201).
+// iteration's read where no arm matched sees it (#201). The body writes `t.0` before it
+// moves it, so the move is not itself a use after the last iteration's, and the read is
+// the only error.
 struct N { A: i32 }
 
 fn Take(n: N) {}
 
-fn F(t: (N, Option<i32>), c: bool) -> i32 {
+fn F(mut t: (N, Option<i32>), c: bool) -> i32 {
     loop {
         match t {
             (_, Some(_)) if c => {
+                t.0 = N { A: 1 };
                 Take(t.0);
             }
             (_, Some(_)) => return 1,

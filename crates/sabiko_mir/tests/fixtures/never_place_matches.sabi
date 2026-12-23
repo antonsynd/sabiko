@@ -2,7 +2,7 @@
 // (#178, #184, decision 106). A left-out variant falls to the switch's `unreachable`; such
 // a match reads its scrutinee (`FakeRead(ForMatchedPlace)`: it must be initialised and not
 // moved, even in part) where rustc's `otherwise` block is reached from: before the tests,
-// or by false edges to a block of its own when a guard is on the way (decision 115;
+// or by false edges to a block of its own when a guard is on the way (decision 116;
 // `matched_place_reads.sabi` has the other shapes).
 // A place of type `!` is mentioned (its bounds checked), then its arms are entered as for
 // any place. An irrefutable `let` that leaves out a variant reads its initialiser the same

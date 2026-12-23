@@ -1,4 +1,4 @@
-// The read of a matched place where no arm matched (#201, decision 115): one error per
+// The read of a matched place where no arm matched (#201, decision 116): one error per
 // match, at the scrutinee, however many ways lead to the read (before the tests, from
 // where an arm's tests passed, after a failed guard), labelled with the moves that reach
 // it; a `let` with alternatives reads its initialiser the same way.

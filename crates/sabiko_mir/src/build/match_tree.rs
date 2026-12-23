@@ -8,7 +8,7 @@
 //! is an error whenever some path reaches that block: after a discriminant switch (which
 //! keeps an `otherwise` edge even with every variant listed), a comparison or a range
 //! test whose outcomes no remaining candidate takes, or a failed guard, and along the
-//! false edges from each candidate to the next one's start (decision 115, #201).
+//! false edges from each candidate to the next one's start (decision 116, #201).
 //!
 //! Sabiko's candidates are tried one after another (see [`super::matches`]), so its
 //! control-flow graph does not have rustc's `otherwise` block. This module builds

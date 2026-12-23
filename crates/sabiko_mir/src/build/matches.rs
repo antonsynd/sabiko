@@ -50,7 +50,7 @@
 //! removes that code.
 //!
 //! The read of the matched place (rustc's `FakeRead(ForMatchedPlace)`, decisions 106 and
-//! 115): where no pattern matched, rustc's decision tree ends in an `otherwise` block that
+//! 116): where no pattern matched, rustc's decision tree ends in an `otherwise` block that
 //! reads the whole scrutinee, so a `match`, or an irrefutable `let` or destructuring
 //! assignment, whose tests can fail there needs the place initialised and not moved, even
 //! in part, although no value gets there. The candidates here have no such block: the
@@ -1194,7 +1194,7 @@ impl Builder<'_> {
 
     /// Reads the place a `match` with these arms (the pattern and whether it has a
     /// guard), or an irrefutable `let` with this pattern, matches, wherever rustc's read
-    /// of it in the `otherwise` block of its decision tree is reached from (decision 115,
+    /// of it in the `otherwise` block of its decision tree is reached from (decision 116,
     /// #201): `Take(t.0); match t { (_, Some(x)) => x, (_, None) => 2 }` is E0406, rustc's
     /// E0382, through the `otherwise` edge of the switch on `t.1`.
     ///
