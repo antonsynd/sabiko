@@ -1260,12 +1260,18 @@ fn F(s: S) {
         );
     }
 
-    /// The front end and the type checker on `src`, a program without errors.
-    fn checked(src: &str) -> (SourceFile, ResolveResults, TypeckResults) {
+    /// The front end and the type checker on `src`, with what they reported.
+    fn front_end(src: &str) -> (SourceFile, ResolveResults, TypeckResults, DiagnosticSink) {
         let mut sink = DiagnosticSink::new();
         let mut ast = sabiko_parser::parse_file(FileId(0), src, &mut sink);
         let resolve = sabiko_resolve::resolve(&mut ast, &mut sink);
         let results = typeck(&ast, &resolve, &mut sink);
+        (ast, resolve, results, sink)
+    }
+
+    /// [`front_end`] on a program without errors.
+    pub(crate) fn checked(src: &str) -> (SourceFile, ResolveResults, TypeckResults) {
+        let (ast, resolve, results, sink) = front_end(src);
         assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
         (ast, resolve, results)
     }
@@ -1348,10 +1354,7 @@ fn G() -> i32 { K }
     #[test]
     fn deferred_body_with_an_error_reports_it_once() {
         let src = "fn F() { let x = 5.Missing(); }\n";
-        let mut sink = DiagnosticSink::new();
-        let mut ast = sabiko_parser::parse_file(FileId(0), src, &mut sink);
-        let resolve = sabiko_resolve::resolve(&mut ast, &mut sink);
-        let results = typeck(&ast, &resolve, &mut sink);
+        let (ast, resolve, results, sink) = front_end(src);
         let codes = |sink: DiagnosticSink| -> Vec<ErrorCode> {
             sink.into_vec().into_iter().map(|d| d.code).collect()
         };

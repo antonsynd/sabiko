@@ -2542,9 +2542,7 @@ mod tests {
     /// error was reported, is an internal error at the item.
     #[test]
     fn unreported_errors_in_traits_and_impl_blocks() {
-        use sabiko_diagnostics::DiagnosticSink;
         use sabiko_resolve::DefKind;
-        use sabiko_span::FileId;
 
         use crate::ty::Ty;
 
@@ -2557,11 +2555,7 @@ impl Sup<i32> for S { }
 impl Tr for S { }
 impl<U: Sup<bool>> Conv<U> for S { }
 ";
-        let mut sink = DiagnosticSink::new();
-        let mut ast = sabiko_parser::parse_file(FileId(0), src, &mut sink);
-        let resolve = sabiko_resolve::resolve(&mut ast, &mut sink);
-        let mut results = crate::typeck(&ast, &resolve, &mut sink);
-        assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
+        let (ast, resolve, mut results) = crate::tests::checked(src);
         let unreported =
             |results: &crate::TypeckResults| crate::tests::unreported(src, &ast, &resolve, results);
         assert!(unreported(&results).is_empty());
@@ -2601,7 +2595,7 @@ impl<U: Sup<bool>> Conv<U> for S { }
             ]
         );
         // A block whose trait resolved but that was not collected.
-        let mut results = crate::typeck(&ast, &resolve, &mut sink);
+        let (_, _, mut results) = crate::tests::checked(src);
         let dropped = results.items.impls[1].def;
         results.items.impl_index.remove(&dropped);
         assert_eq!(
