@@ -754,7 +754,8 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   item of its name where a type is expected, never a value, so `None`, `Some(v)` or a
   function `X()` still name the value inside `fn F<None>`, `fn F<Some>` or `fn F<X>`;
   a type parameter named where a value is expected and no value of that name is in scope
-  is E0203 (rustc's E0423).
+  is E0203 (rustc's E0423), and so is `Self` as a value in a trait (`Self`, `Self(1)`),
+  where it is the trait's type parameter.
 - A name may be bound once per pattern: `let (x, x) = t;` is E0209 (rustc's E0416), and
   in a parameter list, across all parameters' patterns, E0205.
 - A `let` binding is visible from the statement after it to the end of its block and
@@ -823,7 +824,12 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   Panic("x"); Some(x)` an `Option<!>`) though not written in a user file, and `!`
   implements `Debug` in the prelude.
 - Traits (#116, decision 84). A trait is in the item namespace; naming it as a type or a
-  value is E0203 (`dyn Trait` is Phase 7). Inside a trait, `Self` is a type parameter
+  value is E0203 (`dyn Trait` is Phase 7). A trait's members have distinct names: a
+  second member of one name is E0200 (rustc's E0428), whether a method or a constant. As
+  in rustc, its signature and body are still checked, but the name is the first
+  member's, so no `impl` block can define it: when it is required, every block of the
+  trait lacks it (E0216, rustc's E0046; decision 109). Inside a trait, `Self` is a type
+  parameter
   that implements the trait (and its supertraits); inside a trait `impl` block, `Self` is
   the block's type, and `Self::V`/`Self { .. }` name its variants and fields when it is
   an enum or a struct. A trait `impl` block may be for any type that holds no reference
@@ -837,7 +843,8 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   trait of the file or a language trait (E0201 when none has the name, E0203 for another
   item), implement each
   required method (E0216, rustc's E0046), define nothing the trait does not declare
-  (E0217, E0407) and nothing twice (E0210). Each method's signature must be its trait's
+  (E0217, E0407) and nothing twice (E0210, rustc's E0201; the second member of a name
+  is checked as an item but not compared with the trait's). Each method's signature must be its trait's
   with `Self` replaced by the block's type and the trait method's type parameters by its
   own: the same receiver (E0321, rustc's E0185/E0186), number of parameters (E0322,
   E0050) and of type parameters (E0343, E0049), the same types (E0321, E0053), and no
@@ -925,7 +932,8 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
 - Associated constants of traits (#116, decision 85): a trait `impl` block defines each
   required constant (E0216, rustc's E0046) and may override a provided one, with the
   trait's type at the block's type (E0321, rustc's E0326); a constant where the trait
-  has a method, or the other way round, is E0217 (rustc's E0323/E0324). `T::N`,
+  has a method, or the other way round, is E0217 (rustc's E0323/E0324). A constant is
+  not a method: `s.N()` is E0319 (rustc's E0599), whatever traits have a constant `N`. `T::N`,
   `Self::N` and `Type::N` name the constant of the trait among those with one of that
   name that the type implements (E0212 when none does, E0342 when several do), whose
   type is its declared type at that `Self`; `Trait::N` names no type to take it from

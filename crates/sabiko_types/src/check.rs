@@ -5513,7 +5513,10 @@ impl<'a> FnCtxt<'a> {
             .resolve
             .trait_items_named(&name.name)
             .into_iter()
-            .filter(|&m| self.items.fn_sig(m).self_kind.is_some())
+            .filter(|&m| {
+                // A trait's constant of that name is no method (#205).
+                self.resolve.def(m).kind == DefKind::Fn && self.items.fn_sig(m).self_kind.is_some()
+            })
             .collect();
         let trait_methods: Vec<DefId> = bound_methods
             .iter()

@@ -1,0 +1,16 @@
+// `Self` is a value in a trait `impl` block for a unit struct.
+trait Make {
+    fn New() -> Self;
+}
+
+struct Unit;
+
+impl Make for Unit {
+    fn New() -> Self {
+        Self
+    }
+}
+
+fn Run() -> Unit {
+    Unit::New()
+}

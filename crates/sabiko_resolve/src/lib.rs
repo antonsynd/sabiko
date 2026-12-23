@@ -494,6 +494,9 @@ pub struct ResolveResults {
     variants: HashMap<DefId, Vec<DefId>>,
     /// The members of each trait, in declaration order.
     trait_members: HashMap<DefId, Vec<DefId>>,
+    /// The members of each trait that repeat the name of an earlier one (E0200), in
+    /// declaration order. No name finds one, so no `impl` block can define it.
+    duplicate_members: HashMap<DefId, Vec<DefId>>,
     /// The required methods of the traits (declared without a body).
     required: sabiko_span::fx::HashSet<DefId>,
     /// The supertraits of each trait, as written.
@@ -1666,13 +1669,16 @@ impl Resolver<'_> {
     }
 
     /// The members of the trait `tr`, each a definition with the trait as parent. A second
-    /// member of one name is E0210 (rustc's E0428) and gets no entry among its members.
+    /// member of one name is E0200 (rustc's E0428) and gets no entry among its members: as
+    /// in rustc, its signature and body are still checked, but the name is the first
+    /// one's, and an `impl` block cannot define it (`report_missing_items`).
     fn collect_trait_members(&mut self, tr: DefId, index: usize, t: &sabiko_ast::TraitDecl) {
         // The prelude's `From`, which `?` converts errors with (decision 95).
         if t.name.name == CoreItem::From.name() && index >= self.results.prelude_start {
             self.results.core_items.insert(CoreItem::From, tr);
         }
         let mut members: Vec<DefId> = Vec::new();
+        let mut duplicates: Vec<DefId> = Vec::new();
         for (member_index, member) in t.items.iter().enumerate() {
             let (kind, name, required) = match &member.kind {
                 ItemKind::Fn(f) => (DefKind::Fn, &f.name, f.body.is_none()),
@@ -1710,11 +1716,15 @@ impl Resolver<'_> {
                     )
                     .with_note("a trait's members must have distinct names"),
                 );
+                duplicates.push(id);
                 continue;
             }
             members.push(id);
         }
         self.results.trait_members.insert(tr, members);
+        if !duplicates.is_empty() {
+            self.results.duplicate_members.insert(tr, duplicates);
+        }
     }
 
     /// A definition for every trait `impl` block, and for the prelude's inherent block for
@@ -2124,15 +2134,26 @@ impl Resolver<'_> {
     }
 
     /// The required members of the trait `t` the trait `impl` block `imp_def` does not
-    /// define (E0216, rustc's E0046).
+    /// define (E0216, rustc's E0046), in declaration order. A required member that
+    /// repeats an earlier one's name (E0200) is always among them, as in rustc: the
+    /// block's member of that name is the first one's.
     fn report_missing_items(&mut self, imp_def: DefId, t: DefId, trait_name: &str) {
-        let missing: Vec<String> = self
-            .results
+        let results = &self.results;
+        let undefined = results
             .trait_members(t)
             .iter()
-            .filter(|&&m| self.results.is_required(m))
-            .map(|&m| self.results.def(m).name.clone())
-            .filter(|name| self.results.impl_item(imp_def, name).is_none())
+            .filter(|&&m| results.impl_item(imp_def, &results.def(m).name).is_none());
+        let duplicates = results.duplicate_members.get(&t).into_iter().flatten();
+        let mut missing: Vec<DefId> = undefined
+            .chain(duplicates)
+            .copied()
+            .filter(|&m| results.is_required(m))
+            .collect();
+        // A trait's members are numbered in declaration order.
+        missing.sort_unstable();
+        let missing: Vec<&str> = missing
+            .iter()
+            .map(|&m| results.def(m).name.as_str())
             .collect();
         if !missing.is_empty() {
             let list: Vec<String> = missing.iter().map(|n| format!("`{n}`")).collect();
@@ -3753,7 +3774,23 @@ impl Resolver<'_> {
         }
         if name.name == "Self" {
             // A unit struct as a value; the type checker rejects any other struct.
-            return self.resolve_self_adt(name.span);
+            return match self.resolve_self_adt(name.span) {
+                // In a trait `Self` is its type parameter, never a value (rustc's E0423).
+                Res::Def(def) if self.results.def(def).kind == DefKind::TyParam => {
+                    self.sink.emit(
+                        Diagnostic::error(
+                            ErrorCode::WRONG_NAMESPACE,
+                            "expected value, found self type `Self`",
+                        )
+                        .with_label(name.span, "not a value")
+                        .with_note(
+                            "in a trait `Self` is the implementing type, which is not known here",
+                        ),
+                    );
+                    Res::Err
+                }
+                res => res,
+            };
         }
         // A type parameter is only a type (decision 100): a value of its name (the
         // prelude's `None` under `fn F<None>`, a function) is still that value.

@@ -33,7 +33,9 @@ variants with an empty-enum payload left out where the place is valid and requir
 it is reached through a reference, nesting of empty generic instances), and
 `where_clauses/` (a type parameter's bound deciding a trait's arguments before an `impl`
 block or the expected type can, decision 105: mostly `rej_` programs, since rustc rejects
-what the blanket blocks would otherwise accept). `moves/` also pins
+what the blanket blocks would otherwise accept). `traits/` has `rej_` programs for
+a second member of one name in a trait or a trait `impl` block, a method call naming a
+trait's constant, and `Self` as a value in a trait (#205, decision 109). `moves/` also pins
 the read of a match's or `let`'s scrutinee where no pattern matched, which a partly moved
 scrutinee fails.
 

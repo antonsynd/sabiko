@@ -1,0 +1,61 @@
+[E0203] Error: expected value, found self type `Self`
+   ╭─[ tests/ui/resolve/self_value_in_trait.sabi:8:20 ]
+   │
+ 8 │     const C: i32 = Self; //~ ERROR E0203 expected value, found self type `Self`
+   │                    ──┬─  
+   │                      ╰─── not a value
+   │ 
+   │ Note: in a trait `Self` is the implementing type, which is not known here
+───╯
+[E0203] Error: expected value, found self type `Self`
+    ╭─[ tests/ui/resolve/self_value_in_trait.sabi:11:9 ]
+    │
+ 11 │         Self //~ ERROR E0203 expected value, found self type `Self`
+    │         ──┬─  
+    │           ╰─── not a value
+    │ 
+    │ Note: in a trait `Self` is the implementing type, which is not known here
+────╯
+[E0203] Error: expected value, found self type `Self`
+    ╭─[ tests/ui/resolve/self_value_in_trait.sabi:15:9 ]
+    │
+ 15 │         Self(1) //~ ERROR E0203 expected value, found self type `Self`
+    │         ──┬─  
+    │           ╰─── not a value
+    │ 
+    │ Note: in a trait `Self` is the implementing type, which is not known here
+────╯
+[E0203] Error: expected value, found self type `Self`
+    ╭─[ tests/ui/resolve/self_value_in_trait.sabi:19:17 ]
+    │
+ 19 │         let x = Self; //~ ERROR E0203 expected value, found self type `Self`
+    │                 ──┬─  
+    │                   ╰─── not a value
+    │ 
+    │ Note: in a trait `Self` is the implementing type, which is not known here
+────╯
+[E0203] Error: expected value, found self type `Self`
+    ╭─[ tests/ui/resolve/self_value_in_trait.sabi:23:9 ]
+    │
+ 23 │         Self::<i32> //~ ERROR E0203 expected value, found self type `Self`
+    │         ──┬─  
+    │           ╰─── not a value
+    │ 
+    │ Note: in a trait `Self` is the implementing type, which is not known here
+────╯
+[E0203] Error: expected struct, found `Self`
+    ╭─[ tests/ui/resolve/self_value_in_trait.sabi:27:17 ]
+    │
+ 27 │         let x = Self {}; //~ ERROR E0203 expected struct, found `Self`
+    │                 ──┬─  
+    │                   ╰─── `Self` is not a struct here
+────╯
+[E0203] Error: expected value, found self type `Self`
+    ╭─[ tests/ui/resolve/self_value_in_trait.sabi:34:31 ]
+    │
+ 34 │     fn Length(&self) -> [i32; Self]; //~ ERROR E0203 expected value, found self type `Self`
+    │                               ──┬─  
+    │                                 ╰─── not a value
+    │ 
+    │ Note: in a trait `Self` is the implementing type, which is not known here
+────╯

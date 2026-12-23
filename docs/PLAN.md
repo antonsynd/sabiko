@@ -2457,6 +2457,27 @@ cubic time (#202),
 and an executable whose generic instances nest deeply (each level doubling its argument)
 fails in ilasm on class names over 1023 characters, without an E0500 (#203).
 
+Update (2026-12-23), two nightly panics in one reproducer (#205, decision 109). The
+property test's corpus mutations (2026-11-18, -11-30, -12-15) renamed a trait's constant to
+the name of one of its methods and the compiler panicked with "no signature recorded";
+the fuzzer (2026-12-11) found a trait with two methods `A`, one of them ending in a bare
+`Self`, that reached an `unreachable!` in `check_path`. Neither came from the duplicate.
+The method probe took every trait member of the call's name as a method, so `x.N()`
+panicked whenever a trait had a constant `N` (`trait Shape { const Sides: u32; }`,
+`Square.Sides()`): it now takes functions only, and the call is E0319 (rustc's E0599).
+`Self` as a value in a trait resolved to the trait's `Self` parameter, which the type
+checker cannot type: the resolver now reports E0203 (rustc's E0423). The duplicate
+members themselves were compared with rustc over some forty programs (the table is in the
+PR): a trait's second member of a name was already kept out of the member tables with its
+body still checked, as rustc does. Two counts differed and are fixed: a required second
+member is now missing from every `impl` block of the trait (E0216, rustc's E0046), and a
+trait `impl` block's second member is no longer compared with the trait's (rustc reports
+E0201 alone). Tests: `tests/ui/resolve/duplicate_trait_members.sabi` and
+`self_value_in_trait.sabi`, `tests/ui/typeck/trait_const_named_as_method.sabi`, each with
+rustc's errors on the same lines, and six `rej_` programs and one `ok_` in
+`tests/differential/traits`. Gap: a block's member of the wrong kind (a constant for a
+required method) is not also reported as missing, where rustc gives E0323 and E0046 (#213).
+
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 
 Work

@@ -1,0 +1,141 @@
+[E0319] Error: no method named `Sides` found for struct `Square`
+    ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:20:12 ]
+    │
+ 20 │     Square.Sides() //~ ERROR E0319 no method named `Sides` found for struct `Square`
+    │            ──┬──  
+    │              ╰──── method not found
+────╯
+[E0319] Error: no method named `Sides` found for reference `&T`
+    ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:24:7 ]
+    │
+ 24 │     t.Sides() //~ ERROR E0319 no method named `Sides` found for reference `&T`
+    │       ──┬──  
+    │         ╰──── method not found
+    │ 
+    │ Note: methods come from inherent `impl` blocks of structs and enums, and from traits
+────╯
+[E0319] Error: no method named `Sides` found for type `[Square; 2]`
+    ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:28:7 ]
+    │
+ 28 │     a.Sides() //~ ERROR E0319 no method named `Sides` found for type `[Square; 2]`
+    │       ──┬──  
+    │         ╰──── method not found
+    │ 
+    │ Note: methods come from inherent `impl` blocks of structs and enums, and from traits
+────╯
+[E0200] Error: the name `Perimeter` is defined multiple times
+    ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:34:8 ]
+    │
+ 33 │     const Perimeter: u32;
+    │           ────┬────  
+    │               ╰────── previous definition of `Perimeter` here
+ 34 │     fn Perimeter(&self, side: u32) -> u32 { side } //~ ERROR E0200 the name `Perimeter` is defined multiple times
+    │        ────┬────  
+    │            ╰────── `Perimeter` redefined here
+    │ 
+    │ Note: a trait's members must have distinct names
+────╯
+[E0319] Error: no method named `Perimeter` found for struct `Square`
+    ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:42:22 ]
+    │
+ 42 │     PrintLine(Square.Perimeter(2)); //~ ERROR E0319 no method named `Perimeter` found for struct `Square`
+    │                      ────┬────  
+    │                          ╰────── method not found
+────╯
+[E0200] Error: the name `Area` is defined multiple times
+    ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:48:11 ]
+    │
+ 47 │     fn Area(&self) -> u32 { 1 }
+    │        ──┬─  
+    │          ╰─── previous definition of `Area` here
+ 48 │     const Area: bool = true; //~ ERROR E0200 the name `Area` is defined multiple times
+    │           ──┬─  
+    │             ╰─── `Area` redefined here
+    │ 
+    │ Note: a trait's members must have distinct names
+────╯
+[E0317] Error: function `Area` cannot be used as a value yet
+    ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:54:23 ]
+    │
+ 54 │     let wrong: bool = Square::Area; //~ ERROR E0317
+    │                       ──────┬─────  
+    │                             ╰─────── function items are only callable
+    │ 
+    │ Note: function pointers and closures are planned for Phase 6; see docs/PLAN.md
+────╯
+[E0200] Error: the name `Get` is defined multiple times
+    ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:61:8 ]
+    │
+ 60 │     fn Get(&self) -> u32;
+    │        ─┬─  
+    │         ╰─── previous definition of `Get` here
+ 61 │     fn Get(&self, x: u32) -> bool { //~ ERROR E0200 the name `Get` is defined multiple times
+    │        ─┬─  
+    │         ╰─── `Get` redefined here
+    │ 
+    │ Note: a trait's members must have distinct names
+────╯
+[E0304] Error: this method takes 0 arguments but 1 argument was supplied
+    ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:62:9 ]
+    │
+ 60 │     fn Get(&self) -> u32;
+    │        ─┬─  
+    │         ╰─── method `Get` defined here
+    │ 
+ 62 │         self.Get(1) //~ ERROR E0304
+    │         ─────┬─────  
+    │              ╰─────── expected 0 arguments
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:62:9 ]
+    │
+ 62 │         self.Get(1) //~ ERROR E0304
+    │         ─────┬─────  
+    │              ╰─────── expected `bool`, found `u32`
+────╯
+[E0200] Error: the name `Limit` is defined multiple times
+    ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:66:11 ]
+    │
+ 65 │     const Limit: u32 = 1;
+    │           ──┬──  
+    │             ╰──── previous definition of `Limit` here
+ 66 │     const Limit: bool = 5; //~ ERROR E0200 the name `Limit` is defined multiple times
+    │           ──┬──  
+    │             ╰──── `Limit` redefined here
+    │ 
+    │ Note: a trait's members must have distinct names
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:66:25 ]
+    │
+ 66 │     const Limit: bool = 5; //~ ERROR E0200 the name `Limit` is defined multiple times
+    │                         ┬  
+    │                         ╰── expected `bool`, found `{integer}`
+────╯
+[E0210] Error: duplicate definitions with name `Count`
+    ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:78:11 ]
+    │
+ 77 │     const Count: u32 = 2;
+    │           ──┬──  
+    │             ╰──── previous definition of `Count` here
+ 78 │     const Count: bool = false; //~ ERROR E0210 duplicate definitions with name `Count`
+    │           ──┬──  
+    │             ╰──── duplicate definitions for `Count`
+────╯
+[E0210] Error: duplicate definitions with name `Get`
+    ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:80:8 ]
+    │
+ 79 │     fn Get(&self) -> u32 { 1 }
+    │        ─┬─  
+    │         ╰─── previous definition of `Get` here
+ 80 │     fn Get(&self, x: u32) -> bool { 2 } //~ ERROR E0210 duplicate definitions with name `Get`
+    │        ─┬─  
+    │         ╰─── duplicate definitions for `Get`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:80:37 ]
+    │
+ 80 │     fn Get(&self, x: u32) -> bool { 2 } //~ ERROR E0210 duplicate definitions with name `Get`
+    │                                     ┬  
+    │                                     ╰── expected `bool`, found `{integer}`
+────╯
