@@ -128,10 +128,7 @@ impl Cx<'_> {
             if v.fields.is_empty() {
                 continue;
             }
-            let payload = format!(
-                "{class}/{}",
-                types::quote(&self.payload_type_name(def, index))
-            );
+            let payload = self.payload_class_in(&class, def, index);
             let _ = writeln!(
                 out,
                 "  .field public valuetype {payload} {}",
@@ -166,6 +163,11 @@ impl Cx<'_> {
     /// The nested value type of a variant's payload: `'E'/'VPayload'`.
     fn payload_class(&mut self, def: DefId, args: &[Ty], variant: usize, span: Span) -> String {
         let class = self.adt_class(def, args, span);
+        self.payload_class_in(&class, def, variant)
+    }
+
+    /// [`Cx::payload_class`] given the enum's class.
+    fn payload_class_in(&self, class: &str, def: DefId, variant: usize) -> String {
         format!(
             "{class}/{}",
             types::quote(&self.payload_type_name(def, variant))

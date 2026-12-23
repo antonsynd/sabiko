@@ -222,10 +222,8 @@ impl Cx<'_> {
     pub(crate) fn error(&mut self, code: ErrorCode, message: &str, span: Span, label: &str) {
         self.had_error = true;
         let own = (!span.is_dummy()).then_some(span);
-        let (primary, instantiated) = match (own, self.site) {
-            (Some(own), site) => (Some(own), site.filter(|&site| site != own)),
-            (None, site) => (site, None),
-        };
+        let primary = own.or(self.site);
+        let instantiated = self.site.filter(|&site| Some(site) != primary);
         if !self
             .reported
             .insert((message.to_owned(), primary, instantiated))
