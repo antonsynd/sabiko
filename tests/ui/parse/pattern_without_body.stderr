@@ -1,0 +1,252 @@
+[E0115] Error: patterns aren't allowed in functions without bodies
+   ╭─[ tests/ui/parse/pattern_without_body.sabi:6:23 ]
+   │
+ 6 │     fn Set(&mut self, 0: i32); //~ ERROR E0115 patterns aren't allowed in functions without bodies
+   │                       ┬  
+   │                       ╰── pattern not allowed in function without body
+   │ 
+   │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+───╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:10:13 ]
+    │
+ 10 │     fn Wrap(4: T) -> Self; //~ ERROR E0115 patterns aren't allowed in functions without bodies
+    │             ┬  
+    │             ╰── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:23:17 ]
+    │
+ 23 │     fn Negative(-1: i32); //~ ERROR E0115
+    │                 ─┬  
+    │                  ╰── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:24:13 ]
+    │
+ 24 │     fn Bool(true: bool); //~ ERROR E0115
+    │             ──┬─  
+    │               ╰─── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:25:13 ]
+    │
+ 25 │     fn Char('c': char); //~ ERROR E0115
+    │             ─┬─  
+    │              ╰─── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:26:12 ]
+    │
+ 26 │     fn Str("s": &str); //~ ERROR E0115
+    │            ─┬─  
+    │             ╰─── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:27:14 ]
+    │
+ 27 │     fn Range(1..=2: i32); //~ ERROR E0115
+    │              ──┬──  
+    │                ╰──── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:28:17 ]
+    │
+ 28 │     fn HalfOpen(..3: i32); //~ ERROR E0115
+    │                 ─┬─  
+    │                  ╰─── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:29:14 ]
+    │
+ 29 │     fn Tuple((a, b): (i32, i32)); //~ ERROR E0115
+    │              ───┬──  
+    │                 ╰──── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:30:13 ]
+    │
+ 30 │     fn Unit((): ()); //~ ERROR E0115
+    │             ─┬  
+    │              ╰── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:31:18 ]
+    │
+ 31 │     fn Reference(&a: &i32); //~ ERROR E0115
+    │                  ─┬  
+    │                   ╰── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:32:21 ]
+    │
+ 32 │     fn MutReference(&mut a: &mut i32); //~ ERROR E0115
+    │                     ───┬──  
+    │                        ╰──── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:33:14 ]
+    │
+ 33 │     fn ByRef(ref a: i32); //~ ERROR E0115
+    │              ──┬──  
+    │                ╰──── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:34:17 ]
+    │
+ 34 │     fn ByMutRef(ref mut a: i32); //~ ERROR E0115
+    │                 ────┬────  
+    │                     ╰────── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:35:12 ]
+    │
+ 35 │     fn Mut(mut a: i32); //~ ERROR E0115
+    │            ──┬──  
+    │              ╰──── pattern not allowed in function without body
+    │ 
+    │ Note: remove `mut` from the parameter: `a`; an implementation of the method may declare it `mut`
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:36:11 ]
+    │
+ 36 │     fn At(a @ _: i32); //~ ERROR E0115
+    │           ──┬──  
+    │             ╰──── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:37:14 ]
+    │
+ 37 │     fn MutAt(mut a @ 1: i32); //~ ERROR E0115
+    │              ────┬────  
+    │                  ╰────── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:38:15 ]
+    │
+ 38 │     fn Struct(S { X }: S); //~ ERROR E0115
+    │               ───┬───  
+    │                  ╰───── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:39:16 ]
+    │
+ 39 │     fn Variant(E::A: E); //~ ERROR E0115
+    │                ──┬─  
+    │                  ╰─── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:40:21 ]
+    │
+ 40 │     fn TupleVariant(E::B(a): E); //~ ERROR E0115
+    │                     ───┬───  
+    │                        ╰───── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:41:17 ]
+    │
+ 41 │     fn SelfPath(Self: i32); //~ ERROR E0115
+    │                 ──┬─  
+    │                   ╰─── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:42:11 ]
+    │
+ 42 │     fn Or((0 | 1): i32); //~ ERROR E0115
+    │           ───┬───  
+    │              ╰───── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:43:22 ]
+    │
+ 43 │     fn Parenthesised((a): i32); //~ ERROR E0115
+    │                      ─┬─  
+    │                       ╰─── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:44:26 ]
+    │
+ 44 │     fn ParenthesisedWild((_): i32); //~ ERROR E0115
+    │                          ─┬─  
+    │                           ╰─── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:45:25 ]
+    │
+ 45 │     fn ParenthesisedMut((mut a): i32); //~ ERROR E0115
+    │                         ───┬───  
+    │                            ╰───── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:46:15 ]
+    │
+ 46 │     fn Nested(((a)): i32); //~ ERROR E0115
+    │               ──┬──  
+    │                 ╰──── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:47:24 ]
+    │
+ 47 │     fn Receiver(&self, mut a: i32, b: i32, (c, _): (i32, i32)) -> i32;
+    │                        ──┬──  
+    │                          ╰──── pattern not allowed in function without body
+    │ 
+    │ Note: remove `mut` from the parameter: `a`; an implementation of the method may declare it `mut`
+────╯
+[E0115] Error: patterns aren't allowed in functions without bodies
+    ╭─[ tests/ui/parse/pattern_without_body.sabi:47:44 ]
+    │
+ 47 │     fn Receiver(&self, mut a: i32, b: i32, (c, _): (i32, i32)) -> i32;
+    │                                            ───┬──  
+    │                                               ╰──── pattern not allowed in function without body
+    │ 
+    │ Note: a required method names each parameter with an identifier or `_`; an implementation of the method may use any irrefutable pattern
+────╯

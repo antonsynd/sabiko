@@ -1,0 +1,6 @@
+// A parenthesised name is a pattern too, in a required method as anywhere.
+//@ rustc: E0642
+//@ sabiko: E0115
+trait Take {
+    fn Take((a): i32);
+}

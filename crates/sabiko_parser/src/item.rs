@@ -713,8 +713,12 @@ impl Parser<'_, '_> {
                 return Err(self.error_expected("`,` or `)`"));
             }
         }
+        // Each parameter pattern's span as written.
+        let mut written = Vec::new();
         while !self.at(TokenKind::RParen) && !self.at_eof() {
-            params.push(self.parse_param()?);
+            let (param, span) = self.parse_param()?;
+            params.push(param);
+            written.push(span);
             if self.eat(TokenKind::Comma).is_none() {
                 break;
             }
@@ -730,6 +734,9 @@ impl Parser<'_, '_> {
             let span = self.peek().span;
             if members == Members::Trait {
                 self.bump();
+                for (param, written) in params.iter().zip(written) {
+                    self.check_pattern_without_body(&param.pat, written);
+                }
                 return Ok(FnDecl {
                     name,
                     generics,
@@ -762,7 +769,49 @@ impl Parser<'_, '_> {
         })
     }
 
-    fn parse_param(&mut self) -> PResult<Param> {
+    /// The parameter pattern `pat` of a function without a body, which may only be `name`
+    /// or `_` (rustc's E0642, and for `mut name` its deny-by-default lint
+    /// `patterns_in_fns_without_body`, an error here: decision 109). Nothing gives another
+    /// pattern a value to match, and the later stages never look at the parameter patterns
+    /// of a function without a body. `written` is the pattern's span with any parentheses:
+    /// `(name)` is a pattern to rustc, and the same node as `name` in the tree. The
+    /// function is kept, so that each pattern of the file is reported.
+    fn check_pattern_without_body(&mut self, pat: &Pat, written: Span) {
+        let bare = pat.span == written;
+        let note = match &pat.kind {
+            PatKind::Wild
+            | PatKind::Ident {
+                by_ref: false,
+                mutable: false,
+                sub: None,
+                ..
+            } if bare => return,
+            PatKind::Ident {
+                by_ref: false,
+                mutable: true,
+                name,
+                sub: None,
+            } if bare => format!(
+                "remove `mut` from the parameter: `{}`; an implementation of the method may \
+                 declare it `mut`",
+                name.name
+            ),
+            _ => "a required method names each parameter with an identifier or `_`; an \
+                  implementation of the method may use any irrefutable pattern"
+                .to_owned(),
+        };
+        let d = Diagnostic::error(
+            ErrorCode::PATTERN_WITHOUT_BODY,
+            "patterns aren't allowed in functions without bodies",
+        )
+        .with_label(written, "pattern not allowed in function without body")
+        .with_note(note);
+        self.sink.emit(d);
+    }
+
+    /// A parameter, and the span of its pattern as written: with the parentheses of
+    /// `(p)`, which the tree does not keep.
+    fn parse_param(&mut self) -> PResult<(Param, Span)> {
         let start = self.peek().span;
         if self.at_self_param() {
             let d = sabiko_diagnostics::Diagnostic::error(
@@ -777,14 +826,16 @@ impl Parser<'_, '_> {
         }
         let id = self.new_id();
         let pat = self.parse_pat_no_top_or("function parameters")?;
+        let written = self.span_from(start);
         self.expect(TokenKind::Colon)?;
         let ty = self.parse_type()?;
-        Ok(Param {
+        let param = Param {
             id,
             pat,
             ty,
             span: self.span_from(start),
-        })
+        };
+        Ok((param, written))
     }
 
     fn parse_struct(&mut self) -> PResult<StructDecl> {
