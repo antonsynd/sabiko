@@ -1615,9 +1615,10 @@ program checked against rustc 1.99.
     `typeck/nested_bound_through_two_traits` now pins a bound failing two traits down.
     Its depth (4: `<` as `<=`, the field deleted, two `+ 1` as `* 1`) could not matter
     for a bound the solver refuted itself, which is refuted at every depth it is asked
-    from, and the loop's condition always held. The loop is now `for depth in ob.depth + 1..=DEPTH_LIMIT`, one `+ 1`, and a
-    block the solver never looked into tells the depths apart: a `Clone` block for a
-    struct that also derives `Clone` (E0215), over a chain of 126 or 127 blanket blocks
+    from, and the loop's condition always held. The loop is now `for depth in ob.depth +
+    1..=DEPTH_LIMIT`, one `+ 1`, and a block the solver never looked into tells the depths
+    apart: a `Clone` block for a struct that also derives `Clone` (E0215), over a chain of
+    126 or 127 blanket blocks
     (`sabiko_driver/tests/nested_bound_depth.rs`; rustc: E0277 up to 126, E0275 at 127,
     as Sabiko's E0341 and E0353; `+ 1` as `* 1` gives E0341 at 127).
 
