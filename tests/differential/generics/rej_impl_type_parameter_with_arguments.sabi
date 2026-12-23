@@ -1,0 +1,14 @@
+// Type arguments after an `impl` block's own parameter: only they are reported (#217).
+//@ rustc: E0109
+//@ sabiko: E0223
+struct S<T> {
+    A: T,
+}
+
+impl<T, U> T<U> {
+    fn Go(self) -> U {
+        self.A
+    }
+}
+
+fn Main() {}

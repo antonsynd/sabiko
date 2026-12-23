@@ -1,0 +1,11 @@
+// A generic inherent `impl` block for a primitive type: rustc also reports the parameter
+// the type does not use (decision 110).
+//@ rustc: E0207 E0390
+//@ sabiko: E0211
+impl<T> i32 {
+    fn Go(&self) -> i32 {
+        1
+    }
+}
+
+fn Main() {}

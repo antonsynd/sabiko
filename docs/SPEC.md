@@ -784,9 +784,10 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   name is E0212; `char::MAX` (`'\u{10FFFF}'`) is E0318, since a `char` is one UTF-16 code
   unit (decision 31).
 - An `impl` block is for a struct of the file (E0211 for a primitive, a reference, a
-  tuple or `()`; E0201/E0203 for an unknown name or a non-type). Its functions are
-  resolved like free functions, with `Self` naming the struct and, in a method, `self`
-  bound as the first parameter (mutable for `mut self`).
+  tuple or `()`, and for one of the block's own type parameters, `impl<T> T`, rustc's
+  E0118, which hides a struct of its name; E0201/E0203 for an unknown name or a
+  non-type). Its functions are resolved like free functions, with `Self` naming the
+  struct and, in a method, `self` bound as the first parameter (mutable for `mut self`).
 - `impl Drop for T` (§7, decision 86): `T` must be a struct or enum of the file (E0214
   for a primitive, a tuple, a reference or `()`, rustc's E0117/E0120; E0201 for an
   unknown name), with one such impl (E0215 at the second, rustc's E0119), which defines

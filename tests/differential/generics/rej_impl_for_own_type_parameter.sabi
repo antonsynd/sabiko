@@ -1,0 +1,10 @@
+// An inherent `impl` block for its own type parameter has no type to be a block of (#217).
+//@ rustc: E0118 E0609
+//@ sabiko: E0211
+impl<T> T {
+    fn Go(self) {
+        self.A;
+    }
+}
+
+fn Main() {}

@@ -1,0 +1,78 @@
+// A generic inherent `impl` block whose type names no struct or enum is reported for what
+// the type is, once (decision 110): the "not yet supported" E0107 of generic blocks is
+// only for a block of a struct or an enum whose arguments are not its parameters. rustc
+// reports the same single error (E0425, E0782, E0573, E0223, "`Self` is not valid in the
+// self type of an impl block"), and E0207 for the unused parameter beside E0390.
+struct S { A: i32 }
+struct G<T> { A: T }
+enum E { V, W }
+trait Tr { fn M(&self) -> i32; }
+trait Of<A> { fn M(&self, a: A) -> i32; }
+const C: i32 = 1;
+
+impl<T> Unknown { } //~ ERROR E0201 cannot find type `Unknown` in this scope
+
+impl<T> Unknown<T> { //~ ERROR E0201 cannot find type `Unknown` in this scope
+    fn Get(&self) -> i32 { self.A }
+}
+
+impl<T> Tr { //~ ERROR E0203 expected type, found trait `Tr`
+    fn Get(&self) -> i32 { 1 }
+}
+
+impl<T> Of<T> { } //~ ERROR E0203 expected type, found trait `Of`
+
+impl<T> Main { } //~ ERROR E0203 expected type, found function `Main`
+
+impl<T> C { } //~ ERROR E0203 expected type, found constant `C`
+
+impl<T> V { } //~ ERROR E0201 cannot find type `V` in this scope
+
+impl<T> Self { //~ ERROR E0201 cannot find type `Self` in this scope
+    fn Get(&self) -> i32 { 1 }
+}
+
+impl<T> i32 { //~ ERROR E0211 cannot define inherent `impl` for primitive types
+    fn Get(&self) -> i32 { 1 }
+}
+
+impl<T> str { } //~ ERROR E0211 cannot define inherent `impl` for primitive types
+
+impl<T> S::A { } //~ ERROR E0107 not yet supported: paths with `::`
+
+// A name the block's parameters repeat is E0221 (rustc's E0403), and as the block's type
+// it is not reported again: to rustc it is of no type. Any other type still is.
+impl<T, T> T { //~ ERROR E0221 the name `T` is already used for a generic parameter in this item's generic parameters
+    fn Get(self) -> i32 { self.A }
+}
+
+// It hides a struct of its name all the same, which does not get the members
+// (`differential/generics/rej_impl_repeated_parameter_as_type.sabi`).
+impl<S, S> S { //~ ERROR E0221 the name `S` is already used for a generic parameter in this item's generic parameters
+    fn Hidden(&self) -> i32 { self.A }
+}
+
+impl<T, T> G<T> { } //~ ERROR E0221 the name `T` is already used for a generic parameter in this item's generic parameters
+
+impl<T, U, U> T { }
+//~^ ERROR E0221 the name `U` is already used for a generic parameter in this item's generic parameters
+//~^^ ERROR E0211 no nominal type found for inherent implementation
+
+impl<T, T> &T { }
+//~^ ERROR E0221 the name `T` is already used for a generic parameter in this item's generic parameters
+//~^^ ERROR E0211 cannot define inherent `impl` for primitive types
+
+impl<T, T> Unknown { }
+//~^ ERROR E0221 the name `T` is already used for a generic parameter in this item's generic parameters
+//~^^ ERROR E0201 cannot find type `Unknown` in this scope
+
+// The arguments after it are reported, where rustc reports E0403 alone.
+impl<T, T> T<T> { }
+//~^ ERROR E0221 the name `T` is already used for a generic parameter in this item's generic parameters
+//~^^ ERROR E0223 type arguments are not allowed on type parameter `T`
+
+// A block of a struct whose parameter is not among its arguments is still E0107 (rustc:
+// E0207, the type parameter is not constrained).
+impl<T> S { } //~ ERROR E0107 not yet supported: an `impl` block whose type arguments are not exactly its own generic parameters
+
+fn Main() {}

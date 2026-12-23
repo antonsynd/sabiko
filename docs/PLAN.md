@@ -1499,6 +1499,35 @@ the generator's `GenOpt<T>`, `GenBox<T>` and `GenOr` helpers. Open: the instance
 names (`'Pair<i32, bool>'`) are not C# identifiers, so the exit gate's C# interop test
 needs Phase 8's naming of exported instances, or a C#-friendly mangling earlier.
 
+Update (2026-12-23), an `impl` block for its own type parameter (#217, decision 110; the
+2026-12-03 nightly's `corpus_mutations_never_panic`). `impl<T> T { fn Go(self) { self.A;
+} }`, also as `impl<P> P` beside a `struct P` (the parameter hides the struct) and with
+arguments (`impl<T, U> T<U>`), panicked in the type checker: the resolver made the type
+parameter the parent of the block's members, and the receiver's type became a struct
+that does not exist. An inherent block's type is now a struct or an enum or nothing: the
+type parameter is E0211 with rustc's E0118 wording ("no nominal type found for inherent
+implementation"), or E0223 alone when arguments follow it (rustc's E0109 alone), not the
+E0107 "not yet supported" such a block got when it had no member that used `self`. That
+E0107 is now only for a block whose type names a struct or an enum: a generic block for
+a reference, a tuple or a primitive (`impl<T> &T`, `impl<T> i32`) is E0211 once, for an
+unknown name E0201, for a trait, a function or a constant E0203, each without the E0107
+it had beside it (rustc reports one error there too, and E0207 as well for the unused
+parameter of `impl<T> i32`); a block of a struct whose arguments are not the block's
+parameters stays E0107, `impl<T> S` for a struct without parameters among them (rustc:
+E0207). A name the block's parameters repeat is E0221 alone as the block's type
+(`impl<T, T> T`, rustc's E0403 alone); with arguments after it (`impl<T, T> T<T>`) they
+are E0223 as well, where rustc stops at E0403. The block then has no type, as `impl i32` has none: `Self` and `self` in it are
+of no known type, and the struct of the parameter's name does not get its members
+(E0319/E0212 at their uses, as rustc's E0599). Fewer errors than rustc, which goes on
+with `Self = T` and reports E0609/E0599/E0071 in the bodies. Tests: UI
+`resolve/impl_for_type_parameter`, `resolve/generic_impl_for_no_type` and
+`typeck/impl_for_type_parameter_members`, seven `rej_` programs in
+`differential/generics/` and the nightly's program in `differential/prelude/`. Met on the way: empty generic arguments after a type parameter
+or a primitive (`T<>`, `i32<>`) are E0223 where rustc accepts them (#218), so `impl<T>
+T<> {}` is E0223 and E0211 where rustc reports E0118; and a struct literal or struct
+pattern whose path is a type parameter hiding a struct (`fn F<P>() { P { A: 1 } }`)
+means the struct, where rustc reports E0574 (#220).
+
 Status (2026-11-08): traits, impls and bounds, first part (#116, decision 84). `trait`
 items with required and provided methods and associated functions (any receiver, type
 parameters of their own, `Self` in signatures), supertraits, trait `impl` blocks for
