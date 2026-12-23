@@ -2601,8 +2601,7 @@ impl<U: Sup<bool>> Conv<U> for S { }
             ]
         );
         // A block whose trait resolved but that was not collected.
-        let results = crate::typeck(&ast, &resolve, &mut sink);
-        let mut results = results;
+        let mut results = crate::typeck(&ast, &resolve, &mut sink);
         let dropped = results.items.impls[1].def;
         results.items.impl_index.remove(&dropped);
         assert_eq!(

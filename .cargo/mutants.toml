@@ -114,7 +114,7 @@ exclude_re = [
     "sabiko_types/src/traits\\.rs:\\d+:\\d+: replace match guard vars\\.contains\\(p\\) with true in unify$",
     "sabiko_types/src/traits\\.rs:\\d+:\\d+: replace match guard vars\\.contains\\(q\\) with true in unify$",
     "sabiko_types/src/ty\\.rs:\\d+:\\d+: replace \\|\\| with && in Ty::subst$",
-    # #166, the nightly of 2026-12-22 (docs/TESTING.md): every component of the supertrait
+    # #166, nightly runs 67 and 68 (docs/TESTING.md): every component of the supertrait
     # graph has at least one trait, so `> 1` as `>= 1` only walks the acyclic ones too,
     # where `first_cycle` finds nothing to report and no supertrait to drop; and the
     # prelude's signatures write their array lengths as literals, which are checked the

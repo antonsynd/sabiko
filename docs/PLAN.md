@@ -1888,6 +1888,24 @@ instead of 85 s on the development machine. `sabiko_types` runs as twelve shards
 The crate's score on the partial results is 93.5% against a minimum of 98% (#166), so it
 is expected to fail on its survivors once it is judged.
 
+Update (2026-12-23), the `sabiko_types` survivors outside `check.rs` (#166): nightly runs
+67 and 68 judged the crate on all twelve shards, 93.7% against 98 with 146 survivors and
+22 timeouts. Of the 67 outside `check.rs`, tests kill 60: unit tests for the inference
+table's snapshots, the supertrait elaboration bound, coherence's header unification, the
+inhabitedness cut-offs and the type checker's postcondition (which no test had shown to
+report anything); differential programs for coherence's negative reasoning, each with
+rustc's verdict; UI tests for overlap reports, stricter method bounds, half-open range
+minimums and float range reachability; a `sabiko_mir` test for the qualified symbols of
+prelude types. One survivor was a dead test hiding a bug: `impl<T> Tr for W<Missing<T>>`
+reported `T` as unconstrained on top of the unresolved name, and no longer does. Five
+were dead code and are gone (`could_hold`'s arms for types whose `Copy` bound coherence
+never relies on, an arm of `heads_differ`, the trait arm of `trait_refs`), two are
+equivalent and excluded in `.cargo/mutants.toml`. The 22 timeouts are all real hangs or
+blow-ups caused by the mutant, none a slow suite: each stops one test for at least ten
+times its binary's normal time (`docs/TESTING.md` lists the mechanism of each). `check.rs`'
+80 survivors are triaged separately, and the crate stays below its minimum until they
+are: about 96.5% after this part.
+
 Update (2026-11-11), after review of #141: the side tables of adjustments
 (`BodyTypes::coercions`, `reborrows`) are keyed by the expression inside any parentheses
 and read only through `BodyTypes::coercion`/`reborrow`, which strip them. A reader keyed
