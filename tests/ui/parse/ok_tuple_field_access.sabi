@@ -1,6 +1,8 @@
 // Tuple syntax parses: `t.0.1` lexes as `t` `.` `0.1` and is split into two field
 // accesses, as in rustc; `(e)` is a parenthesised expression and `(e,)` a 1-tuple, in
-// expressions, types and patterns alike.
+// expressions, types and patterns alike. An index in another base parses when a space
+// keeps it out of a float literal (`0.0b1` is `0.0` with a suffix, and rustc reads `0x1.0`
+// as a hexadecimal float); it names no field (`typeck/tuple_index_not_decimal.sabi`).
 fn Main(t: Pair, (a, (b,), _): (i32, (u8,), ((), bool))) {
     let a = t.0;
     let b = t.0.1;
@@ -9,4 +11,7 @@ fn Main(t: Pair, (a, (b,), _): (i32, (u8,), ((), bool))) {
     let f: ((i32), (i32,)) = ((3), (4,));
     let () = ();
     let g = (t).0 .1;
+    let h = (t).0 .0b1;
+    let i = t.0x1 .0;
+    let j = t.0 .0o7 .0xe.A;
 }
