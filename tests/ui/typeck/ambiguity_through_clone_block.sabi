@@ -1,4 +1,4 @@
-// A `Clone` or `Copy` block is confirmed like any other (decision 111): `W<_>: Clone`
+// A `Clone` or `Copy` block is confirmed like any other (decision 113): `W<_>: Clone`
 // becomes `_: Clone`, an ambiguity with an unknown `Self`, so a body reports one E0313
 // (rustc: one E0282), and a literal the block's bound decides is that type.
 struct W<T> {

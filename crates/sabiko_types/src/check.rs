@@ -5388,6 +5388,7 @@ impl<'a> FnCtxt<'a> {
             return Ty::Error;
         }
         let mut sig = self.items.fn_sig(callee.def).clone();
+        // Read by `check_self_sized` alone, for a trait's provided method.
         if self.returns_trait_self(callee.def) {
             self.self_calls.push((expr.id, expr.span, true));
         }

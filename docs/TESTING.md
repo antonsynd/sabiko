@@ -1518,11 +1518,12 @@ seven more reachable by unit tests, so they are tests now.) The threshold stays 
 the rule in `scripts/mutants.sh` (just under the score achieved) it could rise, which is
 left to a decision of its own.
 
-`sabiko_types`, the survivors of nightly run 41 and after in `check.rs` from line 4751 on
-(#166; the first complete runs: 2577 mutants, 145 missed, 93.7% against 98): 42 missed,
-and one timeout that is a real hang (`on_cycles`' `top.1 += 1` as `*=` never leaves a node
-with a successor). Each was applied to the tree (by hand first, then by `cargo mutants`,
-see the end) and each program checked against rustc 1.99.
+`sabiko_types`, the survivors of nightly run 67 (2026-12-22, mainline aaea362) in
+`check.rs` from line 4751 on (#166; the crate: 2577 mutants, 2155 caught, 145 missed, 22
+timeouts, 93.7% against 98): 42 missed, and one timeout that is a real hang (`on_cycles`'
+`top.1 += 1` as `*=` never leaves a node with a successor) and counts as caught. Each was
+applied to the tree (by hand first, then by `cargo mutants`, see the end) and each
+program checked against rustc 1.99.
 
 - Killed by tests (22):
   - `ambiguity_tainted` as `false`, its `>` as `<` and its `||` as `&&` (3): no test had
@@ -1550,14 +1551,16 @@ see the end) and each program checked against rustc 1.99.
     `printability_known`'s reference arm deleted (3): a `Print` argument nothing decides
     is reported at the argument when it is the body's first ambiguity
     (`typeck/print_argument_never_decided`), and `PrintLine(&x)` with `x` decided later to
-    be a tuple is E0300 (`typeck/print_reference_decided_later`; rustc: E0277). Under the
-    third mutant the program reached MIR validation and panicked.
-  - `collect_unknown_generic_args`' `&&` as `||` and `check_obligations`' `!` of
-    `known_self` deleted (2): they class an ambiguity as one with a known `Self`, which is
-    reported whatever came before. `typeck/ambiguity_unknown_self_once` has a method's
-    own parameter and a trait's parameter of an unknown `Self` after an unknown local, and
-    two bounds on types nothing decides: one E0313 per body, as rustc's one E0282/E0283
-    (the mutants: two or three).
+    be a tuple is E0300 (`typeck/print_reference_decided_later`; rustc: E0277).
+  - `collect_unknown_generic_args`' `&&` as `||`: it classes a generic argument's
+    ambiguity as one with a known `Self`, which is reported whatever came before.
+    `typeck/ambiguity_unknown_self_once` has a method's own parameter and a trait's
+    parameter of an unknown `Self` after an unknown local, and two bounds on types
+    nothing decides: one E0313 per body, as rustc's one E0282/E0283 (the mutant: two).
+  - `check_obligations`' `!` of `!try_root` deleted: the same class for a `?` operand's
+    unknown error type (`Ok(1)?`), whose `Self` is the function's error type and is
+    known. Two in one body, or one after an unknown local, are one E0313
+    (`typeck/try_error_type_ambiguity_once`; rustc: one E0282; the mutant: two).
   - `sized_literal` as `()`: `W { V: *self }` in a provided method
     (`differential/sized_self/rej_struct_literal_field_of_self`; the existing `W { V:
     Self::Make() }` is reported at the same span for the call alone).
@@ -1573,12 +1576,13 @@ see the end) and each program checked against rustc 1.99.
     covers both, so only a generic argument tells. (`Nothing::<&[Self]>()` is accepted
     where rustc reports E0277: #240.)
 - Fixed, with changed output (1): `select_one`'s `unified && !builtin` as `||`, decision
-  111. The mutant confirmed a `Copy` or `Clone` block like any other block, and it was
+  113. The mutant confirmed a `Copy` or `Clone` block like any other block, and it was
   right: rustc accepts `NeedClone(&W { V: 5 })` under `impl<T: Tr> Clone for W<T>` with
   only `impl Tr for i64`, and Sabiko judged `W<i32>: Clone` after the literal's fallback
-  (E0341). The exception is gone (`differential/traits/ok_clone_block_bound_decides_literal`,
+  (E0341). The exception is gone
+  (`differential/traits/ok_clone_block_bound_decides_literal`,
   `ok_copy_block_bound_decides_literal`, `typeck/ambiguity_through_clone_block`).
-- Dead or redundant code removed (19):
+- Dead or redundant code removed, or rewritten so that a test tells (19):
   - `tied_to_reported_impl` (as `false`, its `||` as `&&`), and with it `resolve_all`
     (as `vec![]`) and `ty_has_var_of` (as `true`, as `false`, its four arms): 9. It
     withheld an unknown local's report when an obligation mentioning it had a reported
@@ -1591,19 +1595,18 @@ see the end) and each program checked against rustc 1.99.
     as `check_if`'s since run 23; the function was renamed and the pattern matched
     nothing. The arm and the pattern are gone.
   - `check_method_call`'s `self.unsized_self.is_some() &&` before recording a call that
-    returns its trait's `Self` (`&&` as `||`): `self_calls` is read only by
-    `check_self_sized`, which runs only in a provided method, where every call it could
-    add has a generic argument holding `Self` and is reported for that. `check_call`
-    records without the guard.
+    returns its trait's `Self` (`&&` as `||`): the guard only saved a push. `self_calls`
+    is read by `check_self_sized` alone, which runs for a trait's provided method, the
+    one place where `unsized_self` is set. The call is recorded without it.
   - `finish`'s `&& !n.compound` (`&&` as `||`): a compound assignment's operator is never
     a comparison.
   - `unsatisfied_nested` (7): the nested obligation's `ty` and `args` fields (deleted: 2)
     were never read, the error taking both as arguments. Its `trait_` field deleted (1)
-    looked for the next block under the root's trait; `typeck/nested_bound_through_two_traits`
-    now pins a bound failing two traits down. Its depth (4: `<` as `<=`, the field
-    deleted, two `+ 1` as `* 1`) could not matter for a bound the solver refuted itself,
-    which is refuted at every depth it is asked from, and the loop's condition always
-    held. The loop is now `for depth in ob.depth + 1..=DEPTH_LIMIT`, one `+ 1`, and a
+    looked for the next block under the root's trait;
+    `typeck/nested_bound_through_two_traits` now pins a bound failing two traits down.
+    Its depth (4: `<` as `<=`, the field deleted, two `+ 1` as `* 1`) could not matter
+    for a bound the solver refuted itself, which is refuted at every depth it is asked
+    from, and the loop's condition always held. The loop is now `for depth in ob.depth + 1..=DEPTH_LIMIT`, one `+ 1`, and a
     block the solver never looked into tells the depths apart: a `Clone` block for a
     struct that also derives `Clone` (E0215), over a chain of 126 or 127 blanket blocks
     (`sabiko_driver/tests/nested_bound_depth.rs`; rustc: E0277 up to 126, E0275 at 127,
@@ -1614,7 +1617,15 @@ function's own parameter beside the bound naming it, a receiver whose type is pa
 known, a derived `Copy` on `W<_>`, `P::<Self> { Q: Opt::No }`, and E0306 or E0313 for a
 `!` operand or an index base in a body that already has an error.
 
-VERIFY_PLACEHOLDER
+Verified with `MUTANTS_ARGS="-f crates/sabiko_types/src/check.rs --re <the functions
+above>" scripts/mutants.sh sabiko_types` on the branch with mainline cf64aab merged in:
+129 mutants (every mutant of those functions, old and new, and of the few whose names
+contain theirs), 127 caught, none missed, 2 unviable. The first run missed one,
+`check_obligations`' `!try_root`: the check by hand had applied the `!` beside it, which
+the tests caught already. Its fixture was added and the function's mutants were run
+again. No exclusion was added; the crate's list is 2579 mutants with 36 excluded (run 67:
+2577). The score is the nightly's to measure when the other parts of #166 have landed:
+this part accounts for 42 of the 145.
 
 ## Interop
 

@@ -1888,6 +1888,26 @@ instead of 85 s on the development machine. `sabiko_types` runs as twelve shards
 The crate's score on the partial results is 93.5% against a minimum of 98% (#166), so it
 is expected to fail on its survivors once it is judged.
 
+Update (2026-12-23), the `sabiko_types` survivors in the second half of `check.rs` (#166):
+the shards finish since decision 108, and nightly run 67 judged the crate at 93.7% against
+98 (2577 mutants, 145 missed). This part takes the 42 from line 4751 on. Tests kill 22
+(eight UI fixtures and fifteen differential programs, each checked against rustc: an
+unknown receiver in a body that already has an error, obligations that wait on a
+variable inside an array or a struct instance, `Print` arguments decided late or never,
+ambiguities with an unknown `Self` reported once per body, and the `Self: Sized` checks
+of a provided method for tuples, arrays and slices of `Self`). Nineteen were dead or
+redundant code, removed or rewritten: `tied_to_reported_impl` with its two helpers, a
+`match` arm in `check_branches`, two guards, and the depth bookkeeping of
+`unsatisfied_nested`, now a bounded loop that `sabiko_driver/tests/nested_bound_depth.rs`
+pins at rustc's recursion limit. One was a fix: a `Copy` or `Clone` block is confirmed in
+selection like any other block (decision 113), so its bound decides a literal as in
+rustc. No exclusion was added and the stale `check_if` one is gone; the threshold stays
+at 98. All 129 mutants of the functions touched are caught or unviable. The crate stays
+below its minimum until the other parts of #166 land (103 of the 145 are theirs). Found
+on the way: a generic argument naming `&[Self]`, `&W<Self>` or `&(Self, i32)` in a
+provided method is accepted where rustc reports E0277 (#240), and five more error-count
+differences, added to #159.
+
 Update (2026-11-11), after review of #141: the side tables of adjustments
 (`BodyTypes::coercions`, `reborrows`) are keyed by the expression inside any parentheses
 and read only through `BodyTypes::coercion`/`reborrow`, which strip them. A reader keyed

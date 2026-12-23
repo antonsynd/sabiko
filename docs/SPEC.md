@@ -971,7 +971,9 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   and `Clone` already; `&mut T`, slices and `str` are neither. A struct or enum is `Copy`
   or `Clone` through `#[derive(Copy)]`/`#[derive(Clone)]` (when its type arguments are,
   as rustc's derive bounds each parameter) or a block of its own, `impl Clone for S {
-  fn clone(&self) -> S { .. } }` or `impl Copy for S {}`; a block of either for another
+  fn clone(&self) -> S { .. } }` or `impl Copy for S {}`, which takes part in selection
+  like any other block (decision 113: under `impl<T: Tr> Clone for W<T>` with only `impl
+  Tr for i64`, the literal of `NeedClone(&W { V: 5 })` is an `i64`); a block of either for another
   type is E0214 (rustc's E0117), a derive and a block of one trait for one type E0215
   (E0119), a derived `Copy` without `Clone` E0341 (E0277), and a `Copy` type needs `Copy`
   fields (E0417, E0204) and no `impl Drop` (E0324, E0184). `T: Copy` makes `T` copied in
