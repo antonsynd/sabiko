@@ -1,0 +1,14 @@
+// A generic inherent `impl` block whose type is a trait (decision 110).
+//@ rustc: E0782
+//@ sabiko: E0203
+trait Tr {
+    fn M(&self) -> i32;
+}
+
+impl<T> Tr {
+    fn Go(&self) -> i32 {
+        1
+    }
+}
+
+fn Main() {}

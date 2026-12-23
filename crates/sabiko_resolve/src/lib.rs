@@ -1928,7 +1928,7 @@ impl Resolver<'_> {
             let params = self.impl_param_map(imp);
             self.ty_params.clone_from(&params);
             self.impl_params.insert(index, params);
-            let target = self.resolve_impl_target(&imp.self_ty);
+            let target = self.resolve_impl_target(imp);
             self.ty_params.clear();
             let Some(adt) = target else {
                 continue;
@@ -2670,9 +2670,10 @@ impl Resolver<'_> {
     /// must be a generic struct or enum whose arguments are exactly the block's
     /// parameters, each once (`impl<A, B> Pair<A, B>`, or `impl<U> S<U>` for `struct
     /// S<T>`); anything else (`impl<T> Pair<T, T>`, `impl Pair<i32, bool>` with arguments
-    /// that are types) is E0107 for now. Empty for a block that is not generic. A block
-    /// whose type can be no struct or enum (`impl<T> T`, `impl<T> &T`) is not E0107: its
-    /// type is reported instead (E0211, [`Self::resolve_impl_target`]).
+    /// that are types) is E0107 for now. Empty for a block that is not generic. That
+    /// E0107 is only for a block whose type names a struct or an enum: any other type
+    /// (`impl<T> T`, `impl<T> &T`, `impl<T> i32`, an unknown name, a trait) is reported for
+    /// what it is by [`Self::resolve_impl_target`], and only there.
     fn impl_param_map(&mut self, imp: &ImplDecl) -> Vec<(String, DefId)> {
         if imp.generics.is_empty() {
             // `impl Pair<i32, bool>`: a block for one instance.
@@ -2710,11 +2711,8 @@ impl Resolver<'_> {
         }
         let path = match &imp.self_ty.kind {
             TypeKind::Path(path) if path.is_single() => path,
-            TypeKind::Path(_) => {
-                self.unsupported_impl_params(imp.self_ty.span);
-                return self.stray_params(imp);
-            }
-            // `impl<T> &T`: no block for a struct, which `resolve_impl_target` reports.
+            // `impl<T> &T`, `impl<T> A::B`: no block for a struct, which
+            // `resolve_impl_target` reports.
             _ => return self.stray_params(imp),
         };
         let name = &path.segments[0].name;
@@ -2725,7 +2723,9 @@ impl Resolver<'_> {
         }
         let target = self.items.types.get(name).copied();
         let Some(adt) = target.filter(|&d| self.results.def(d).kind.is_type()) else {
-            self.unsupported_impl_params(imp.self_ty.span);
+            // No struct or enum of that name: `resolve_impl_target` finds the same, and
+            // reports the primitive (E0211), the other item (E0203) or the unknown name
+            // (E0201, `Self` among them).
             return self.stray_params(imp);
         };
         let adt_params = self.results.generics(adt).to_vec();
@@ -2811,7 +2811,8 @@ impl Resolver<'_> {
     /// The struct or enum an inherent `impl` block is for, reporting anything else: a
     /// type that is not a path, a primitive, or one of the block's own type parameters
     /// (`impl<T> T`, #217).
-    fn resolve_impl_target(&mut self, ty: &Type) -> Option<DefId> {
+    fn resolve_impl_target(&mut self, imp: &ImplDecl) -> Option<DefId> {
+        let ty = &imp.self_ty;
         let TypeKind::Path(path) = &ty.kind else {
             self.resolve_type(ty, true);
             self.invalid_impl_target(ty.span);
@@ -2823,8 +2824,11 @@ impl Resolver<'_> {
             Res::Def(def) if self.results.def(def).kind.is_type() => Some(def),
             Res::Def(param) => {
                 // Arguments written after a type parameter were reported (E0223), and
-                // rustc reports nothing else then.
-                if path.generic_args.iter().all(|a| a.args.is_empty()) {
+                // rustc reports nothing else then. Nor does it for a name the block's
+                // parameters repeat (`impl<T, T> T`, E0221), which is of no type to it.
+                let name = &self.results.def(param).name;
+                let repeated = imp.generics.iter().filter(|g| g.name.name == *name).count() > 1;
+                if !repeated && path.generic_args.iter().all(|a| a.args.is_empty()) {
                     self.impl_for_type_param(ty.span, param);
                 }
                 None
