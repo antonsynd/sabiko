@@ -1,0 +1,17 @@
+// An arm no value reaches is lowered all the same: its comparison is made where the
+// catch-all arm's false edge leads, and nothing takes its failure but the read of the
+// partly moved scrutinee (#201).
+struct N { A: i32 }
+
+fn Take(n: N) {}
+
+fn F(t: (N, &str), c: bool) -> i32 {
+    Take(t.0);
+    match t {
+        (_, "a") if c => 1,
+        _ => 2,
+        (_, "a") => 3,
+    }
+}
+
+fn Main() {}

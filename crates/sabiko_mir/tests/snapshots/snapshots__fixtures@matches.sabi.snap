@@ -45,6 +45,7 @@ fn Area(_1: &Shape) -> i32 {
 
     bb0: {
         PlaceMention(_1);
+        FakeRead(ForMatchedPlace, _1);
         StorageLive(_2);
         _2 = discriminant((*_1));
         switchInt(copy _2) -> [0: bb3, otherwise: bb2];
@@ -275,6 +276,7 @@ fn Take(_1: Slot) -> i32 {
 
     bb0 (cleanup c0): {
         PlaceMention(_1);
+        FakeRead(ForMatchedPlace, _1);
         StorageLive(_3);
         _3 = discriminant(_1);
         switchInt(copy _3) -> [1: bb3, otherwise: bb2];

@@ -1,0 +1,15 @@
+// An irrefutable `let` whose pattern is an or-pattern tests its variants like a match
+// does, and reads its partly moved initialiser where neither matched (#201).
+struct N { A: i32 }
+
+enum P { X(i32), Y(i32) }
+
+fn Take(n: N) {}
+
+fn F(t: (N, P)) -> i32 {
+    Take(t.0);
+    let (_, P::X(x) | P::Y(x)) = t;
+    x
+}
+
+fn Main() {}

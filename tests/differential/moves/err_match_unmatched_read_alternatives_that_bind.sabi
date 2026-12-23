@@ -1,0 +1,15 @@
+// Alternatives that bind are not merged: the first one's false edge leads to the second
+// one's switch, whose other outcome reaches the read of the partly moved scrutinee,
+// though the first alternative matches everything (#201).
+struct N { A: i32 }
+
+fn Take(n: N) {}
+
+fn F(t: (N, Option<i32>)) -> i32 {
+    Take(t.0);
+    match t {
+        (_, x) | (_, x @ Some(_)) => 1,
+    }
+}
+
+fn Main() {}

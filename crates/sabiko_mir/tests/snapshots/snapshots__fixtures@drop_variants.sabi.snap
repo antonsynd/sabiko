@@ -162,6 +162,7 @@ fn PartlyMoved(_1: bool) {
     bb4 (cleanup c1): {
         StorageDead(_4);
         PlaceMention(_2);
+        FakeRead(ForMatchedPlace, _2);
         StorageLive(_6);
         _6 = discriminant(_2);
         switchInt(copy _6) -> [1: bb8, otherwise: bb7];

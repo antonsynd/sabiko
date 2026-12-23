@@ -1,0 +1,17 @@
+// A match whose patterns test nothing and bind nothing does not read its scrutinee at
+// all: it may be moved, even whole, or not initialised.
+struct N { A: i32 }
+
+fn Take(n: N) {}
+
+fn Moved(t: (N, Option<i32>)) -> i32 { let u = t; match t { _ => 1 } }
+fn MovedTuple(t: (N, Option<i32>)) -> i32 { let u = t; match t { (_, _) => 1 } }
+fn PartlyMoved(t: (N, &Option<i32>)) -> i32 { Take(t.0); match t { (_, _) => 2 } }
+fn Uninitialised() -> i32 { let t: (N, Option<i32>); match t { _ => 1 } }
+fn GuardedThenWildcard(c: bool) -> i32 {
+    let t: (N, bool);
+    if c { t = (N { A: 0 }, true); }
+    match t { (_, _) if c => 1, _ => 2 }
+}
+
+fn Main() {}

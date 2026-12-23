@@ -1,0 +1,22 @@
+// The first guard, of an arm that tests nothing, moves `t.1`, and no later guard writes
+// it back (the third writes `t.0`, which the second moved): the read after the last guard
+// sees it (#201).
+enum Void {}
+
+struct N { A: i32 }
+
+enum F2 { A(Void), C(Void) }
+
+fn Mv(n: N) -> bool {
+    false
+}
+
+fn F(mut t: (N, N, F2)) -> i32 {
+    match t {
+        _ if Mv(t.1) => 0,
+        (_, _, F2::A(_)) if Mv(t.0) => 1,
+        (_, _, F2::A(_)) if { t.0 = N { A: 1 }; false } => 2,
+    }
+}
+
+fn Main() {}

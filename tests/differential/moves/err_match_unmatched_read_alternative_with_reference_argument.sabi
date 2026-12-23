@@ -1,0 +1,17 @@
+// A pattern path with a written generic argument that holds a reference ascribes a type,
+// which keeps rustc from merging the alternatives: the second one's switch reaches the
+// read (#201). Its neighbour without the argument is accepted.
+struct N { A: i32 }
+
+enum G<T> { L(T), R(T) }
+
+fn Take(n: N) {}
+
+fn F(t: (N, G<&str>)) -> i32 {
+    Take(t.0);
+    match t {
+        (_, _) | (_, G::<&str>::L(_)) => 1,
+    }
+}
+
+fn Main() {}

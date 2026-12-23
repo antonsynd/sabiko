@@ -1204,22 +1204,32 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   `e: [!; 0]`) does not diverge by being named: its arms are lowered like any others and
   entered after the place's bounds check (which panics, since no such element exists),
   so the borrow checker sees them, and `match e[i] {}` is exhaustive. A match reads its
-  scrutinee when it is exhaustive only because an uninhabited variant or value was left
-  out, when it has no arms, and when every arm has a guard; an irrefutable `let` or
-  destructuring assignment reads its initialiser by the first rule. The place must be
-  initialised and not moved, even in part (`let v: Void; match v {}` is E0405, rustc's
-  E0381; `Take(t.0); match t { (_, None) => 1 }` for an `Option<Void>` in `t.1` is E0406,
-  rustc's E0382). The read comes where every arm failed, after the guards, so a guard
-  may initialise the scrutinee first or move part of it (E0406), when the last arm tests
-  nothing and has a guard; when the match has no arms or only guarded ones, unless a
-  guard of an arm that tests something writes to a part of the scrutinee that such a
-  guard of an earlier arm moved; and when it leaves out a variant and some guard moves
-  from or writes to the scrutinee, none of them a guard of an arm that tests something
-  and moves from it. Otherwise it comes before any test or guard. The read
-  conflicts with no loan, and a `_` arm only mentions the place. rustc reads in its
-  `otherwise` block, so it also rejects a guard's move that a read before the guards
-  misses, and a scrutinee moved in part before a match that reaches it through a failed
-  test; Sabiko accepts both (#201). A `let` or
+  scrutinee where no arm matched: on every path to there the place must be initialised
+  and not moved, even in part, though no value takes such a path (`let v: Void; match v
+  {}` is E0405, rustc's E0381; `Take(t.0); match t { (_, Some(x)) => x, (_, None) => 2 }`
+  is E0406, rustc's E0382). The paths are those of rustc's decision tree for the arms,
+  which Sabiko builds to place the read (decision 115). A switch on an enum's variants
+  can always fail, with every variant listed too (an enum with one variant is not
+  switched on); a comparison or a range test can fail unless an arm takes its other
+  outcome (`bool` tested both ways, or a later arm that tests nothing there), and a
+  range written differently from the one that failed before it is tested again (`(_,
+  0..=9) => 1, (_, 10..) => 2` reads). A match whose arms test nothing (`_`, bindings,
+  tuples and structs of them, a range that is the whole type) reads only where every arm
+  has a guard. From where an arm's tests passed, the next arm is also tried as if its
+  guard had failed or had not run, so a guard may initialise the scrutinee before the
+  read, or move part of it (E0406) when a test's failure is still open afterwards:
+  `(_, 0) if Mv(t.0) => 1, (_, 1..=255) => 2, (_, 0) => 3` is E0406 by the range test of
+  the second arm, and `(_, true) if Mv(t.0) => 1, (_, true) => 2, (_, false) => 3` is
+  accepted. The alternatives of an or-pattern without a guard count as one arm, with no
+  path from one to the next (`Take(t.0); match t { (_, _) | (_, Some(_)) => 1 }` is
+  accepted), unless one binds a name or names its type with written generic arguments,
+  not all of them `_`, that hold a `_`, a reference or a type parameter (`G::<&str>::L(_)`)
+  or through `Self` of a generic type, as in rustc, which ascribes a type there. An
+  irrefutable `let` or destructuring assignment reads its initialiser by the same rules
+  (`Take(t.0); let (_, P::X(x) | P::Y(x)) = t;` is E0406); `if let`, `while let`,
+  `let`-`else` and the `let`s of a chain do not, since other code runs where their
+  pattern fails. The read conflicts with no loan, and a `_` arm only mentions the place.
+  A `let` or
   parameter pattern must be irrefutable (E0329, rustc's E0005). Warnings: a pattern no
   value reaches (E0330, also a single alternative of an or-pattern), and an `if let`,
   `while let` or `let`-`else` whose pattern always matches (E0331); a `let` of a let chain

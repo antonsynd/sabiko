@@ -1,0 +1,18 @@
+// Or-patterns in two fields under one guard: the guard runs once for each of the four
+// combinations, and after the last one nothing is left but the read, which sees the
+// guard's move (#201).
+enum Void {}
+
+struct N { A: i32 }
+
+fn Mv(n: N) -> bool {
+    false
+}
+
+fn F(t: (N, bool, bool, Void)) -> i32 {
+    match t {
+        (_, true | false, true | false, _) if Mv(t.0) => 1,
+    }
+}
+
+fn Main() {}

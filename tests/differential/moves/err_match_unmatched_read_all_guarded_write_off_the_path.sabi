@@ -1,0 +1,20 @@
+// Every arm has a guard. The second guard writes back what the first moved, but the first
+// arm's false edge leads to the third arm's test of `false`, whose failure reaches the
+// read without that write (#201).
+enum Void {}
+
+struct N { A: i32 }
+
+fn Mv(n: N) -> bool {
+    false
+}
+
+fn F(mut t: (N, bool, Void), c: bool) -> i32 {
+    match t {
+        (_, true, _) if Mv(t.0) => 1,
+        (_, true, _) if { t.0 = N { A: 1 }; false } => 2,
+        (_, false, _) if c => 3,
+    }
+}
+
+fn Main() {}

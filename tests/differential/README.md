@@ -38,7 +38,9 @@ variant and of the value a constructor call or a variant literal builds, #226), 
 block or the expected type can, decision 105: mostly `rej_` programs, since rustc rejects
 what the blanket blocks would otherwise accept). `moves/` also pins
 the read of a match's or `let`'s scrutinee where no pattern matched, which a partly moved
-scrutinee fails.
+scrutinee fails: the `*_unmatched_read_*` programs are the shapes of rustc's decision
+tree that decide whether that read is reached (a switch's `otherwise` edge, a test made
+again after a guard, alternatives that are merged or not; decision 115).
 
 The harness prepends this prelude, which defines Sabiko's builtin functions for rustc:
 

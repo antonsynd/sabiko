@@ -48,17 +48,31 @@
 //! an `else` that the patterns before it make unreachable is checked as in rustc (#47);
 //! drop elaboration, after borrow checking, turns them into `goto`s and simplifies, which
 //! removes that code.
+//!
+//! The read of the matched place (rustc's `FakeRead(ForMatchedPlace)`, decisions 106 and
+//! 115): where no pattern matched, rustc's decision tree ends in an `otherwise` block that
+//! reads the whole scrutinee, so a `match`, or an irrefutable `let` or destructuring
+//! assignment, whose tests can fail there needs the place initialised and not moved, even
+//! in part, although no value gets there. The candidates here have no such block: the
+//! `match_tree` module builds rustc's tree for the same patterns, only to learn where
+//! that block is reachable from, and the read goes there
+//! ([`Builder::unmatched_reads`]): one statement before the tests when no guard is on
+//! the way, else a block of its own (the read, then `unreachable`) that the start of the
+//! match, the candidates whose tests passed and the guards that failed go on to by
+//! false edges, as far as rustc's do. `if let`, `while let`, `let`-`else` and the `let`s
+//! of a chain have no such read: where their pattern does not match, other code runs.
 
-use sabiko_ast::{Arm, Block, Expr, ExprKind, NodeId, Pat, PatKind};
+use sabiko_ast::{Arm, Block, Expr, ExprKind, NodeId, Pat, PatKind, Path, Type, TypeKind};
 use sabiko_resolve::{DefKind, LocalId, Res};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 use sabiko_types::{rest_positions, ConstValue, Mutability, PatConst, Ty};
 
+use super::match_tree::{self, FlatPat, Leaf, MatchPair, TestCase};
 use super::{is_extending_pattern, is_place_expr, writes_once, Builder, LoopScope, ValueDest};
 use crate::{
     BasicBlock, BinOp, BorrowKind, Constant, FakeBorrowKind, FakeReadCause, Local, LocalDecl,
-    LocalKind, Operand, Place, PlaceElem, Rvalue, Statement, StatementKind, TerminatorKind,
+    LocalKind, Operand, Place, PlaceElem, Rvalue, StatementKind, TerminatorKind,
 };
 
 /// An enum and the index of one of its variants.
@@ -88,35 +102,6 @@ pub(super) struct TestCache {
     /// top-level pattern (#150), however deep the compared sub-pattern. Range, float and
     /// string tests read at their own sub-pattern everywhere. `None` for a fresh cache.
     value_span: Option<Span>,
-    /// The guards lowered so far, for [`Builder::read_matched_place`].
-    guards: Vec<GuardCode>,
-}
-
-/// Where a guard's code is: from statement `at` of `block`, and the blocks from `first`
-/// to `end`, the last of which, `holds`, only up to statement `holds_len`, where the
-/// arm's bindings follow; `tested` when its candidate tests something before it, so that
-/// it does not run for every value (see [`Builder::read_matched_place`]).
-#[derive(Debug, Clone, Copy)]
-pub(super) struct GuardCode {
-    tested: bool,
-    block: BasicBlock,
-    at: usize,
-    first: usize,
-    end: usize,
-    holds: BasicBlock,
-    holds_len: usize,
-}
-
-/// What the guards of a match do to its scrutinee place ([`Builder::read_matched_place`]).
-#[derive(Debug, Clone, Copy, Default)]
-struct GuardEffects {
-    /// A guard moves from or writes to the place.
-    any: bool,
-    /// A guard whose candidate tests something moves from the place.
-    tested_moves: bool,
-    /// A guard whose candidate tests something writes to a part of the place that a
-    /// tested candidate's guard of an earlier arm moved from.
-    tested_rewrites: bool,
 }
 
 /// How a candidate's bindings are made.
@@ -891,7 +876,10 @@ impl Builder<'_> {
     /// Lowers the candidates of `pat` (with an optional guard, which fake-borrows `fakes`):
     /// each that matches binds and jumps to `success`; the builder continues where the
     /// last one failed. Each candidate's tests end in a false edge to the next candidate,
-    /// and the last one's to where the builder continues when `edge_after_last`.
+    /// and the last one's to where the builder continues when `edge_after_last`. In a
+    /// `match`, `unmatched` is the block that reads the matched place and which of the
+    /// candidates go on to it by a false edge ([`Self::unmatched_reads`]).
+    #[allow(clippy::too_many_arguments)]
     fn lower_candidates(
         &mut self,
         pat: &Pat,
@@ -900,15 +888,18 @@ impl Builder<'_> {
         scrutinee: Span,
         success: BasicBlock,
         edge_after_last: bool,
+        unmatched: Option<(BasicBlock, &[Leaf])>,
     ) {
         let choices = choices(pat);
         let last = choices.len() - 1;
         for (index, choice) in choices.into_iter().enumerate() {
             let fail = self.new_block();
             self.tests.at_fail = None;
-            let untested = (self.current, self.body.blocks.len());
             self.test_pat(pat, place, &choice, fail);
-            let tested = (self.current, self.body.blocks.len()) != untested;
+            let (read, entries) = match unmatched {
+                Some((read, entries)) => (Some(read), entries[index]),
+                None => (None, Leaf::default()),
+            };
             if index < last || edge_after_last {
                 let next = self.new_block();
                 self.note_fail();
@@ -921,24 +912,20 @@ impl Builder<'_> {
                 );
                 self.enter(next);
             }
-            if let Some((guard, fakes)) = guard {
-                let (block, at, first) = (
-                    self.current,
-                    self.body.blocks[self.current.index()].statements.len(),
-                    self.body.blocks.len(),
+            if let Some(read) = read.filter(|_| entries.pre_binding) {
+                let next = self.new_block();
+                self.terminate(
+                    TerminatorKind::FalseEdge {
+                        real_target: next,
+                        imaginary_target: read,
+                    },
+                    pat.span,
                 );
-                self.lower_guard(guard, fakes, pat, place, &choice, fail);
-                // A match in the guard has a cache of its own, restored by now. The arm's
-                // bindings come next, in the block where the guard holds.
-                self.tests.guards.push(GuardCode {
-                    tested,
-                    block,
-                    at,
-                    first,
-                    end: self.body.blocks.len(),
-                    holds: self.current,
-                    holds_len: self.body.blocks[self.current.index()].statements.len(),
-                });
+                self.enter(next);
+            }
+            if let Some((guard, fakes)) = guard {
+                let read = read.filter(|_| entries.guard_fails);
+                self.lower_guard(guard, fakes, pat, place, &choice, fail, read);
             }
             let saved = self.binding_scrutinee.replace(scrutinee);
             self.bind_pat(pat, place.clone(), &choice, BindMode::Prepared);
@@ -953,6 +940,9 @@ impl Builder<'_> {
 
     /// The guard of a candidate whose tests passed, fake-borrowing `fakes` while it runs:
     /// jumps to `fail` when it is false and continues when it holds (see the module docs).
+    /// Where it is false it also goes on, imaginarily, to `unmatched`, the block that
+    /// reads the matched place, when rustc's decision tree does.
+    #[allow(clippy::too_many_arguments)]
     fn lower_guard(
         &mut self,
         guard: &Expr,
@@ -961,6 +951,7 @@ impl Builder<'_> {
         place: &Place,
         choice: &Choice,
         fail: BasicBlock,
+        unmatched: Option<BasicBlock>,
     ) {
         let span = guard.span;
         // The bindings first, then the fake borrows, as rustc: a `ref mut` binding's borrow
@@ -994,7 +985,14 @@ impl Builder<'_> {
         let bound = self.bound_for_guard.clone();
         self.storage_dead(&bound, span);
         self.note_fail();
-        self.terminate(TerminatorKind::Goto { target: fail }, span);
+        let failed = match unmatched {
+            Some(read) => TerminatorKind::FalseEdge {
+                real_target: fail,
+                imaginary_target: read,
+            },
+            None => TerminatorKind::Goto { target: fail },
+        };
+        self.terminate(failed, span);
         self.enter(holds);
         // The fake borrows, and the references a by-value binding is seen through (rustc's
         // `FakeRead(ForGuardBinding)`), live to the end of the guard: the guard may not
@@ -1083,140 +1081,203 @@ impl Builder<'_> {
         self.enter(dead);
     }
 
-    /// rustc's `FakeRead(ForMatchedPlace)` of the scrutinee `place`, which its MIR makes in
-    /// the `otherwise` block of a match, where no pattern matched: the borrow checker
+    // ----- the read of the matched place -----
+
+    /// The tests of `pat` against `place` outside the alternatives of its or-patterns, as
+    /// [`Self::test_pat`] makes them, for rustc's decision tree ([`match_tree`]).
+    fn flat_pat(&self, pat: &Pat, place: &Place) -> FlatPat {
+        let mut flat = FlatPat::default();
+        self.match_pairs(pat, place, &mut flat.pairs, &mut flat.simple);
+        flat
+    }
+
+    /// Adds to `out` the tests of `pat` against `place` ([`Self::flat_pat`]), and clears
+    /// `simple` when it binds a name or ascribes a type.
+    fn match_pairs(&self, pat: &Pat, place: &Place, out: &mut Vec<MatchPair>, simple: &mut bool) {
+        match &pat.kind {
+            PatKind::Ident { sub, .. } => {
+                *simple = false;
+                if let Some(sub) = sub {
+                    self.match_pairs(sub, place, out, simple);
+                }
+            }
+            // A destructuring assignment binds a temporary that it then assigns.
+            PatKind::Assignee(_) => *simple = false,
+            PatKind::Wild | PatKind::Rest => {}
+            PatKind::Or(alts) => out.push(MatchPair {
+                place: place.clone(),
+                ty: place.ty(&self.body),
+                case: TestCase::Or {
+                    id: pat.id,
+                    alts: alts.iter().map(|alt| self.flat_pat(alt, place)).collect(),
+                },
+                subpairs: Vec::new(),
+            }),
+            PatKind::Ref { pat: sub, .. } => {
+                self.match_pairs(sub, &place.clone().deref(), out, simple);
+            }
+            PatKind::Path(path) => {
+                let place = self.pat_place(pat, place.clone());
+                let ty = place.ty(&self.body);
+                *simple &= !ascribes_type(path, &ty);
+                match self.types.pat_variants.get(&pat.id) {
+                    Some(&(adt, index)) if self.tests_discriminant(adt) => out.push(MatchPair {
+                        place,
+                        ty,
+                        case: TestCase::Variant(index),
+                        subpairs: Vec::new(),
+                    }),
+                    Some(_) => {}
+                    None => self.value_pairs(pat, &place, out),
+                }
+            }
+            PatKind::Tuple(_) | PatKind::TupleStruct(..) | PatKind::Struct { .. } => {
+                let place = self.pat_place(pat, place.clone());
+                let ty = place.ty(&self.body);
+                if let PatKind::TupleStruct(path, _) | PatKind::Struct { path, .. } = &pat.kind {
+                    *simple &= !ascribes_type(path, &ty);
+                }
+                let (variant, subs) = self.subpatterns(pat, &place);
+                let mut subpairs = Vec::new();
+                for (p, sub_place) in subs {
+                    self.match_pairs(p, &sub_place, &mut subpairs, simple);
+                }
+                match variant {
+                    // The subpatterns are tested once the variant is known.
+                    Some((adt, index)) if self.tests_discriminant(adt) => out.push(MatchPair {
+                        place,
+                        ty,
+                        case: TestCase::Variant(index),
+                        subpairs,
+                    }),
+                    _ => out.append(&mut subpairs),
+                }
+            }
+            PatKind::Lit(_) | PatKind::Range(..) => {
+                let place = self.pat_place(pat, place.clone());
+                self.value_pairs(pat, &place, out);
+            }
+        }
+    }
+
+    /// Adds to `out` the tests of the literal, range or constant pattern `pat` against
+    /// `place`, as [`Self::test_value`] makes them.
+    fn value_pairs(&self, pat: &Pat, place: &Place, out: &mut Vec<MatchPair>) {
+        let ty = place.ty(&self.body);
+        let pat_const = self.types.pat_consts.get(&pat.id);
+        match pat_const.cloned() {
+            Some(PatConst::Value(value)) => push_const_pairs(out, place, &ty, value),
+            Some(PatConst::Range { .. }) if is_full_range(pat_const, &ty) => {}
+            Some(PatConst::Range {
+                lo: Some(lo),
+                hi: Some(hi),
+                inclusive: true,
+            }) if lo == hi => push_const_pairs(out, place, &ty, lo),
+            Some(PatConst::Range { lo, hi, inclusive }) => out.push(MatchPair {
+                place: place.clone(),
+                ty,
+                case: TestCase::Range(match_tree::Range { lo, hi, inclusive }),
+                subpairs: Vec::new(),
+            }),
+            None => {}
+        }
+    }
+
+    /// rustc's `FakeRead(ForMatchedPlace)` of the scrutinee `place`: the borrow checker
     /// requires the whole place to be initialised and not moved, even in part, and it
-    /// conflicts with no loan (decision 106). Sabiko's match lowering does not follow
-    /// rustc's decision tree, so it cannot tell every edge by which rustc reaches that
-    /// block (#201). It reads only in a match with no arms or only guarded ones, and in a
-    /// match or irrefutable `let` that is exhaustive only by leaving out an uninhabited
-    /// variant ([`Self::reads_omitted_empty`]), whose switch has an `otherwise` edge for
-    /// it: `Take(t.0); match t { (_, None) => 1 }` for `t: (N, Option<Void>)` is E0406,
-    /// rustc's E0382. Only a guard changes the place on the way to rustc's read, so the
-    /// read goes where every arm failed, after the guards, or before any test or guard:
-    ///
-    /// - Where every arm failed sees what a guard moves or initialises, as rustc's read
-    ///   does (`_ if { t = u; false } => 1`, `(_, _) if { Take(t.0); c } => 1, (_, None)
-    ///   => 2`). But Sabiko's candidates fall through to one another where rustc's tree
-    ///   branches: after a guard fails, a later candidate tests again what the guarded
-    ///   one tested, and that test's failure edge, which no value takes, skips the later
-    ///   candidates. A move by a guard of a candidate that tests something is then seen
-    ///   where rustc's read does not see it, when a later arm catches the value (`(_,
-    ///   E::A(_)) if Mv(t.0) => 1, (_, E::A(_)) => 2`, accepted by rustc), and a write by
-    ///   such a guard can be skipped where rustc's path always makes it (`(_, F::A(_)) if
-    ///   Mv(t.0) => 1, (_, F::A(_)) if { t.0 = N { A: 1 }; false } => 2`).
-    /// - Before any test or guard misses what the guards do.
-    ///
-    /// When the last candidate tests nothing and has a guard, every way to rustc's
-    /// `otherwise` block runs that guard, and so does every way to where every arm failed
-    /// in Sabiko's lowering: the edges no value takes lead on to later candidates, which
-    /// rustc's false edges reach too (`(_, E::A(_)) if Mv(t.0) => 1, (_, E::A(_)) => 2,
-    /// (_, _) if c => 3` is E0382). The read goes where every arm failed. Otherwise a
-    /// match that leaves out a variant reads before its tests when a guard of a tested
-    /// candidate moves from the place (missing guards' moves, #201) or when no guard
-    /// touches it, and where every arm failed otherwise; a match whose arms all have
-    /// guards, where every failed guard leads to rustc's read, reads where every arm
-    /// failed unless a tested candidate's guard writes to a part of the place that a
-    /// tested candidate's guard of an earlier arm moved from (then before, missing the
-    /// moves, #201). A guard of a candidate that tests nothing runs on rustc's way to
-    /// `otherwise` (for the left-out variant, or for every value) and has no failure edge
-    /// of its own to skip.
-    pub(super) fn read_matched_place(&mut self, place: &Place, span: Span) {
+    /// conflicts with no loan (decision 106). rustc makes it in the `otherwise` block of
+    /// its decision tree, where no pattern matched ([`Self::unmatched_reads`]).
+    fn read_matched_place(&mut self, place: &Place, span: Span) {
         self.push_stmt(
             StatementKind::FakeRead(FakeReadCause::ForMatchedPlace, place.clone()),
             span,
         );
     }
 
-    /// What `guards` do to `place` ([`Self::read_matched_place`]): a move from, or a
-    /// write to, a place that overlaps it (a part of it, or a place it is part of).
-    /// `arm_starts` holds the index in `guards` of each arm's first guard.
-    fn guard_effects(
-        &self,
-        guards: &[GuardCode],
-        arm_starts: &[usize],
+    /// Reads the place a `match` with these arms (the pattern and whether it has a
+    /// guard), or an irrefutable `let` with this pattern, matches, wherever rustc's read
+    /// of it in the `otherwise` block of its decision tree is reached from (decision 115,
+    /// #201): `Take(t.0); match t { (_, Some(x)) => x, (_, None) => 2 }` is E0406, rustc's
+    /// E0382, through the `otherwise` edge of the switch on `t.1`.
+    ///
+    /// Sabiko's candidates are tried one after another, so it has no such block.
+    /// [`match_tree`] builds rustc's tree to find the *entries* that block is reachable
+    /// from through tests alone: the start of the match, where a candidate's tests passed
+    /// (by rustc's false edge to the next candidate), and where a candidate's guard
+    /// failed. The state at each is the same in both compilers' graphs: tests change
+    /// nothing the read checks, and both reach a candidate with any subset of the earlier
+    /// guards having run and failed.
+    ///
+    /// Without a guard before them every entry sees what the start of the match does,
+    /// and one read there, before the tests, is rustc's. Otherwise the read is a block of
+    /// its own, which ends in `unreachable` as rustc's does (no value gets there), and
+    /// the entries go on to it by false edges: the start here, the candidates in
+    /// [`Self::lower_candidates`], told by what this returns, the block and per arm and
+    /// candidate its entries. Entries that see the same state share an edge: the
+    /// candidates between two guards, and the guards of one arm's candidates.
+    pub(super) fn unmatched_reads(
+        &mut self,
+        arms: &[(&Pat, bool)],
         place: &Place,
-    ) -> GuardEffects {
-        let mut effects = GuardEffects::default();
-        // Each guard's arm, whether it tests something, and the parts of the place it
-        // moves from and writes to.
-        let mut found: Vec<(usize, bool, Vec<&Place>, Vec<&Place>)> = Vec::new();
-        for (index, guard) in guards.iter().enumerate() {
-            let arm = arm_starts.partition_point(|&start| start <= index);
-            let blocks = std::iter::once(guard.block.index()).chain(guard.first..guard.end);
-            let (mut moves, mut writes) = (false, false);
-            let mut moves_here: Vec<&Place> = Vec::new();
-            let mut written: Vec<&Place> = Vec::new();
-            for b in blocks {
-                let data = &self.body.blocks[b];
-                let from = if b == guard.block.index() {
-                    guard.at
-                } else {
-                    0
-                };
-                let to = if b == guard.holds.index() {
-                    guard.holds_len
-                } else {
-                    data.statements.len()
-                };
-                let mut dests: Vec<&Place> = Vec::new();
-                let mut operands: Vec<&Operand> = Vec::new();
-                for statement in &data.statements[from.min(to)..to] {
-                    if let StatementKind::Assign(dest, rvalue) = &statement.kind {
-                        dests.push(dest);
-                        operands.extend(rvalue.operands());
-                    }
+        span: Span,
+    ) -> Option<(BasicBlock, Vec<Vec<Leaf>>)> {
+        let flat = arms
+            .iter()
+            .map(|&(pat, has_guard)| (self.flat_pat(pat, place), has_guard))
+            .collect();
+        let reads = match_tree::reads(flat);
+        let mut start = reads.start;
+        let mut edges = false;
+        // How many guarded candidates come before the current one, and before the last
+        // one that goes on to the read from where its tests passed.
+        let (mut guards_before, mut read_after) = (0usize, 0usize);
+        let mut entries: Vec<Vec<Leaf>> = Vec::with_capacity(arms.len());
+        for (&(pat, has_guard), leaves) in arms.iter().zip(&reads.arms) {
+            let mut guard_reads = false;
+            let mut candidates = Vec::new();
+            for choice in choices(pat) {
+                let leaf = leaves.leaf(|id| choice[&id]);
+                let mut entry = Leaf::default();
+                if leaf.pre_binding && guards_before == 0 {
+                    start = true;
+                } else if leaf.pre_binding && guards_before != read_after {
+                    read_after = guards_before;
+                    entry.pre_binding = true;
                 }
-                if b != guard.holds.index() {
-                    match data.terminator.as_ref().map(|t| &t.kind) {
-                        Some(TerminatorKind::Call {
-                            args, destination, ..
-                        }) => {
-                            dests.push(destination);
-                            operands.extend(args);
-                        }
-                        Some(TerminatorKind::Drop { place: dropped, .. }) => dests.push(dropped),
-                        _ => {}
-                    }
+                if leaf.guard_fails && !guard_reads {
+                    guard_reads = true;
+                    entry.guard_fails = true;
                 }
-                for dest in dests {
-                    if overlaps(dest, place) {
-                        writes = true;
-                        written.push(dest);
-                    }
-                }
-                for operand in operands {
-                    match operand {
-                        Operand::Move(p) if overlaps(p, place) => {
-                            moves = true;
-                            moves_here.push(p);
-                        }
-                        _ => {}
-                    }
-                }
+                guards_before += usize::from(has_guard);
+                edges |= entry != Leaf::default();
+                candidates.push(entry);
             }
-            effects.any |= moves || writes;
-            found.push((arm, guard.tested, moves_here, written));
+            entries.push(candidates);
         }
-        let later_writes = |arm: usize, moved: &Place| {
-            found.iter().any(|(later, tested, _, written)| {
-                *later > arm && *tested && written.iter().any(|w| overlaps(w, moved))
-            })
-        };
-        for (arm, tested, moved, _) in &found {
-            if *tested {
-                effects.tested_moves |= !moved.is_empty();
-                effects.tested_rewrites |= moved.iter().any(|m| later_writes(*arm, m));
+        if !edges {
+            if start {
+                self.read_matched_place(place, span);
             }
+            return None;
         }
-        effects
-    }
-
-    /// Whether exhaustiveness checking found the patterns on `scrutinee` (a match's, or a
-    /// `let`'s initialiser) exhaustive only by leaving out an uninhabited constructor of a
-    /// valid place ([`Self::read_matched_place`]).
-    pub(super) fn reads_omitted_empty(&self, scrutinee: &Expr) -> bool {
-        self.types.omits_empty.contains(&scrutinee.id)
+        let read = self.new_block();
+        let current = std::mem::replace(&mut self.current, read);
+        self.body.blocks[read.index()].cleanup = self.cleanup_head();
+        self.read_matched_place(place, span);
+        self.terminate(TerminatorKind::Unreachable, span);
+        self.current = current;
+        if start {
+            let next = self.new_block();
+            self.terminate(
+                TerminatorKind::FalseEdge {
+                    real_target: next,
+                    imaginary_target: read,
+                },
+                span,
+            );
+            self.enter(next);
+        }
+        Some((read, entries))
     }
 
     /// `match scrutinee { arms }`, writing the arms' values into `dest`.
@@ -1234,21 +1295,17 @@ impl Builder<'_> {
         }
         let pats: Vec<&Pat> = arms.iter().map(|arm| &arm.pat).collect();
         let place = self.scrutinee_place(scrutinee, &pats);
-        let omits_empty = self.reads_omitted_empty(scrutinee);
-        let all_guarded = arms.iter().all(|arm| arm.guard.is_some());
-        // Where the place is read before any test or guard (see `read_matched_place`).
-        let start = (
-            self.current,
-            self.body.blocks[self.current.index()].statements.len(),
-        );
+        let guarded: Vec<(&Pat, bool)> = arms
+            .iter()
+            .map(|arm| (&arm.pat, arm.guard.is_some()))
+            .collect();
+        let unmatched = self.unmatched_reads(&guarded, &place, scrutinee.span);
         let fakes = self.guard_fake_places(arms, &place);
         let match_start = Span::point(span.file, span.start).to(scrutinee.span);
         let saved = self.start_tests(&pats, &place, scrutinee.span, Some(match_start));
         let outer_held = std::mem::take(&mut self.guard_held);
         let mut entries = Vec::new();
-        let mut arm_starts = Vec::new();
         for (index, arm) in arms.iter().enumerate() {
-            arm_starts.push(self.tests.guards.len());
             let mut locals = self.prepare_locals(&arm.pat);
             if let Some(guard) = &arm.guard {
                 for operand in guard_operands(guard) {
@@ -1261,38 +1318,25 @@ impl Builder<'_> {
             let body = self.new_block();
             let guard = arm.guard.as_ref().map(|g| (g, &fakes[..]));
             let is_last = index + 1 == arms.len();
-            self.lower_candidates(&arm.pat, guard, &place, scrutinee.span, body, !is_last);
+            let unmatched = unmatched
+                .as_ref()
+                .map(|(read, arms)| (*read, &arms[index][..]));
+            self.lower_candidates(
+                &arm.pat,
+                guard,
+                &place,
+                scrutinee.span,
+                body,
+                !is_last,
+                unmatched,
+            );
             // What the guard's `let`s hold lives through the body, after the pattern's
             // bindings, so it is dropped first (rustc's order).
             locals.append(&mut self.guard_held);
             entries.push((body, locals));
         }
         self.guard_held = outer_held;
-        let guards = std::mem::replace(&mut self.tests, saved).guards;
-        let effects = self.guard_effects(&guards, &arm_starts, &place);
-        // The last candidate has a guard and tests nothing: every way to rustc's
-        // `otherwise` block, and to where every arm failed here, runs its guard.
-        let last_untested = arms.last().is_some_and(|arm| arm.guard.is_some())
-            && guards.last().is_some_and(|guard| !guard.tested);
-        let at_end = last_untested
-            || if all_guarded {
-                !effects.tested_rewrites
-            } else {
-                effects.any && !effects.tested_moves
-            };
-        if (all_guarded || omits_empty) && at_end {
-            // Where every arm failed: rustc's `otherwise` block.
-            self.read_matched_place(&place, scrutinee.span);
-        } else if all_guarded || omits_empty {
-            let (block, at) = start;
-            self.body.blocks[block.index()].statements.insert(
-                at,
-                Statement {
-                    kind: StatementKind::FakeRead(FakeReadCause::ForMatchedPlace, place.clone()),
-                    span: scrutinee.span,
-                },
-            );
-        }
+        self.tests = saved;
         // Exhaustiveness was checked: no value gets here.
         self.terminate(TerminatorKind::Unreachable, span);
         let join = self.new_block();
@@ -1331,7 +1375,7 @@ impl Builder<'_> {
         let locals = self.prepare_locals(pat);
         let then_block = self.new_block();
         let saved = self.start_tests(&[pat], &place, scrutinee.span, Some(pat.span));
-        self.lower_candidates(pat, None, &place, scrutinee.span, then_block, true);
+        self.lower_candidates(pat, None, &place, scrutinee.span, then_block, true, None);
         self.tests = saved;
         let join = self.new_block();
         // The other path ends the scrutinee's temporaries first. They stay in their scope
@@ -1404,7 +1448,7 @@ impl Builder<'_> {
         let locals = self.prepare_locals(pat);
         let body_block = self.new_block();
         let saved_tests = self.start_tests(&[pat], &place, scrutinee.span, Some(pat.span));
-        self.lower_candidates(pat, None, &place, scrutinee.span, body_block, true);
+        self.lower_candidates(pat, None, &place, scrutinee.span, body_block, true, None);
         self.tests = saved_tests;
         // No match: leave the loop, dropping the scrutinee's temporaries.
         self.lower_break(None, span);
@@ -1526,7 +1570,7 @@ impl Builder<'_> {
             };
             let matched = self.new_block();
             let saved = self.start_tests(&[pat], &place, scrutinee.span, Some(pat.span));
-            self.lower_candidates(pat, None, &place, scrutinee.span, matched, true);
+            self.lower_candidates(pat, None, &place, scrutinee.span, matched, true, None);
             self.tests = saved;
             fail(self);
             self.enter(matched);
@@ -1575,12 +1619,14 @@ impl Builder<'_> {
             self.track_drop(local);
         }
         let ok = self.new_block();
-        // An irrefutable `let` with an or-pattern that leaves out a variant reads its
-        // initialiser where every alternative failed; it has no guards, so this is where a
-        // read before its tests would see the same (see `read_matched_place`).
-        let read_unmatched = els.is_none() && self.reads_omitted_empty(init);
+        if els.is_none() {
+            // An irrefutable `let` with an or-pattern reads its initialiser where rustc's
+            // tree finds no alternative matched; it has no guard, so the read is here.
+            let edges = self.unmatched_reads(&[(pat, false)], &place, init.span);
+            debug_assert!(edges.is_none(), "a `let` has no guard");
+        }
         let saved = self.start_tests(&[pat], &place, init.span, Some(pat.span));
-        self.lower_candidates(pat, None, &place, span, ok, els.is_some());
+        self.lower_candidates(pat, None, &place, span, ok, els.is_some(), None);
         self.tests = saved;
         if let Some(els) = els {
             // The failure path ends the initialiser's temporaries (its own value first, then
@@ -1622,9 +1668,6 @@ impl Builder<'_> {
             }
             (self.chain, self.pending) = saved;
         } else {
-            if read_unmatched {
-                self.read_matched_place(&place, init.span);
-            }
             self.terminate(TerminatorKind::Unreachable, span);
         }
         self.enter(ok);
@@ -1671,6 +1714,60 @@ fn push_const_places(out: &mut Vec<Place>, place: &Place, ty: &Ty, value: &Const
             }
         }
         _ => out.push(place.clone()),
+    }
+}
+
+/// Whether rustc ascribes a type to the place a pattern with this path matches, of type
+/// `ty` (its `PatKind::AscribeUserType`, from the type annotation type checking records
+/// for the path): the path has generic arguments, not each of them `_`, that hold a `_`,
+/// a reference or a type parameter (`G::<&str>::L(_)`, `G2::<i32, _>::L(_)`,
+/// `G::<T>::L(_)`; not `G::<i32>::L(_)` or `G::<_>::L(_)`), or it names a generic type
+/// through `Self` (`Self::L(_)` in `impl<T> G<T>`). The ascription checks nothing here
+/// (Sabiko has no lifetime annotations), but an alternative of an or-pattern with one is
+/// not merged with the others ([`FlatPat::simple`]).
+fn ascribes_type(path: &Path, ty: &Ty) -> bool {
+    fn has_infer(ty: &Type) -> bool {
+        match &ty.kind {
+            TypeKind::Infer => true,
+            TypeKind::Path(path) => path
+                .generic_args
+                .iter()
+                .any(|list| list.args.iter().any(has_infer)),
+            TypeKind::Ref { inner, .. } | TypeKind::Array(inner, _) | TypeKind::Slice(inner) => {
+                has_infer(inner)
+            }
+            TypeKind::Tuple(elems) => elems.iter().any(has_infer),
+            TypeKind::Unit | TypeKind::Never => false,
+        }
+    }
+    let Ty::Adt(_, args) = ty else {
+        return false;
+    };
+    let written = || path.generic_args.iter().flat_map(|list| &list.args);
+    let through_self = path.segments.first().is_some_and(|s| s.name == "Self") && !args.is_empty();
+    let explicit = written().any(|arg| arg.kind != TypeKind::Infer)
+        && (written().any(has_infer) || args.iter().any(|arg| arg.has_ref() || arg.has_param()));
+    through_self || explicit
+}
+
+/// The tests of a constant pattern `value` at `place` (of type `ty`) for rustc's decision
+/// tree: one of the place, or of each element of a tuple constant, recursively, but the
+/// `()`s.
+fn push_const_pairs(out: &mut Vec<MatchPair>, place: &Place, ty: &Ty, value: ConstValue) {
+    match (value, ty) {
+        (ConstValue::Unit, _) => {}
+        (ConstValue::Tuple(values), Ty::Tuple(tys)) => {
+            for (index, (value, ty)) in values.into_iter().zip(tys.iter()).enumerate() {
+                let field = place.clone().field(index, ty.clone());
+                push_const_pairs(out, &field, ty, value);
+            }
+        }
+        (value, _) => out.push(MatchPair {
+            place: place.clone(),
+            ty: ty.clone(),
+            case: TestCase::Constant(value),
+            subpairs: Vec::new(),
+        }),
     }
 }
 
@@ -1753,10 +1850,4 @@ fn guard_has_let(guard: &Expr) -> bool {
     guard_operands(guard)
         .iter()
         .any(|e| matches!(e.kind, ExprKind::Let(..)))
-}
-
-/// Whether `a` and `b` overlap: the same local, the projections of one a prefix of the
-/// other's.
-fn overlaps(a: &Place, b: &Place) -> bool {
-    a.local == b.local && a.projection.iter().zip(&b.projection).all(|(x, y)| x == y)
 }

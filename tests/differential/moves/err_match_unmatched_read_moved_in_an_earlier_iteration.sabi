@@ -1,0 +1,19 @@
+// An arm's body moves part of the scrutinee and the loop comes round: the next
+// iteration's read where no arm matched sees it (#201).
+struct N { A: i32 }
+
+fn Take(n: N) {}
+
+fn F(t: (N, Option<i32>), c: bool) -> i32 {
+    loop {
+        match t {
+            (_, Some(_)) if c => {
+                Take(t.0);
+            }
+            (_, Some(_)) => return 1,
+            (_, None) => return 2,
+        }
+    }
+}
+
+fn Main() {}

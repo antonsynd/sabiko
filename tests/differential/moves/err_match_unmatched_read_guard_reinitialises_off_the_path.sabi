@@ -1,0 +1,16 @@
+// The second arm's guard writes back the part moved before the match, but the switch for
+// the first arm reaches the read without running it (#201).
+struct N { A: i32 }
+
+fn Take(n: N) {}
+
+fn F(mut t: (N, Option<i32>)) -> i32 {
+    Take(t.0);
+    match t {
+        (_, None) => 0,
+        (_, _) if { t.0 = N { A: 1 }; false } => 1,
+        (_, Some(_)) => 2,
+    }
+}
+
+fn Main() {}
