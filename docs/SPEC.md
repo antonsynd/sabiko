@@ -43,7 +43,8 @@ names which phase owns which section.
   without a default are required, E0222, rustc's E0107). Bounds on the parameters of a
   struct or an enum are E0107. `<T as Trait>::Name` paths are E0107
 - Paths: `Type::Name` (exactly two segments) names an associated function or constant,
-  or a primitive type's associated constant (`i32::MAX`); `Self` (in a
+  or a primitive type's associated constant (`i32::MAX`) or prelude function
+  (`i32::pow`, decision 117); `Self` (in a
   type, a struct literal, a path or as a unit-struct value) and `self` (a value) begin a
   path like an identifier. Longer paths and `::` in types and struct literals are E0107
   until modules (Phase 9)
@@ -162,7 +163,8 @@ rule applies to its types: an inherent `impl` for `Option` is E0211 (rustc's E01
 Clone for Option<S>` or `impl Drop for Option<T>` is E0214 (E0117/E0120), and a trait of
 the file may be implemented for them. The rejected block is not used and is reported
 once: calls of its methods, and bounds it would have met, are not reported again. The
-prelude's private items (the trait `Debug`, the intrinsic `PanicDebug`) are not visible
+prelude's private items (the trait `Debug`, the function `Pow`, the intrinsics `PanicDebug`,
+`MemReplace` and `PowMul`) are not visible
 (E0201, E0202), nor is `Debug` anywhere in Rust's prelude. Library files may contain `pub
 use Enum::{A, B};` and write `!` in a signature; in a user file both stay E0107 until
 Phase 9. Diagnostics may point into the prelude (`library/core/option.sabi`, "variant
@@ -176,7 +178,13 @@ Methods, with Rust's names and panic messages (a panic reports the caller's loca
   Option<&mut T>`, `ok_or<E>(self, err: E) -> Result<T, E>`, `and<U>(self, optb:
   Option<U>) -> Option<U>`, `or(self, optb)`, `xor(self, optb)`, `zip<U>(self, other:
   Option<U>) -> Option<(T, U)>` (decision 93; Rust's bodies, so the discarded operand is
-  dropped where rustc drops it).
+  dropped where rustc drops it), and `take(&mut self) -> Option<T>`, which moves the
+  value out and leaves `None` (decision 117): the one way to move a value that is not
+  `Copy` out of an option behind a `&mut`. It is written with the private intrinsic
+  `MemReplace<T>(dest: &mut T, src: T) -> T` (`library/core/mem.sabi`, Rust's
+  `mem::replace`, which a program cannot name yet): neither value is dropped by the
+  exchange, the borrow of the option lasts for the call only, and what was taken is
+  dropped where its new owner is.
 - `Result<T, E>`: `is_ok(&self)`, `is_err(&self)`, `ok(self) -> Option<T>`,
   `err(self) -> Option<E>`, `unwrap_or(self, default: T)`, `as_ref(&self) -> Result<&T,
   &E>`, `as_mut(&mut self) -> Result<&mut T, &mut E>`, `and<U>(self, res: Result<U, E>) ->
@@ -204,6 +212,35 @@ Methods, with Rust's names and panic messages (a panic reports the caller's loca
   1)`. That borrow is unsized at once, so it is an ordinary one, not two-phase:
   `a.get_mut(a.len() - 1)` is E0408 for an array, as in rustc, and fine for a `&mut
   [T]` (reborrowed two-phase).
+
+- Integers (`library/core/num.sabi`, an inherent block for each of the twelve integer
+  types, which only the prelude may write, decision 117): `pow(self, exp: u32) -> Self`,
+  by repeated squaring as in Rust's `core`. An overflowing multiplication inside it
+  panics in a debug build with rustc's message for `pow`, "attempt to exponentiate with
+  overflow" (the pinned rustc's; every block's `pow` calls one private generic function,
+  `Pow`, whose multiplications are calls of the private intrinsic `PowMul`, a `*` whose
+  check fails with that message), and wraps with `--release`,
+  exactly where rustc's does: in a debug build a power panics if and only if its
+  mathematical value does not fit the type. `pow` is not `#[track_caller]` (rustc's is
+  not either), so the panic reports the multiplication in `library/core/num.sabi`, as
+  rustc's reports its `library/core/src/num/mod.rs`. It is a
+  call, so the constant-propagation lints (E0600, E0601) neither look into it nor know
+  its result: `2i32.pow(40)` compiles and panics when it runs, as with rustc. A method
+  call finds `pow` on an integer and through references to one (`r.pow(2)` on a `&u64`
+  copies the integer out), before any trait's `pow` implemented for the type;
+  `i32::pow(2, 3)` names it by path, and so does `Self::pow` in a trait `impl` block for
+  an integer type (where `Self::MAX` names the type's constant too). As in rustc, the
+  receiver's type must be known where the method is called: `2.pow(3)` and `let x = 2;
+  x.pow(3)` are E0319 with rustc's wording for its E0689 ("can't call method `pow` on
+  ambiguous numeric type `{integer}`"; write `2_i32.pow(3)` or `let x: i32`). That
+  wording is used for any method that an open `{integer}` or `{float}` receiver does not
+  find while some numeric type or some trait has one of the name. An `{integer}`
+  receiver still finds a trait's method, as in rustc, where the inherent `pow` of the
+  type it ends up as is not looked at: `2.pow(2)` with a user trait's `pow` for `i32`
+  calls the trait's, in both compilers. Not yet: `pow` in a constant or an array length
+  (E0315, function calls in constants), `i32::pow` as a value (E0317), the other integer
+  methods (`abs`, `wrapping_*`, `checked_*`, `min`, `max`), and anything for `f32`,
+  `f64`, `bool` and `char`.
 
 The `?` operator (decision 93): `e?` on an `Option<T>` (or `Result<T, E>`) of the prelude
 is the `T` inside `Some` (`Ok`), or returns `None` (`Err(e)`) from the enclosing function at
@@ -675,7 +712,7 @@ conv.i1; beq`, with `conv.i8` after the truncation for the 32-bit types); `i64`,
 store the wrapped one through a `T&` to a scratch local. A failed check, here and for
 division, remainder and shifts below, loads its location and calls the check's throw
 helper in `Sabiko.Runtime.Checks` (`AddOverflow`, `SubtractOverflow`, `MultiplyOverflow`,
-`NegateOverflow`, `DivideByZero`, `DivideOverflow`, `RemainderByZero`,
+`ExponentiateOverflow` for a multiplication inside an integer's `pow`, `NegateOverflow`, `DivideByZero`, `DivideOverflow`, `RemainderByZero`,
 `RemainderOverflow`, `ShiftLeftOverflow`, `ShiftRightOverflow`, each `(string location)`),
 which throws `PanicException(message, location)` with Rust's message; the call is
 followed by `ldnull; throw`, never reached, which ends the block for the verifier and
@@ -1260,7 +1297,8 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   ("this method takes N arguments", E0304). No method of that name, or a receiver that is
   not a struct, is E0319 (rustc's E0599), labelled "field, not a method" or "this is an
   associated function, not a method" when that is the case; `e.Name` naming a method is
-  E0320 (rustc's E0615); a receiver of unknown type is E0313. Called as `P::Name(..)`, a
+  E0320 (rustc's E0615), also for a method of the prelude's block for a primitive type
+  (`x.pow` on an `i32`); a receiver of unknown type is E0313. Called as `P::Name(..)`, a
   method takes its receiver as an ordinary first argument: no autoref or autoderef
   (E0300 for `P::Get(p)` where `&P` is expected).
 - Operators, by operand type:

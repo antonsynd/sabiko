@@ -1,0 +1,15 @@
+// `pow` takes `self` by value, a copy of an integer; the struct around it is still
+// moved by a move, and its field cannot be read then.
+struct Wrapper {
+    Value: i32,
+}
+
+fn Consume(w: Wrapper) -> i32 {
+    w.Value
+}
+
+fn Main() {
+    let w = Wrapper { Value: 3 };
+    PrintLine(Consume(w));
+    PrintLine(w.Value.pow(2));
+}

@@ -1721,7 +1721,7 @@ lengths). Not yet: `From` conversions and generic traits (#117), `take`/`replace
 methods of #45 beyond these (`swap`, `reverse`, `fill`, `contains`, `split_at_mut`), and
 `?` on other types (`Try` is not a trait), generation of the loan-returning methods and of
 `?` in generated bodies (#147). Known shortcut: the prelude's `impl<T> [T]` is resolved as a
-trait `impl` block without a trait (`ImplScope::TraitImpl`, `is_slice_impl`), not as an
+trait `impl` block without a trait (`ImplScope::TraitImpl`, `is_builtin_impl`), not as an
 inherent block of its own; a `str` block would want its own scope. A valid `?` chain over an
 `Option` nested as deep compiles, but in a debug build its time grows with about the fourth
 power of the depth (60: 0.9 s, 120: 14 s, 250: 259 s), as the same chain written with
@@ -2681,6 +2681,51 @@ notices); the tree is built once more than the code, about 60% on top of a 4,000
 match of strings in a debug build (4.2 s against 2.6 s) and nothing measurable on
 ordinary matches; #189 (a call returning an uninhabited type does not diverge for the
 borrow checker) reaches as far as before.
+
+Update (2026-12-23), `Option::take` and the integers' `pow` (#197, decision 117): both were
+E0319 where rustc accepts them. The prelude may now write inherent blocks for primitive
+types (`library/core/num.sabi`: `impl i32 { pub fn pow(self, exp: u32) -> i32 }` and the
+eleven others, found by the method probe on an integer and through references to one, by
+`i32::pow(..)` and by `Self::pow` in a trait block for the type, which also makes
+`Self::MAX` work there), and `Option::take` is `MemReplace(self, None)`, on a private
+intrinsic that is Rust's `mem::replace` (`library/core/mem.sabi`), lowered by code
+generation to a load and a store through the reference. rustc's verdicts were taken with
+the pinned 1.99.1, whose debug `pow` panics with "attempt to exponentiate with overflow"
+(not the "attempt to multiply with overflow" the issue quotes from an older rustc),
+exactly when `checked_pow` is `None`, located in its `core`, and wraps in release; no
+lint fires for `2i32.pow(40)`. Sabiko's `pow` is one generic loop in Sabiko source whose
+multiplications are the private intrinsic `PowMul`, a `*` with its own check
+(`Checks::ExponentiateOverflow`, new in the runtime library); the run-time differential
+harness accepts two panics located in the compilers' own libraries on their messages
+alone. An unknown method on an `{integer}` or `{float}` receiver is reported with
+rustc's E0689 wording when some numeric type or trait has it. Tests:
+`differential/run/prelude/` (`int_pow`: 135 values over the twelve types;
+`panic_pow_overflow_<type>` for each type, `_squaring`, `_negative`, `_literal`;
+`option_take`, with drops, fields, elements and references; `option_take_payloads`;
+`user_items_named_like_take_and_pow_helpers`; `take_and_pow_probe_order`),
+`differential/run/traits/self_paths_in_primitive_impls`,
+`differential/run/release/pow_wraps`, `differential/prelude/` (16 `ok_`/`err_` programs:
+`take` needs `&mut`, ends its borrow with the call, returns an owned value, moves out of
+a field behind `&mut self`; `pow` copies its receiver), `differential/lints/ok_pow_is_a_call`,
+UI test `typeck/integer_pow_and_option_take` (19 errors, each on the line rustc reports
+one), run-pass `basics/option_take_and_pow`, `panics/pow_overflow` (pins the library
+location) and `release/pow_overflow_wraps`, IL fixture `take_and_pow`. Checked beyond the
+tests: 6226 non-overflowing powers from a sweep of boundary bases and exponents give
+rustc's values in debug and release builds, and 496 overflowing ones (for each base the
+two smallest overflowing exponents, a middle one and the largest), one program each, all
+panic with rustc's message. Cost (#153): the prelude's front end runs on every
+compilation, and the fifteen new items add to it. A release `sabikoc` on `fn Main() {
+PrintLine(1); }` went from 12.28 to 13.62 million instructions (callgrind; `--emit=il`
+12.39 to 13.74 million), 2.9 to 3.2 ms best of 200 on the loaded development machine;
+about 0.5 million of the 1.35 are glibc's `malloc_consolidate` when the AST is freed (an
+allocator threshold the larger AST crosses, not work per item), the rest mostly parsing
+(0.35), resolution (0.2) and item collection (0.15). Twelve copies of the loop instead
+of the generic `Pow` cost 2.04 million. Not yet: `Option::replace`, `insert` and
+`get_or_insert` (nothing new needed); `pow` in a constant or an array length (E0315,
+function calls in constants, #261); `i32::pow` as a value (E0317); the other integer methods
+and any method of `f32`, `f64`, `bool` or `char`; generation of `take` and `pow` by
+`sabiko_testgen`. Met on the way, already tracked: `Some(&())` and `Some(&5)` bound to a
+local are E0413 where rustc promotes the temporary (#106).
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

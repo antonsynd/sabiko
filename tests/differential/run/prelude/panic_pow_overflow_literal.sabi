@@ -1,0 +1,7 @@
+// A power of two literals that overflows is no compile-time error: `pow` is a call,
+// which neither compiler's constant propagation looks into. It panics when it runs.
+fn Main() {
+    PrintLine(2i32.pow(30));
+    PrintLine(2i32.pow(40));
+    PrintLine("unreachable");
+}

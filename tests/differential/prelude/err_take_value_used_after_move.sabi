@@ -1,0 +1,13 @@
+// What `take` returns is an owned option: moving it and using it again is an error
+// when its payload is not `Copy`.
+struct Token {
+    Id: i32,
+}
+
+fn Main() {
+    let mut slot = Some(Token { Id: 1 });
+    let a = slot.take();
+    let b = a;
+    PrintLine(a.is_some());
+    PrintLine(b.is_some());
+}

@@ -1,0 +1,22 @@
+// `take` moves a value that is not `Copy` out of a field behind `&mut self`, which a
+// plain move cannot do; the field stays initialised, as `None`.
+struct Token {
+    Id: i32,
+}
+
+struct Holder {
+    Slot: Option<Token>,
+}
+
+impl Holder {
+    fn Release(&mut self) -> Option<Token> {
+        self.Slot.take()
+    }
+}
+
+fn Main() {
+    let mut h = Holder { Slot: Some(Token { Id: 1 }) };
+    let t = h.Release();
+    PrintLine(t.unwrap().Id);
+    PrintLine(h.Slot.is_none());
+}

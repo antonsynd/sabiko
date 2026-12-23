@@ -1,0 +1,14 @@
+// `isize::pow` panics with "attempt to exponentiate with overflow" in a debug build,
+// as rustc's does, when the power does not fit: `2^63` is one more than `isize::MAX`,
+// while `(-2)^63` is `isize::MIN`.
+fn Power(base: isize, exp: u32) -> isize {
+    base.pow(exp)
+}
+
+fn Main() {
+    PrintLine(Power(2, 62));
+    PrintLine(Power(-2, 63));
+    PrintLine(isize::MAX.pow(1));
+    PrintLine(Power(2, 63));
+    PrintLine("unreachable");
+}

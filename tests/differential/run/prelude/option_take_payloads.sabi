@@ -1,0 +1,36 @@
+// `Option::take` over payloads the backend stores in different ways (decision 117):
+// tuples of `()`, a reference to `()`, an empty array, `&str` and `&[T]` (spans), a
+// float, a 128-bit integer, and an option whose payload type falls back to `!`.
+fn TakeNothing() -> bool {
+    let mut n = None;
+    let t = n.take();
+    if false {
+        n = Some(loop {});
+    }
+    t.is_none()
+}
+
+fn Main() {
+    let mut u: Option<((), ())> = Some(((), ()));
+    PrintLine(u.take().is_some());
+    PrintLine(u.is_none());
+    let unit = ();
+    let mut r: Option<&()> = Some(&unit);
+    PrintLine(r.take().is_some());
+    PrintLine(r.is_none());
+    let mut e: Option<[i32; 0]> = Some([]);
+    PrintLine(e.take().is_some());
+    let mut s: Option<&str> = Some("text");
+    PrintLine(s.take().unwrap());
+    PrintLine(s.is_none());
+    let a = [1, 2, 3];
+    let mut sl: Option<&[i32]> = Some(&a);
+    PrintLine(sl.take().unwrap().len());
+    PrintLine(sl.is_none());
+    let mut f: Option<f64> = Some(1.5);
+    PrintLine(f.take().unwrap());
+    let mut w: Option<u128> = Some(u128::MAX);
+    PrintLine(w.take().unwrap());
+    PrintLine(w.is_none());
+    PrintLine(TakeNothing());
+}

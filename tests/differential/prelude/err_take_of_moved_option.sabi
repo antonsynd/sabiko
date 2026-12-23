@@ -1,0 +1,12 @@
+// An option that was moved away cannot be taken from.
+struct Token {
+    Id: i32,
+}
+
+fn Main() {
+    let mut slot = Some(Token { Id: 1 });
+    let moved = slot;
+    let a = slot.take();
+    PrintLine(moved.is_some());
+    PrintLine(a.is_some());
+}

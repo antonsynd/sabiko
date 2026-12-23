@@ -1,0 +1,10 @@
+//@ exit-code: 101
+// An overflowing `pow` panics in a debug build, with rustc's message for it. `pow` is
+// not `#[track_caller]` (rustc's is not either), so the report names the multiplication
+// in `library/core/num.sabi`, as rustc's names its `library/core/src/num/mod.rs`: the
+// expected location follows that file's lines.
+fn Main() {
+    let base: i32 = 46341;
+    PrintLine((base - 1).pow(2));
+    PrintLine(base.pow(2));
+}

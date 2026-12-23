@@ -1,0 +1,12 @@
+// `u32::pow` panics with "attempt to exponentiate with overflow" in a debug build,
+// as rustc's does, when the power does not fit: `2^32` is one more than `u32::MAX`.
+fn Power(base: u32, exp: u32) -> u32 {
+    base.pow(exp)
+}
+
+fn Main() {
+    PrintLine(Power(2, 31));
+    PrintLine(u32::MAX.pow(1));
+    PrintLine(Power(2, 32));
+    PrintLine("unreachable");
+}

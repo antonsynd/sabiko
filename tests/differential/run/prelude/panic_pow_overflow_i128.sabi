@@ -1,0 +1,14 @@
+// `i128::pow` panics with "attempt to exponentiate with overflow" in a debug build,
+// as rustc's does, when the power does not fit: `2^127` is one more than `i128::MAX`,
+// while `(-2)^127` is `i128::MIN`.
+fn Power(base: i128, exp: u32) -> i128 {
+    base.pow(exp)
+}
+
+fn Main() {
+    PrintLine(Power(2, 126));
+    PrintLine(Power(-2, 127));
+    PrintLine(i128::MAX.pow(1));
+    PrintLine(Power(2, 127));
+    PrintLine("unreachable");
+}

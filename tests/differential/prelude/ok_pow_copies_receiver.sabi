@@ -1,0 +1,11 @@
+// `pow` takes `self` by value, and an integer is `Copy`: the receiver is usable after,
+// also behind a shared or a mutable reference, and while it is borrowed.
+fn Main() {
+    let mut n: i32 = 3;
+    let r = &n;
+    PrintLine(n.pow(2) + r.pow(2));
+    let m = &mut n;
+    PrintLine(m.pow(3));
+    *m += 1;
+    PrintLine(n.pow(2));
+}

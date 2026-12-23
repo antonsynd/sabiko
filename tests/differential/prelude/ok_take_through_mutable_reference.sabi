@@ -1,0 +1,12 @@
+// `take` through a `&mut Option<T>` reborrows it; the reference is usable afterwards.
+fn Empty(o: &mut Option<i32>) -> Option<i32> {
+    let taken = o.take();
+    *o = Some(0);
+    taken
+}
+
+fn Main() {
+    let mut o = Some(3);
+    PrintLine(Empty(&mut o).unwrap());
+    PrintLine(o.unwrap());
+}

@@ -1,0 +1,227 @@
+[E0211] Error: cannot define inherent `impl` for primitive types
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:19:6 ]
+    │
+ 19 │ impl u8 { //~ ERROR E0211 cannot define inherent `impl` for primitive types
+    │      ─┬  
+    │       ╰── not a struct of this file
+    │ 
+    │ Note: an inherent `impl` block is only allowed for a struct defined in the same file; implement a trait for other types: `impl Show for i32`
+────╯
+[E0319] Error: no method named `pow` found for type parameter `T`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:24:7 ]
+    │
+ 24 │     t.pow(2) //~ ERROR E0319 no method named `pow` found for type parameter `T`
+    │       ─┬─  
+    │        ╰─── method not found
+    │ 
+    │ Note: methods come from inherent `impl` blocks of structs and enums, from the prelude's `impl` blocks of built-in types, and from traits
+────╯
+[E0319] Error: can't call method `pow` on ambiguous numeric type `{integer}`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:29:18 ]
+    │
+ 29 │     let a = open.pow(2); //~ ERROR E0319 can't call method `pow` on ambiguous numeric type `{integer}`
+    │                  ─┬─  
+    │                   ╰─── the receiver's type must be known here
+    │ 
+    │ Note: specify a concrete type for the number, like `i32`: as a suffix of the literal or as the type of the binding
+────╯
+[E0319] Error: can't call method `pow` on ambiguous numeric type `{integer}`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:30:15 ]
+    │
+ 30 │     let b = 2.pow(2); //~ ERROR E0319 can't call method `pow` on ambiguous numeric type `{integer}`
+    │               ─┬─  
+    │                ╰─── the receiver's type must be known here
+    │ 
+    │ Note: specify a concrete type for the number, like `i32`: as a suffix of the literal or as the type of the binding
+────╯
+[E0319] Error: no method named `pow` found for reference `&{integer}`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:31:18 ]
+    │
+ 31 │     let c = (&3).pow(2); //~ ERROR E0319 no method named `pow` found for reference `&{integer}`
+    │                  ─┬─  
+    │                   ╰─── method not found
+    │ 
+    │ Note: methods come from inherent `impl` blocks of structs and enums, from the prelude's `impl` blocks of built-in types, and from traits
+────╯
+[E0319] Error: can't call method `pow` on ambiguous numeric type `{float}`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:32:17 ]
+    │
+ 32 │     let d = 2.0.pow(2); //~ ERROR E0319 can't call method `pow` on ambiguous numeric type `{float}`
+    │                 ─┬─  
+    │                  ╰─── the receiver's type must be known here
+    │ 
+    │ Note: specify a concrete type for the number, like `f64`: as a suffix of the literal or as the type of the binding
+────╯
+[E0319] Error: can't call method `Describe` on ambiguous numeric type `{integer}`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:33:15 ]
+    │
+ 33 │     let e = 4.Describe(); //~ ERROR E0319 can't call method `Describe` on ambiguous numeric type `{integer}`
+    │               ────┬───  
+    │                   ╰───── the receiver's type must be known here
+    │ 
+    │ Note: specify a concrete type for the number, like `i32`: as a suffix of the literal or as the type of the binding
+────╯
+[E0319] Error: no method named `Missing` found for type `{integer}`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:34:15 ]
+    │
+ 34 │     let f = 4.Missing(); //~ ERROR E0319 no method named `Missing` found for type `{integer}`
+    │               ───┬───  
+    │                  ╰───── method not found
+    │ 
+    │ Note: methods come from inherent `impl` blocks of structs and enums, from the prelude's `impl` blocks of built-in types, and from traits
+────╯
+[E0304] Error: this method takes 1 argument but 0 arguments were supplied
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:36:13 ]
+    │
+ 36 │     let g = x.pow(); //~ ERROR E0304 this method takes 1 argument but 0 arguments were supplied
+    │             ───┬───  
+    │                ╰───── expected 1 argument
+    │
+    ├─[ library/core/num.sabi:56:12 ]
+    │
+ 56 │     pub fn pow(self, exp: u32) -> i32 {
+    │            ─┬─  
+    │             ╰─── method `pow` defined here
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:37:19 ]
+    │
+ 37 │     let h = x.pow(2i32); //~ ERROR E0300 mismatched types
+    │                   ──┬─  
+    │                     ╰─── expected `u32`, found `i32`
+────╯
+[E0222] Error: method takes 0 generic arguments but 1 generic argument was supplied
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:38:18 ]
+    │
+ 38 │     let i = x.pow::<u8>(2); //~ ERROR E0222 method takes 0 generic arguments but 1 generic argument was supplied
+    │                  ───┬──  
+    │                     ╰──── expected 0 generic arguments
+    │
+    ├─[ library/core/num.sabi:56:12 ]
+    │
+ 56 │     pub fn pow(self, exp: u32) -> i32 {
+    │            ─┬─  
+    │             ╰─── method `pow` defined here
+────╯
+[E0319] Error: no method named `pow` found for type `f64`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:39:20 ]
+    │
+ 39 │     let j = 1.5f64.pow(2); //~ ERROR E0319 no method named `pow` found for type `f64`
+    │                    ─┬─  
+    │                     ╰─── method not found
+    │ 
+    │ Note: methods come from inherent `impl` blocks of structs and enums, from the prelude's `impl` blocks of built-in types, and from traits
+────╯
+[E0319] Error: no method named `pow` found for type `bool`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:40:18 ]
+    │
+ 40 │     let k = true.pow(2); //~ ERROR E0319 no method named `pow` found for type `bool`
+    │                  ─┬─  
+    │                   ╰─── method not found
+    │ 
+    │ Note: methods come from inherent `impl` blocks of structs and enums, from the prelude's `impl` blocks of built-in types, and from traits
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:41:17 ]
+    │
+ 41 │     let l: u8 = x.pow(2); //~ ERROR E0300 mismatched types
+    │                 ────┬───  
+    │                     ╰───── expected `u8`, found `i32`
+────╯
+[E0304] Error: this function takes 2 arguments but 1 argument was supplied
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:42:13 ]
+    │
+ 42 │     let m = i32::pow(2); //~ ERROR E0304 this function takes 2 arguments but 1 argument was supplied
+    │             ─────┬─────  
+    │                  ╰─────── expected 2 arguments
+    │
+    ├─[ library/core/num.sabi:56:12 ]
+    │
+ 56 │     pub fn pow(self, exp: u32) -> i32 {
+    │            ─┬─  
+    │             ╰─── function `pow` defined here
+────╯
+[E0319] Error: no method named `take` found for type `i32`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:43:15 ]
+    │
+ 43 │     let n = x.take(); //~ ERROR E0319 no method named `take` found for type `i32`
+    │               ──┬─  
+    │                 ╰─── method not found
+    │ 
+    │ Note: methods come from inherent `impl` blocks of structs and enums, from the prelude's `impl` blocks of built-in types, and from traits
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:45:18 ]
+    │
+ 45 │     let p: i32 = o.take(); //~ ERROR E0300 mismatched types
+    │                  ────┬───  
+    │                      ╰───── expected `i32`, found `Option<_>`
+────╯
+[E0304] Error: this method takes 0 arguments but 1 argument was supplied
+     ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:46:13 ]
+     │
+  46 │     let q = o.take(1); //~ ERROR E0304 this method takes 0 arguments but 1 argument was supplied
+     │             ────┬────  
+     │                 ╰────── expected 0 arguments
+     │
+     ├─[ library/core/option.sabi:116:12 ]
+     │
+ 116 │     pub fn take(&mut self) -> Option<T> {
+     │            ──┬─  
+     │              ╰─── method `take` defined here
+─────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:47:26 ]
+    │
+ 47 │     let r = Option::take(o); //~ ERROR E0300 mismatched types
+    │                          ┬  
+    │                          ╰── expected `&mut Option<_>`, found `Option<_>`
+────╯
+[E0320] Error: attempted to take value of method `pow` on type `i32`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:48:15 ]
+    │
+ 48 │     let s = x.pow; //~ ERROR E0320 attempted to take value of method `pow` on type `i32`
+    │               ─┬─  
+    │                ╰─── method, not a field
+    │ 
+    │ Note: use parentheses to call the method: `pow(..)`
+────╯
+[E0320] Error: attempted to take value of method `pow` on type `&&u64`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:49:22 ]
+    │
+ 49 │     let t = (&&7u64).pow; //~ ERROR E0320 attempted to take value of method `pow` on type `&&u64`
+    │                      ─┬─  
+    │                       ╰─── method, not a field
+    │ 
+    │ Note: use parentheses to call the method: `pow(..)`
+────╯
+[E0320] Error: attempted to take value of method `take` on type `Option<i32>`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:50:21 ]
+    │
+ 50 │     let u = Some(x).take; //~ ERROR E0320 attempted to take value of method `take` on type `Option<i32>`
+    │                     ──┬─  
+    │                       ╰─── method, not a field
+    │ 
+    │ Note: use parentheses to call the method: `take(..)`
+────╯
+[E0301] Error: no field `pow` on type `{integer}`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:51:15 ]
+    │
+ 51 │     let v = 2.pow; //~ ERROR E0301 no field `pow` on type `{integer}`
+    │               ─┬─  
+    │                ╰─── unknown field
+────╯
+[E0301] Error: no field `pow` on type `f64`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:52:20 ]
+    │
+ 52 │     let w = 1.5f64.pow; //~ ERROR E0301 no field `pow` on type `f64`
+    │                    ─┬─  
+    │                     ╰─── unknown field
+────╯
+[E0301] Error: no field `take` on type `i32`
+    ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:53:15 ]
+    │
+ 53 │     let y = x.take; //~ ERROR E0301 no field `take` on type `i32`
+    │               ──┬─  
+    │                 ╰─── unknown field
+────╯
