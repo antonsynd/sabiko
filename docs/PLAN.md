@@ -173,6 +173,20 @@ tokenisation, a leading BOM, CRLF line continuations in strings, sign-prefixed h
 escapes, a leaking diagnostics source cache, the CLI counting warnings as errors, and
 an unversioned toolchain download cache.
 
+Update (2026-12-23), spaces between tuple indices in the pretty printer (#237, decision 111;
+the 2026-11-27 nightly's `parse` fuzz target): `(t).0 .0b1` was printed as `(t).0.0b1`,
+which lexes as the float `0.0` and the identifier `b1` and does not parse. The parser agrees
+with rustc on both spellings; the printer glued any two tuple indices, which is only right
+when both are plain decimal (`t.0.1`). It now keeps the space before or after an index in
+another base (`t.0 .0x1`, and `t.0x1 .0`, which rustc would otherwise read as a hexadecimal
+float). Tests: `tuple_index_spacing_roundtrips` pins the printed text, the round-trip
+generator draws `0x1` and `0b1` as field names, `field_chains_round_trip` writes chains of
+field accesses with and without spaces, and `corpus_round_trips` holds every `.sabi` the
+fuzz targets are seeded with to the `parse` target's property, with the reproducer in
+`tests/ui/parse/ok_tuple_field_access.sabi`. Not changed: Sabiko's lexer reads `0x1.0` as an
+integer and a field access where rustc reports a hexadecimal float literal (#238; both
+compilers reject every such program).
+
 ### Phase 2: Semantic analysis and MIR
 
 Work
