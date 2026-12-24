@@ -1,0 +1,29 @@
+// An empty array of a type with a generic `Drop` impl drops nothing, so the impl is not
+// instantiated for it: here that would recurse without end (E0502).
+
+struct D<T> {
+    V: T,
+}
+
+fn Grow<T>(n: i32) {
+    if n > 0 {
+        Grow::<(T,)>(n - 1);
+    }
+}
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {
+        Grow::<T>(0);
+    }
+}
+
+struct W {
+    A: [D<i32>; 0],
+}
+
+fn Take(w: W) {}
+
+fn Main() {
+    Take(W { A: [] });
+    PrintLine(1);
+}

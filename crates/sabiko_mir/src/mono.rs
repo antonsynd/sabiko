@@ -578,7 +578,8 @@ fn drop_instances(
         Ty::Tuple(elems) => elems
             .iter()
             .for_each(|e| drop_instances(e, typeck, seen, f)),
-        Ty::Array(elem, _) => drop_instances(elem, typeck, seen, f),
+        // An empty array holds nothing to drop (`ItemTypes::needs_drop`).
+        Ty::Array(elem, n) if *n > 0 => drop_instances(elem, typeck, seen, f),
         // A non-generic type has no instance of its own, but its fields may need one.
         Ty::Adt(def, args) => {
             if !seen.insert(ty.clone()) {
