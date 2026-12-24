@@ -448,13 +448,21 @@ impl ItemTypes {
             // An instance of a generic type: its own `impl Drop`, or a field that needs drop
             // at these arguments.
             Ty::Adt(def, args) => {
-                self.drop_impls.contains_key(def)
-                    || self.adts.get(def).is_some_and(|a| {
-                        a.all_field_tys()
-                            .enumerate()
-                            .filter(|&(k, _)| !self.is_recursive_field(*def, k))
-                            .any(|(_, t)| self.needs_drop(&a.field_ty(t, args)))
-                    })
+                if self.drop_impls.contains_key(def) {
+                    return true;
+                }
+                let Some(adt) = self.adts.get(def) else {
+                    return false;
+                };
+                // A plain loop: a chain of types recurses here once per link, and iterator
+                // adapters made its frame half as large again.
+                for (k, t) in adt.all_field_tys().enumerate() {
+                    if !self.is_recursive_field(*def, k) && self.needs_drop(&adt.field_ty(t, args))
+                    {
+                        return true;
+                    }
+                }
+                false
             }
             Ty::Tuple(elems) => elems.iter().any(|e| self.needs_drop(e)),
             // An empty array holds nothing to drop, as in rustc.
@@ -2852,6 +2860,17 @@ impl<U: Sup<bool>> Conv<U> for S { }
     /// the next one once took a pass over the file for each struct.
     #[test]
     fn used_params_of_a_forward_chain() {
+        // The other walks of a chain recurse once per link: the stack of the compiler's own
+        // thread, as a test thread's 2 MiB is too small in a debug build.
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(check_forward_chain)
+            .expect("spawn the test thread")
+            .join()
+            .expect("the check passes");
+    }
+
+    fn check_forward_chain() {
         use std::fmt::Write as _;
         let n = 1500;
         let mut src = String::new();

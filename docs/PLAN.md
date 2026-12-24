@@ -2822,6 +2822,7 @@ rustc. Tests: `tests/ui/resolve/self_in_impl_header.sabi`, `self_with_arguments.
 `tests/differential/run/traits/self_bounds.sabi`. Not yet: a `where` clause on another type
 (`W<T>: Copy`, `Option<Self>: Copy`) or on `Self` in a trait's `impl` block, and `Self:
 Sized` (E0107); `Self` in a struct's own fields is E0201 where rustc has E0072.
+
 Update (2026-12-24), three ways input made the compiler or ilasm fail (#270, #229, #203,
 decision 119). A binding in an array length outside a function panicked the resolver
 (#270): it is now the E0315 the same length gets in a function. The lints' size estimate
