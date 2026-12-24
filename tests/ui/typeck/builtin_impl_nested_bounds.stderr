@@ -41,9 +41,9 @@
     │              ───────┬───────  
     │                     ╰───────── the trait `Copy` is not implemented for `S`
     │ 
-    │ Note 1: required for `D<S>` to implement `Copy`
+    │ Note 1: the operand of a repeat expression `[x; N]` with `N` other than 0 or 1 is copied, so it must be `Copy` (or name a `const` item)
     │ 
-    │ Note 2: the operand of a repeat expression `[x; N]` with `N` other than 0 or 1 is copied, so it must be `Copy` (or name a `const` item)
+    │ Note 2: required for `D<S>` to implement `Copy`
 ────╯
 [E0313] Error: type annotations needed
     ╭─[ tests/ui/typeck/builtin_impl_nested_bounds.sabi:31:5 ]

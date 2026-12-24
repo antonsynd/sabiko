@@ -131,8 +131,7 @@ fn copy_clone_rule(ty: &Ty, derived: bool) -> Option<BuiltinRule> {
 
 /// The types a built-in impl asks for its trait of: a tuple's or an array's elements, a
 /// reference's referent, a struct's or enum's type arguments.
-#[must_use]
-pub fn parts(ty: &Ty) -> &[Ty] {
+fn parts(ty: &Ty) -> &[Ty] {
     match ty {
         Ty::Tuple(elems) => elems,
         Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => std::slice::from_ref(inner),

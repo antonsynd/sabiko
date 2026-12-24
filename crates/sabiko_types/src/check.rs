@@ -59,8 +59,11 @@ struct Obligation {
     span: Span,
     cause: Cause,
     /// For a bound of an `impl` block selected for another obligation, that obligation:
-    /// rustc's "required for `u8` to implement `Into<i8>`".
-    required_for: Option<Rc<RequiredFor>>,
+    /// rustc's "required for `u8` to implement `Into<i8>`". It keeps its inference
+    /// variables, shown as inference has decided them when an error is reported: a block
+    /// selected while a call's arguments are checked (decision 105) is confirmed before
+    /// the expected type decides its arguments.
+    required_for: Option<Rc<Goal>>,
     /// How many confirmations led to it from the bound a use required
     /// (`select_obligations`): the recursion limit ([`DEPTH_LIMIT`]) counts from there,
     /// while inference confirms and when the obligation is judged, so the proof is as deep
@@ -91,16 +94,6 @@ impl Obligation {
             root: 0,
         }
     }
-}
-
-/// The obligation `ty: trait_<args>` a nested one is required for, kept with its
-/// inference variables and shown as inference has decided them when an error is reported
-/// (rustc's cause chain): a block selected while a call's arguments are checked
-/// (decision 105) is confirmed before the expected type decides its arguments.
-struct RequiredFor {
-    ty: Ty,
-    trait_: DefId,
-    args: Vec<Ty>,
 }
 
 /// Why an obligation must hold, for its diagnostic: the root of rustc's obligation cause
@@ -4973,8 +4966,7 @@ impl<'a> FnCtxt<'a> {
             // An overflow, reported when the obligation is judged.
             return Some(Vec::new());
         }
-        let ty = self.infer.resolve(&ob.ty);
-        let args: Vec<Ty> = ob.args.iter().map(|a| self.infer.resolve(a)).collect();
+        let Goal { ty, args, .. } = self.resolved_goal(&ob);
         let has_infer = ty.has_infer() || args.iter().any(Ty::has_infer);
         if has_infer && !matches!(ty, Ty::Infer(v) if self.infer.kind(v) == VarKind::General) {
             // A bound that applies leaves the impls no candidates.
@@ -5048,14 +5040,9 @@ impl<'a> FnCtxt<'a> {
     /// when the root is judged ([`Self::check_confirmed`]).
     fn confirm(&mut self, index: usize, nested: Vec<Goal>) {
         let ob = self.obligations.remove(index);
-        let Goal { ty, trait_, args } = self.resolved_goal(&ob);
-        let required_for = Rc::new(RequiredFor { ty, trait_, args });
+        let required_for = Rc::new(self.resolved_goal(&ob));
         for goal in nested {
-            let goal = Goal {
-                ty: self.infer.resolve(&goal.ty),
-                trait_: goal.trait_,
-                args: goal.args.iter().map(|a| self.infer.resolve(a)).collect(),
-            };
+            let goal = self.resolve_goal(&goal.ty, goal.trait_, &goal.args);
             if !self.nested.insert((ob.root, goal.clone())) {
                 continue;
             }
@@ -6631,10 +6618,15 @@ impl<'a> FnCtxt<'a> {
 
     /// The trait reference of `ob`, as inference has decided it.
     fn resolved_goal(&mut self, ob: &Obligation) -> Goal {
+        self.resolve_goal(&ob.ty, ob.trait_, &ob.args)
+    }
+
+    /// `ty: trait_<args>`, as inference has decided its types.
+    fn resolve_goal(&mut self, ty: &Ty, trait_: DefId, args: &[Ty]) -> Goal {
         Goal {
-            ty: self.infer.resolve(&ob.ty),
-            trait_: ob.trait_,
-            args: ob.args.iter().map(|a| self.infer.resolve(a)).collect(),
+            ty: self.infer.resolve(ty),
+            trait_,
+            args: args.iter().map(|a| self.infer.resolve(a)).collect(),
         }
     }
 
@@ -6697,14 +6689,14 @@ impl<'a> FnCtxt<'a> {
         if !self.judged.insert((goal.clone(), ob.span)) {
             return;
         }
-        let Goal { ty, trait_, args } = goal;
+        let Goal { ty, trait_, args } = &goal;
         if solution == Solution::Overflow {
             // An overflow that a reported block causes is not reported again.
-            if !self.involves_reported_impl(&ty, trait_, &args)
+            if !self.involves_reported_impl(ty, *trait_, args)
                 && self.overflowed_roots.insert(ob.root)
             {
-                let shown = self.ty_str(&ty);
-                let trait_name = trait_ref_str(self.resolve, trait_, &args);
+                let shown = self.ty_str(ty);
+                let trait_name = trait_ref_str(self.resolve, *trait_, args);
                 self.error(overflow_error(ob.span, &shown, &trait_name));
             }
             return;
@@ -6712,13 +6704,13 @@ impl<'a> FnCtxt<'a> {
         // A bound of this function was dropped (E0107), which may be the missing one, or
         // the bound may be the one of a block the orphan rule rejected (E0214), which was
         // reported.
-        if self.incomplete_bounds || self.orphan_adt(&ty) {
+        if self.incomplete_bounds || self.orphan_adt(ty) {
             return;
         }
         let mut failed = Vec::new();
         for goal in self
             .items
-            .nested_goals(&ty, trait_, &args)
+            .nested_goals(ty, *trait_, args)
             .unwrap_or_default()
         {
             match self.judge(&goal, ob.depth + 1) {
@@ -6727,17 +6719,13 @@ impl<'a> FnCtxt<'a> {
             }
         }
         if failed.is_empty() {
-            let goal = Goal { ty, trait_, args };
-            if self.repeats_unsatisfied(ob.span, &goal) {
-                return;
+            if !self.repeats_unsatisfied(ob.span, &goal) {
+                self.unsatisfied(&ob, &goal);
             }
-            let Goal { ty, trait_, args } = goal;
-            let trait_name = trait_ref_str(self.resolve, trait_, &args);
-            self.unsatisfied(&ob, &ty, &args, &trait_name);
             return;
         }
         ob.depth += 1;
-        ob.required_for = Some(Rc::new(RequiredFor { ty, trait_, args }));
+        ob.required_for = Some(Rc::new(goal));
         for (goal, solution) in failed {
             let nested = Obligation {
                 trait_: goal.trait_,
@@ -6772,9 +6760,10 @@ impl<'a> FnCtxt<'a> {
             || (self.resolve.is_prelude(tr) && self.resolve.def(tr).name == "Into")
     }
 
-    /// Reports the obligation `ob`, at `ty: trait_name` once inference is done, as not
-    /// satisfied.
-    fn unsatisfied(&mut self, ob: &Obligation, ty: &Ty, args: &[Ty], trait_name: &str) {
+    /// Reports the obligation `ob`, `goal` as inference has decided it, as not satisfied.
+    fn unsatisfied(&mut self, ob: &Obligation, goal: &Goal) {
+        let Goal { ty, trait_, args } = goal;
+        let trait_name = trait_ref_str(self.resolve, *trait_, args);
         let shown = self.ty_str(ty);
         if let Cause::Try { operand } = ob.cause {
             // The root `To: From<E>`, whose error type the operand's label shows; a
@@ -6814,26 +6803,14 @@ impl<'a> FnCtxt<'a> {
             self.error(d);
             return;
         }
-        if matches!(ob.cause, Cause::Repeat) {
-            let mut d = Diagnostic::error(
-                ErrorCode::REPEAT_NEEDS_COPY,
-                format!("the trait bound `{shown}: {trait_name}` is not satisfied"),
-            )
-            .with_label(
-                ob.span,
-                format!("the trait `{trait_name}` is not implemented for `{shown}`"),
-            );
-            if let Some(required_for) = &ob.required_for {
-                d = d.with_note(format!(
-                    "required for {}",
-                    self.required_for_str(required_for)
-                ));
-            }
-            self.error(d.with_note("the operand of a repeat expression `[x; N]` with `N` other than 0 or 1 is copied, so it must be `Copy` (or name a `const` item)"));
-            return;
-        }
+        let repeat = matches!(ob.cause, Cause::Repeat);
+        let code = if repeat {
+            ErrorCode::REPEAT_NEEDS_COPY
+        } else {
+            ErrorCode::UNSATISFIED_BOUND
+        };
         let mut d = Diagnostic::error(
-            ErrorCode::UNSATISFIED_BOUND,
+            code,
             format!("the trait bound `{shown}: {trait_name}` is not satisfied"),
         )
         .with_label(
@@ -6841,7 +6818,9 @@ impl<'a> FnCtxt<'a> {
             format!("the trait `{trait_name}` is not implemented for `{shown}`"),
         );
         let prelude = self.resolve.is_prelude(ob.trait_);
-        if let (Ty::Param(_), false) = (ty, prelude) {
+        if repeat {
+            d = d.with_note("the operand of a repeat expression `[x; N]` with `N` other than 0 or 1 is copied, so it must be `Copy` (or name a `const` item)");
+        } else if let (Ty::Param(_), false) = (ty, prelude) {
             d = d.with_note(format!(
                 "consider restricting type parameter `{shown}`: `{shown}: {trait_name}`"
             ));
@@ -6876,9 +6855,8 @@ impl<'a> FnCtxt<'a> {
 
     /// What an obligation is required for, as inference has decided it by now: "`u8` to
     /// implement `Into<i8>`".
-    fn required_for_str(&mut self, r: &RequiredFor) -> String {
-        let ty = self.infer.resolve(&r.ty);
-        let args: Vec<Ty> = r.args.iter().map(|a| self.infer.resolve(a)).collect();
+    fn required_for_str(&mut self, r: &Goal) -> String {
+        let Goal { ty, args, .. } = self.resolve_goal(&r.ty, r.trait_, &r.args);
         format!(
             "`{}` to implement `{}`",
             self.ty_str(&ty),
