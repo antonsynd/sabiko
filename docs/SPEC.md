@@ -499,7 +499,11 @@ with one public field per Sabiko field in declaration order (an empty struct get
 `.size 1`). Functions are `public static` methods of one `public abstract sealed` class
 named after the module in PascalCase (`hello.sabi` gives `Hello`; `Module` is appended if a
 struct has that name). `const` items have no representation: their values are inlined.
-Every user identifier is quoted in the IL. An executable additionally has a private
+Every user identifier is quoted in the IL. ilasm takes a class, field or method name of at
+most 1023 bytes: a longer one, an instance's (`D<((i32, i32), (i32, i32))>` grows fast) or
+an identifier's own, is written as its first 200 bytes, `~` and the 128-bit FNV-1a hash of
+the whole name in hex, the same on every build and platform; C# sees it by that name
+(decision 119). An executable additionally has a private
 `<EntryPoint>` method (§7) that calls `Main`, which must take no parameters and return
 `()` (E0501).
 
