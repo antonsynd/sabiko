@@ -2186,11 +2186,11 @@ impl Resolver<'_> {
         self.resolve_type(&imp.self_ty, true);
         let adt = self.named_adt(&imp.self_ty);
         self.impl_adts.insert(imp_def, adt);
+        self.record_impl_prim(imp_def, &imp.self_ty);
         self.impl_scope = in_args;
         let trait_ = self.resolve_trait_ref(tr);
         self.impl_scope = ImplScope::Outside;
         self.ty_params.clear();
-        self.record_impl_prim(imp_def, &imp.self_ty);
         // The orphan rule (rustc's E0117): a trait that is not the file's own (a language
         // trait, or one of the prelude's) only for a type of the file. Such a block is
         // left without its trait, so nothing else is checked against it.
@@ -3770,7 +3770,6 @@ impl Resolver<'_> {
                     _ => None,
                 }
             } else if seg.name == "Self" {
-                // `Self` already has its block's arguments.
                 None
             } else {
                 self.items.types.get(&seg.name).copied().filter(|&d| {
@@ -3779,6 +3778,14 @@ impl Resolver<'_> {
                 })
             };
             let kind = def.map(|d| self.results.def(d).kind);
+            if seg.name == "Self" {
+                // `Self` is its block's type, arguments included, so it takes none, not
+                // even the right number (rustc's E0109). An empty list is allowed.
+                if let Some(args) = written.filter(|a| !a.args.is_empty()) {
+                    self.args_not_allowed(seg, args, kind, res, index == last);
+                }
+                continue;
+            }
             if let (Some(DefKind::Trait), Some(d)) = (kind, def) {
                 self.check_trait_args(seg, written, d, in_type && index == last);
                 continue;
@@ -3788,7 +3795,7 @@ impl Resolver<'_> {
                 (Some(DefKind::Fn), Some(d)) => Some((self.results.own_generics(d).len(), true)),
                 (Some(DefKind::Struct | DefKind::Enum), Some(d)) => {
                     let n = self.results.generics(d).len();
-                    Some((n, !in_type || seg.name == "Self"))
+                    Some((n, !in_type))
                 }
                 (Some(DefKind::Variant), Some(d)) => {
                     let n = self

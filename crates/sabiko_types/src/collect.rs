@@ -269,6 +269,9 @@ pub struct ItemTypes {
     /// The structs with drop glue: an `impl Drop` of their own or a field that has drop
     /// glue (decision 55).
     needs_drop: HashSet<DefId>,
+    /// The fields through which each struct or enum holds itself by value ([`recursive_fields`]):
+    /// empty in a program without E0206.
+    recursive_fields: HashMap<DefId, HashSet<usize>>,
     traits: HashMap<DefId, TraitDef>,
     /// The trait of each trait member (function or constant).
     member_traits: HashMap<DefId, DefId>,
@@ -435,7 +438,9 @@ impl ItemTypes {
 
     /// Whether a value of `ty` has drop glue: a struct or enum with an `impl Drop`, or a
     /// struct, enum or tuple with a field (element) that has drop glue. References,
-    /// primitives, `()` and `Copy` types never do.
+    /// primitives, `()` and `Copy` types never do. A field through which a type holds
+    /// itself (E0206) is passed over: its instances may never end (`enum L<T> {
+    /// A(L<W<T>>) }`, #199), and without those fields no type reaches itself.
     #[must_use]
     pub fn needs_drop(&self, ty: &Ty) -> bool {
         match ty {
@@ -446,7 +451,9 @@ impl ItemTypes {
                 self.drop_impls.contains_key(def)
                     || self.adts.get(def).is_some_and(|a| {
                         a.all_field_tys()
-                            .any(|t| self.needs_drop(&a.field_ty(t, args)))
+                            .enumerate()
+                            .filter(|&(k, _)| !self.is_recursive_field(*def, k))
+                            .any(|(_, t)| self.needs_drop(&a.field_ty(t, args)))
                     })
             }
             Ty::Tuple(elems) => elems.iter().any(|e| self.needs_drop(e)),
@@ -458,6 +465,14 @@ impl ItemTypes {
             Ty::Param(_) => true,
             _ => false,
         }
+    }
+
+    /// Whether `def` holds itself by value through its field `index`, among
+    /// [`AdtDef::all_field_tys`] (reported, E0206).
+    fn is_recursive_field(&self, def: DefId, index: usize) -> bool {
+        self.recursive_fields
+            .get(&def)
+            .is_some_and(|fields| fields.contains(&index))
     }
 
     /// The struct or enum `def`, if it is one.
@@ -981,9 +996,8 @@ pub(crate) fn collect(
         impl_self: lens.impl_self.clone(),
     };
     check_recursive_structs(resolve, &items, sink);
-    let recursive = recursive_fields(resolve, &items);
-    check_unused_params(resolve, &items, &recursive, sink);
-    cut_recursive_fields(&mut items, &recursive);
+    items.recursive_fields = recursive_fields(resolve, &items);
+    check_unused_params(resolve, &items, sink);
     items.needs_drop = structs_needing_drop(resolve, &items);
     check_lang_impls(resolve, &items, sink);
     items
@@ -2304,6 +2318,7 @@ fn structs_needing_drop(resolve: &ResolveResults, items: &ItemTypes) -> HashSet<
             needs_drop: set.clone(),
             adts: items.adts.clone(),
             drop_impls: items.drop_impls.clone(),
+            recursive_fields: items.recursive_fields.clone(),
             ..ItemTypes::default()
         };
         for &def in &structs {
@@ -2319,49 +2334,53 @@ fn structs_needing_drop(resolve: &ResolveResults, items: &ItemTypes) -> HashSet<
 
 /// The type parameters of structs and enums that are used: they appear in a field
 /// themselves, or as an argument of a type that uses the parameter it is for. The least
-/// such set, as rustc's variances are: in `struct L<T> { A: L<T> }`, `T` is not used.
+/// such set, as rustc's variances are: in `struct L<T> { A: L<T> }`, `T` is not used. A
+/// field whose type was reported may have used any parameter, so all of its type's are.
 fn used_params(resolve: &ResolveResults, items: &ItemTypes) -> HashSet<DefId> {
-    fn walk(ty: &Ty, items: &ItemTypes, used: &mut HashSet<DefId>) {
-        match ty {
-            Ty::Param(p) => {
-                used.insert(*p);
+    let mut used: HashSet<DefId> = HashSet::default();
+    // The arguments written for each parameter not known to be used, to be walked if it
+    // turns out to be: each argument is walked once, whatever the order of the types.
+    let mut waiting: HashMap<DefId, Vec<&Ty>> = HashMap::default();
+    let mut newly_used: Vec<DefId> = Vec::new();
+    let mut to_walk: Vec<&Ty> = Vec::new();
+    for def in adt_defs(resolve) {
+        let adt = items.adt(def);
+        to_walk.extend(adt.all_field_tys());
+        if adt.all_field_tys().any(Ty::references_error) {
+            newly_used.extend(&adt.generics);
+        }
+    }
+    loop {
+        while let Some(param) = newly_used.pop() {
+            if used.insert(param) {
+                to_walk.extend(waiting.remove(&param).into_iter().flatten());
             }
-            Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => walk(inner, items, used),
-            Ty::Tuple(elems) => elems.iter().for_each(|e| walk(e, items, used)),
+        }
+        let Some(ty) = to_walk.pop() else {
+            return used;
+        };
+        match ty {
+            Ty::Param(p) => newly_used.push(*p),
+            Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => to_walk.push(inner),
+            Ty::Tuple(elems) => to_walk.extend(elems.iter()),
             Ty::Adt(def, args) => {
                 for (param, arg) in items.adt(*def).generics.iter().zip(args) {
                     if used.contains(param) {
-                        walk(arg, items, used);
+                        to_walk.push(arg);
+                    } else {
+                        waiting.entry(*param).or_default().push(arg);
                     }
                 }
             }
             _ => {}
         }
     }
-    let mut used = HashSet::default();
-    loop {
-        let before = used.len();
-        for def in adt_defs(resolve) {
-            for ty in items.adt(def).all_field_tys() {
-                walk(ty, items, &mut used);
-            }
-        }
-        if used.len() == before {
-            return used;
-        }
-    }
 }
 
 /// Every type parameter of a struct or enum must be used in a field (E0340, rustc's
 /// E0392): an instance's references, drop glue and layout come from its fields. One that
-/// only a recursive type (`recursive`, reported) passes on to itself has rustc's message
-/// for that.
-fn check_unused_params(
-    resolve: &ResolveResults,
-    items: &ItemTypes,
-    recursive: &HashMap<DefId, HashSet<usize>>,
-    sink: &mut DiagnosticSink,
-) {
+/// only a recursive type (reported) passes on to itself has rustc's message for that.
+fn check_unused_params(resolve: &ResolveResults, items: &ItemTypes, sink: &mut DiagnosticSink) {
     let used = used_params(resolve, items);
     for def in adt_defs(resolve) {
         let adt = items.adt(def);
@@ -2369,7 +2388,7 @@ fn check_unused_params(
             let named = adt.all_field_tys().any(|t| t.mentions(param));
             let info = resolve.def(param);
             let name = &info.name;
-            let d = if named && recursive.contains_key(&def) {
+            let d = if named && items.recursive_fields.contains_key(&def) {
                 Diagnostic::error(
                     ErrorCode::UNUSED_TYPE_PARAMETER,
                     format!("type parameter `{name}` is only used recursively"),
@@ -2533,7 +2552,11 @@ fn check_copy_type(
         return;
     };
     let variant_fields = adt.variants().iter().flat_map(|v| v.fields.iter());
-    for field in adt.fields.iter().chain(variant_fields) {
+    for (k, field) in adt.fields.iter().chain(variant_fields).enumerate() {
+        // E0206 is that field's error.
+        if items.is_recursive_field(def, k) {
+            continue;
+        }
         let field_ty = adt.field_ty(&field.ty, args);
         if !items.is_copy_in(&field_ty, env) {
             sink.emit(
@@ -2674,26 +2697,6 @@ fn recursive_fields(resolve: &ResolveResults, items: &ItemTypes) -> HashMap<DefI
         }
     }
     out
-}
-
-/// Makes the type of each field in `recursive` the error type. Every later walk over field
-/// types (drop glue, exhaustiveness) expands instances, which for `enum L<T> {
-/// A(L<W<T>>) }` never ends (#199); without these fields no type reaches itself, so each
-/// walk ends.
-fn cut_recursive_fields(items: &mut ItemTypes, recursive: &HashMap<DefId, HashSet<usize>>) {
-    for (def, fields) in recursive {
-        let Some(adt) = items.adts.get_mut(def) else {
-            continue;
-        };
-        let variants = adt.variants.iter_mut().flatten();
-        let all = adt
-            .fields
-            .iter_mut()
-            .chain(variants.flat_map(|v| v.fields.iter_mut()));
-        for (_, field) in all.enumerate().filter(|(k, _)| fields.contains(k)) {
-            field.ty = Ty::Error;
-        }
-    }
 }
 
 /// Whether `ty` holds an array anywhere (by value or behind a reference).
@@ -2841,6 +2844,35 @@ impl<U: Sup<bool>> Conv<U> for S { }
         assert_eq!(
             unreported(&results),
             ["impl Tr for S { }: the `impl` block was left out without an error"]
+        );
+    }
+
+    /// Whether each parameter is used is decided in one walk of each argument, whatever
+    /// the order of the types: a chain in which each struct passes its parameter on to
+    /// the next one once took a pass over the file for each struct.
+    #[test]
+    fn used_params_of_a_forward_chain() {
+        use std::fmt::Write as _;
+        let n = 1500;
+        let mut src = String::new();
+        for k in 0..n {
+            let _ = writeln!(src, "struct A{k}<T, U> {{ X: A{}<T, U> }}", k + 1);
+        }
+        let _ = writeln!(src, "struct A{n}<T, U> {{ X: T }}");
+        let mut sink = sabiko_diagnostics::DiagnosticSink::new();
+        let mut ast = sabiko_parser::parse_file(sabiko_span::FileId(0), &src, &mut sink);
+        let resolve = sabiko_resolve::resolve(&mut ast, &mut sink);
+        let items = crate::typeck(&ast, &resolve, &mut sink).items;
+        let start = std::time::Instant::now();
+        let used = super::used_params(&resolve, &items);
+        let elapsed = start.elapsed();
+        let named = |p| resolve.def(p).name.as_str();
+        let of_type = |name| used.iter().filter(|&&p| named(p) == name).count();
+        assert_eq!((of_type("T"), of_type("U")), (n + 1, 0));
+        // Milliseconds; the passes took seconds.
+        assert!(
+            elapsed < std::time::Duration::from_millis(500),
+            "{elapsed:?}"
         );
     }
 }

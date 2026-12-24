@@ -45,4 +45,14 @@ fn Drops1(o: Out, d: Dup<i32>) -> bool {
     d.C //~ ERROR E0301 no field `C` on type `Dup<i32>`
 }
 
-fn Main() { }
+// Bodies see the fields as declared: the classic mistake is one error.
+enum List<T> { Cons(T, List<T>), Nil } //~ ERROR E0206 recursive type `List` has infinite size
+struct Node { V: i32, Next: Option<Node> } //~ ERROR E0206 recursive type `Node` has infinite size
+
+fn Next(n: &Node) -> i32 { match &n.Next { Some(m) => m.V, None => 0 } }
+
+fn Main() {
+    let l = List::Cons(1, List::Nil);
+    let n = Node { V: 1, Next: None };
+    PrintLine(Next(&n));
+}

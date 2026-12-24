@@ -6,6 +6,7 @@ struct S;
 struct W<T> { A: T }
 impl S { const N: usize = 2; }
 impl Conv<[i32; Self::N]> for S { fn C(&self) -> [i32; Self::N] { [1, 2] } }
+impl Conv<[i32; Self::MIN]> for usize { fn C(&self) -> [i32; Self::MIN] { [] } }
 impl<T: Copy> Conv<Option<Self>> for W<T> { fn C(&self) -> Option<Self> { None } }
 impl<T: Into<Self>> W<T> { fn Get(self) -> Self { self.A.into() } }
 impl<T> W<T> where T: From<Self> { fn Back(self) -> T { T::from(self) } }

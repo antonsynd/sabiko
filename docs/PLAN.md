@@ -2814,13 +2814,15 @@ an inherent block's bounds it is the block's type too, where it was an unreporte
 type. `where Self: Trait` on an inherent block or its functions was dropped, so that
 Sabiko accepted `impl S where Self: Copy` without `S: Copy`; it is now a bound like a type
 parameter's. `enum L<T> { A(L<W<T>>) }` was reported as E0206 but its drop glue was then
-expanded without end; the fields of a cycle are now cut once it is reported. About 170
-small programs were compared with rustc. Tests: `tests/ui/resolve/self_in_impl_header.sabi`,
-`tests/ui/typeck/self_bounds.sabi` and `recursive_generic_types.sabi`, ten programs in
+expanded without end, and now passes over the fields of a cycle. Type arguments on `Self`
+(`Self<i32>`) were dropped and are E0223. About 220 small programs were compared with
+rustc. Tests: `tests/ui/resolve/self_in_impl_header.sabi`, `self_with_arguments.sabi`, `tests/ui/typeck/self_bounds.sabi`,
+`recursive_generic_types.sabi` and `unused_parameter_beside_errors.sabi`, 13 programs in
 `tests/differential` (`traits`, `where_clauses`, `generics`) and
 `tests/differential/run/traits/self_bounds.sabi`. Not yet: a `where` clause on another type
 (`W<T>: Copy`, `Option<Self>: Copy`) or on `Self` in a trait's `impl` block, and `Self:
 Sized` (E0107); `Self` in a struct's own fields is E0201 where rustc has E0072.
+
 Update (2026-12-24), drop glue of a non-generic type (#274). Monomorphisation instantiates
 the generic `impl Drop`s a type's drop glue calls by walking the types of every body's
 locals, and that walk skipped the fields of a struct or enum without generic arguments:

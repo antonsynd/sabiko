@@ -850,7 +850,8 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   struct and, in a method, `self` bound as the first parameter (mutable for `mut self`).
   The type of an `impl` header, inherent or a trait's, may not name `Self` (E0201, once per
   header); the bounds of the block and the trait's arguments may (`impl<T: Into<Self>>
-  W<T>`, `impl Add<Self> for S`), where it is the block's type (decision 120).
+  W<T>`, `impl Add<Self> for S`), where it is the block's type (decision 120). It takes no
+  type arguments (`Self<i32>` is E0223, rustc's E0109).
 - `impl Drop for T` (§7, decision 86): `T` must be a struct or enum of the file (E0214
   for a primitive, a tuple, a reference or `()`, rustc's E0117/E0120; E0201 for an
   unknown name), with one such impl (E0215 at the second, rustc's E0119), which defines

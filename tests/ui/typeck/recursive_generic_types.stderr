@@ -144,3 +144,21 @@
     │ 
     │ Note: available fields are: `A`, `B`
 ────╯
+[E0206] Error: recursive type `List` has infinite size
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:49:6 ]
+    │
+ 49 │ enum List<T> { Cons(T, List<T>), Nil } //~ ERROR E0206 recursive type `List` has infinite size
+    │      ──┬─  
+    │        ╰─── recursive type has infinite size
+    │ 
+    │ Note: a struct or enum cannot contain itself by value; indirection (`Box<T>`) arrives in Phase 7
+────╯
+[E0206] Error: recursive type `Node` has infinite size
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:50:8 ]
+    │
+ 50 │ struct Node { V: i32, Next: Option<Node> } //~ ERROR E0206 recursive type `Node` has infinite size
+    │        ──┬─  
+    │          ╰─── recursive type has infinite size
+    │ 
+    │ Note: a struct or enum cannot contain itself by value; indirection (`Box<T>`) arrives in Phase 7
+────╯

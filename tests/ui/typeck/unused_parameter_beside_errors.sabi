@@ -1,0 +1,13 @@
+// A field whose type was reported may have used any parameter of its type (#199, decision
+// 120), so neither that type nor one that passes a parameter on to it is E0340 as well.
+struct Drops<T> { X: Missing } //~ ERROR E0201 cannot find type `Missing` in this scope
+struct Pass<T> { X: Drops<T> }
+struct Deep<T, U> { X: (i32, Missing<U>), Y: Pass<T> } //~ ERROR E0201 cannot find type `Missing` in this scope
+
+// Without one, forwards and backwards.
+struct First<T> { X: Second<T> } //~ ERROR E0340 type parameter `T` is never used
+struct Second<T> { X: Last<T, i32> } //~ ERROR E0340 type parameter `T` is never used
+struct Last<T, U> { X: U } //~ ERROR E0340 type parameter `T` is never used
+struct Used<T> { X: Last<i32, T> }
+
+fn Main() { }
