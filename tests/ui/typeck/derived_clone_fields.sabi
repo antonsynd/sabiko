@@ -1,0 +1,62 @@
+// Each field of a type that derives `Clone` has to be `Clone` where its type parameters
+// are (rustc's E0277), one that derives `Copy` too included; a trait derived twice
+// conflicts with itself (E0119).
+trait Show {}
+
+struct Token {
+    Id: i32,
+}
+
+struct Shown<T> {
+    Value: T,
+}
+
+impl<T: Show> Clone for Shown<T> {
+    fn clone(&self) -> Shown<T> {
+        Panic("never")
+    }
+}
+
+#[derive(Clone)]
+struct Pair {
+    Left: Token, //~ ERROR E0341 the trait bound `Token: Clone` is not satisfied
+    Count: i32,
+    Right: Token, //~ ERROR E0341 the trait bound `Token: Clone` is not satisfied
+}
+
+#[derive(Clone)]
+enum Shape {
+    One(i32, Token), //~ ERROR E0341 the trait bound `Token: Clone` is not satisfied
+    Many { All: [Token; 2], Tagged: (Token, i32) }, //~ ERROR E0341 the trait bound `[Token; 2]: Clone` is not satisfied
+    //~^ ERROR E0341 the trait bound `(Token, i32): Clone` is not satisfied
+}
+
+// Asserted once for each type written as a plain name.
+#[derive(Copy, Clone)]
+struct Both {
+    Left: Token, //~ ERROR E0341 the trait bound `Token: Clone` is not satisfied
+    //~^ ERROR E0417 the trait `Copy` cannot be implemented for type `Both`
+    Right: Token, //~ ERROR E0417 the trait `Copy` cannot be implemented for type `Both`
+    Tagged: (Token, i32), //~ ERROR E0341 the trait bound `(Token, i32): Clone` is not satisfied
+    //~^ ERROR E0417 the trait `Copy` cannot be implemented for type `Both`
+}
+
+#[derive(Clone)]
+struct Generic<T> {
+    Value: T,
+    Values: [Option<T>; 2],
+    Inner: Shown<T>, //~ ERROR E0341 the trait bound `Shown<T>: Clone` is not satisfied
+}
+
+#[derive(Clone, Clone)] //~ ERROR E0215 conflicting implementations of trait `Clone` for type `Twice`
+struct Twice {
+    Id: i32,
+}
+
+#[derive(Copy, Clone)]
+#[derive(Copy)] //~ ERROR E0215 conflicting implementations of trait `Copy` for type `Again`
+struct Again {
+    Id: i32,
+}
+
+fn Main() {}

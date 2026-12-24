@@ -1,0 +1,53 @@
+// The shims of derived and built-in clones (#117): each field cloned into a temporary with
+// a cleanup scope of its own, an array's elements dropped first to last through flags, a
+// field whose clone only copies read straight into the result, and a clone that copies the
+// whole value left as a copy.
+struct Token {
+    Id: i32,
+}
+
+impl Clone for Token {
+    fn clone(&self) -> Token {
+        Token { Id: self.Id }
+    }
+}
+
+impl Drop for Token {
+    fn drop(&mut self) {}
+}
+
+struct Loud {
+    Id: i32,
+}
+
+impl Clone for Loud {
+    fn clone(&self) -> Loud {
+        PrintLine("clone");
+        Loud { Id: self.Id }
+    }
+}
+
+impl Copy for Loud {}
+
+#[derive(Clone)]
+struct Pair<T> {
+    Left: Token,
+    Count: i32,
+    Right: T,
+}
+
+#[derive(Clone)]
+enum Shape {
+    Empty,
+    Two(Token, bool, Token),
+    One { Only: Loud },
+}
+
+fn Main() {
+    let pair = Pair { Left: Token { Id: 1 }, Count: 2, Right: [Token { Id: 3 }, Token { Id: 4 }] };
+    let a = pair.clone();
+    let b = Shape::Empty.clone();
+    let c = (Loud { Id: 5 }, "six").clone();
+    let d = [Some(7), None].clone();
+    PrintLine(a.Count + c.0.Id);
+}

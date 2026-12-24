@@ -8,6 +8,7 @@ struct Inner {
 #[derive(Copy, Clone)]
 struct Outer {
     I: Inner, //~ ERROR E0417 the trait `Copy` cannot be implemented for type `Outer`
+    //~^ ERROR E0341 the trait bound `Inner: Clone` is not satisfied
 }
 
 fn Unresolved() {

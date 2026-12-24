@@ -1,0 +1,32 @@
+// Cloning an array clones each element in turn, which is written out up to 32 elements
+// (decision 122); a longer one is E0500 unless that only copies it, at the program's call
+// that reaches it.
+struct Token {
+    Id: i32,
+}
+
+impl Clone for Token {
+    fn clone(&self) -> Token {
+        Token { Id: self.Id + 1 }
+    }
+}
+
+impl Copy for Token {}
+
+#[derive(Clone)]
+struct Row {
+    Tokens: [Token; 33],
+}
+
+fn Dup<T: Clone>(x: &T) -> T {
+    x.clone() //~ ERROR E0500 not yet supported: the `clone` of an array of 33 elements of type `Token`, each to be cloned
+}
+
+fn Main() {
+    let row = Row { Tokens: [Token { Id: 1 }; 33] };
+    let copy = Dup(&row);
+    let longer = [Token { Id: 2 }; 40].clone(); //~ ERROR E0500 not yet supported: the `clone` of an array of 40 elements of type `Token`, each to be cloned
+    let numbers = [Some(3); 1000].clone();
+    let tokens = [Token { Id: 4 }; 32].clone();
+    PrintLine(copy.Tokens[32].Id + longer[0].Id + tokens[31].Id + numbers[999].unwrap());
+}

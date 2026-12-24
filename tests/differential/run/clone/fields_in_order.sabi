@@ -1,0 +1,68 @@
+// A derived `clone` clones each field once, in declaration order (not the order a literal
+// writes them in), through its own `clone`; an enum's only the fields of the variant it
+// holds (decision 122).
+struct Noisy {
+    Id: i32,
+}
+
+impl Clone for Noisy {
+    fn clone(&self) -> Noisy {
+        Print("clone ");
+        PrintLine(self.Id);
+        if self.Id == 9 {
+            Panic("cannot clone 9");
+        }
+        Noisy { Id: self.Id + 100 }
+    }
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        Print("drop ");
+        PrintLine(self.Id);
+    }
+}
+
+fn New(id: i32) -> Noisy {
+    Noisy { Id: id }
+}
+
+#[derive(Clone)]
+struct Trio {
+    B: Noisy,
+    A: Noisy,
+    C: (i32, Noisy),
+}
+
+#[derive(Clone)]
+enum Shape {
+    Empty,
+    Pair(Noisy, i32, Noisy),
+    Named { Size: u8, Inner: Trio },
+}
+
+fn Show(s: &Shape) {
+    match s {
+        Shape::Empty => PrintLine("empty"),
+        Shape::Pair(a, n, b) => PrintLine(a.Id * 1000 + *n + b.Id),
+        Shape::Named { Size, Inner } => {
+            PrintLine(*Size);
+            PrintLine(Inner.A.Id + Inner.B.Id + Inner.C.0 + Inner.C.1.Id);
+        }
+    }
+}
+
+fn Main() {
+    let trio = Trio { A: New(1), C: (7, New(3)), B: New(2) };
+    let copy = trio.clone();
+    PrintLine(copy.A.Id);
+    let shape = Shape::Named { Size: 4, Inner: copy };
+    let again = shape.clone();
+    Show(&again);
+    Show(&Shape::Pair(New(5), 6, New(7)).clone());
+    Show(&Shape::Empty.clone());
+    let mut kept = Shape::Pair(New(20), 1, New(21));
+    PrintLine("assign");
+    kept = again.clone();
+    PrintLine("end");
+}

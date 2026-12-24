@@ -12,3 +12,4 @@ impl Drop for D {
 
 #[derive(Copy, Clone)]
 struct W { Inner: D, N: i32 } //~ ERROR E0417 the trait `Copy` cannot be implemented for type `W`
+//~^ ERROR E0341 the trait bound `D: Clone` is not satisfied

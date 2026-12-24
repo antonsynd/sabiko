@@ -1,3 +1,13 @@
+[E0341] Error: the trait bound `Inner: Clone` is not satisfied
+    ╭─[ tests/ui/typeck/error_propagation.sabi:10:5 ]
+    │
+  9 │ struct Outer {
+    │        ──┬──  
+    │          ╰──── `Clone` derived here
+ 10 │     I: Inner, //~ ERROR E0417 the trait `Copy` cannot be implemented for type `Outer`
+    │     ────┬───  
+    │         ╰───── the trait `Clone` is not implemented for `Inner`
+────╯
 [E0417] Error: the trait `Copy` cannot be implemented for type `Outer`
     ╭─[ tests/ui/typeck/error_propagation.sabi:10:5 ]
     │

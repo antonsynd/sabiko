@@ -1,0 +1,38 @@
+// The built-in `clone` of an array clones its elements in order; one that panics drops
+// those cloned before it, first to last, unlike a tuple's (decision 122).
+struct Noisy {
+    Id: i32,
+}
+
+impl Clone for Noisy {
+    fn clone(&self) -> Noisy {
+        Print("clone ");
+        PrintLine(self.Id);
+        if self.Id == 9 {
+            Panic("cannot clone 9");
+        }
+        Noisy { Id: self.Id + 100 }
+    }
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        Print("drop ");
+        PrintLine(self.Id);
+    }
+}
+
+fn New(id: i32) -> Noisy {
+    Noisy { Id: id }
+}
+
+fn Main() {
+    let none: [Noisy; 0] = [];
+    let still = none.clone();
+    let grid = [[New(1), New(2)], [New(3), New(4)]];
+    let copy = grid.clone();
+    PrintLine(copy[1][0].Id);
+    let pairs = [(New(5), New(6)), (New(7), New(8)), (New(11), New(9)), (New(12), New(13))];
+    let again = pairs.clone();
+    PrintLine("unreachable");
+}

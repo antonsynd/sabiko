@@ -1,0 +1,6 @@
+// A trait derived twice conflicts with itself (decision 122).
+//@ rustc: E0119
+//@ sabiko: E0215
+#[derive(Clone)]
+#[derive(Copy, Clone)]
+struct S { A: i32 }

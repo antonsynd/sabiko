@@ -1066,6 +1066,7 @@ fn programs_use_trait_helpers() {
     let knobs = Knobs::default();
     let (mut keeps, mut paths, mut kept, mut refs, mut signs, mut sums) = (0, 0, 0, 0, 0, 0);
     let (mut consts, mut copies, mut as_paths, mut as_bounds) = (0, 0, 0, 0);
+    let mut printing_clones = 0;
     for seed in coverage_seeds() {
         let src = generate(seed, &knobs);
         // After the helpers' last line.
@@ -1089,11 +1090,9 @@ fn programs_use_trait_helpers() {
             .map_or("", |(_, rest)| rest);
         as_paths += usize::from(after_as.contains("GenAs::<i32>::As("));
         as_bounds += usize::from(after_as.contains("GenAsI32(&"));
-        copies += usize::from(
-            body.contains("GenCopied(")
-                || body.contains(").clone()")
-                || body.contains("GenCloned("),
-        );
+        let clones = body.contains(").clone()") || body.contains("GenCloned(");
+        copies += usize::from(clones || body.contains("GenCopied("));
+        printing_clones += usize::from(clones && src.contains("PrintLine(\"clone "));
     }
     coverage(
         "trait_helpers",
@@ -1106,6 +1105,7 @@ fn programs_use_trait_helpers() {
             ("`GenSigns`", sums, 29),
             ("a trait constant", consts, 14),
             ("`Copy`/`Clone` through a bound", copies, 27),
+            ("a clone, and a `clone` that prints", printing_clones, 1),
             ("`GenAs::<i32>::As`", as_paths, 3),
             ("`GenAsI32`", as_bounds, 5),
         ],

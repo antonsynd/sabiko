@@ -1,0 +1,131 @@
+[E0341] Error: the trait bound `Token: Clone` is not satisfied
+    ╭─[ tests/ui/typeck/derived_clone_fields.sabi:22:5 ]
+    │
+ 21 │ struct Pair {
+    │        ──┬─  
+    │          ╰─── `Clone` derived here
+ 22 │     Left: Token, //~ ERROR E0341 the trait bound `Token: Clone` is not satisfied
+    │     ─────┬─────  
+    │          ╰─────── the trait `Clone` is not implemented for `Token`
+────╯
+[E0341] Error: the trait bound `Token: Clone` is not satisfied
+    ╭─[ tests/ui/typeck/derived_clone_fields.sabi:24:5 ]
+    │
+ 21 │ struct Pair {
+    │        ──┬─  
+    │          ╰─── `Clone` derived here
+    │ 
+ 24 │     Right: Token, //~ ERROR E0341 the trait bound `Token: Clone` is not satisfied
+    │     ──────┬─────  
+    │           ╰─────── the trait `Clone` is not implemented for `Token`
+────╯
+[E0341] Error: the trait bound `Token: Clone` is not satisfied
+    ╭─[ tests/ui/typeck/derived_clone_fields.sabi:29:14 ]
+    │
+ 28 │ enum Shape {
+    │      ──┬──  
+    │        ╰──── `Clone` derived here
+ 29 │     One(i32, Token), //~ ERROR E0341 the trait bound `Token: Clone` is not satisfied
+    │              ──┬──  
+    │                ╰──── the trait `Clone` is not implemented for `Token`
+────╯
+[E0341] Error: the trait bound `[Token; 2]: Clone` is not satisfied
+    ╭─[ tests/ui/typeck/derived_clone_fields.sabi:30:12 ]
+    │
+ 28 │ enum Shape {
+    │      ──┬──  
+    │        ╰──── `Clone` derived here
+    │ 
+ 30 │     Many { All: [Token; 2], Tagged: (Token, i32) }, //~ ERROR E0341 the trait bound `[Token; 2]: Clone` is not satisfied
+    │            ───────┬───────  
+    │                   ╰───────── the trait `Clone` is not implemented for `[Token; 2]`
+────╯
+[E0341] Error: the trait bound `(Token, i32): Clone` is not satisfied
+    ╭─[ tests/ui/typeck/derived_clone_fields.sabi:30:29 ]
+    │
+ 28 │ enum Shape {
+    │      ──┬──  
+    │        ╰──── `Clone` derived here
+    │ 
+ 30 │     Many { All: [Token; 2], Tagged: (Token, i32) }, //~ ERROR E0341 the trait bound `[Token; 2]: Clone` is not satisfied
+    │                             ──────────┬─────────  
+    │                                       ╰─────────── the trait `Clone` is not implemented for `(Token, i32)`
+────╯
+[E0341] Error: the trait bound `Token: Clone` is not satisfied
+    ╭─[ tests/ui/typeck/derived_clone_fields.sabi:37:5 ]
+    │
+ 36 │ struct Both {
+    │        ──┬─  
+    │          ╰─── `Clone` derived here
+ 37 │     Left: Token, //~ ERROR E0341 the trait bound `Token: Clone` is not satisfied
+    │     ─────┬─────  
+    │          ╰─────── the trait `Clone` is not implemented for `Token`
+────╯
+[E0417] Error: the trait `Copy` cannot be implemented for type `Both`
+    ╭─[ tests/ui/typeck/derived_clone_fields.sabi:37:5 ]
+    │
+ 36 │ struct Both {
+    │        ──┬─  
+    │          ╰─── `Copy` derived here
+ 37 │     Left: Token, //~ ERROR E0341 the trait bound `Token: Clone` is not satisfied
+    │     ─────┬─────  
+    │          ╰─────── this field does not implement `Copy`: `Token`
+────╯
+[E0417] Error: the trait `Copy` cannot be implemented for type `Both`
+    ╭─[ tests/ui/typeck/derived_clone_fields.sabi:39:5 ]
+    │
+ 36 │ struct Both {
+    │        ──┬─  
+    │          ╰─── `Copy` derived here
+    │ 
+ 39 │     Right: Token, //~ ERROR E0417 the trait `Copy` cannot be implemented for type `Both`
+    │     ──────┬─────  
+    │           ╰─────── this field does not implement `Copy`: `Token`
+────╯
+[E0341] Error: the trait bound `(Token, i32): Clone` is not satisfied
+    ╭─[ tests/ui/typeck/derived_clone_fields.sabi:40:5 ]
+    │
+ 36 │ struct Both {
+    │        ──┬─  
+    │          ╰─── `Clone` derived here
+    │ 
+ 40 │     Tagged: (Token, i32), //~ ERROR E0341 the trait bound `(Token, i32): Clone` is not satisfied
+    │     ──────────┬─────────  
+    │               ╰─────────── the trait `Clone` is not implemented for `(Token, i32)`
+────╯
+[E0417] Error: the trait `Copy` cannot be implemented for type `Both`
+    ╭─[ tests/ui/typeck/derived_clone_fields.sabi:40:5 ]
+    │
+ 36 │ struct Both {
+    │        ──┬─  
+    │          ╰─── `Copy` derived here
+    │ 
+ 40 │     Tagged: (Token, i32), //~ ERROR E0341 the trait bound `(Token, i32): Clone` is not satisfied
+    │     ──────────┬─────────  
+    │               ╰─────────── this field does not implement `Copy`: `(Token, i32)`
+────╯
+[E0341] Error: the trait bound `Shown<T>: Clone` is not satisfied
+    ╭─[ tests/ui/typeck/derived_clone_fields.sabi:48:5 ]
+    │
+ 45 │ struct Generic<T> {
+    │        ───┬───  
+    │           ╰───── `Clone` derived here
+    │ 
+ 48 │     Inner: Shown<T>, //~ ERROR E0341 the trait bound `Shown<T>: Clone` is not satisfied
+    │     ───────┬───────  
+    │            ╰───────── the trait `Clone` is not implemented for `Shown<T>`
+────╯
+[E0215] Error: conflicting implementations of trait `Clone` for type `Twice`
+    ╭─[ tests/ui/typeck/derived_clone_fields.sabi:51:1 ]
+    │
+ 51 │ #[derive(Clone, Clone)] //~ ERROR E0215 conflicting implementations of trait `Clone` for type `Twice`
+    │ ───────────┬───────────  
+    │            ╰───────────── `Clone` is derived twice
+────╯
+[E0215] Error: conflicting implementations of trait `Copy` for type `Again`
+    ╭─[ tests/ui/typeck/derived_clone_fields.sabi:57:1 ]
+    │
+ 57 │ #[derive(Copy)] //~ ERROR E0215 conflicting implementations of trait `Copy` for type `Again`
+    │ ───────┬───────  
+    │        ╰───────── `Copy` is derived twice
+────╯

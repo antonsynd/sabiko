@@ -254,10 +254,9 @@ impl ItemTypes {
         let Ty::Adt(def, _) = ty else {
             return true;
         };
-        let derived = self.adt_def(*def).is_some_and(|adt| match lang {
-            LangItem::Copy => adt.derives_copy,
-            _ => adt.derives_clone,
-        });
+        let derived = self
+            .adt_def(*def)
+            .is_some_and(|adt| adt.derives.contains_lang(lang));
         derived || self.could_have_impl(tr, ty, args, vars)
     }
 
@@ -456,11 +455,7 @@ impl ItemTypes {
             Ty::Array(elem, _) => all(&mut std::iter::once(&**elem)),
             Ty::Adt(def, args) => {
                 let adt = self.adt_def(*def)?;
-                let derived = match lang {
-                    LangItem::Copy => adt.derives_copy,
-                    _ => adt.derives_clone,
-                };
-                if !derived {
+                if !adt.derives.contains_lang(lang) {
                     return None;
                 }
                 all(&mut args.iter())
