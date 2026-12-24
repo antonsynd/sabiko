@@ -375,6 +375,18 @@ fn lint_and_emit_il(
     if sink.has_errors() {
         return String::new();
     }
+    // rustc reports a type too big for the target when it generates code, for the
+    // instances it generates (decision 119).
+    sabiko_mir::layout::check_object_sizes(
+        &bodies,
+        resolve,
+        &typeck.items,
+        options.output_kind == OutputKind::Executable,
+        sink,
+    );
+    if sink.has_errors() {
+        return String::new();
+    }
     // After borrow checking, which sees the drops as built (decision 55) and needs every
     // copy MIR building made (decisions 36 and 51).
     let failures = sabiko_mir::lower_for_codegen(&mut bodies, typeck);

@@ -55,6 +55,7 @@ use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 use sabiko_types::{ConstValue, Ty, TypeckResults};
 
+use crate::layout::Layouts;
 use crate::{
     AggregateKind, BasicBlock, BinOp, Body, BorrowKind, Local, Operand, Place, PlaceElem, Rvalue,
     StatementKind, TerminatorKind, UnOp,
@@ -357,6 +358,7 @@ const MAX_SIZE: u64 = 1024;
 struct Lints<'a> {
     body: &'a Body,
     typeck: &'a TypeckResults,
+    layouts: Layouts<'a>,
     options: &'a LintOptions,
     modes: Vec<Mode>,
     values: Vec<Option<Value>>,
@@ -411,6 +413,8 @@ impl<'a> Lints<'a> {
             body,
             typeck,
             options,
+            // Sabiko's tag, for the sizes above which a local is not tracked.
+            layouts: Layouts::new(&typeck.items, (8, 8)),
             modes: Vec::new(),
             values: vec![None; body.locals.len()],
             written: Vec::new(),
@@ -442,13 +446,13 @@ impl<'a> Lints<'a> {
             .locals
             .iter()
             .enumerate()
-            .map(|(i, decl)| match self.size(&decl.ty) {
+            .map(|(i, decl)| match self.layouts.of(&decl.ty) {
                 _ if dropped
                     .contains(&Local(u32::try_from(i).expect("fewer than 2^32 locals"))) =>
                 {
                     Mode::None
                 }
-                Some(size) if size <= MAX_SIZE => Mode::Full,
+                Some((size, _)) if size <= MAX_SIZE => Mode::Full,
                 _ => Mode::None,
             })
             .collect();
@@ -550,71 +554,6 @@ impl<'a> Lints<'a> {
             Rvalue::Aggregate(_, ops) => ops.iter().all(operand),
             _ => false,
         }
-    }
-
-    /// An estimate of the size of a value of `ty` in bytes, as rustc lays it out (fields
-    /// reordered, so only the tail is padded); `None` when unknown.
-    fn size(&self, ty: &Ty) -> Option<u64> {
-        self.layout(ty).map(|(size, _)| size)
-    }
-
-    fn layout(&self, ty: &Ty) -> Option<(u64, u64)> {
-        let fields = |tys: &mut dyn Iterator<Item = &Ty>| -> Option<(u64, u64)> {
-            let mut size = 0u64;
-            let mut align = 1u64;
-            for ty in tys {
-                let (s, a) = self.layout(ty)?;
-                size = size.checked_add(s)?;
-                align = align.max(a);
-            }
-            Some((size.div_ceil(align) * align, align))
-        };
-        Some(match ty {
-            Ty::Prim(p) => match p {
-                PrimTy::Bool | PrimTy::I8 | PrimTy::U8 => (1, 1),
-                PrimTy::I16 | PrimTy::U16 => (2, 2),
-                PrimTy::I32 | PrimTy::U32 | PrimTy::F32 | PrimTy::Char => (4, 4),
-                PrimTy::I64 | PrimTy::U64 | PrimTy::Isize | PrimTy::Usize | PrimTy::F64 => (8, 8),
-                PrimTy::I128 | PrimTy::U128 => (16, 16),
-                PrimTy::Str => return None,
-            },
-            Ty::Unit | Ty::Never | Ty::FnDef(_) => (0, 1),
-            Ty::Ref(_, inner) => match **inner {
-                Ty::Slice(_) | Ty::Prim(PrimTy::Str) => (16, 8),
-                _ => (8, 8),
-            },
-            Ty::Tuple(tys) => fields(&mut tys.iter())?,
-            Ty::Array(elem, n) => {
-                let (s, a) = self.layout(elem)?;
-                (s.checked_mul(*n)?, a)
-            }
-            Ty::Adt(def, args) => {
-                let adt = self.typeck.items.adt(*def);
-                if adt.is_enum() {
-                    let tag = (8, 8);
-                    let mut size = 0u64;
-                    let mut align = 1u64;
-                    for v in adt.variants() {
-                        let tys: Vec<Ty> =
-                            v.fields.iter().map(|f| adt.field_ty(&f.ty, args)).collect();
-                        let (s, a) = fields(&mut tys.iter())?;
-                        size = size.max(s);
-                        align = align.max(a);
-                    }
-                    let align = align.max(tag.1);
-                    ((size + tag.0).div_ceil(align) * align, align)
-                } else {
-                    let tys: Vec<Ty> = adt
-                        .fields
-                        .iter()
-                        .map(|f| adt.field_ty(&f.ty, args))
-                        .collect();
-                    fields(&mut tys.iter())?
-                }
-            }
-            // A type parameter's layout is unknown until monomorphisation.
-            Ty::Slice(_) | Ty::Param(_) | Ty::Infer(_) | Ty::Error => return None,
-        })
     }
 
     // ----- the walk -----

@@ -1,0 +1,46 @@
+// A binding in an array length written outside a function, where the resolver panicked
+// (#270, decision 119): the length gets the error it gets in a function. rustc accepts
+// every item but the last, whose type parameter it rejects in a length.
+
+struct W<T> {
+    V: T,
+}
+
+trait Tr {}
+
+struct Block {
+    A: [i32; { let x = 3; x }], //~ ERROR E0315 blocks cannot be used in constants yet
+}
+
+struct Arm {
+    A: [i32; match 3 { n => n }], //~ ERROR E0315 `match` expressions cannot be used in constants yet
+}
+
+struct IfLet {
+    A: [i32; if let n = 3 { n } else { 0 }], //~ ERROR E0315 `if` expressions cannot be used in constants yet
+}
+
+enum Payload {
+    A([i32; { let x = 3; x }]), //~ ERROR E0315 blocks cannot be used in constants yet
+}
+
+struct Consts;
+
+impl Consts {
+    const K: [i32; { let x = 3; x }] = [1, 2, 3]; //~ ERROR E0315 blocks cannot be used in constants yet
+    //~^ ERROR E0315 array values cannot be used in constants yet
+}
+
+const K: [i32; { let x = 3; x }] = [1, 2, 3]; //~ ERROR E0315 blocks cannot be used in constants yet
+//~^ ERROR E0315 array values cannot be used in constants yet
+
+impl Tr for [i32; { let x = 3; x }] {} //~ ERROR E0315 blocks cannot be used in constants yet
+
+impl Tr for W<[i32; { let x = 3; x }]> {} //~ ERROR E0315 blocks cannot be used in constants yet
+
+trait Default<T = [i32; { let x = 3; x }]> {} //~ ERROR E0315 blocks cannot be used in constants yet
+
+impl<T> Tr for W<[i64; { let x: T; 3 }]> {} //~ ERROR E0352 type parameter
+//~^ ERROR E0315 blocks cannot be used in constants yet
+
+fn Main() {}

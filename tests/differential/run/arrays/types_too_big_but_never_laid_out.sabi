@@ -1,0 +1,42 @@
+// Types of 2^61 bytes or more that nothing needs the layout of are accepted, as in rustc
+// (#230, decision 119): in functions the program does not run, in a struct never made, and
+// an empty array of them.
+struct Holder {
+    Rows: [[u8; 2147483647]; 2147483647],
+}
+
+struct Noisy;
+
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        let a: [[u8; 2147483647]; 2147483647];
+    }
+}
+
+fn Uncalled() {
+    let a: [[u8; 2147483647]; 2147483647];
+}
+
+fn CalledByUncalled() {
+    Uncalled();
+}
+
+fn CalledIfFalse() {
+    let a: [[u16; 2147483647]; 2147483647];
+}
+
+fn CalledAfterReturn() {
+    let a: [[u32; 2147483647]; 2147483647];
+}
+
+fn Main() {
+    let empty: [[[u8; 2147483647]; 2147483647]; 0];
+    let under: [[[u8; 65536]; 65536]; 536870911];
+    let n: Option<&Noisy> = None;
+    PrintLine(1);
+    if false {
+        CalledIfFalse();
+    }
+    return;
+    CalledAfterReturn();
+}

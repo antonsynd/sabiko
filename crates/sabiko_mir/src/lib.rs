@@ -32,6 +32,7 @@
 pub mod build;
 pub mod elaborate;
 pub mod forward;
+pub mod layout;
 pub mod lint;
 pub mod mono;
 pub mod pretty;
@@ -534,18 +535,7 @@ impl Place {
     pub fn ty(&self, body: &Body) -> Ty {
         let mut ty = body.local_decl(self.local).ty.clone();
         for elem in &self.projection {
-            ty = match elem {
-                PlaceElem::Deref => match ty {
-                    Ty::Ref(_, inner) => *inner,
-                    other => panic!("deref of non-reference type {other:?}"),
-                },
-                PlaceElem::Field(_, field_ty) => field_ty.clone(),
-                PlaceElem::Downcast(_) => ty,
-                PlaceElem::Index(_) => match ty {
-                    Ty::Array(elem, _) | Ty::Slice(elem) => *elem,
-                    other => panic!("index of non-array type {other:?}"),
-                },
-            };
+            ty = elem.project(ty);
         }
         ty
     }
@@ -568,6 +558,25 @@ pub enum PlaceElem {
     /// index checks it against the length first and panics with rustc's message when it
     /// is out of bounds; the backend emits that check (as it does arithmetic checks).
     Index(Local),
+}
+
+impl PlaceElem {
+    /// The type of this projection of a place of type `base`.
+    #[must_use]
+    pub fn project(&self, base: Ty) -> Ty {
+        match self {
+            PlaceElem::Deref => match base {
+                Ty::Ref(_, inner) => *inner,
+                other => panic!("deref of non-reference type {other:?}"),
+            },
+            PlaceElem::Field(_, field_ty) => field_ty.clone(),
+            PlaceElem::Downcast(_) => base,
+            PlaceElem::Index(_) => match base {
+                Ty::Array(elem, _) | Ty::Slice(elem) => *elem,
+                other => panic!("index of non-array type {other:?}"),
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

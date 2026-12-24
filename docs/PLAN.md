@@ -2806,6 +2806,23 @@ resolver reports (a free function, `Trait::Name`) can add an E0313 that rustc do
 give (#159). A block's member of the wrong kind (a constant for a required method) is not
 also reported as missing, where rustc gives E0323 and E0046 (#213).
 
+Update (2026-12-24), four ways valid or broken input made the compiler or ilasm fail
+(#270, #229, #230, #203, decision 119). A binding in an array length outside a function
+panicked the resolver (#270): it is now the E0315 the same length gets in a function. The
+lints' size estimate overflowed on types of almost 2^64 bytes (#229): sizes saturate
+(`sabiko_mir::layout`, shared with the next check, and memoised, so a type that repeats a
+type is measured once). Values of 2^61 bytes or more compiled and ran (#230): code
+generation now rejects them as rustc does, only in functions the program runs. rustc's
+verdicts on about a hundred programs are the rule (the table is in the PR). Instance names over
+1023 bytes failed in ilasm (#203): they are shortened with a hash, and names under the
+limit do not change. Tests: `tests/ui/typeck/array_length_bindings.sabi`,
+`tests/ui/codegen/too_big_types.sabi` and `codegen/exe/too_big_types_reached.sabi` (rustc's
+errors on the same lines), `tests/differential/run/arrays/types_too_big_but_never_laid_out.sabi`,
+`run/generics/long_instance_names.sabi`, and a fixed case in `no_panic`. Gaps: rustc also
+rejects a reborrow `&mut *q` of such an array, which compiles and fails at run time (#223);
+a statement `*q;` on one is rejected where rustc accepts it; a length with a block or a
+`match` is still E0315. #223 (types over the CLR's 134,217,720 bytes) is unchanged.
+
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 
 Work

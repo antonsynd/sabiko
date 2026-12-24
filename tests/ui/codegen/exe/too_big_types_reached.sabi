@@ -1,0 +1,55 @@
+// An executable has code only for what `Main` runs, and only there is a type of 2^61
+// bytes or more an error, as in rustc (#230, decision 119).
+
+struct Noisy {
+    Id: i32,
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        let a: [[u8; 2147483647]; 2147483647]; //~ ERROR E0500 values of the type `[[u8; 2147483647]; 2147483647]` are too big for the target architecture
+    }
+}
+
+struct Quiet;
+
+impl Drop for Quiet {
+    fn drop(&mut self) {
+        let a: [[i16; 2147483647]; 2147483647];
+    }
+}
+
+fn Called() {
+    let a: [[u16; 2147483647]; 2147483647]; //~ ERROR E0500 values of the type `[[u16; 2147483647]; 2147483647]` are too big for the target architecture
+}
+
+fn ByValue<T>(x: Option<T>) {}
+
+// Nothing calls these.
+fn Uncalled() {
+    let a: [[u64; 2147483647]; 2147483647];
+}
+
+fn CalledByUncalled() {
+    Uncalled();
+}
+
+fn CalledIfFalse() {
+    let a: [[i32; 2147483647]; 2147483647];
+}
+
+fn CalledAfterReturn() {
+    let a: [[i64; 2147483647]; 2147483647];
+}
+
+fn Main() {
+    let n = Noisy { Id: 1 };
+    let q: Option<&Quiet> = None;
+    Called();
+    ByValue(None::<[[u32; 2147483647]; 2147483647]>); //~ ERROR E0500 values of the type `[[u32; 2147483647]; 2147483647]` are too big for the target architecture
+    if false {
+        CalledIfFalse();
+    }
+    return;
+    CalledAfterReturn();
+}

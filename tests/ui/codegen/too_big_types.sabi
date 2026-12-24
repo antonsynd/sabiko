@@ -1,0 +1,84 @@
+// A value of 2^61 bytes or more, which rustc rejects when it lays it out: "values of the
+// type .. are too big for the target architecture" (#229, #230, decision 119). The sizes
+// of almost 2^64 bytes panicked the compiler. rustc rejects each function here that has an
+// error, when something runs it.
+
+struct Holder {
+    Rows: [[u8; 2147483647]; 2147483647],
+    Id: i32,
+}
+
+struct Halves {
+    A: [[[u8; 65536]; 65536]; 268435456],
+    B: [[[u8; 65536]; 65536]; 268435456],
+}
+
+enum Either<T> {
+    Big(T),
+    Small,
+}
+
+fn PayloadWithTag() {
+    let y = Some([0u8; 18446744073709551615]); //~ ERROR E0500 values of the type `[u8; 18446744073709551615]` are too big for the target architecture
+}
+
+fn PaddedFields() {
+    let y = (1u8, [0u64; 2305843009213693951]); //~ ERROR E0500 values of the type `[u64; 2305843009213693951]` are too big for the target architecture
+}
+
+fn Sum() {
+    let h: Halves; //~ ERROR E0500 values of the type `Halves` are too big for the target architecture
+}
+
+fn Exactly() {
+    let a: [[[u64; 65536]; 65536]; 67108864]; //~ ERROR E0500 values of the type `[[[u64; 65536]; 65536]; 67108864]` are too big for the target architecture
+}
+
+// Through a reference, only what a field, an index or a read needs the layout of. Each
+// type is named once.
+fn Field(o: Option<&Holder>) -> i32 {
+    match o {
+        Some(h) => h.Id, //~ ERROR E0500 values of the type `[[u8; 2147483647]; 2147483647]` are too big for the target architecture
+        None => 0,
+    }
+}
+
+fn Generic<T>(o: Option<&T>) -> bool {
+    let e: Either<T> = Either::Small; //~ ERROR E0500 values of the type `[[u16; 2147483647]; 2147483647]` are too big for the target architecture
+    match e {
+        Either::Big(_) => true,
+        Either::Small => false,
+    }
+}
+
+fn Instantiates(o: Option<&[[u16; 2147483647]; 2147483647]>) -> bool {
+    Generic(o)
+}
+
+// A slice reference passed as itself needs its element's layout.
+fn SliceParameter(s: &[[[u32; 2147483647]; 2147483647]]) -> usize { //~ ERROR E0500 values of the type `[[u32; 2147483647]; 2147483647]` are too big for the target architecture
+    s.len()
+}
+
+// Accepted: no layout of the whole is needed, or it is one byte short of the bound.
+fn Referenced(q: &[[u8; 2147483647]; 2147483647]) -> usize {
+    let r = &*q;
+    r.len()
+}
+
+fn Behind(h: &Holder, s: Option<&[[[u8; 2147483647]; 2147483647]]>) -> usize {
+    match s {
+        Some(q) => q.len(),
+        None => 0,
+    }
+}
+
+fn Empty(q: &[[[u8; 2147483647]; 2147483647]; 0]) -> usize {
+    q.len()
+}
+
+fn Under() {
+    let a: Option<[[[u8; 65536]; 65536]; 536870911]>;
+}
+
+fn Main() {}

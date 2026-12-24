@@ -499,7 +499,11 @@ with one public field per Sabiko field in declaration order (an empty struct get
 `.size 1`). Functions are `public static` methods of one `public abstract sealed` class
 named after the module in PascalCase (`hello.sabi` gives `Hello`; `Module` is appended if a
 struct has that name). `const` items have no representation: their values are inlined.
-Every user identifier is quoted in the IL. An executable additionally has a private
+Every user identifier is quoted in the IL. ilasm takes a class, field or method name of at
+most 1023 bytes: a longer one, an instance's (`D<((i32, i32), (i32, i32))>` grows fast) or
+an identifier's own, is written as its first 200 bytes, `~` and the 128-bit FNV-1a hash of
+the whole name in hex, the same on every build and platform; C# sees it by that name
+(decision 119). An executable additionally has a private
 `<EntryPoint>` method (§7) that calls `Main`, which must take no parameters and return
 `()` (E0501).
 
@@ -601,8 +605,8 @@ elements with `Span<T>.Fill`, or is `initobj` for a zero constant. Unsizing (`&[
 slice the span's `Length`. An array with drop glue gets glue that drops its elements first
 to last, each in a protected region whose `fault` handler drops the remaining ones. Not
 lowered yet (E0500): arrays longer than `int32::MAX`, which the CLR cannot count (an
-inline array's length and a span's are an `int32`). The type is accepted by every check,
-as in rustc, and reported where code generation lowers it, once at each place: a
+inline array's length and a span's are an `int32`). Below the size rustc rejects (next
+paragraph), the type is accepted by every check, as in rustc, and reported where code generation lowers it, once at each place: a
 parameter, a local, an expression of the type, an indexed or sliced place, and for a
 drop the declaration of the dropped variable. Where that
 place is in an instance (a field of `Option<[T; N]>` or of the program's own generic
@@ -611,6 +615,15 @@ program's code that needed the instance, "instantiated here" (decision 112). In 
 instance of the prelude's code it is reported once for that code of the program, not once
 for each place of the prelude's source, and only when the program's code there is not
 reported itself.
+
+Types too big for the target (#230, decision 119). As rustc, code generation rejects a
+value of 2^61 bytes or more (E0500, "values of the type `..` are too big for the target
+architecture", naming the innermost such type) where a function the program runs needs its
+layout: a local, parameter or temporary, a value read or written through a reference, a
+place a field or index is taken of or from, and the element of a `&[T]` parameter. A
+reference alone needs none, nor does a type in a function nothing calls (from `Main` for an
+executable; a library has code for every function that is not generic) or a struct never
+made. An enum counts as its largest variant, without a tag.
 
 Arrays and slices of references (#43, decision 77). An element type that holds a reference
 (a reference, `&str`, `&[T]`, a tuple or array with references) is stored as a reference
