@@ -1,0 +1,37 @@
+// `Self` in the type of an `impl` header (#224, decision 120): the header defines it, so
+// each such header is one error, as in rustc, wherever and however often it names `Self`.
+trait Tr { fn M(&self) -> i32; }
+trait Conv<T> { fn C(&self) -> i32; }
+
+struct S { A: i32 }
+struct W<T> { A: T }
+
+impl Tr for Self { fn M(&self) -> i32 { 1 } } //~ ERROR E0201 `Self` is not valid in the self type of an impl block
+
+impl Tr for (Self, bool) { fn M(&self) -> i32 { 1 } } //~ ERROR E0201 `Self` is not valid
+
+impl Tr for [Self; 3] { fn M(&self) -> i32 { 1 } } //~ ERROR E0201 `Self` is not valid
+
+impl Tr for W<Self> { fn M(&self) -> i32 { 1 } } //~ ERROR E0201 `Self` is not valid
+
+impl<T> Tr for Self { fn M(&self) -> i32 { let x: Self = 1; 1 } } //~ ERROR E0201 `Self` is not valid
+
+impl<T> Conv<Self> for (T, Self, W<Self>) { fn C(&self) -> i32 { 1 } } //~ ERROR E0201 `Self` is not valid
+
+impl Drop for Self { fn drop(&mut self) { } } //~ ERROR E0201 `Self` is not valid
+
+impl Self { fn F(&self) -> Self { loop { } } } //~ ERROR E0201 `Self` is not valid
+
+impl (Self, i32) { } //~ ERROR E0201 `Self` is not valid
+
+impl W<Self> where Self: Tr { fn F(&self) -> i32 { self.M() } } //~ ERROR E0201 `Self` is not valid
+
+// In the trait's arguments it is the block's type.
+impl Conv<Self> for S { fn C(&self) -> i32 { 1 } }
+
+impl<T> Conv<(Self, T)> for W<T> { fn C(&self) -> i32 { 1 } }
+
+// Not in an array length of the header's type (rustc's E0391).
+impl Tr for [i32; Self::N] { fn M(&self) -> i32 { 1 } } //~ ERROR E0201 cannot find type `Self` in this scope
+
+fn Main() { }

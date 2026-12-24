@@ -28,7 +28,7 @@ impl<T> C { } //~ ERROR E0203 expected type, found constant `C`
 
 impl<T> V { } //~ ERROR E0201 cannot find type `V` in this scope
 
-impl<T> Self { //~ ERROR E0201 cannot find type `Self` in this scope
+impl<T> Self { //~ ERROR E0201 `Self` is not valid in the self type of an impl block
     fn Get(&self) -> i32 { 1 }
 }
 

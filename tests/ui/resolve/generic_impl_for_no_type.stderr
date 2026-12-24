@@ -67,12 +67,14 @@
     │         ┬  
     │         ╰── not found in this scope
 ────╯
-[E0201] Error: cannot find type `Self` in this scope
+[E0201] Error: `Self` is not valid in the self type of an impl block
     ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:31:9 ]
     │
- 31 │ impl<T> Self { //~ ERROR E0201 cannot find type `Self` in this scope
+ 31 │ impl<T> Self { //~ ERROR E0201 `Self` is not valid in the self type of an impl block
     │         ──┬─  
-    │           ╰─── `Self` is only available in impls
+    │           ╰─── `Self` is the type this header names
+    │ 
+    │ Note: replace `Self` with a different type
 ────╯
 [E0211] Error: cannot define inherent `impl` for primitive types
     ╭─[ tests/ui/resolve/generic_impl_for_no_type.sabi:35:9 ]

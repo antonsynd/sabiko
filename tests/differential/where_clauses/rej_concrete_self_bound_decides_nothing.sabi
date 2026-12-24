@@ -1,0 +1,9 @@
+// A bound without type parameters does not decide a trait's arguments: two `impl` blocks
+// are left (#224).
+//@ rustc: E0283
+//@ sabiko: E0313
+trait Conv<U> { fn Conv(&self) -> U; }
+struct S;
+impl Conv<bool> for S { fn Conv(&self) -> bool { true } }
+impl Conv<i32> for S { fn Conv(&self) -> i32 { 3 } }
+impl S where Self: Conv<i32> { fn F(&self) -> i32 { let c = self.Conv(); 1 } }

@@ -21,7 +21,8 @@ use std::ops::Bound::{Excluded, Unbounded};
 use crate::collect::{self, FieldDef, ItemTypes, VariantKind};
 use crate::infer::{Change, InferCtxt, VarKind};
 use crate::traits::{
-    instantiate_pred, overflow_error, trait_ref_str, Predicate, Solution, DEPTH_LIMIT,
+    instantiate_pred, overflow_error, trait_ref_str, unsatisfied_error, Predicate, Solution,
+    DEPTH_LIMIT,
 };
 use crate::ty::{Mutability, Ty, TyVid};
 
@@ -4863,23 +4864,40 @@ impl<'a> FnCtxt<'a> {
             })
     }
 
-    /// The bounds in scope that could imply `ty: tr<args>`, `ty` a type parameter, with
-    /// their arguments: rustc's where-clause candidates, which it prefers to `impl` blocks.
+    /// The bounds in scope that could imply `ty: tr<args>`, each with its type and
+    /// arguments: rustc's where-clause candidates, which it prefers to `impl` blocks. None
+    /// for a type inference knows nothing of yet. A concrete bound (`S: Conv<i32>`, from
+    /// `where Self: Conv<i32>`) is none either, as in rustc: the `impl` blocks that prove
+    /// it are the candidates (where none does, it was reported, and counts).
     fn env_candidates(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> Vec<Vec<Ty>> {
-        let Ty::Param(p) = ty else {
+        if matches!(ty, Ty::Infer(_)) {
             return Vec::new();
-        };
+        }
         let mut out: Vec<Vec<Ty>> = Vec::new();
         let env = std::mem::take(&mut self.env);
-        for pred in env.iter().filter(|pred| pred.param == *p) {
-            for (t, a) in self.items.elaborate(pred.trait_, ty, &pred.args).iter() {
-                let fits = *t == tr
-                    && a.len() == args.len()
-                    && self
-                        .infer
-                        .probe(|infer| a.iter().zip(args).all(|(x, y)| infer.unify(x, y).is_ok()));
-                if fits && !out.contains(a) {
-                    out.push(a.clone());
+        let by_impls = |pred: &Predicate| {
+            let items = self.items;
+            pred.is_concrete()
+                && items.implements(&pred.self_ty, pred.trait_, &pred.args, &[]) == Solution::Yes
+        };
+        for pred in env.iter().filter(|pred| !by_impls(pred)) {
+            for (t, a) in self
+                .items
+                .elaborate(pred.trait_, &pred.self_ty, &pred.args)
+                .iter()
+            {
+                if *t != tr || a.len() != args.len() {
+                    continue;
+                }
+                let candidate: Vec<Ty> = std::iter::once(&pred.self_ty).chain(a).cloned().collect();
+                let fits = self.infer.probe(|infer| {
+                    candidate
+                        .iter()
+                        .zip(std::iter::once(ty).chain(args))
+                        .all(|(x, y)| infer.unify(x, y).is_ok())
+                });
+                if fits && !out.contains(&candidate) {
+                    out.push(candidate);
                 }
             }
         }
@@ -4890,15 +4908,16 @@ impl<'a> FnCtxt<'a> {
     /// rustc's preference for a where-clause (#181, decision 105): when bounds in scope
     /// could prove `ty: tr<args>` ([`Self::env_candidates`]), they are its only
     /// candidates, whatever `impl` blocks could prove it too, and exactly one of them is
-    /// confirmed by unifying `args` with its own (`T: Into<?X>` under `T: Into<i64>` makes
-    /// `?X` an `i64`, though the prelude's blanket block would also give `T: Into<T>`).
+    /// confirmed by unifying `ty` and `args` with its own (`T: Into<?X>` under `T:
+    /// Into<i64>` makes `?X` an `i64`, though the prelude's blanket block would also give
+    /// `T: Into<T>`; `W<?X>: Mk` under `where Self: Mk` makes it `W<T>`).
     /// Several leave the obligation to inference until the arguments tell them apart
     /// (`T: From<u8> + From<u16>`), as rustc's selection reports such an ambiguity rather
     /// than falling back to the blocks. Returns whether any bound applies.
     fn select_from_bounds(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> bool {
         let env = self.env_candidates(ty, tr, args);
         if let [only] = env.as_slice() {
-            for (a, b) in only.iter().zip(args) {
+            for (a, b) in only.iter().zip(std::iter::once(ty).chain(args)) {
                 // The candidate was checked to fit.
                 let _ = self.infer.unify(a, b);
             }
@@ -6693,14 +6712,7 @@ impl<'a> FnCtxt<'a> {
             self.error(d);
             return;
         }
-        let mut d = Diagnostic::error(
-            ErrorCode::UNSATISFIED_BOUND,
-            format!("the trait bound `{shown}: {trait_name}` is not satisfied"),
-        )
-        .with_label(
-            ob.span,
-            format!("the trait `{trait_name}` is not implemented for `{shown}`"),
-        );
+        let mut d = unsatisfied_error(ob.span, &shown, trait_name);
         let prelude = self.resolve.is_prelude(ob.trait_);
         if let (Ty::Param(_), false) = (ty, prelude) {
             d = d.with_note(format!(

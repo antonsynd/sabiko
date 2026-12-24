@@ -1,0 +1,117 @@
+[E0223] Error: type arguments are not allowed on struct `Self`
+   ╭─[ tests/ui/resolve/self_with_arguments.sabi:9:24 ]
+   │
+ 9 │ impl<T> W<T> where Self<i32>: Tr { //~ ERROR E0223 type arguments are not allowed on struct `Self`
+   │                        ──┬──  
+   │                          ╰──── type argument not allowed
+   │ 
+   │ Note: only generic functions, structs and enums take generic arguments
+───╯
+[E0223] Error: type arguments are not allowed on struct `Self`
+    ╭─[ tests/ui/resolve/self_with_arguments.sabi:13:18 ]
+    │
+ 13 │ impl<T: Into<Self<i32>>> W<T> { } //~ ERROR E0223 type arguments are not allowed on struct `Self`
+    │                  ──┬──  
+    │                    ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on struct `Self`
+    ╭─[ tests/ui/resolve/self_with_arguments.sabi:16:25 ]
+    │
+ 16 │     fn Out(self) -> Self<i32> { self } //~ ERROR E0223 type arguments are not allowed on struct `Self`
+    │                         ──┬──  
+    │                           ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on struct `Self`
+    ╭─[ tests/ui/resolve/self_with_arguments.sabi:18:18 ]
+    │
+ 18 │     fn In(a: Self<T>, b: Option<Self<T>>, c: &Self<T, T>) { }
+    │                  ─┬─  
+    │                   ╰─── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on struct `Self`
+    ╭─[ tests/ui/resolve/self_with_arguments.sabi:18:37 ]
+    │
+ 18 │     fn In(a: Self<T>, b: Option<Self<T>>, c: &Self<T, T>) { }
+    │                                     ─┬─  
+    │                                      ╰─── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on struct `Self`
+    ╭─[ tests/ui/resolve/self_with_arguments.sabi:18:51 ]
+    │
+ 18 │     fn In(a: Self<T>, b: Option<Self<T>>, c: &Self<T, T>) { }
+    │                                                   ───┬──  
+    │                                                      ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on struct `Self`
+    ╭─[ tests/ui/resolve/self_with_arguments.sabi:23:30 ]
+    │
+ 23 │     fn Where(self) where Self<T>: Copy { } //~ ERROR E0223 type arguments are not allowed on struct `Self`
+    │                              ─┬─  
+    │                               ╰─── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on struct `Self`
+    ╭─[ tests/ui/resolve/self_with_arguments.sabi:26:20 ]
+    │
+ 26 │         let y: Self<bool> = self; //~ ERROR E0223 type arguments are not allowed on struct `Self`
+    │                    ───┬──  
+    │                       ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on struct `Self`
+    ╭─[ tests/ui/resolve/self_with_arguments.sabi:27:17 ]
+    │
+ 27 │         let Self::<T> { A } = y; //~ ERROR E0223 type arguments are not allowed on struct `Self`
+    │                 ──┬──  
+    │                   ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on struct `Self`
+    ╭─[ tests/ui/resolve/self_with_arguments.sabi:28:13 ]
+    │
+ 28 │         Self::<T> { A: A }; //~ ERROR E0223 type arguments are not allowed on struct `Self`
+    │             ──┬──  
+    │               ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on `Self`
+    ╭─[ tests/ui/resolve/self_with_arguments.sabi:31:25 ]
+    │
+ 31 │     fn Path(a: T) { Self::<T>::Out(W { A: a }); } //~ ERROR E0223 type arguments are not allowed on `Self`
+    │                         ──┬──  
+    │                           ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on implementation `Self`
+    ╭─[ tests/ui/resolve/self_with_arguments.sabi:36:15 ]
+    │
+ 36 │ impl Conv<Self<i32>> for S { } //~ ERROR E0223 type arguments are not allowed on implementation `Self`
+    │               ──┬──  
+    │                 ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
+[E0223] Error: type arguments are not allowed on struct `Self`
+    ╭─[ tests/ui/resolve/self_with_arguments.sabi:38:22 ]
+    │
+ 38 │ impl S { fn F(a: Self<i32>) { } } //~ ERROR E0223 type arguments are not allowed on struct `Self`
+    │                      ──┬──  
+    │                        ╰──── type argument not allowed
+    │ 
+    │ Note: only generic functions, structs and enums take generic arguments
+────╯
