@@ -1,0 +1,27 @@
+// The fallback makes both literals `i32` before it selects `W<i32>: Tr<u8>`: the `1` is no
+// `u8`, and neither is the diverging `x` (#206).
+//@ rustc: E0277 E0308
+//@ sabiko: E0300 E0306
+struct W<T> { X: T }
+
+trait Tr<U> { fn Go(&self) -> U; }
+
+impl Tr<u8> for W<i32> { fn Go(&self) -> u8 { 1 } }
+impl Tr<u16> for W<i64> { fn Go(&self) -> u16 { 2 } }
+
+fn F() {
+    let r = W { X: 1 }.Go();
+    let q = r + 1;
+}
+
+fn G() {
+    let r = W { X: 1 }.Go();
+    let x = return;
+    let q = x == r;
+}
+
+fn H() {
+    let r = W { X: 1 }.Go();
+    let x = return;
+    let q = r == x;
+}

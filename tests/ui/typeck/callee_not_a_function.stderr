@@ -47,17 +47,17 @@
     │     ─────┬─────  
     │          ╰─────── call expression requires function
 ────╯
-[E0305] Error: expected function, found `Option<_>`
+[E0305] Error: expected function, found `Option<{integer}>`
     ╭─[ tests/ui/typeck/callee_not_a_function.sabi:27:5 ]
     │
- 27 │     Some(1)(2); //~ ERROR E0305 expected function, found `Option<_>`
+ 27 │     Some(1)(2); //~ ERROR E0305 expected function, found `Option<{integer}>`
     │     ───┬───  
     │        ╰───── call expression requires function
 ────╯
-[E0305] Error: expected function, found `Result<_, _>`
+[E0305] Error: expected function, found `Result<{integer}, _>`
     ╭─[ tests/ui/typeck/callee_not_a_function.sabi:28:5 ]
     │
- 28 │     Ok(1)(2); //~ ERROR E0305 expected function, found `Result<_, _>`
+ 28 │     Ok(1)(2); //~ ERROR E0305 expected function, found `Result<{integer}, _>`
     │     ──┬──  
     │       ╰──── call expression requires function
 ────╯
@@ -415,10 +415,10 @@
     │                  ────┬────  
     │                      ╰────── not found in this scope
 ────╯
-[E0305] Error: expected function, found `Option<_>`
+[E0305] Error: expected function, found `Option<{integer}>`
      ╭─[ tests/ui/typeck/callee_not_a_function.sabi:101:10 ]
      │
- 101 │     Some(Some(1)(2))(3); //~ ERROR E0305 expected function, found `Option<_>`
+ 101 │     Some(Some(1)(2))(3); //~ ERROR E0305 expected function, found `Option<{integer}>`
      │          ───┬───  
      │             ╰───── call expression requires function
 ─────╯

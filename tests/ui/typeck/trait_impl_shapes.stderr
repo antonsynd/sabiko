@@ -38,12 +38,12 @@
      │                     ──┬─  
      │                       ╰─── not found in this scope
 ─────╯
-[E0341] Error: the trait bound `[i32; 4]: Show` is not satisfied
+[E0341] Error: the trait bound `[{integer}; 4]: Show` is not satisfied
      ╭─[ tests/ui/typeck/trait_impl_shapes.sabi:118:13 ]
      │
- 118 │     let b = Need([1, 2, 3, 4]); //~ ERROR E0341 the trait bound `[i32; 4]: Show` is not satisfied
+ 118 │     let b = Need([1, 2, 3, 4]); //~ ERROR E0341 the trait bound `[{integer}; 4]: Show` is not satisfied
      │             ──┬─  
-     │               ╰─── the trait `Show` is not implemented for `[i32; 4]`
+     │               ╰─── the trait `Show` is not implemented for `[{integer}; 4]`
 ─────╯
 [E0341] Error: the trait bound `Other<bool>: Show` is not satisfied
      ╭─[ tests/ui/typeck/trait_impl_shapes.sabi:119:13 ]

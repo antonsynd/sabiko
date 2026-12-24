@@ -1946,8 +1946,8 @@ redundant code, removed or rewritten: `tied_to_reported_impl` with its two helpe
 pins at rustc's recursion limit. One was a fix: a `Copy` or `Clone` block is confirmed in
 selection like any other block (decision 114), so its bound decides a literal as in
 rustc; a block reached through a built-in rule (a tuple, an array, a derive, the
-prelude's `Option` and `Result`) or required by a repeat operand still does not, as
-before (#250). No exclusion was added and the stale `check_if` one is gone; the
+prelude's `Option` and `Result`) or required by a repeat operand still did not (#250,
+done in decision 121). No exclusion was added and the stale `check_if` one is gone; the
 threshold stays at 98. All 129 mutants of the functions touched are caught or unviable.
 The crate stays below its minimum until the other parts of #166 land (103 of the 145 are
 theirs). Found on the way: a generic argument naming `&[Self]`, `&W<Self>` or `&(Self, i32)` in a
@@ -2822,6 +2822,27 @@ rustc. Tests: `tests/ui/resolve/self_in_impl_header.sabi`, `self_with_arguments.
 `tests/differential/run/traits/self_bounds.sabi`. Not yet: a `where` clause on another type
 (`W<T>: Copy`, `Option<Self>: Copy`) or on `Self` in a trait's `impl` block, and `Self:
 Sized` (E0107); `Self` in a struct's own fields is E0201 where rustc has E0072.
+
+Update (2026-12-24), selection of built-in impls and after the fallback (#250, #206,
+decision 121), the groundwork for the comparison traits and derives of #117. Built-in and
+derived `Copy` and `Clone` impls are confirmed in selection and register the trait of
+their parts as nested obligations, a repeat operand's `Copy` is an obligation, and the
+literals' and never-type fallback is followed by another selection before ambiguities are
+reported. A trait joins with an arm in `ItemTypes::builtin_impl`. Nested bounds that
+doubled at every level of a type, which hung the compiler at 20 levels, are proved once.
+Compared with rustc 1.99.1: 232 hand-written programs, with three verdicts that differ,
+none new (`v = 1u8 + v` with `v` open, #207; a tuple comparison, not supported yet; a
+repeat operand's `Copy` block that relates two loans, which the borrow checker does not
+follow), and 21400 random ones over trait systems with literals, derives, tuples, arrays,
+repeats and diverging values, with no inferred type of a local that differs and one
+verdict, a comparison of two `Option`s (#117); mainline differs on 71 verdicts of the
+first 3500. The number of errors differs on about 3% of the random programs (it was 23%),
+mostly where rustc reports a method call once (E0599) and Sabiko each bound that fails
+(#159). Tests: twelve programs in
+`tests/differential/traits`, `run/traits/selection_after_fallback.sabi`,
+`tests/ui/typeck/builtin_impl_nested_bounds.sabi` and 40-level types in
+`selection_scaling.rs`. A block whose bounds ask for two different instances at each level
+(`impl<T, U: Lp<V<T>> + Lp<W<T>>> Lp<T> for D<U>`) stays exponential, as in rustc.
 
 Update (2026-12-24), three ways input made the compiler or ilasm fail (#270, #229, #203,
 decision 119). A binding in an array length outside a function panicked the resolver

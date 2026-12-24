@@ -1,0 +1,43 @@
+// A tuple, an array, a derive and the prelude's derived `Option` and `Result` are confirmed
+// in selection like an `impl` block, so the block their parts lead to decides a literal
+// (#250): each `5` is an `i64`, as only `i64` implements `Tr`.
+struct W<T> { V: T }
+
+trait Tr {}
+
+impl Tr for i64 {}
+
+impl<T: Tr> Clone for W<T> {
+    fn clone(&self) -> Self { loop {} }
+}
+
+#[derive(Clone)]
+struct O<T> { X: T }
+
+#[derive(Clone)]
+enum E<A, B> { A(A), B(B) }
+
+fn NeedClone<T: Clone>(x: &T) {}
+
+fn Tuple() {
+    let t = (W { V: 5 }, true);
+    NeedClone(&t);
+    let v: i64 = t.0.V;
+}
+
+fn Nested<T: Clone>(t: T) {
+    NeedClone(&[W { V: 5 }]);
+    NeedClone(&O { X: W { V: 5 } });
+    NeedClone(&(t, W { V: 5 }));
+    NeedClone(&Some((O { X: 1 }, [W { V: 5 }])));
+    let e: E<_, i32> = E::A(W { V: 5 });
+    NeedClone(&e);
+    let r: Result<_, bool> = Ok(W { V: 5 });
+    NeedClone(&r);
+}
+
+fn Method() {
+    let t = (W { V: 5 }, 1);
+    let u = t.clone();
+    let v: i64 = u.0.V;
+}
