@@ -1,0 +1,47 @@
+// The drop glue of a non-generic type needs the `drop` of a generic type it holds by value,
+// also where nothing the program runs makes such a value (#274): ILVerify reports a missing
+// method otherwise.
+
+struct D<T> {
+    V: T,
+}
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {
+        PrintLine("drop");
+    }
+}
+
+struct S {
+    F: D<i32>,
+}
+
+struct Outer {
+    Inner: S,
+    N: i32,
+}
+
+struct T {
+    F: D<bool>,
+}
+
+enum E {
+    A(D<u8>),
+    B,
+}
+
+struct Pair {
+    P: (i32, [D<char>; 2]),
+}
+
+fn TakeStruct(o: Outer) {}
+
+fn TakeEnum(e: E) {}
+
+fn TakePair(p: Pair) {}
+
+fn Main() {
+    let t = T { F: D { V: true } };
+    let e = E::B;
+    PrintLine(1);
+}
