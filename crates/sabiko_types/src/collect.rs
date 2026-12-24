@@ -145,6 +145,13 @@ impl AdtDef {
         }
     }
 
+    /// The type itself at its own parameters, `def` its definition: what `Self` is in an
+    /// inherent `impl` block.
+    #[must_use]
+    pub fn own_ty(&self, def: DefId) -> Ty {
+        Ty::Adt(def, self.generics.iter().map(|&p| Ty::Param(p)).collect())
+    }
+
     #[must_use]
     pub fn field_index(&self, name: &str) -> Option<usize> {
         self.fields.iter().position(|f| f.name == name)
@@ -282,6 +289,9 @@ pub struct ItemTypes {
     /// The bounds written on each function (and its inherent `impl` block), trait `impl`
     /// block and trait method, lowered (`sabiko_resolve::ResolveResults::predicates`).
     predicates: HashMap<DefId, Vec<Predicate>>,
+    /// The bounds written in inherent `impl` blocks and their functions, each once
+    /// (`sabiko_resolve::ResolveResults::inherent_bounds`).
+    inherent_bounds: Vec<Predicate>,
     /// The lengths and `impl` types to lower the types written in bodies with.
     pub(crate) sig_cx: ArrayLens,
     /// What each trait reference elaborated so far implies (`ItemTypes::elaborate`).
@@ -971,8 +981,10 @@ pub(crate) fn collect(
         impl_self: lens.impl_self.clone(),
     };
     check_recursive_structs(resolve, &items, sink);
+    let recursive = recursive_fields(resolve, &items);
+    check_unused_params(resolve, &items, &recursive, sink);
+    cut_recursive_fields(&mut items, &recursive);
     items.needs_drop = structs_needing_drop(resolve, &items);
-    check_unused_params(resolve, &items, sink);
     check_lang_impls(resolve, &items, sink);
     items
 }
@@ -996,7 +1008,8 @@ fn collect_traits(
     collect_impls(file, resolve, lens, items, sink);
     collect_param_envs(resolve, items);
     items.conflicting = check_overlap(resolve, items, sink);
-    let overflowing = check_bound_overflow(resolve, items, &items.conflicting, sink);
+    let mut overflowing = check_bound_overflow(resolve, items, &items.conflicting, sink);
+    overflowing.extend(check_concrete_bounds(resolve, items, sink));
     items.conflicting.extend(overflowing);
     check_supertraits(resolve, items, sink);
     check_impl_methods(resolve, items, sink);
@@ -1314,38 +1327,107 @@ fn collect_predicates(
         let preds: Vec<Predicate> = resolve
             .predicates(def)
             .iter()
-            .map(|p| Predicate {
-                param: p.param,
-                trait_: p.trait_,
-                args: match refs.get(&p.trait_ref) {
-                    Some(tr) => {
-                        lower_trait_args(items, p.trait_, tr, &Ty::Param(p.param), resolve, lens)
-                    }
-                    None => Vec::new(),
-                },
-                span: p.span,
-            })
+            .map(|p| lower_predicate(p, resolve, lens, items, refs))
             .collect();
-        for pred in &preds {
-            // A reference in a bound needs a named lifetime, as in rustc (E0637).
-            let with_ref = pred.args.iter().find(|a| a.has_ref());
-            if let Some(arg) = with_ref.filter(|_| !resolve.is_prelude(def)) {
-                if reported.insert(pred.span) {
-                    sink.emit(
-                        Diagnostic::error(
-                            ErrorCode::UNSUPPORTED_SYNTAX,
-                            "not yet supported: a reference in a bound's trait arguments",
-                        )
-                        .with_label(pred.span, format!("`{}`", arg.display(resolve)))
-                        .with_note("a reference in a bound needs a named lifetime, which waits for lifetimes (Phase 9); see docs/PLAN.md"),
-                    );
-                }
-            }
+        for pred in preds.iter().filter(|_| !resolve.is_prelude(def)) {
+            check_bound_args(pred, resolve, &mut reported, sink);
         }
         if !preds.is_empty() {
             items.predicates.insert(def, preds);
         }
     }
+    // An inherent block without members has its bounds here only.
+    items.inherent_bounds = resolve
+        .inherent_bounds()
+        .iter()
+        .map(|p| lower_predicate(p, resolve, lens, items, refs))
+        .collect();
+    for pred in &items.inherent_bounds {
+        check_bound_args(pred, resolve, &mut reported, sink);
+    }
+}
+
+/// A reference in a bound's trait arguments needs a named lifetime, as in rustc (E0637):
+/// E0107 for now, once per bound.
+fn check_bound_args(
+    pred: &Predicate,
+    resolve: &ResolveResults,
+    reported: &mut HashSet<Span>,
+    sink: &mut DiagnosticSink,
+) {
+    let Some(arg) = pred.args.iter().find(|a| a.has_ref()) else {
+        return;
+    };
+    if reported.insert(pred.span) {
+        sink.emit(
+            Diagnostic::error(
+                ErrorCode::UNSUPPORTED_SYNTAX,
+                "not yet supported: a reference in a bound's trait arguments",
+            )
+            .with_label(pred.span, format!("`{}`", arg.display(resolve)))
+            .with_note("a reference in a bound needs a named lifetime, which waits for lifetimes (Phase 9); see docs/PLAN.md"),
+        );
+    }
+}
+
+/// The bound `p` with its type and its trait's arguments lowered.
+fn lower_predicate(
+    p: &sabiko_resolve::Predicate,
+    resolve: &ResolveResults,
+    lens: &ArrayLens,
+    items: &ItemTypes,
+    refs: &HashMap<NodeId, &sabiko_ast::TraitRef>,
+) -> Predicate {
+    let self_ty = match resolve.def(p.bounded).kind {
+        DefKind::TyParam => Ty::Param(p.bounded),
+        _ => items.adt(p.bounded).own_ty(p.bounded),
+    };
+    let args = refs.get(&p.trait_ref).map_or_else(Vec::new, |tr| {
+        lower_trait_args(items, p.trait_, tr, &self_ty, resolve, lens)
+    });
+    Predicate {
+        self_ty,
+        trait_: p.trait_,
+        args,
+        span: p.span,
+    }
+}
+
+/// A bound of an inherent `impl` block or of a function in it that names no type
+/// parameter, so one on `Self`, is a fact about concrete types, so it must hold (E0341), as rustc's
+/// well-formedness check of a where-clause requires: `impl S where Self: Copy` for an `S`
+/// that is not `Copy`. One that names a parameter is judged at each use. Returns the
+/// blocks through which one overflows (E0353), as [`check_bound_overflow`] does.
+fn check_concrete_bounds(
+    resolve: &ResolveResults,
+    items: &ItemTypes,
+    sink: &mut DiagnosticSink,
+) -> HashSet<DefId> {
+    let mut overflowing = HashSet::default();
+    for pred in &items.inherent_bounds {
+        // One with a reference was reported ([`check_bound_args`]).
+        if !pred.is_concrete() || pred.args.iter().any(Ty::has_ref) {
+            continue;
+        }
+        let ty = pred.self_ty.display(resolve);
+        let tr = crate::traits::trait_ref_str(resolve, pred.trait_, &pred.args);
+        match items.implements(&pred.self_ty, pred.trait_, &pred.args, &[]) {
+            crate::traits::Solution::Yes | crate::traits::Solution::Ambiguous => {}
+            crate::traits::Solution::No => sink.emit(
+                crate::traits::unsatisfied_error(pred.span, &ty, &tr)
+                    .with_note("a bound without type parameters must hold where it is written"),
+            ),
+            crate::traits::Solution::Overflow => {
+                let culprits = items.overflowing_impls(&pred.self_ty, pred.trait_, &pred.args, &[]);
+                // Overlapping blocks were reported instead, as rustc does.
+                if !culprits.iter().any(|d| items.conflicting.contains(d)) {
+                    sink.emit(crate::traits::overflow_error(pred.span, &ty, &tr));
+                    overflowing.extend(culprits);
+                }
+            }
+        }
+    }
+    overflowing
 }
 
 /// The trait `impl` blocks whose trait resolved and whose header is accepted.
@@ -1439,7 +1521,7 @@ fn collect_param_envs(resolve: &ResolveResults, items: &mut ItemTypes) {
             match resolve.def(parent).kind {
                 DefKind::Impl => env.extend_from_slice(items.predicates(parent)),
                 DefKind::Trait => env.push(Predicate {
-                    param: resolve.trait_self(parent),
+                    self_ty: Ty::Param(resolve.trait_self(parent)),
                     trait_: parent,
                     args: resolve
                         .trait_params(parent)
@@ -1683,7 +1765,7 @@ fn check_overlap(
                 continue;
             };
             let disjoint = earlier.preds.iter().chain(&later.preds).any(|pred| {
-                let self_ty = crate::traits::apply(&Ty::Param(pred.param), &vars, &subst);
+                let self_ty = crate::traits::apply(&pred.self_ty, &vars, &subst);
                 let args: Vec<Ty> = pred
                     .args
                     .iter()
@@ -1779,16 +1861,16 @@ fn check_bound_overflow(
             _ => items.param_env(def),
         };
         for pred in items.predicates(def) {
-            if !seen.insert(pred.span) {
+            // A concrete bound has a check of its own ([`check_concrete_bounds`]).
+            if pred.is_concrete() || !seen.insert(pred.span) {
                 continue;
             }
-            let ty = Ty::Param(pred.param);
-            let culprits = items.overflowing_impls(&ty, pred.trait_, &pred.args, env);
+            let culprits = items.overflowing_impls(&pred.self_ty, pred.trait_, &pred.args, env);
             // Overlapping blocks were reported instead, as rustc does.
             if culprits.is_empty() || culprits.iter().any(|d| conflicting.contains(d)) {
                 continue;
             }
-            let shown = resolve.def(pred.param).name.clone();
+            let shown = pred.self_ty.display(resolve);
             let tr = crate::traits::trait_ref_str(resolve, pred.trait_, &pred.args);
             sink.emit(crate::traits::overflow_error(pred.span, &shown, &tr));
             overflowing.extend(culprits);
@@ -1857,15 +1939,7 @@ fn check_supertraits(resolve: &ResolveResults, items: &ItemTypes, sink: &mut Dia
                 continue;
             }
             sink.emit(
-                Diagnostic::error(
-                    ErrorCode::UNSATISFIED_BOUND,
-                    format!("the trait bound `{ty}: {sup_name}` is not satisfied"),
-                )
-                .with_label(
-                    imp.span,
-                    format!("the trait `{sup_name}` is not implemented for `{ty}`"),
-                )
-                .with_note(format!(
+                crate::traits::unsatisfied_error(imp.span, &ty, &sup_name).with_note(format!(
                     "required by a bound in `{name}`: `trait {name}: {}`",
                     resolve.def(sup).name
                 )),
@@ -2112,7 +2186,7 @@ fn check_impl_types(
     let mut decl_params = resolve.generics(decl).to_vec();
     decl_params.truncate(args.len());
     for pred in items.predicates(def) {
-        let Some(k) = have_own.iter().position(|&p| p == pred.param) else {
+        let Some(k) = have_own.iter().position(|&p| pred.self_ty == Ty::Param(p)) else {
             continue;
         };
         let implied = items.predicates(decl).iter().any(|w| {
@@ -2121,15 +2195,15 @@ fn check_impl_types(
                 .iter()
                 .map(|a| a.subst(&decl_params, &args))
                 .collect();
-            w.param == want_own[k]
+            w.self_ty == Ty::Param(want_own[k])
                 && items
-                    .elaborate(w.trait_, &Ty::Param(pred.param), &w_args)
+                    .elaborate(w.trait_, &pred.self_ty, &w_args)
                     .iter()
                     .any(|(t, a)| *t == pred.trait_ && *a == pred.args)
         });
         if !implied {
             let bound = crate::traits::trait_ref_str(resolve, pred.trait_, &pred.args);
-            let param = &resolve.def(pred.param).name;
+            let param = pred.self_ty.display(resolve);
             sink.emit(
                 Diagnostic::error(
                     ErrorCode::IMPL_STRICTER_BOUNDS,
@@ -2243,27 +2317,77 @@ fn structs_needing_drop(resolve: &ResolveResults, items: &ItemTypes) -> HashSet<
     }
 }
 
-/// Every type parameter of a struct or enum must appear in a field (E0340, rustc's
-/// E0392): an instance's references, drop glue and layout come from its fields.
-fn check_unused_params(resolve: &ResolveResults, items: &ItemTypes, sink: &mut DiagnosticSink) {
+/// The type parameters of structs and enums that are used: they appear in a field
+/// themselves, or as an argument of a type that uses the parameter it is for. The least
+/// such set, as rustc's variances are: in `struct L<T> { A: L<T> }`, `T` is not used.
+fn used_params(resolve: &ResolveResults, items: &ItemTypes) -> HashSet<DefId> {
+    fn walk(ty: &Ty, items: &ItemTypes, used: &mut HashSet<DefId>) {
+        match ty {
+            Ty::Param(p) => {
+                used.insert(*p);
+            }
+            Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => walk(inner, items, used),
+            Ty::Tuple(elems) => elems.iter().for_each(|e| walk(e, items, used)),
+            Ty::Adt(def, args) => {
+                for (param, arg) in items.adt(*def).generics.iter().zip(args) {
+                    if used.contains(param) {
+                        walk(arg, items, used);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut used = HashSet::default();
+    loop {
+        let before = used.len();
+        for def in adt_defs(resolve) {
+            for ty in items.adt(def).all_field_tys() {
+                walk(ty, items, &mut used);
+            }
+        }
+        if used.len() == before {
+            return used;
+        }
+    }
+}
+
+/// Every type parameter of a struct or enum must be used in a field (E0340, rustc's
+/// E0392): an instance's references, drop glue and layout come from its fields. One that
+/// only a recursive type (`recursive`, reported) passes on to itself has rustc's message
+/// for that.
+fn check_unused_params(
+    resolve: &ResolveResults,
+    items: &ItemTypes,
+    recursive: &HashMap<DefId, HashSet<usize>>,
+    sink: &mut DiagnosticSink,
+) {
+    let used = used_params(resolve, items);
     for def in adt_defs(resolve) {
         let adt = items.adt(def);
-        for &param in &adt.generics {
-            if adt.all_field_tys().any(|t| t.mentions(param)) {
-                continue;
-            }
+        for &param in adt.generics.iter().filter(|p| !used.contains(p)) {
+            let named = adt.all_field_tys().any(|t| t.mentions(param));
             let info = resolve.def(param);
-            sink.emit(
+            let name = &info.name;
+            let d = if named && recursive.contains_key(&def) {
                 Diagnostic::error(
                     ErrorCode::UNUSED_TYPE_PARAMETER,
-                    format!("type parameter `{}` is never used", info.name),
+                    format!("type parameter `{name}` is only used recursively"),
+                )
+                .with_label(info.span, "type parameter must be used non-recursively")
+                .with_note("all type parameters must be used in a non-recursive way to give an instance its contents")
+            } else {
+                Diagnostic::error(
+                    ErrorCode::UNUSED_TYPE_PARAMETER,
+                    format!("type parameter `{name}` is never used"),
                 )
                 .with_label(info.span, "unused type parameter")
                 .with_note(format!(
-                    "use `{}` in a field of `{}`, or remove it",
-                    info.name, adt.name
-                )),
-            );
+                    "use `{name}` in a field of `{}`, or remove it",
+                    adt.name
+                ))
+            };
+            sink.emit(d);
         }
     }
 }
@@ -2279,7 +2403,7 @@ fn check_lang_impls(resolve: &ResolveResults, items: &ItemTypes, sink: &mut Diag
     let lang = |item| items.lang_item(item);
     for def in adt_defs(resolve) {
         let adt = items.adt(def);
-        let own = Ty::Adt(def, adt.generics.iter().map(|&p| Ty::Param(p)).collect());
+        let own = adt.own_ty(def);
         let block = |item| {
             lang(item).and_then(|tr| {
                 items
@@ -2321,7 +2445,7 @@ fn check_lang_impls(resolve: &ResolveResults, items: &ItemTypes, sink: &mut Diag
                 adt.generics
                     .iter()
                     .map(|&param| Predicate {
-                        param,
+                        self_ty: Ty::Param(param),
                         trait_: copy,
                         args: Vec::new(),
                         span: adt.span,
@@ -2483,6 +2607,8 @@ fn check_recursive_structs(resolve: &ResolveResults, items: &ItemTypes, sink: &m
         let mut stack = vec![def];
         if let Some(cycle) = find_cycle(def, items, &mut stack, &mut done) {
             reported.extend(cycle.iter().copied());
+            // Not found again from a type that holds one of them.
+            done.extend(cycle.iter().copied());
             let names: Vec<String> = cycle
                 .iter()
                 .map(|d| format!("`{}`", items.adt(*d).name))
@@ -2512,6 +2638,60 @@ fn check_recursive_structs(resolve: &ResolveResults, items: &ItemTypes, sink: &m
             sink.emit(d.with_note(
                 "a struct or enum cannot contain itself by value; indirection (`Box<T>`) arrives in Phase 7",
             ));
+        }
+    }
+}
+
+/// The fields through which a struct or enum holds itself by value (E0206), by their
+/// index among [`AdtDef::all_field_tys`]. The graph is of definitions, not instances: a
+/// field of `L<T>` holding an `L<W<T>>` leads to ever new instances, but back to `L`.
+fn recursive_fields(resolve: &ResolveResults, items: &ItemTypes) -> HashMap<DefId, HashSet<usize>> {
+    let adts: Vec<DefId> = adt_defs(resolve).collect();
+    let index: HashMap<DefId, usize> = adts.iter().enumerate().map(|(i, &d)| (d, i)).collect();
+    // The structs and enums each field of each one holds.
+    let held: Vec<Vec<Vec<usize>>> = adts
+        .iter()
+        .map(|&def| {
+            let fields = items.adt(def).all_field_tys();
+            fields
+                .map(|ty| {
+                    let mut out = Vec::new();
+                    structs_by_value(ty, &mut out);
+                    out.iter().map(|d| index[d]).collect()
+                })
+                .collect()
+        })
+        .collect();
+    let graph: Vec<Vec<usize>> = held.iter().map(|fields| fields.concat()).collect();
+    let component = strongly_connected_components(&graph);
+    let mut out: HashMap<DefId, HashSet<usize>> = HashMap::default();
+    for (i, fields) in held.iter().enumerate() {
+        for (k, held) in fields.iter().enumerate() {
+            // A field staying in its type's component closes a cycle.
+            if held.iter().any(|&j| component[j] == component[i]) {
+                out.entry(adts[i]).or_default().insert(k);
+            }
+        }
+    }
+    out
+}
+
+/// Makes the type of each field in `recursive` the error type. Every later walk over field
+/// types (drop glue, exhaustiveness) expands instances, which for `enum L<T> {
+/// A(L<W<T>>) }` never ends (#199); without these fields no type reaches itself, so each
+/// walk ends.
+fn cut_recursive_fields(items: &mut ItemTypes, recursive: &HashMap<DefId, HashSet<usize>>) {
+    for (def, fields) in recursive {
+        let Some(adt) = items.adts.get_mut(def) else {
+            continue;
+        };
+        let variants = adt.variants.iter_mut().flatten();
+        let all = adt
+            .fields
+            .iter_mut()
+            .chain(variants.flat_map(|v| v.fields.iter_mut()));
+        for (_, field) in all.enumerate().filter(|(k, _)| fields.contains(k)) {
+            field.ty = Ty::Error;
         }
     }
 }

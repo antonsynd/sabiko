@@ -1,0 +1,107 @@
+[E0341] Error: the trait bound `S: Copy` is not satisfied
+    ╭─[ tests/ui/typeck/self_bounds.sabi:10:20 ]
+    │
+ 10 │ impl S where Self: Copy { //~ ERROR E0341 the trait bound `S: Copy` is not satisfied
+    │                    ──┬─  
+    │                      ╰─── the trait `Copy` is not implemented for `S`
+    │ 
+    │ Note: a bound without type parameters must hold where it is written
+────╯
+[E0341] Error: the trait bound `S: Tr` is not satisfied
+    ╭─[ tests/ui/typeck/self_bounds.sabi:14:20 ]
+    │
+ 14 │ impl S where Self: Tr + Clone { }
+    │                    ─┬  
+    │                     ╰── the trait `Tr` is not implemented for `S`
+    │ 
+    │ Note: a bound without type parameters must hold where it is written
+────╯
+[E0341] Error: the trait bound `S: Clone` is not satisfied
+    ╭─[ tests/ui/typeck/self_bounds.sabi:14:25 ]
+    │
+ 14 │ impl S where Self: Tr + Clone { }
+    │                         ──┬──  
+    │                           ╰──── the trait `Clone` is not implemented for `S`
+    │ 
+    │ Note: a bound without type parameters must hold where it is written
+────╯
+[E0341] Error: the trait bound `S: Conv<i32>` is not satisfied
+    ╭─[ tests/ui/typeck/self_bounds.sabi:19:37 ]
+    │
+ 19 │     fn Own(self) -> i32 where Self: Conv<i32> { //~ ERROR E0341 the trait bound `S: Conv<i32>` is not satisfied
+    │                                     ────┬────  
+    │                                         ╰────── the trait `Conv<i32>` is not implemented for `S`
+    │ 
+    │ Note: a bound without type parameters must hold where it is written
+────╯
+[E0341] Error: the trait bound `W<T>: Tr` is not satisfied
+    ╭─[ tests/ui/typeck/self_bounds.sabi:37:39 ]
+    │
+ 37 │     fn Unbounded(&self) -> i32 { self.Get() } //~ ERROR E0341 the trait bound `W<T>: Tr` is not satisfied
+    │                                       ─┬─  
+    │                                        ╰─── the trait `Tr` is not implemented for `W<T>`
+────╯
+[E0319] Error: no method named `M` found for struct `W<W<T>>`
+    ╭─[ tests/ui/typeck/self_bounds.sabi:42:44 ]
+    │
+ 42 │     fn Other(&self, o: W<W<T>>) -> i32 { o.M() } //~ ERROR E0319 no method named `M` found
+    │                                            ┬  
+    │                                            ╰── method not found
+    │ 
+    │ Note: the trait `Tr` defines an item `M`, but `W<W<T>>` does not implement it
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/self_bounds.sabi:49:47 ]
+    │
+ 49 │     fn Decided(&self) -> bool { let c: bool = self.C(); c } //~ ERROR E0300 mismatched types
+    │                                               ────┬───  
+    │                                                   ╰───── expected `bool`, found `i32`
+────╯
+[E0107] Error: not yet supported: a reference in a bound's trait arguments
+    ╭─[ tests/ui/typeck/self_bounds.sabi:52:20 ]
+    │
+ 52 │ impl S where Self: Conv<&i32> { } //~ ERROR E0107 a reference in a bound's trait arguments
+    │                    ─────┬────  
+    │                         ╰────── `&i32`
+    │ 
+    │ Note: a reference in a bound needs a named lifetime, which waits for lifetimes (Phase 9); see docs/PLAN.md
+────╯
+[E0107] Error: not yet supported: a `where` clause on a type other than a type parameter
+    ╭─[ tests/ui/typeck/self_bounds.sabi:55:20 ]
+    │
+ 55 │ impl<T> W<T> where W<T>: Copy { } //~ ERROR E0107 a `where` clause on a type other than a type parameter
+    │                    ──┬─  
+    │                      ╰─── bound a type parameter here, or write the bound on it: `T: Show`
+    │ 
+    │ Note: see docs/PLAN.md
+────╯
+[E0107] Error: not yet supported: a `where` clause on a type other than a type parameter
+    ╭─[ tests/ui/typeck/self_bounds.sabi:57:34 ]
+    │
+ 57 │ impl<T> Tr for (W<T>, i32) where Self: Copy { fn M(&self) -> i32 { 1 } } //~ ERROR E0107 a `where` clause on a type
+    │                                  ──┬─  
+    │                                    ╰─── bound a type parameter here, or write the bound on it: `T: Show`
+    │ 
+    │ Note: see docs/PLAN.md
+────╯
+[E0341] Error: the trait bound `W<bool>: Tr` is not satisfied
+    ╭─[ tests/ui/typeck/self_bounds.sabi:60:13 ]
+    │
+ 60 │     let k = W::<bool>::K; //~ ERROR E0341 the trait bound `W<bool>: Tr` is not satisfied
+    │             ──────┬─────  
+    │                   ╰─────── the trait `Tr` is not implemented for `W<bool>`
+────╯
+[E0341] Error: the trait bound `S: Conv<bool>` is not satisfied
+    ╭─[ tests/ui/typeck/self_bounds.sabi:62:30 ]
+    │
+ 62 │     let u: bool = S { A: 1 }.Open(); //~ ERROR E0341 the trait bound `S: Conv<bool>` is not satisfied
+    │                              ──┬─  
+    │                                ╰─── the trait `Conv<bool>` is not implemented for `S`
+────╯
+[E0341] Error: the trait bound `W<bool>: Tr` is not satisfied
+    ╭─[ tests/ui/typeck/self_bounds.sabi:63:19 ]
+    │
+ 63 │     W { A: true }.Get(); //~ ERROR E0341 the trait bound `W<bool>: Tr` is not satisfied
+    │                   ─┬─  
+    │                    ╰─── the trait `Tr` is not implemented for `W<bool>`
+────╯

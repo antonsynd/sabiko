@@ -458,13 +458,15 @@ pub struct LocalInfo {
     pub is_param: bool,
 }
 
-/// A bound on a type parameter, `param: trait_`, as written after the parameter (`T:
-/// Show`) or in a `where` clause. The resolver decides which parameter and which trait it
-/// names; the trait's arguments (`T: From<U>`) are types, which the type checker lowers
-/// from the bound's [`sabiko_ast::TraitRef`], found by `trait_ref` (decision 95).
+/// A bound `bounded: trait_`, as written after a type parameter (`T: Show`) or in a
+/// `where` clause. The resolver decides which type and which trait it names; the trait's
+/// arguments (`T: From<U>`) are types, which the type checker lowers from the bound's
+/// [`sabiko_ast::TraitRef`], found by `trait_ref` (decision 95).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Predicate {
-    pub param: DefId,
+    /// A type parameter, or the struct or enum at its own parameters for `Self` in an
+    /// inherent `impl` block (`where Self: Show`, decision 120).
+    pub bounded: DefId,
     pub trait_: DefId,
     /// The trait's path in the bound.
     pub span: Span,
@@ -533,6 +535,10 @@ pub struct ResolveResults {
     /// The bounds of each function (with those of its inherent `impl` block), trait
     /// `impl` block and trait method, as written.
     predicates: HashMap<DefId, Vec<Predicate>>,
+    /// The bounds written in the program's inherent `impl` blocks and their functions,
+    /// each once (`predicates` has a block's at every member, and none of an empty
+    /// block's).
+    inherent_bounds: Vec<Predicate>,
     /// For a path expression `A::Name` that names a trait's member: what `A` names in a
     /// type (a struct, a primitive, a type parameter, a trait `impl` block for `Self`), or
     /// the trait itself for `Trait::Name`. The type checker takes `Self` from it.
@@ -846,6 +852,13 @@ impl ResolveResults {
     #[must_use]
     pub fn predicates(&self, def: DefId) -> &[Predicate] {
         self.predicates.get(&def).map_or(&[], Vec::as_slice)
+    }
+
+    /// The bounds written in the program's inherent `impl` blocks and their functions,
+    /// each once, in source order.
+    #[must_use]
+    pub fn inherent_bounds(&self) -> &[Predicate] {
+        &self.inherent_bounds
     }
 
     /// What the first segment of the path expression `expr` names, when the path names a
@@ -1279,7 +1292,8 @@ struct Namespaces {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ImplScope {
     Outside,
-    /// An `impl` block whose type did not resolve (already reported).
+    /// An `impl` block whose type did not resolve, or the header of one whose type names
+    /// `Self` (already reported).
     Unresolved,
     Struct(DefId),
     /// A trait's members: `Self` is the trait's `Self` parameter.
@@ -2016,9 +2030,23 @@ impl Resolver<'_> {
                 self.collect_builtin_impl(item, index, imp);
                 continue;
             }
-            let params = self.impl_param_map(imp);
+            let self_in_header = self.report_self_in_header(&imp.self_ty);
+            let params = if self_in_header {
+                self.stray_params(imp)
+            } else {
+                self.impl_param_map(imp)
+            };
             self.ty_params.clone_from(&params);
             self.impl_params.insert(index, params);
+            if self_in_header {
+                self.impl_scope = ImplScope::Unresolved;
+                self.resolve_type(&imp.self_ty, true);
+                self.impl_scope = ImplScope::Outside;
+                self.ty_params.clear();
+                // No block of the struct it may name (`impl W<Self>`).
+                self.results.res.insert(imp.self_ty.id, Res::Err);
+                continue;
+            }
             let target = self.resolve_impl_target(imp);
             self.ty_params.clear();
             let Some(adt) = target else {
@@ -2147,13 +2175,21 @@ impl Resolver<'_> {
             .collect();
         self.impl_params.insert(index, params.clone());
         self.ty_params = params;
-        let trait_ = self.resolve_trait_ref(tr);
-        self.impl_scope = ImplScope::TraitImpl(imp_def);
+        // `Self` in the trait's arguments is the block's type (`impl Tr<Self> for S`), which
+        // cannot name itself.
+        let (in_args, in_type) = if self.report_self_in_header(&imp.self_ty) {
+            (ImplScope::Unresolved, ImplScope::Unresolved)
+        } else {
+            (ImplScope::TraitImpl(imp_def), ImplScope::Outside)
+        };
+        self.impl_scope = in_type;
         self.resolve_type(&imp.self_ty, true);
-        self.impl_scope = ImplScope::Outside;
-        self.ty_params.clear();
         let adt = self.named_adt(&imp.self_ty);
         self.impl_adts.insert(imp_def, adt);
+        self.impl_scope = in_args;
+        let trait_ = self.resolve_trait_ref(tr);
+        self.impl_scope = ImplScope::Outside;
+        self.ty_params.clear();
         self.record_impl_prim(imp_def, &imp.self_ty);
         // The orphan rule (rustc's E0117): a trait that is not the file's own (a language
         // trait, or one of the prelude's) only for a type of the file. Such a block is
@@ -2350,7 +2386,11 @@ impl Resolver<'_> {
         if let Some(args) = tr.path.args_of(tr.path.segments.len() - 1) {
             tys.extend(&args.args);
         }
-        let res_of = |this: &Self, ty: &Type| this.orphan_res(ty);
+        // `Self` in the trait's arguments names the block's type.
+        let res_of = |this: &Self, ty: &Type| match this.orphan_res(ty) {
+            Some(Res::Def(d)) if d == imp_def => this.orphan_res(&imp.self_ty),
+            res => res,
+        };
         // The first type parameter of the block that appears bare, and its declaration.
         let mut uncovered: Option<(&Type, Span)> = None;
         for &ty in &tys {
@@ -2455,6 +2495,12 @@ impl Resolver<'_> {
         };
         self.impl_prims.insert(imp, prim);
         Some(prim)
+    }
+
+    /// What `Self` is in an inherent `impl` block whose type is resolved.
+    fn inherent_scope(&self, imp: &ImplDecl) -> ImplScope {
+        self.named_adt(&imp.self_ty)
+            .map_or(ImplScope::Unresolved, ImplScope::Struct)
     }
 
     /// The struct or enum the type of an `impl` header names, once it is resolved; `None`
@@ -2614,7 +2660,7 @@ impl Resolver<'_> {
                     self.impl_scope = if trait_impl {
                         ImplScope::TraitImpl(self.results.def_of_item(item.id))
                     } else {
-                        ImplScope::Unresolved
+                        self.inherent_scope(imp)
                     };
                     self.ty_params.clone_from(&params);
                     let mut block = self.param_bounds(&imp.generics, &params);
@@ -2637,6 +2683,7 @@ impl Resolver<'_> {
                         self.results.predicates.insert(def, block);
                         Vec::new()
                     } else {
+                        self.record_inherent_bounds(&block);
                         block
                     };
                     for member in &imp.items {
@@ -2707,6 +2754,7 @@ impl Resolver<'_> {
                 .map(|&p| (self.results.def(p).name.clone(), p)),
         );
         self.ty_params = params;
+        let inherited_count = inherited.len();
         let mut preds = inherited;
         let own: Vec<(String, DefId)> = self
             .results
@@ -2720,10 +2768,21 @@ impl Resolver<'_> {
         if std::mem::take(&mut self.dropped_bound) {
             self.results.incomplete_bounds.insert(def);
         }
+        if matches!(self.impl_scope, ImplScope::Struct(_)) {
+            self.record_inherent_bounds(&preds[inherited_count..]);
+        }
         if !preds.is_empty() {
             self.results.predicates.insert(def, preds);
         }
         self.ty_params.clear();
+    }
+
+    /// Keeps the bounds `preds` of an inherent `impl` block or of a function in it for
+    /// [`ResolveResults::inherent_bounds`], unless the prelude wrote them.
+    fn record_inherent_bounds(&mut self, preds: &[Predicate]) {
+        if !self.in_prelude {
+            self.results.inherent_bounds.extend_from_slice(preds);
+        }
     }
 
     /// The bounds written on the type parameters `generics`, whose definitions `params`
@@ -2743,7 +2802,7 @@ impl Resolver<'_> {
                 let trait_ = self.resolve_trait_ref(b);
                 if let (Some(param), Some(trait_)) = (param, trait_) {
                     preds.push(Predicate {
-                        param,
+                        bounded: param,
                         trait_,
                         span: b.path.span,
                         trait_ref: b.id,
@@ -2754,7 +2813,8 @@ impl Resolver<'_> {
         preds
     }
 
-    /// The bounds of a `where` clause. Its types must be type parameters for now (E0107).
+    /// The bounds of a `where` clause. Its types must be type parameters, or `Self` in an
+    /// inherent `impl` block (decision 120), for now (E0107).
     fn where_bounds(&mut self, clause: &[sabiko_ast::WherePredicate]) -> Vec<Predicate> {
         let mut preds = Vec::new();
         for p in clause {
@@ -2763,8 +2823,12 @@ impl Resolver<'_> {
                 TypeKind::Path(_) => self.results.res(p.ty.id),
                 _ => Res::Local(LocalId(u32::MAX)),
             };
-            let param = match res {
-                Res::Def(d) if self.results.def(d).kind == DefKind::TyParam => Some(d),
+            let inherent_self = matches!(self.impl_scope, ImplScope::Struct(_))
+                && matches!(&p.ty.kind, TypeKind::Path(path) if path.last().name == "Self");
+            let bounded = match res {
+                Res::Def(d) if inherent_self || self.results.def(d).kind == DefKind::TyParam => {
+                    Some(d)
+                }
                 Res::Err => None,
                 _ => {
                     self.unsupported_where(p.ty.span);
@@ -2774,9 +2838,9 @@ impl Resolver<'_> {
             };
             for b in &p.bounds {
                 let trait_ = self.resolve_trait_ref(b);
-                if let (Some(param), Some(trait_)) = (param, trait_) {
+                if let (Some(bounded), Some(trait_)) = (bounded, trait_) {
                     preds.push(Predicate {
-                        param,
+                        bounded,
                         trait_,
                         span: b.path.span,
                         trait_ref: b.id,
@@ -3030,9 +3094,7 @@ impl Resolver<'_> {
         if let ItemKind::Impl(imp) = &item.kind {
             self.impl_scope = match self.results.item_defs.get(&item.id) {
                 Some(&imp_def) => ImplScope::TraitImpl(imp_def),
-                None => self
-                    .named_adt(&imp.self_ty)
-                    .map_or(ImplScope::Unresolved, ImplScope::Struct),
+                None => self.inherent_scope(imp),
             };
             for member in &imp.items {
                 let def = self.results.def_of_item(member.id);
@@ -3586,6 +3648,43 @@ impl Resolver<'_> {
             .with_note("planned for Phase 9; see docs/PLAN.md"),
         );
         Res::Err
+    }
+
+    /// Whether the type `ty` of an `impl` header names `Self`, which it defines: reported
+    /// once, at each place, as rustc does.
+    fn report_self_in_header(&mut self, ty: &Type) -> bool {
+        fn collect(ty: &Type, out: &mut Vec<Span>) {
+            match &ty.kind {
+                TypeKind::Path(path) => {
+                    if path.segments[0].name == "Self" {
+                        out.push(path.segments[0].span);
+                    }
+                    for t in path.generic_args.iter().flat_map(|a| &a.args) {
+                        collect(t, out);
+                    }
+                }
+                TypeKind::Ref { inner, .. }
+                | TypeKind::Slice(inner)
+                | TypeKind::Array(inner, _) => collect(inner, out),
+                TypeKind::Tuple(elems) => elems.iter().for_each(|t| collect(t, out)),
+                TypeKind::Unit | TypeKind::Never | TypeKind::Infer => {}
+            }
+        }
+        let mut spans = Vec::new();
+        collect(ty, &mut spans);
+        if spans.is_empty() {
+            return false;
+        }
+        let mut d = Diagnostic::error(
+            ErrorCode::UNRESOLVED_TYPE,
+            "`Self` is not valid in the self type of an impl block",
+        );
+        for span in spans {
+            d = d.with_label(span, "`Self` is the type this header names");
+        }
+        self.sink
+            .emit(d.with_note("replace `Self` with a different type"));
+        true
     }
 
     /// `Self` as a type inside an `impl` block or a trait: an inherent block's struct, a

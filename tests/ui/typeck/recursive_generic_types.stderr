@@ -1,0 +1,146 @@
+[E0206] Error: recursive type `L` has infinite size
+   ╭─[ tests/ui/typeck/recursive_generic_types.sabi:6:6 ]
+   │
+ 6 │ enum L<T> { A(L<W<T>>), B(L<W<T>>) }
+   │      ┬  
+   │      ╰── recursive type has infinite size
+   │ 
+   │ Note: a struct or enum cannot contain itself by value; indirection (`Box<T>`) arrives in Phase 7
+───╯
+[E0340] Error: type parameter `T` is only used recursively
+   ╭─[ tests/ui/typeck/recursive_generic_types.sabi:6:8 ]
+   │
+ 6 │ enum L<T> { A(L<W<T>>), B(L<W<T>>) }
+   │        ┬  
+   │        ╰── type parameter must be used non-recursively
+   │ 
+   │ Note: all type parameters must be used in a non-recursive way to give an instance its contents
+───╯
+[E0206] Error: recursive type `Used` has infinite size
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:10:8 ]
+    │
+ 10 │ struct Used<T> { A: Used<W<T>>, B: T } //~ ERROR E0206 recursive type `Used` has infinite size
+    │        ──┬─  
+    │          ╰─── recursive type has infinite size
+    │ 
+    │ Note: a struct or enum cannot contain itself by value; indirection (`Box<T>`) arrives in Phase 7
+────╯
+[E0206] Error: recursive type `Plain` has infinite size
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:12:8 ]
+    │
+ 12 │ struct Plain<T> { A: Plain<T> }
+    │        ──┬──  
+    │          ╰──── recursive type has infinite size
+    │ 
+    │ Note: a struct or enum cannot contain itself by value; indirection (`Box<T>`) arrives in Phase 7
+────╯
+[E0340] Error: type parameter `T` is only used recursively
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:12:14 ]
+    │
+ 12 │ struct Plain<T> { A: Plain<T> }
+    │              ┬  
+    │              ╰── type parameter must be used non-recursively
+    │ 
+    │ Note: all type parameters must be used in a non-recursive way to give an instance its contents
+────╯
+[E0206] Error: recursive type `ByArg` has infinite size
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:16:8 ]
+    │
+ 16 │ struct ByArg<T> { A: W<Option<ByArg<T>>>, B: T } //~ ERROR E0206 recursive type `ByArg` has infinite size
+    │        ──┬──  
+    │          ╰──── recursive type has infinite size
+    │ 
+    │ Note: a struct or enum cannot contain itself by value; indirection (`Box<T>`) arrives in Phase 7
+────╯
+[E0206] Error: recursive types `M1` and `M2` have infinite size
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:18:8 ]
+    │
+ 18 │ struct M1<T> { A: (M2<W<T>>, i32) }
+    │        ─┬  
+    │         ╰── recursive type has infinite size
+    │ 
+ 21 │ struct M2<T> { A: [M1<(T, T)>; 2] } //~ ERROR E0340 type parameter `T` is only used recursively
+    │        ─┬  
+    │         ╰── recursive type has infinite size
+    │ 
+    │ Note: a struct or enum cannot contain itself by value; indirection (`Box<T>`) arrives in Phase 7
+────╯
+[E0340] Error: type parameter `T` is only used recursively
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:18:11 ]
+    │
+ 18 │ struct M1<T> { A: (M2<W<T>>, i32) }
+    │           ┬  
+    │           ╰── type parameter must be used non-recursively
+    │ 
+    │ Note: all type parameters must be used in a non-recursive way to give an instance its contents
+────╯
+[E0340] Error: type parameter `T` is only used recursively
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:21:11 ]
+    │
+ 21 │ struct M2<T> { A: [M1<(T, T)>; 2] } //~ ERROR E0340 type parameter `T` is only used recursively
+    │           ┬  
+    │           ╰── type parameter must be used non-recursively
+    │ 
+    │ Note: all type parameters must be used in a non-recursive way to give an instance its contents
+────╯
+[E0206] Error: recursive type `Fixed` has infinite size
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:23:8 ]
+    │
+ 23 │ struct Fixed<T> { A: Fixed<i32> }
+    │        ──┬──  
+    │          ╰──── recursive type has infinite size
+    │ 
+    │ Note: a struct or enum cannot contain itself by value; indirection (`Box<T>`) arrives in Phase 7
+────╯
+[E0340] Error: type parameter `T` is never used
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:23:14 ]
+    │
+ 23 │ struct Fixed<T> { A: Fixed<i32> }
+    │              ┬  
+    │              ╰── unused type parameter
+    │ 
+    │ Note: use `T` in a field of `Fixed`, or remove it
+────╯
+[E0340] Error: type parameter `U` is never used
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:28:16 ]
+    │
+ 28 │ struct Pass<T, U> { X: Drops<T, U> } //~ ERROR E0340 type parameter `U` is never used
+    │                ┬  
+    │                ╰── unused type parameter
+    │ 
+    │ Note: use `U` in a field of `Pass`, or remove it
+────╯
+[E0340] Error: type parameter `U` is never used
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:29:17 ]
+    │
+ 29 │ struct Drops<T, U> { X: T } //~ ERROR E0340 type parameter `U` is never used
+    │                 ┬  
+    │                 ╰── unused type parameter
+    │ 
+    │ Note: use `U` in a field of `Drops`, or remove it
+────╯
+[E0206] Error: recursive type `Dup` has infinite size
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:32:8 ]
+    │
+ 32 │ struct Dup<T> { A: Option<Dup<W<T>>>, B: T } //~ ERROR E0206 recursive type `Dup` has infinite size
+    │        ─┬─  
+    │         ╰─── recursive type has infinite size
+    │ 
+    │ Note: a struct or enum cannot contain itself by value; indirection (`Box<T>`) arrives in Phase 7
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:43:19 ]
+    │
+ 43 │     let b: bool = u.B; //~ ERROR E0300 mismatched types
+    │                   ─┬─  
+    │                    ╰─── expected `bool`, found `i32`
+────╯
+[E0301] Error: no field `C` on type `Dup<i32>`
+    ╭─[ tests/ui/typeck/recursive_generic_types.sabi:45:7 ]
+    │
+ 45 │     d.C //~ ERROR E0301 no field `C` on type `Dup<i32>`
+    │       ┬  
+    │       ╰── unknown field
+    │ 
+    │ Note: available fields are: `A`, `B`
+────╯
