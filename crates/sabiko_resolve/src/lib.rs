@@ -452,8 +452,9 @@ pub struct LocalInfo {
     /// The `Pat` node that introduced it (the first alternative's, in an or-pattern, whose
     /// other alternatives' identifier patterns bind the same local).
     pub pat: NodeId,
-    /// The function the binding lives in.
-    pub owner: DefId,
+    /// The function or constant whose body the binding is in; `None` for one in an array
+    /// length written in an item's signature (a field's type, an `impl` header).
+    pub owner: Option<DefId>,
     /// Whether the binding is a parameter.
     pub is_param: bool,
 }
@@ -3156,7 +3157,7 @@ impl Resolver<'_> {
                 mutable: matches!(sp.kind, sabiko_ast::SelfKind::Value { mutable: true }),
                 span: sp.span,
                 pat: sp.id,
-                owner: def,
+                owner: Some(def),
                 is_param: true,
             });
             self.results.pat_locals.insert(sp.id, id);
@@ -3271,7 +3272,7 @@ impl Resolver<'_> {
                         mutable: *mutable,
                         span: name.span,
                         pat: pat.id,
-                        owner: self.current_fn.expect("bindings only occur inside items"),
+                        owner: self.current_fn,
                         is_param: source == PatSource::Param,
                     });
                     id
@@ -3392,7 +3393,7 @@ impl Resolver<'_> {
             mutable: false,
             span: e.span,
             pat: pat.id,
-            owner: self.current_fn.expect("bindings only occur inside items"),
+            owner: self.current_fn,
             is_param: false,
         });
         self.results.pat_locals.insert(pat.id, id);
@@ -4374,9 +4375,13 @@ impl Resolver<'_> {
     }
 
     /// An array length or repeat count: locals of the enclosing body are out of reach.
+    /// It has a scope of its own, since a length in an item's signature has no body around
+    /// it to hold what it binds (#270).
     fn resolve_const_expr(&mut self, expr: &Expr) {
         let saved = self.const_floor.replace(self.scopes.len());
+        self.scopes.push(Vec::new());
         self.resolve_expr(expr);
+        self.scopes.pop();
         self.const_floor = saved;
     }
 

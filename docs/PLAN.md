@@ -2826,6 +2826,25 @@ mostly where rustc reports a method call once (E0599) and Sabiko each bound that
 `tests/ui/typeck/builtin_impl_nested_bounds.sabi` and 40-level types in
 `selection_scaling.rs`. A block whose bounds ask for two different instances at each level
 (`impl<T, U: Lp<V<T>> + Lp<W<T>>> Lp<T> for D<U>`) stays exponential, as in rustc.
+Update (2026-12-24), three ways input made the compiler or ilasm fail (#270, #229, #203,
+decision 119). A binding in an array length outside a function panicked the resolver
+(#270): it is now the E0315 the same length gets in a function. The lints' size estimate
+overflowed on types of almost 2^64 bytes (#229): such a size is unknown, and so is that of
+an array of elements too big for rustc to lay out, which also ends a false E0600 beside an
+empty one. Instance names over 1023 bytes failed in ilasm (#203): they are shortened with a
+hash, and names under the limit do not change. Tests:
+`tests/ui/typeck/array_length_bindings.sabi`, `tests/ui/codegen/huge_type_sizes.sabi`,
+`tests/differential/run/arrays/no_lint_beside_huge_elements.sabi`,
+`run/generics/long_instance_names.sabi`, and a fixed case in `no_panic`. Still open: values
+of 2^61 bytes or more, which rustc rejects, compile (#230), and #223 (types over the CLR's
+134,217,720 bytes) is unchanged.
+
+Update (2026-12-24), drop glue of a non-generic type (#274). Monomorphisation instantiates
+the generic `impl Drop`s a type's drop glue calls by walking the types of every body's
+locals, and that walk skipped the fields of a struct or enum without generic arguments:
+`struct S { F: D<i32> }`, taken by a function but built nowhere, had glue that called a
+`D<i32>` `drop` nobody emitted (ILVerify's missing method). It now descends into them.
+Test: `tests/run-pass/structs/drop_glue_of_unbuilt_generic_field.sabi`.
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

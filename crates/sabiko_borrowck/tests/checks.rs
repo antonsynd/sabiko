@@ -103,7 +103,7 @@ impl Fixture {
         self.resolve
             .locals
             .iter()
-            .position(|l| l.name == name && l.owner == self.main)
+            .position(|l| l.name == name && l.owner == Some(self.main))
             .map(|i| LocalId(u32::try_from(i).unwrap()))
     }
 
