@@ -1,0 +1,17 @@
+// Types within one alignment or one enum tag of 2^64 bytes overflowed the lints' size
+// estimate and panicked the compiler (#229). rustc rejects both functions when something
+// runs them, as too big for the target architecture.
+
+fn EnumTag() {
+    let y = Some([0u8; 18446744073709551615]); //~ ERROR E0500 an array of more than 2147483647 elements
+    //~^ ERROR E0500 an array of more than 2147483647 elements
+    //~^^ ERROR E0500 an array of more than 2147483647 elements
+}
+
+fn PaddedFields() {
+    let y = (1u8, [0u64; 2305843009213693951]); //~ ERROR E0500 an array of more than 2147483647 elements
+    //~^ ERROR E0500 an array of more than 2147483647 elements
+    //~^^ ERROR E0500 an array of more than 2147483647 elements
+}
+
+fn Main() {}
