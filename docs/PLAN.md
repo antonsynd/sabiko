@@ -2821,6 +2821,12 @@ small programs were compared with rustc. Tests: `tests/ui/resolve/self_in_impl_h
 `tests/differential/run/traits/self_bounds.sabi`. Not yet: a `where` clause on another type
 (`W<T>: Copy`, `Option<Self>: Copy`) or on `Self` in a trait's `impl` block, and `Self:
 Sized` (E0107); `Self` in a struct's own fields is E0201 where rustc has E0072.
+Update (2026-12-24), drop glue of a non-generic type (#274). Monomorphisation instantiates
+the generic `impl Drop`s a type's drop glue calls by walking the types of every body's
+locals, and that walk skipped the fields of a struct or enum without generic arguments:
+`struct S { F: D<i32> }`, taken by a function but built nowhere, had glue that called a
+`D<i32>` `drop` nobody emitted (ILVerify's missing method). It now descends into them.
+Test: `tests/run-pass/structs/drop_glue_of_unbuilt_generic_field.sabi`.
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

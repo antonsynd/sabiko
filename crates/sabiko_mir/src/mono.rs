@@ -578,12 +578,14 @@ fn drop_instances(
         Ty::Tuple(elems) => elems
             .iter()
             .for_each(|e| drop_instances(e, typeck, seen, f)),
-        Ty::Array(elem, _) => drop_instances(elem, typeck, seen, f),
-        Ty::Adt(def, args) if !args.is_empty() => {
+        // An empty array holds nothing to drop (`ItemTypes::needs_drop`).
+        Ty::Array(elem, n) if *n > 0 => drop_instances(elem, typeck, seen, f),
+        // A non-generic type has no instance of its own, but its fields may need one.
+        Ty::Adt(def, args) => {
             if !seen.insert(ty.clone()) {
                 return;
             }
-            if let Some(drop_fn) = typeck.items.drop_impl(*def) {
+            if let Some(drop_fn) = typeck.items.drop_impl(*def).filter(|_| !args.is_empty()) {
                 f(drop_fn, args.to_vec());
             }
             let adt = typeck.items.adt(*def);
