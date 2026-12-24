@@ -23,7 +23,7 @@ use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
 use sabiko_resolve::{DefId, LangItem, PrimTy, ResolveResults};
 use sabiko_span::fx::HashMap;
 use sabiko_span::Span;
-use sabiko_types::{AdtDef, ConstValue, DeriveTrait, Mutability, Ty, TypeckResults};
+use sabiko_types::{AdtDef, ConstValue, Mutability, Ty, TypeckResults};
 
 use crate::{
     AggregateKind, BasicBlock, BasicBlockData, Body, BorrowKind, CleanupData, CleanupScope,
@@ -90,7 +90,7 @@ impl<'a> Shims<'a> {
             Ty::Array(elem, _) => self.clone_copies(elem),
             Ty::Adt(def, args) => {
                 let adt = self.typeck.items.adt(*def);
-                if !adt.derives.contains(DeriveTrait::Clone) || !self.typeck.items.is_copy(ty) {
+                if !adt.derives.contains(LangItem::Clone) || !self.typeck.items.is_copy(ty) {
                     return false;
                 }
                 if adt.derives.clone_copies() {
@@ -152,23 +152,14 @@ impl<'a> Builder<'a> {
     fn new(shims: &'a Shims<'a>, func: DefId, args: &[Ty], span: Span) -> Self {
         let items = &shims.typeck.items;
         let sig = items.fn_sig(func);
-        let decl = |ty, kind, name| LocalDecl {
-            ty,
-            mutability: if kind == LocalKind::Arg {
-                Mutability::Not
-            } else {
-                Mutability::Mut
-            },
-            kind,
-            name,
-            span,
-            source: None,
-            match_span: None,
-        };
-        let mut locals = vec![decl(sig.output_with(args), LocalKind::Return, None)];
+        let mut locals = vec![local_decl(sig.output_with(args), LocalKind::Return, span)];
         for (i, ty) in sig.inputs_with(args).into_iter().enumerate() {
             let name = if i == 0 { "self" } else { "other" };
-            locals.push(decl(ty, LocalKind::Arg, Some(name.to_owned())));
+            locals.push(LocalDecl {
+                mutability: Mutability::Not,
+                name: Some(name.to_owned()),
+                ..local_decl(ty, LocalKind::Arg, span)
+            });
         }
         let body = Body {
             def: func,
@@ -191,15 +182,9 @@ impl<'a> Builder<'a> {
 
     fn temp(&mut self, ty: Ty) -> Local {
         let local = Local(u32::try_from(self.body.locals.len()).expect("fewer than 2^32 locals"));
-        self.body.locals.push(LocalDecl {
-            ty,
-            mutability: Mutability::Mut,
-            kind: LocalKind::Temp,
-            name: None,
-            span: self.body.span,
-            source: None,
-            match_span: None,
-        });
+        self.body
+            .locals
+            .push(local_decl(ty, LocalKind::Temp, self.body.span));
         local
     }
 
@@ -297,30 +282,31 @@ impl<'a> Builder<'a> {
     /// returns.
     fn for_each_variant(&mut self, ty: &Ty, mut f: impl FnMut(&mut Self, AggregateKind, &[Field])) {
         let value = Place::local(Local(1)).deref();
-        let (def, args) = match ty {
-            Ty::Tuple(elems) => {
-                f(
-                    self,
-                    AggregateKind::Tuple,
-                    &fields(&value, elems.iter().cloned()),
-                );
-                self.terminate(TerminatorKind::Return);
-                return;
+        let (kind, only) = match ty {
+            Ty::Tuple(elems) => (AggregateKind::Tuple, fields(&value, elems.iter().cloned())),
+            Ty::Adt(def, args) => {
+                let adt = self.shims.typeck.items.adt(*def);
+                if adt.is_enum() {
+                    return self.for_each_enum_variant(*def, args, &value, f);
+                }
+                let tys = adt.all_field_tys().map(|t| adt.field_ty(t, args));
+                (AggregateKind::Adt(*def, args.clone()), fields(&value, tys))
             }
-            Ty::Adt(def, args) => (*def, args),
             other => unreachable!("a shim over the fields of {other:?}"),
         };
+        f(self, kind, &only);
+        self.terminate(TerminatorKind::Return);
+    }
+
+    /// [`Builder::for_each_variant`] for the enum `def` at `args`, in `value`.
+    fn for_each_enum_variant(
+        &mut self,
+        def: DefId,
+        args: &[Ty],
+        value: &Place,
+        mut f: impl FnMut(&mut Self, AggregateKind, &[Field]),
+    ) {
         let adt: &AdtDef = self.shims.typeck.items.adt(def);
-        if !adt.is_enum() {
-            let tys = adt.all_field_tys().map(|t| adt.field_ty(t, args));
-            f(
-                self,
-                AggregateKind::Adt(def, args.clone()),
-                &fields(&value, tys),
-            );
-            self.terminate(TerminatorKind::Return);
-            return;
-        }
         let discr = self.temp(Ty::Prim(PrimTy::Isize));
         self.assign(discr, Rvalue::Discriminant(value.clone()));
         let switch = self.current;
@@ -333,7 +319,7 @@ impl<'a> Builder<'a> {
             let tys = variant.fields.iter().map(|x| adt.field_ty(&x.ty, args));
             f(
                 self,
-                AggregateKind::Variant(def, v, args.clone()),
+                AggregateKind::Variant(def, v, args.into()),
                 &fields(&value.clone().downcast(v), tys),
             );
             self.terminate(TerminatorKind::Goto { target: ret });
@@ -438,6 +424,19 @@ impl<'a> Builder<'a> {
         );
         self.terminate(TerminatorKind::Return);
         Some(())
+    }
+}
+
+/// A compiler-made local.
+fn local_decl(ty: Ty, kind: LocalKind, span: Span) -> LocalDecl {
+    LocalDecl {
+        ty,
+        mutability: Mutability::Mut,
+        kind,
+        name: None,
+        span,
+        source: None,
+        match_span: None,
     }
 }
 

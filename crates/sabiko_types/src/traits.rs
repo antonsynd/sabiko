@@ -256,7 +256,7 @@ impl ItemTypes {
         };
         let derived = self
             .adt_def(*def)
-            .is_some_and(|adt| adt.derives.contains_lang(lang));
+            .is_some_and(|adt| adt.derives.contains(lang));
         derived || self.could_have_impl(tr, ty, args, vars)
     }
 
@@ -455,7 +455,7 @@ impl ItemTypes {
             Ty::Array(elem, _) => all(&mut std::iter::once(&**elem)),
             Ty::Adt(def, args) => {
                 let adt = self.adt_def(*def)?;
-                if !adt.derives.contains_lang(lang) {
+                if !adt.derives.contains(lang) {
                     return None;
                 }
                 all(&mut args.iter())

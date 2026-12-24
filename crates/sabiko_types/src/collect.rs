@@ -109,35 +109,18 @@ pub struct FieldDef {
     pub span: Span,
 }
 
-/// A trait `#[derive(..)]` implements (decision 122).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DeriveTrait {
-    Copy,
-    Clone,
-}
-
 /// The traits a struct or enum derives (decision 122).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DeriveSet {
-    /// One bit per [`DeriveTrait`].
+    /// One bit per [`LangItem`].
     traits: u8,
     clone_copies: bool,
 }
 
 impl DeriveSet {
     #[must_use]
-    pub fn contains(self, item: DeriveTrait) -> bool {
+    pub fn contains(self, item: LangItem) -> bool {
         self.traits & (1 << item as u8) != 0
-    }
-
-    /// Whether the derive implements the language trait `item`.
-    #[must_use]
-    pub fn contains_lang(self, item: LangItem) -> bool {
-        match item {
-            LangItem::Copy => self.contains(DeriveTrait::Copy),
-            LangItem::Clone => self.contains(DeriveTrait::Clone),
-            LangItem::Drop => false,
-        }
     }
 
     /// Whether the derived `clone` is `*self` and calls no field's `clone`: rustc's, for a
@@ -148,7 +131,7 @@ impl DeriveSet {
         self.clone_copies
     }
 
-    fn insert(&mut self, item: DeriveTrait) {
+    fn insert(&mut self, item: LangItem) {
         self.traits |= 1 << item as u8;
     }
 }
@@ -535,11 +518,11 @@ fn derives(
             .trim()
             .trim_start_matches('(')
             .trim_end_matches(')');
-        let had_clone = set.contains(DeriveTrait::Clone);
+        let had_clone = set.contains(LangItem::Clone);
         for derived in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             let item = match derived {
-                "Copy" => DeriveTrait::Copy,
-                "Clone" => DeriveTrait::Clone,
+                "Copy" => LangItem::Copy,
+                "Clone" => LangItem::Clone,
                 other => {
                     sink.emit(
                         Diagnostic::error(
@@ -560,8 +543,8 @@ fn derives(
             }
             set.insert(item);
         }
-        if !had_clone && set.contains(DeriveTrait::Clone) {
-            set.clone_copies = set.contains(DeriveTrait::Copy) && resolve.generics(def).is_empty();
+        if !had_clone && set.contains(LangItem::Clone) {
+            set.clone_copies = set.contains(LangItem::Copy) && resolve.generics(def).is_empty();
         }
     }
     set
@@ -2360,7 +2343,7 @@ fn check_lang_impls(resolve: &ResolveResults, items: &ItemTypes, sink: &mut Diag
             })
         };
         for item in [LangItem::Copy, LangItem::Clone] {
-            if let (true, Some(imp)) = (adt.derives.contains_lang(item), block(item)) {
+            if let (true, Some(imp)) = (adt.derives.contains(item), block(item)) {
                 let name = item.name();
                 sink.emit(
                     conflicting_derive(name, &adt.name)
@@ -2376,7 +2359,7 @@ fn check_lang_impls(resolve: &ResolveResults, items: &ItemTypes, sink: &mut Diag
             }
         }
         check_derived_clone(resolve, items, def, sink);
-        if !adt.derives.contains(DeriveTrait::Copy) {
+        if !adt.derives.contains(LangItem::Copy) {
             continue;
         }
         let env = derive_env(items, adt, LangItem::Copy);
@@ -2458,7 +2441,7 @@ fn check_derived_clone(
     let adt = items.adt(def);
     let Some(clone) = items
         .lang_item(LangItem::Clone)
-        .filter(|_| adt.derives.contains(DeriveTrait::Clone))
+        .filter(|_| adt.derives.contains(LangItem::Clone))
     else {
         return;
     };

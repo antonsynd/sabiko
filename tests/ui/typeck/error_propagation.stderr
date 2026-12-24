@@ -19,128 +19,128 @@
     │         ╰───── this field does not implement `Copy`: `Inner`
 ────╯
 [E0202] Error: cannot find value `Missing` in this scope
-    ╭─[ tests/ui/typeck/error_propagation.sabi:14:14 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:15:14 ]
     │
- 14 │     let a = -Missing; //~ ERROR E0202 cannot find value `Missing`
+ 15 │     let a = -Missing; //~ ERROR E0202 cannot find value `Missing`
     │              ───┬───  
     │                 ╰───── not found in this scope
 ────╯
 [E0202] Error: cannot find value `Missing` in this scope
-    ╭─[ tests/ui/typeck/error_propagation.sabi:15:18 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:16:18 ]
     │
- 15 │     let b = 1 << Missing; //~ ERROR E0202 cannot find value `Missing`
+ 16 │     let b = 1 << Missing; //~ ERROR E0202 cannot find value `Missing`
     │                  ───┬───  
     │                     ╰───── not found in this scope
 ────╯
 [E0202] Error: cannot find value `Missing` in this scope
-    ╭─[ tests/ui/typeck/error_propagation.sabi:16:13 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:17:13 ]
     │
- 16 │     let c = Missing as u8; //~ ERROR E0202 cannot find value `Missing`
+ 17 │     let c = Missing as u8; //~ ERROR E0202 cannot find value `Missing`
     │             ───┬───  
     │                ╰───── not found in this scope
 ────╯
 [E0201] Error: cannot find type `Nope` in this scope
-    ╭─[ tests/ui/typeck/error_propagation.sabi:17:20 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:18:20 ]
     │
- 17 │     let d = 1u8 as Nope; //~ ERROR E0201 cannot find type `Nope`
+ 18 │     let d = 1u8 as Nope; //~ ERROR E0201 cannot find type `Nope`
     │                    ──┬─  
     │                      ╰─── not found in this scope
 ────╯
 [E0202] Error: cannot find value `Missing` in this scope
-    ╭─[ tests/ui/typeck/error_propagation.sabi:18:19 ]
-    │
- 18 │     let e = &1 == Missing; //~ ERROR E0202 cannot find value `Missing`
-    │                   ───┬───  
-    │                      ╰───── not found in this scope
-────╯
-[E0202] Error: cannot find value `Missing` in this scope
     ╭─[ tests/ui/typeck/error_propagation.sabi:19:19 ]
     │
- 19 │     let f = match Missing { //~ ERROR E0202 cannot find value `Missing`
+ 19 │     let e = &1 == Missing; //~ ERROR E0202 cannot find value `Missing`
     │                   ───┬───  
     │                      ╰───── not found in this scope
 ────╯
 [E0202] Error: cannot find value `Missing` in this scope
-    ╭─[ tests/ui/typeck/error_propagation.sabi:23:13 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:20:19 ]
     │
- 23 │     let g = Missing[0]; //~ ERROR E0202 cannot find value `Missing`
+ 20 │     let f = match Missing { //~ ERROR E0202 cannot find value `Missing`
+    │                   ───┬───  
+    │                      ╰───── not found in this scope
+────╯
+[E0202] Error: cannot find value `Missing` in this scope
+    ╭─[ tests/ui/typeck/error_propagation.sabi:24:13 ]
+    │
+ 24 │     let g = Missing[0]; //~ ERROR E0202 cannot find value `Missing`
     │             ───┬───  
     │                ╰───── not found in this scope
 ────╯
 [E0201] Error: cannot find type `Nope` in this scope
-    ╭─[ tests/ui/typeck/error_propagation.sabi:26:23 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:27:23 ]
     │
- 26 │ fn ArrayOfUnknown(a: [Nope; 2]) { //~ ERROR E0201 cannot find type `Nope`
+ 27 │ fn ArrayOfUnknown(a: [Nope; 2]) { //~ ERROR E0201 cannot find type `Nope`
     │                       ──┬─  
     │                         ╰─── not found in this scope
 ────╯
 [E0306] Error: binary operation `+` cannot be applied to type `bool`
-    ╭─[ tests/ui/typeck/error_propagation.sabi:31:13 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:32:13 ]
     │
- 31 │     let a = true + true; //~ ERROR E0306 binary operation `+` cannot be applied to type `bool`
+ 32 │     let a = true + true; //~ ERROR E0306 binary operation `+` cannot be applied to type `bool`
     │             ─────┬─────  
     │                  ╰─────── no implementation for `bool + bool`
 ────╯
 [E0306] Error: binary operation `<<` cannot be applied to type `bool`
-    ╭─[ tests/ui/typeck/error_propagation.sabi:33:13 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:34:13 ]
     │
- 33 │     let c = true << 1; //~ ERROR E0306 binary operation `<<` cannot be applied to type `bool`
+ 34 │     let c = true << 1; //~ ERROR E0306 binary operation `<<` cannot be applied to type `bool`
     │             ────┬────  
     │                 ╰────── no implementation for `bool << {integer}`
 ────╯
 [E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/error_propagation.sabi:38:19 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:39:19 ]
     │
- 38 │     let r: &u8 = &true; //~ ERROR E0300 mismatched types
+ 39 │     let r: &u8 = &true; //~ ERROR E0300 mismatched types
     │                   ──┬─  
     │                     ╰─── expected `u8`, found `bool`
 ────╯
 [E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/error_propagation.sabi:43:19 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:44:19 ]
     │
- 43 │     let x: bool = *r; //~ ERROR E0300 mismatched types
+ 44 │     let x: bool = *r; //~ ERROR E0300 mismatched types
     │                   ─┬  
     │                    ╰── expected `bool`, found `u8`
 ────╯
 [E0310] Error: invalid left-hand side of assignment
-    ╭─[ tests/ui/typeck/error_propagation.sabi:47:5 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:48:5 ]
     │
- 47 │     (1 + true) = 5; //~ ERROR E0310 invalid left-hand side of assignment
+ 48 │     (1 + true) = 5; //~ ERROR E0310 invalid left-hand side of assignment
     │     ─────┬────  
     │          ╰────── cannot assign to this expression
 ────╯
 [E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/error_propagation.sabi:47:10 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:48:10 ]
     │
- 47 │     (1 + true) = 5; //~ ERROR E0310 invalid left-hand side of assignment
+ 48 │     (1 + true) = 5; //~ ERROR E0310 invalid left-hand side of assignment
     │          ──┬─  
     │            ╰─── expected `{integer}`, found `bool`
 ────╯
 [E0313] Error: type annotations needed
-    ╭─[ tests/ui/typeck/error_propagation.sabi:52:9 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:53:9 ]
     │
- 52 │     let x; //~ ERROR E0313 type annotations needed
+ 53 │     let x; //~ ERROR E0313 type annotations needed
     │         ┬  
     │         ╰── consider giving `x` an explicit type
 ────╯
 [E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/error_propagation.sabi:59:13 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:60:13 ]
     │
- 59 │     } else {} //~ ERROR E0300 mismatched types
+ 60 │     } else {} //~ ERROR E0300 mismatched types
     │             ┬  
     │             ╰── expected `i32`, found `()`
 ────╯
 [E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/error_propagation.sabi:69:1 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:70:1 ]
     │
- 69 │ } //~ ERROR E0300 mismatched types
+ 70 │ } //~ ERROR E0300 mismatched types
     │ ┬  
     │ ╰── expected `i32`, found `()`
 ────╯
 [E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/error_propagation.sabi:71:21 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:72:21 ]
     │
- 71 │ const NARROW: i32 = 5u8; //~ ERROR E0300 mismatched types
+ 72 │ const NARROW: i32 = 5u8; //~ ERROR E0300 mismatched types
     │                     ─┬─  
     │                      ╰─── expected `i32`, found `u8`
 ────╯
