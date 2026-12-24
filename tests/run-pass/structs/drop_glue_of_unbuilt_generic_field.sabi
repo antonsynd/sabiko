@@ -21,6 +21,7 @@ struct Outer {
     N: i32,
 }
 
+// Built below, so its glue worked before: the control.
 struct T {
     F: D<bool>,
 }
@@ -42,6 +43,5 @@ fn TakePair(p: Pair) {}
 
 fn Main() {
     let t = T { F: D { V: true } };
-    let e = E::B;
     PrintLine(1);
 }
