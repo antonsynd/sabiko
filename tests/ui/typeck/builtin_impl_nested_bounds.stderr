@@ -1,0 +1,72 @@
+[E0341] Error: the trait bound `S: Clone` is not satisfied
+    ╭─[ tests/ui/typeck/builtin_impl_nested_bounds.sabi:19:5 ]
+    │
+ 19 │     NeedClone(&(S, S2, S, 1i32)); //~ ERROR E0341 the trait bound `S: Clone` is not satisfied
+    │     ────┬────  
+    │         ╰────── the trait `Clone` is not implemented for `S`
+    │ 
+    │ Note: required for `(S, S2, S, i32)` to implement `Clone`
+────╯
+[E0341] Error: the trait bound `S2: Clone` is not satisfied
+    ╭─[ tests/ui/typeck/builtin_impl_nested_bounds.sabi:19:5 ]
+    │
+ 19 │     NeedClone(&(S, S2, S, 1i32)); //~ ERROR E0341 the trait bound `S: Clone` is not satisfied
+    │     ────┬────  
+    │         ╰────── the trait `Clone` is not implemented for `S2`
+    │ 
+    │ Note: required for `(S, S2, S, i32)` to implement `Clone`
+────╯
+[E0341] Error: the trait bound `S: Clone` is not satisfied
+    ╭─[ tests/ui/typeck/builtin_impl_nested_bounds.sabi:21:5 ]
+    │
+ 21 │     NeedClone(&(S, 1)); //~ ERROR E0341 the trait bound `S: Clone` is not satisfied
+    │     ────┬────  
+    │         ╰────── the trait `Clone` is not implemented for `S`
+    │ 
+    │ Note: required for `(S, {integer})` to implement `Clone`
+────╯
+[E0341] Error: the trait bound `S: Clone` is not satisfied
+    ╭─[ tests/ui/typeck/builtin_impl_nested_bounds.sabi:22:5 ]
+    │
+ 22 │     NeedClone(&Some([D { X: S }])); //~ ERROR E0341 the trait bound `S: Clone` is not satisfied
+    │     ────┬────  
+    │         ╰────── the trait `Clone` is not implemented for `S`
+    │ 
+    │ Note: required for `D<S>` to implement `Clone`
+────╯
+[E0334] Error: the trait bound `S: Copy` is not satisfied
+    ╭─[ tests/ui/typeck/builtin_impl_nested_bounds.sabi:26:14 ]
+    │
+ 26 │     let a = [(D { X: S }, 1); 2]; //~ ERROR E0334 the trait bound `S: Copy` is not satisfied
+    │              ───────┬───────  
+    │                     ╰───────── the trait `Copy` is not implemented for `S`
+    │ 
+    │ Note 1: required for `D<S>` to implement `Copy`
+    │ 
+    │ Note 2: the operand of a repeat expression `[x; N]` with `N` other than 0 or 1 is copied, so it must be `Copy` (or name a `const` item)
+────╯
+[E0313] Error: type annotations needed
+    ╭─[ tests/ui/typeck/builtin_impl_nested_bounds.sabi:31:5 ]
+    │
+ 31 │     NeedClone(&D { X: Mk() }); //~ ERROR E0313 type annotations needed
+    │     ────┬────  
+    │         ╰────── cannot infer type of the type parameter `T` declared on the function `NeedClone`
+    │ 
+    │ Note: specify it with a turbofish: `NeedClone::<..>`
+────╯
+[E0341] Error: the trait bound `Q<{float}>: Clone` is not satisfied
+    ╭─[ tests/ui/typeck/builtin_impl_nested_bounds.sabi:40:5 ]
+    │
+ 40 │     NeedClone(&(Q { V: 1.5 }, Q { V: 1f32 })); //~ ERROR E0341 the trait bound `Q<{float}>: Clone` is not satisfied
+    │     ────┬────  
+    │         ╰────── the trait `Clone` is not implemented for `Q<{float}>`
+    │ 
+    │ Note: required for `(Q<{float}>, Q<f32>)` to implement `Clone`
+────╯
+[E0341] Error: the trait bound `S: Get<_>` is not satisfied
+    ╭─[ tests/ui/typeck/builtin_impl_nested_bounds.sabi:65:13 ]
+    │
+ 65 │     let x = Via(&S); //~ ERROR E0341 the trait bound `S: Get<_>` is not satisfied
+    │             ─┬─  
+    │              ╰─── the trait `Get<_>` is not implemented for `S`
+────╯

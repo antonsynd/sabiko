@@ -985,7 +985,9 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   requires its generic arguments to implement them, judged when the body is done (E0341,
   rustc's E0277). As in rustc, a bound on a type with inference variables that only one
   block's type could match makes it that type: with only `impl Show for i64`, `5.Show()`
-  is an `i64`; with two integer blocks the literal falls back to `i32`.
+  is an `i64`; with two integer blocks the literal falls back to `i32`. What the fallback
+  decides may leave one block for another bound, whose arguments then decide types in
+  turn, before any type still open is E0313 (decision 121).
   Selection (decision 105): a bound in scope on a type parameter that could prove an
   obligation is preferred to every block, as rustc's where-clause candidate is. When
   exactly one bound of the trait applies, it fixes the trait's arguments. Several leave
@@ -1035,9 +1037,9 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   as rustc's derive bounds each parameter) or a block of its own, `impl Clone for S {
   fn clone(&self) -> S { .. } }` or `impl Copy for S {}`, which takes part in selection
   like any other block (decision 114: under `impl<T: Tr> Clone for W<T>` with only `impl
-  Tr for i64`, the literal of `NeedClone(&W { V: 5 })` is an `i64`; not yet when the block
-  is reached through a tuple, an array, a derive or a repeat operand, `NeedClone(&(W { V:
-  5 }, true))`, which rustc accepts and Sabiko reports as E0341, #250); a block of either
+  Tr for i64`, the literal of `NeedClone(&W { V: 5 })` is an `i64`), as do the built-in and
+  derived ones, which need the trait of the type's parts (decision 121: the literal of
+  `NeedClone(&(W { V: 5 }, true))` or `[W { V: 5 }; 2]` is an `i64` too); a block of either
   for another type is E0214 (rustc's E0117), a derive and a block of one trait for one type
   E0215 (E0119), a derived `Copy` without `Clone` E0341 (E0277), and a `Copy` type needs `Copy`
   fields (E0417, E0204) and no `impl Drop` (E0324, E0184). `T: Copy` makes `T` copied in
@@ -1068,7 +1070,8 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   block's tail, `_` in an annotation, the type of the other branches of an `if` or
   `match` with a diverging branch (`if c { return } else { Mk() }`; #151, decision 102); what `!` then lacks is an
   error (`G(return)` for `G<T: Show>`, rustc's E0277). In a body with another error the
-  fallback gives an error type instead, as rustc's does, and nothing more is reported.
+  fallback gives an error type instead, as rustc's does, a literal stays open, and
+  nothing more is reported about either.
 - `Print(x)` and `PrintLine(x)` take one argument of a printable type (integers, floats,
   `bool`, `char`, `&str`) or a reference to one through any number of references (`&5`,
   `&&s`, `&mut f`), printed as what it points to (rustc's `Display` for `&T` and `&mut T`,

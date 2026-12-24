@@ -24,8 +24,8 @@ fn ConstructorCalls() {
     (W::Tuple(1))(); //~ ERROR E0305 expected function, found `W`
     ((W::Tuple(1)))(2, 3); //~ ERROR E0305 expected function, found `W`
     W::Tuple(1)(2)(3); //~ ERROR E0305 expected function, found `W`
-    Some(1)(2); //~ ERROR E0305 expected function, found `Option<_>`
-    Ok(1)(2); //~ ERROR E0305 expected function, found `Result<_, _>`
+    Some(1)(2); //~ ERROR E0305 expected function, found `Option<{integer}>`
+    Ok(1)(2); //~ ERROR E0305 expected function, found `Result<{integer}, _>`
     Opt::Yes(true)(); //~ ERROR E0305 expected function, found `Opt<bool>`
     Opt::<u8>::Yes(1)(); //~ ERROR E0305 expected function, found `Opt<u8>`
     let a: i32 = W::Tuple(1)(2); //~ ERROR E0305 expected function, found `W`
@@ -98,7 +98,7 @@ fn ErrorTypes() {
     (&undefined)(); //~ ERROR E0202 cannot find value `undefined` in this scope
     let x = Some(undefined); //~ ERROR E0202 cannot find value `undefined` in this scope
     x();
-    Some(Some(1)(2))(3); //~ ERROR E0305 expected function, found `Option<_>`
+    Some(Some(1)(2))(3); //~ ERROR E0305 expected function, found `Option<{integer}>`
     (1(), 2)(); //~ ERROR E0305 expected function, found `{integer}`
     Opt::Yes(undefined)(W::Unit()); //~ ERROR E0202 cannot find value `undefined` in this scope
     //~^ ERROR E0305 expected function, found enum variant `W::Unit`

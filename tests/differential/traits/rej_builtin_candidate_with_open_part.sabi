@@ -1,0 +1,19 @@
+// A part that never implements the trait fails whatever the open part becomes, and that
+// error leaves the open part unreported (#250).
+//@ rustc: E0277
+//@ sabiko: E0341
+fn Mk<T>() -> T { loop {} }
+
+fn NeedCopy<T: Copy>(x: &T) {}
+
+fn F() {
+    let mut a = 1;
+    let t = (&mut a, Mk());
+    NeedCopy(&t);
+}
+
+fn G() {
+    let mut a = Mk();
+    let r = &mut a;
+    NeedCopy(&r);
+}

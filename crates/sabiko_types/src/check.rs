@@ -17,11 +17,13 @@ use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 use std::collections::BTreeSet;
 use std::ops::Bound::{Excluded, Unbounded};
+use std::rc::Rc;
 
 use crate::collect::{self, FieldDef, ItemTypes, VariantKind};
 use crate::infer::{Change, InferCtxt, VarKind};
 use crate::traits::{
-    instantiate_pred, overflow_error, trait_ref_str, Predicate, Solution, DEPTH_LIMIT,
+    instantiate_pred, overflow_error, trait_ref_str, BuiltinImpl, Goal, Predicate, Solution,
+    DEPTH_LIMIT,
 };
 use crate::ty::{Mutability, Ty, TyVid};
 
@@ -58,7 +60,7 @@ struct Obligation {
     cause: Cause,
     /// For a bound of an `impl` block selected for another obligation, that obligation:
     /// rustc's "required for `u8` to implement `Into<i8>`".
-    required_for: Option<RequiredFor>,
+    required_for: Option<Rc<RequiredFor>>,
     /// How many confirmations led to it from the bound a use required
     /// (`select_obligations`): the recursion limit ([`DEPTH_LIMIT`]) counts from there,
     /// while inference confirms and when the obligation is judged, so the proof is as deep
@@ -68,13 +70,33 @@ struct Obligation {
     /// [`FnCtxt::push_obligation`]): `FnCtxt::obligations` is sorted by it, and
     /// `FnCtxt::live`, `FnCtxt::watch` and `FnCtxt::stalled` name obligations by it.
     seq: u64,
+    /// The `seq` of the bound a use required that it was confirmed from; its own for that
+    /// bound itself.
+    root: u64,
+}
+
+impl Obligation {
+    /// The bound `ty: trait_<args>` a use at `span` requires, for
+    /// [`FnCtxt::push_obligation`], which numbers it.
+    fn new(ty: Ty, trait_: DefId, args: Vec<Ty>, span: Span, cause: Cause) -> Self {
+        Self {
+            ty,
+            trait_,
+            args,
+            span,
+            cause,
+            required_for: None,
+            depth: 0,
+            seq: 0,
+            root: 0,
+        }
+    }
 }
 
 /// The obligation `ty: trait_<args>` a nested one is required for, kept with its
 /// inference variables and shown as inference has decided them when an error is reported
 /// (rustc's cause chain): a block selected while a call's arguments are checked
 /// (decision 105) is confirmed before the expected type decides its arguments.
-#[derive(Clone)]
 struct RequiredFor {
     ty: Ty,
     trait_: DefId,
@@ -90,6 +112,8 @@ enum Cause {
     Bound,
     /// The error conversion of `?`, `To: From<E>` (decision 95), with the operand's span.
     Try { operand: Span },
+    /// The operand of a repeat expression, which is copied: `T: Copy`.
+    Repeat,
 }
 
 /// A use of a generic function in a body: its generic arguments (inference variables
@@ -316,7 +340,7 @@ struct PendingCast {
 /// where it is checked, judged later: one with an operand still a general variable (see
 /// [`FnCtxt::open_operation`]), and one with an operand of type `!` (#87), or typed by a
 /// diverging variable nothing has decided yet (`let y = return; y + 1`), judged in
-/// `finish` before the never-type fallback. rustc types an operator's right operand against a fresh variable
+/// `finish` once the fallback is done. rustc types an operator's right operand against a fresh variable
 /// that only the operator trait's impl for the left type decides, so `!` reaches the
 /// trait instead of coercing: no arithmetic, bitwise or shift trait has an impl for `!`
 /// (`i32` has `Add<i32>` and `Add<&i32>`, so nothing decides the variable), and a
@@ -335,11 +359,13 @@ struct DeferredOperation {
     rhs_span: Span,
     /// The result of an arithmetic or shift operation, unknown until it is judged.
     out: Option<Ty>,
-    /// Whether the left type was decided only by the literal defaults (rustc's integer
-    /// fallback, which runs with its never-type fallback): a `!` right operand had been
-    /// coerced to a variable that fell back to `!` by then, so no impl takes it (`let x =
-    /// Mk(); 1 == x; x == return` is rustc's E0277, #183).
+    /// Whether a comparison's left type was not decided, or did not select an impl, when
+    /// the fallback ran ([`FnCtxt::fall_back`]): a `!` right operand had been coerced to a
+    /// variable that fell back to `!` by then, so no impl takes it (`let x = Mk(); 1 == x;
+    /// x == return` is rustc's E0277, #183).
     fallback: bool,
+    /// Which operand was still a variable when the fallback ran.
+    open: OpenOperand,
     /// The referents of `&a op &b`, recorded by [`FnCtxt::check_ref_comparison_types`],
     /// which leaves their comparability to `pending_comparisons`, named through the
     /// references (`&P`). Under `==`/`!=` the right referent is the parameter of the
@@ -348,6 +374,16 @@ struct DeferredOperation {
     /// relates a diverging operand to it by subtyping, so `1 == x` with `x` diverging is
     /// rustc's E0308, `&1 == &x` its E0277.
     referents: bool,
+}
+
+/// The operand of a [`DeferredOperation`] still a variable when the fallback ran.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OpenOperand {
+    None,
+    /// Only the left one.
+    Left,
+    /// The right one, whatever the left one was.
+    Right,
 }
 
 impl DeferredOperation {
@@ -362,6 +398,7 @@ impl DeferredOperation {
             rhs_span,
             out: None,
             fallback: false,
+            open: OpenOperand::None,
             referents: false,
         }
     }
@@ -483,7 +520,8 @@ pub(crate) struct FnCtxt<'a> {
     coercions: HashMap<NodeId, Ty>,
     repeat_counts: HashMap<NodeId, u64>,
     /// Repeat expressions with more than one element, whose operand must be `Copy`
-    /// (unless it names a `const` item): judged in `finish`, once the type is known.
+    /// (unless it names a `const` item): obligations once the body is checked
+    /// ([`Self::require_repeats_copy`]).
     pending_repeats: Vec<(Span, Ty)>,
     errors_before: usize,
     /// The types inference left unknown, found by `finish` and reported together
@@ -516,6 +554,23 @@ pub(crate) struct FnCtxt<'a> {
     stall_cursor: usize,
     /// The next [`Obligation::seq`].
     next_seq: u64,
+    /// The bounds of the body's uses that selection confirmed and replaced by their nested
+    /// obligations, judged once more as they are when the body is done
+    /// ([`Self::check_confirmed`]).
+    confirmed: Vec<Obligation>,
+    /// Every obligation confirmation has led to so far, by [`Obligation::root`] and its
+    /// types as they were then: one is registered once for each root (rustc's obligation
+    /// forest).
+    nested: HashSet<(u64, Goal)>,
+    /// The obligations judged so far, so that one is reported once at each span.
+    judged: HashSet<(Goal, Span)>,
+    /// The bounds reported as not satisfied, by span.
+    unsatisfied: HashMap<Span, Vec<Goal>>,
+    /// The roots of the obligations that failed or were left open.
+    unproved_roots: HashSet<u64>,
+    /// The roots of the obligations whose overflow was reported: once for each, whichever
+    /// of its nested obligations overflow (rustc stops at the first).
+    overflowed_roots: HashSet<u64>,
     path_defs: HashMap<NodeId, DefId>,
     try_exprs: HashMap<NodeId, CoreItem>,
     pending_tries: Vec<PendingTry>,
@@ -615,6 +670,12 @@ impl<'a> FnCtxt<'a> {
             stalled: HashMap::default(),
             stall_cursor: 0,
             next_seq: 0,
+            confirmed: Vec::new(),
+            nested: HashSet::default(),
+            judged: HashSet::default(),
+            unsatisfied: HashMap::default(),
+            unproved_roots: HashSet::default(),
+            overflowed_roots: HashSet::default(),
             path_defs: HashMap::default(),
             try_exprs: HashMap::default(),
             pending_tries: Vec::new(),
@@ -767,6 +828,10 @@ impl<'a> FnCtxt<'a> {
                 } else {
                     format!("({})", parts.join(", "))
                 }
+            }
+            Ty::Adt(def, args) if !args.is_empty() => {
+                let parts: Vec<String> = args.iter().map(|a| self.ty_str(a)).collect();
+                format!("{}<{}>", self.resolve.def(def).name, parts.join(", "))
             }
             t => t.display(self.resolve),
         }
@@ -3322,16 +3387,8 @@ impl<'a> FnCtxt<'a> {
     /// arguments `args` (`Self` first), which `Self` must implement the trait at.
     fn trait_const_ty(&mut self, node: NodeId, span: Span, def: DefId, args: Vec<Ty>) -> Ty {
         let tr = self.resolve.def(def).parent.expect("a trait member");
-        self.push_obligation(Obligation {
-            ty: args[0].clone(),
-            trait_: tr,
-            args: args[1..].to_vec(),
-            span,
-            cause: Cause::Bound,
-            required_for: None,
-            depth: 0,
-            seq: 0,
-        });
+        let (ty, trait_args) = (args[0].clone(), args[1..].to_vec());
+        self.push_obligation(Obligation::new(ty, tr, trait_args, span, Cause::Bound));
         let ty = self
             .items
             .const_ty(def)
@@ -3366,16 +3423,8 @@ impl<'a> FnCtxt<'a> {
         let items = self.items;
         for pred in items.param_env(def) {
             let (ty, pred_args) = instantiate_pred(pred, &generics, &args);
-            self.push_obligation(Obligation {
-                ty,
-                trait_: pred.trait_,
-                args: pred_args,
-                span,
-                cause: Cause::Bound,
-                required_for: None,
-                depth: 0,
-                seq: 0,
-            });
+            let bound = Obligation::new(ty, pred.trait_, pred_args, span, Cause::Bound);
+            self.push_obligation(bound);
         }
         self.generic_args.insert(node, (args.clone(), def, span));
         self.items.const_ty(def).subst(&generics, &args)
@@ -3459,18 +3508,15 @@ impl<'a> FnCtxt<'a> {
                     self.try_roots.insert(question, from.clone());
                     // `Err(From::from(e))`: the function's error type must implement
                     // `From<E>` (decision 95).
-                    self.push_obligation(Obligation {
-                        ty: to.clone(),
-                        trait_: tr,
-                        args: vec![from.clone()],
-                        span: question,
-                        cause: Cause::Try {
+                    self.push_obligation(Obligation::new(
+                        to.clone(),
+                        tr,
+                        vec![from.clone()],
+                        question,
+                        Cause::Try {
                             operand: operand.span,
                         },
-                        required_for: None,
-                        depth: 0,
-                        seq: 0,
-                    });
+                    ));
                     self.pending_tries.push(PendingTry {
                         node: expr.id,
                         from,
@@ -3936,32 +3982,15 @@ impl<'a> FnCtxt<'a> {
     /// Judges the open operations ([`Self::open_operation`]) whose impl the operand types
     /// select now: a comparison's once its left type is known, any other once both are,
     /// and a shift's result only once its left type is more than a literal's (`{integer}:
-    /// Shl<i64>` has an impl per integer type, each with its own `Output`), which
-    /// `defaults` gives it. Returns whether one was.
-    fn judge_open_operations(&mut self, defaults: bool) -> bool {
+    /// Shl<i64>` has an impl per integer type, each with its own `Output`), which the
+    /// fallback gives it. Returns whether one was.
+    fn judge_open_operations(&mut self) -> bool {
         let mut judged = false;
-        for mut n in std::mem::take(&mut self.open_operations) {
+        for n in std::mem::take(&mut self.open_operations) {
             let shift_out = n.out.is_some() && matches!(n.op, BinOp::Shl | BinOp::Shr);
-            if shift_out && defaults && !self.is_open(&n.rhs) {
-                let l = self.infer.resolve_with_defaults(&n.lhs);
-                // Only a literal's variable changes, to its default.
-                let _ = self.infer.unify(&n.lhs, &l);
-            }
             // The left type is still a variable (a literal's when it is not open).
             let lhs_var = matches!(self.shallow(&n.lhs), Ty::Infer(_));
             let comparison = n.op.is_comparison() && !n.compound;
-            if defaults
-                && comparison
-                && lhs_var
-                && !self.is_open(&n.lhs)
-                && self.is_open(&n.rhs)
-                && !self.is_never_like(&n.rhs)
-            {
-                // rustc's integer fallback makes `{integer}: PartialEq<_>` select its
-                // `i32` impl, which decides the right operand (`1 == x` with `x` open).
-                let l = self.infer.resolve_with_defaults(&n.lhs);
-                let _ = self.infer.unify(&n.lhs, &l);
-            }
             // A comparison selects its impl once its left type has a single one; the
             // other operations, and a comparison whose left type is a literal's or a
             // reference compared with `==`, once the right type is known too.
@@ -3975,10 +4004,7 @@ impl<'a> FnCtxt<'a> {
             }
             judged = true;
             if self.is_never_like(&n.lhs) || self.is_never_like(&n.rhs) {
-                // Decided as `!` by now: judged with the other operations on `!`. One the
-                // literal defaults selected (`x == y` once `1 == x` made `x` an `i32`) is
-                // past the never-type fallback too: its diverging operand is `!` already.
-                n.fallback = defaults;
+                // Decided as `!` by now: judged with the other operations on `!`.
                 self.never_operands.push(n);
                 continue;
             }
@@ -3994,16 +4020,9 @@ impl<'a> FnCtxt<'a> {
     /// judges the open operations and printed values their types decide, until nothing
     /// changes.
     fn select_where_possible(&mut self) {
-        self.select_judging(false);
-    }
-
-    /// [`Self::select_where_possible`], with the literal defaults applied to the left
-    /// operands of open shifts when `defaults` (rustc's integer fallback before its last
-    /// selection).
-    fn select_judging(&mut self, defaults: bool) {
         loop {
             self.select_obligations();
-            let ops = self.judge_open_operations(defaults);
+            let ops = self.judge_open_operations();
             let indexes = self.judge_open_indexes();
             // A printed value only reports: it decides nothing to select again for.
             self.check_known_prints();
@@ -4089,11 +4108,10 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
-    /// Judges the operations [`Self::never_operand`] recorded, before the never-type
-    /// fallback: an operand still `!` or still an open diverging variable is `!`.
-    fn check_never_operands(&mut self) {
-        // Whether the fallback will see errors: those reported here come after it.
-        let tainted = self.sink.error_count() > self.errors_before;
+    /// Judges the operations on `!` ([`Self::never_operand`]) once the fallback is done,
+    /// which made a diverging variable still open `!`, or an error type in a body
+    /// `tainted` by errors.
+    fn check_never_operands(&mut self, tainted: bool) {
         for n in std::mem::take(&mut self.never_operands) {
             let l_never = self.is_never_like(&n.lhs);
             let r_never = self.is_never_like(&n.rhs);
@@ -4103,7 +4121,7 @@ impl<'a> FnCtxt<'a> {
                 r_never
             } else if r_never {
                 match self.comparison_decided(n.op, &n.lhs) {
-                    // Decided only by the literal defaults, with the `!` already `!`.
+                    // Selected only after the fallback, with the `!` already `!`.
                     _ if n.fallback => false,
                     Some(decided) => decided,
                     // An unknown type is reported with its local.
@@ -4122,37 +4140,28 @@ impl<'a> FnCtxt<'a> {
                 self.infer.bind_error(out);
             }
             let comparison = n.op.is_comparison() && !n.compound;
-            let literal_lhs = matches!(self.shallow(&n.lhs), Ty::Infer(v) if self.infer.kind(v) != VarKind::General);
-            // A left type the defaults decide selects its impl after the fallback, before
-            // the coercion of the right operand is processed (rustc registers the
-            // operator's obligation first): one impl then wants the operand's type.
-            let selected_late =
-                literal_lhs || n.fallback && self.comparison_decided(n.op, &n.lhs) == Some(true);
+            // A left type the fallback decides selects its impl after it, before the
+            // coercion of the right operand is processed (rustc registers the operator's
+            // obligation first): one impl then wants the operand's type.
+            let selected_late = n.fallback && self.comparison_decided(n.op, &n.lhs) == Some(true);
             let rhs_coerced = !n.referents || !matches!(n.op, BinOp::Eq | BinOp::Ne);
             if comparison
                 && rhs_coerced
                 && selected_late
                 && !l_never
-                && matches!(self.shallow(&n.rhs), Ty::Infer(_))
-                && !self.infer.resolve_with_defaults(&n.lhs).has_infer()
+                && n.open == OpenOperand::Right
+                && !self.infer.has_undecided(&n.lhs)
             {
                 // `1 == x` with `x` diverging: rustc's fallback makes the literal `i32`,
                 // whose one impl `i32: PartialEq<i32>` then wants `x`, now `!`, to be an
                 // `i32` (E0308; `1 == return` has no such variable: E0277, below; nor do
                 // the referents of `&1 == &x`, which are the impl's own parameters).
-                if !tainted {
-                    let expected = self.infer.resolve_with_defaults(&n.lhs);
-                    self.mismatch(n.rhs_span, &expected, &Ty::Never);
-                }
+                self.mismatch(n.rhs_span, &n.lhs, &Ty::Never);
                 continue;
             }
-            // In a body tainted by errors rustc's fallback makes an open diverging
-            // variable an error type, not `!`: only an operand typed `!` itself fails.
-            let open_var = [&n.lhs, &n.rhs]
-                .into_iter()
-                .any(|t| matches!(self.shallow(t), Ty::Infer(_)));
-            // So does a left operand only the literal defaults decided.
-            if (open_var || n.fallback) && tainted {
+            // In a body tainted by errors rustc's fallback makes every open variable an
+            // error type, not `!`: only an operand typed `!` itself fails.
+            if (n.open != OpenOperand::None || n.fallback) && tainted {
                 continue;
             }
             let mut side = |never: bool, ty: &Ty| {
@@ -4190,12 +4199,16 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
-    /// Judges the comparisons of a referent with `!` itself ([`Self::never_referents`]),
-    /// before the never-type fallback: `A: PartialEq<!>` holds only for an `A` that is
-    /// `!` too. rustc rejects the obligation once `A` is known, before its fallback, so a
-    /// body tainted by errors still reports it (`&x == &return; let q: u8 = x;`).
+    /// Judges the comparisons of a referent with `!` itself ([`Self::never_referents`]):
+    /// `A: PartialEq<!>` holds only for an `A` that is `!` too. rustc rejects the
+    /// obligation once `A` is known, so it is judged before the fallback, whose errors
+    /// types it then taints, and those whose `A` is open then are again after it.
     fn check_never_referents(&mut self) {
         for (op, left, span) in std::mem::take(&mut self.never_referents) {
+            if self.is_open(&left) {
+                self.never_referents.push((op, left, span));
+                continue;
+            }
             if self.is_never_like(&left) {
                 continue;
             }
@@ -4492,16 +4505,8 @@ impl<'a> FnCtxt<'a> {
         let generics = &items.fn_sig(def).generics;
         for pred in items.param_env(def) {
             let (ty, pred_args) = instantiate_pred(pred, generics, args);
-            self.push_obligation(Obligation {
-                ty,
-                trait_: pred.trait_,
-                args: pred_args,
-                span,
-                cause: Cause::Bound,
-                required_for: None,
-                depth: 0,
-                seq: 0,
-            });
+            let bound = Obligation::new(ty, pred.trait_, pred_args, span, Cause::Bound);
+            self.push_obligation(bound);
         }
     }
 
@@ -4669,31 +4674,33 @@ impl<'a> FnCtxt<'a> {
             // An overflow is reported where the obligation is judged.
             Solution::Yes | Solution::Overflow => true,
             Solution::No => false,
-            Solution::Ambiguous => {
-                // The built-in `Copy` and `Clone` hold of every integer and float type,
-                // and of tuples and arrays of them, never of `&mut T` (decision 86).
-                let builtin = matches!(
-                    self.items.lang_of(tr),
-                    Some(LangItem::Copy | LangItem::Clone)
-                );
-                (builtin && self.may_be_copy_like(&ty, tr))
-                    || !self.env_candidates(&ty, tr, &args).is_empty()
-                    || self.impl_candidates(&ty, tr, &args) > 0
-                    || matches!(ty, Ty::Infer(v) if self.infer.kind(v) == VarKind::General)
-            }
+            Solution::Ambiguous => self.has_candidate(&ty, tr, &args),
         }
     }
 
-    /// Whether `ty`, with inference variables, may implement the built-in `Copy` or
-    /// `Clone` `tr`: a variable may be any type, `&mut T`, `str` and slices never do, and
-    /// a tuple or array does when its elements may.
-    fn may_be_copy_like(&mut self, ty: &Ty, tr: DefId) -> bool {
-        match ty {
-            Ty::Infer(_) => true,
-            Ty::Ref(Mutability::Mut, _) | Ty::Slice(_) | Ty::Prim(PrimTy::Str) => false,
-            Ty::Tuple(elems) => elems.iter().all(|e| self.may_be_copy_like(e, tr)),
-            Ty::Array(elem, _) => self.may_be_copy_like(elem, tr),
-            _ => self.items.implements(ty, tr, &[], &self.env) != Solution::No,
+    /// Whether anything could prove `ty: tr<args>` (resolved), whose inference variables
+    /// leave it open: a bound, an `impl` block, or a built-in impl whose own goals may
+    /// hold. A general variable may be any type.
+    fn has_candidate(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> bool {
+        // A literal's variable has the built-in impls of every type it may be: they are
+        // the same for all integer types, and for all float types.
+        let literal = match ty {
+            Ty::Infer(v) => match self.infer.kind(*v) {
+                VarKind::General => return true,
+                VarKind::Int => Ty::I32,
+                VarKind::Float => Ty::F64,
+            },
+            _ => ty.clone(),
+        };
+        match self.items.builtin_impl(&literal, tr) {
+            Some(BuiltinImpl::Never) => false,
+            Some(BuiltinImpl::When { nested, .. }) => nested
+                .iter()
+                .all(|goal| self.may_implement(&goal.ty, goal.trait_, &goal.args)),
+            None => {
+                !self.env_candidates(ty, tr, args).is_empty()
+                    || self.impl_candidates(ty, tr, args) > 0
+            }
         }
     }
 
@@ -4769,6 +4776,9 @@ impl<'a> FnCtxt<'a> {
         let t = self.shallow(ty);
         if let Ty::Infer(v) = t {
             if self.infer.kind(v) == VarKind::General && self.obligation_mentions(&t) {
+                // A bound that fails already may be what leaves the type open: it is
+                // rustc's error then, reported when it was selected.
+                self.check_decided_obligations();
                 if self.ambiguity_tainted() {
                     self.infer.bind_error(&t);
                     return Ty::Error;
@@ -4967,45 +4977,19 @@ impl<'a> FnCtxt<'a> {
         let args: Vec<Ty> = ob.args.iter().map(|a| self.infer.resolve(a)).collect();
         let has_infer = ty.has_infer() || args.iter().any(Ty::has_infer);
         if has_infer && !matches!(ty, Ty::Infer(v) if self.infer.kind(v) == VarKind::General) {
-            if self.select_from_bounds(&ty, ob.trait_, &args) {
-                // A bound applies: the `impl` blocks are no candidates.
-            } else if let [only] = self.impl_candidate_list(&ty, ob.trait_, &args)[..] {
-                let items = self.items;
-                let imp = items.impls_of(ob.trait_).nth(only).expect("a candidate");
-                let fresh: Vec<Ty> = imp
-                    .generics
-                    .iter()
-                    .map(|_| self.infer.new_var(VarKind::General))
-                    .collect();
-                let header = std::iter::once(&imp.self_ty).chain(&imp.trait_args);
+            // A bound that applies leaves the impls no candidates.
+            let candidate = if self.select_from_bounds(&ty, ob.trait_, &args) {
+                None
+            } else {
+                self.only_impl(&ty, ob.trait_, &args)
+            };
+            if let Some((header, nested)) = candidate {
                 let unified = header
+                    .iter()
                     .zip(std::iter::once(&ty).chain(&args))
-                    .all(|(pat, t)| {
-                        self.infer
-                            .unify(&pat.subst(&imp.generics, &fresh), t)
-                            .is_ok()
-                    });
+                    .all(|(pat, t)| self.infer.unify(pat, t).is_ok());
                 if unified {
-                    // Confirmed: the block's bounds replace the obligation.
-                    let required_for = RequiredFor {
-                        ty: ty.clone(),
-                        trait_: ob.trait_,
-                        args: args.clone(),
-                    };
-                    self.obligations.remove(index);
-                    for pred in &imp.preds {
-                        let (pty, pargs) = instantiate_pred(pred, &imp.generics, &fresh);
-                        self.push_obligation(Obligation {
-                            ty: pty,
-                            trait_: pred.trait_,
-                            args: pargs,
-                            span: ob.span,
-                            cause: ob.cause,
-                            required_for: Some(required_for.clone()),
-                            depth: ob.depth + 1,
-                            seq: 0,
-                        });
-                    }
+                    self.confirm(index, nested);
                     return None;
                 }
             }
@@ -5021,8 +5005,80 @@ impl<'a> FnCtxt<'a> {
         Some(vars)
     }
 
-    /// Registers the obligation `ob`, to be selected ([`Self::live`]).
+    /// The only impl that could prove `ty: tr<args>` (resolved, with inference variables),
+    /// as its header (the type, then the trait's arguments) and its bounds, a block's
+    /// parameters fresh variables: the built-in or derived impl of a language trait, or the
+    /// one block whose header unifies.
+    fn only_impl(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> Option<(Vec<Ty>, Vec<Goal>)> {
+        let items = self.items;
+        match items.builtin_impl(ty, tr) {
+            Some(BuiltinImpl::Never) => return None,
+            Some(BuiltinImpl::When { args, nested }) => {
+                let header = std::iter::once(ty.clone()).chain(args).collect();
+                return Some((header, nested));
+            }
+            None => {}
+        }
+        let [only] = self.impl_candidate_list(ty, tr, args)[..] else {
+            return None;
+        };
+        let imp = items.impls_of(tr).nth(only).expect("a candidate");
+        if items.is_reported_impl(imp.def) {
+            // Its bounds may never end (E0353, reported at the block), and nothing the
+            // body leaves open is reported because of it.
+            return None;
+        }
+        let fresh: Vec<Ty> = imp
+            .generics
+            .iter()
+            .map(|_| self.infer.new_var(VarKind::General))
+            .collect();
+        let header = std::iter::once(&imp.self_ty)
+            .chain(&imp.trait_args)
+            .map(|pat| pat.subst(&imp.generics, &fresh))
+            .collect();
+        Some((header, imp.goals(&fresh)))
+    }
+
+    /// Replaces the obligation at `index`, confirmed with an impl, by the impl's bounds
+    /// `nested` (rustc's nested obligations). A goal the same root already led to is not
+    /// registered again: `impl<T: A + B> A for W<T>` beside `impl<T: A + B> B for W<T>`
+    /// would double them at every level of a nested type. That leaves out a goal that is
+    /// its own ancestor too, which proves nothing (`impl<T: A> A for T`): a cycle is found
+    /// when the root is judged ([`Self::check_confirmed`]).
+    fn confirm(&mut self, index: usize, nested: Vec<Goal>) {
+        let ob = self.obligations.remove(index);
+        let Goal { ty, trait_, args } = self.resolved_goal(&ob);
+        let required_for = Rc::new(RequiredFor { ty, trait_, args });
+        for goal in nested {
+            let goal = Goal {
+                ty: self.infer.resolve(&goal.ty),
+                trait_: goal.trait_,
+                args: goal.args.iter().map(|a| self.infer.resolve(a)).collect(),
+            };
+            if !self.nested.insert((ob.root, goal.clone())) {
+                continue;
+            }
+            self.register(Obligation {
+                required_for: Some(Rc::clone(&required_for)),
+                depth: ob.depth + 1,
+                root: ob.root,
+                ..Obligation::new(goal.ty, goal.trait_, goal.args, ob.span, ob.cause)
+            });
+        }
+        if ob.seq == ob.root {
+            self.confirmed.push(ob);
+        }
+    }
+
+    /// Registers the obligation `ob`, a bound a use requires, to be selected.
     fn push_obligation(&mut self, mut ob: Obligation) {
+        ob.root = self.next_seq;
+        self.register(ob);
+    }
+
+    /// Numbers the obligation `ob` and makes it live ([`Self::live`]).
+    fn register(&mut self, mut ob: Obligation) {
         ob.seq = self.next_seq;
         self.next_seq += 1;
         self.live.insert(ob.seq);
@@ -6522,127 +6578,192 @@ impl<'a> FnCtxt<'a> {
         out
     }
 
+    /// Reports the obligations that fail whatever inference may still decide, and drops
+    /// those that hold: rustc reports a failed obligation when it selects, so the error
+    /// taints the body before its fallback.
+    fn check_decided_obligations(&mut self) {
+        let mut open = Vec::new();
+        for ob in std::mem::take(&mut self.obligations) {
+            let goal = self.resolved_goal(&ob);
+            match self.judge(&goal, ob.depth) {
+                Solution::Yes => {}
+                Solution::Ambiguous => open.push(ob),
+                failed => self.report_failed(ob, goal, failed),
+            }
+        }
+        self.obligations = open;
+    }
+
     /// Judges the bounds the body's uses require (E0341, rustc's E0277; E0351 for the
     /// error conversion of `?`), once inference is done. One whose types inference left
     /// open is among the body's ambiguities ([`Self::report_ambiguities`]).
     fn check_obligations(&mut self) {
-        let mut seen: HashSet<(Ty, DefId, Vec<Ty>, Span)> = HashSet::default();
-        let obligations = std::mem::take(&mut self.obligations);
+        for ob in std::mem::take(&mut self.obligations) {
+            let goal = self.resolved_goal(&ob);
+            match self.judge(&goal, ob.depth) {
+                Solution::Yes => {}
+                Solution::Ambiguous => self.ambiguous_obligation(&ob, goal),
+                failed => self.report_failed(ob, goal, failed),
+            }
+        }
         self.live.clear();
         self.watch.clear();
         self.stalled.clear();
         self.stall_cursor = self.infer.changes_len();
-        for ob in obligations {
-            let ty = self.infer.resolve_with_defaults(&ob.ty);
-            let args: Vec<Ty> = ob
-                .args
-                .iter()
-                .map(|a| self.infer.resolve_with_defaults(a))
-                .collect();
-            if !seen.insert((ty.clone(), ob.trait_, args.clone(), ob.span)) {
+        self.check_confirmed();
+    }
+
+    /// Judges once more the uses' bounds that selection confirmed ([`Self::confirm`]) and
+    /// whose nested obligations all held: only a proof that leads back to itself fails
+    /// here, an overflow (E0353, as rustc's E0275 for a cycle).
+    fn check_confirmed(&mut self) {
+        for ob in std::mem::take(&mut self.confirmed) {
+            if self.unproved_roots.contains(&ob.root) {
                 continue;
             }
-            let trait_name = trait_ref_str(self.resolve, ob.trait_, &args);
-            match self
-                .items
-                .implements_at(&ty, ob.trait_, &args, &self.env, ob.depth)
-            {
-                Solution::Yes => {}
-                // As rustc: an ambiguity or an overflow that a block reported as
-                // overlapping or overflowing (E0353, E0215) causes is not reported again.
-                Solution::Ambiguous | Solution::Overflow
-                    if self.involves_reported_impl(&ty, ob.trait_, &args) =>
-                {
-                    let tys = std::iter::once(ty).chain(args).collect();
-                    self.ambiguities.push(Ambiguity {
-                        at: ob.span,
-                        known_self: false,
-                        local: false,
-                        tys,
-                        report: None,
-                    });
-                }
-                Solution::Ambiguous => {
-                    let try_root =
-                        matches!((ob.cause, &ob.required_for), (Cause::Try { .. }, None));
-                    let report = if let (Cause::Try { operand }, true) = (ob.cause, try_root) {
-                        // An unknown error type (`Ok(1)?`), as rustc reports it (E0282).
-                        Diagnostic::error(
-                            ErrorCode::TYPE_ANNOTATIONS_NEEDED,
-                            "type annotations needed",
-                        )
-                        .with_label(operand, "cannot infer the error type of this `Result`")
-                    } else {
-                        let shown = self.ty_str(&ty);
-                        Diagnostic::error(
-                            ErrorCode::TYPE_ANNOTATIONS_NEEDED,
-                            "type annotations needed",
-                        )
-                        .with_label(ob.span, "cannot infer type")
-                        .with_note(format!("cannot satisfy `{shown}: {trait_name}`"))
-                    };
-                    let known_self = !try_root && !self.is_open(&ty);
-                    let tys = std::iter::once(ty).chain(args).collect();
-                    self.ambiguities.push(Ambiguity {
-                        at: ob.span,
-                        known_self,
-                        local: false,
-                        tys,
-                        report: Some(report),
-                    });
-                }
-                Solution::Overflow => {
-                    let shown = self.ty_str(&ty);
-                    self.error(overflow_error(ob.span, &shown, &trait_name));
-                }
-                // A bound of this function was dropped (E0107), which may be the missing
-                // one.
-                Solution::No if self.incomplete_bounds => {}
-                Solution::No if self.orphan_adt(&ty) => {
-                    // The bound may be the one of a block the orphan rule rejected
-                    // (E0214), which was reported.
-                }
-                Solution::No => self.unsatisfied_nested(ob, ty, args, trait_name),
+            let goal = self.resolved_goal(&ob);
+            match self.judge(&goal, 0) {
+                Solution::Yes | Solution::Ambiguous => {}
+                failed => self.report_failed(ob, goal, failed),
             }
         }
     }
 
-    /// Reports the obligation `ob`, at `ty: trait_name` once inference is done, which does
-    /// not hold. When exactly one block's header matches it, the error is that block's
-    /// first bound that fails, required for it (rustc's confirmation of the one candidate
-    /// and its nested obligation), recursively; the root cause (`?` or a bound) stays.
-    /// Of `ob` only the trait and what it is required for follow the nested bound: its
-    /// type and arguments are `ty` and `args`.
-    fn unsatisfied_nested(&mut self, ob: Obligation, ty: Ty, args: Vec<Ty>, trait_name: String) {
-        let (mut ob, mut ty, mut args, mut trait_name) = (ob, ty, args, trait_name);
-        let items = self.items;
-        // Each nested bound is one confirmation deeper, and one at the recursion limit
-        // overflows.
-        for depth in ob.depth + 1..=DEPTH_LIMIT {
-            let candidates = items.matching_impls(ob.trait_, &ty, &args);
-            let [(imp, impl_args)] = candidates.as_slice() else {
-                break;
-            };
-            let Some((pty, ptr, pargs, solution)) =
-                items.failing_bound(imp, impl_args, &self.env, depth)
-            else {
-                break;
-            };
-            ob.required_for = Some(RequiredFor {
-                ty,
-                trait_: ob.trait_,
-                args,
-            });
-            ob.trait_ = ptr;
-            trait_name = trait_ref_str(self.resolve, ptr, &pargs);
-            (ty, args) = (pty, pargs);
-            if solution == Solution::Overflow {
+    /// The trait reference of `ob`, as inference has decided it.
+    fn resolved_goal(&mut self, ob: &Obligation) -> Goal {
+        Goal {
+            ty: self.infer.resolve(&ob.ty),
+            trait_: ob.trait_,
+            args: ob.args.iter().map(|a| self.infer.resolve(a)).collect(),
+        }
+    }
+
+    /// Whether `goal` (resolved) holds, `depth` confirmations below the bound it proves:
+    /// one with inference variables that nothing could prove whatever they become fails
+    /// (rustc's selection without a candidate).
+    fn judge(&mut self, goal: &Goal, depth: usize) -> Solution {
+        let Goal { ty, trait_, args } = goal;
+        match self
+            .items
+            .implements_at(ty, *trait_, args, &self.env, depth)
+        {
+            Solution::Ambiguous if !self.has_candidate(ty, *trait_, args) => Solution::No,
+            solution => solution,
+        }
+    }
+
+    /// Records the obligation `ob`, `goal` as inference left it, as an ambiguity.
+    fn ambiguous_obligation(&mut self, ob: &Obligation, goal: Goal) {
+        self.unproved_roots.insert(ob.root);
+        if !self.judged.insert((goal.clone(), ob.span)) {
+            return;
+        }
+        let Goal { ty, trait_, args } = goal;
+        // As rustc: an ambiguity that a block reported as overlapping or overflowing
+        // (E0353, E0215) causes is not reported again.
+        let caused = self.involves_reported_impl(&ty, trait_, &args);
+        let try_root = matches!((ob.cause, &ob.required_for), (Cause::Try { .. }, None));
+        let report = Diagnostic::error(
+            ErrorCode::TYPE_ANNOTATIONS_NEEDED,
+            "type annotations needed",
+        );
+        let report = if let (Cause::Try { operand }, true) = (ob.cause, try_root) {
+            // An unknown error type (`Ok(1)?`), as rustc reports it (E0282).
+            report.with_label(operand, "cannot infer the error type of this `Result`")
+        } else {
+            let shown = self.ty_str(&ty);
+            let trait_name = trait_ref_str(self.resolve, trait_, &args);
+            report
+                .with_label(ob.span, "cannot infer type")
+                .with_note(format!("cannot satisfy `{shown}: {trait_name}`"))
+        };
+        let known_self = !caused && !try_root && !self.is_open(&ty);
+        self.ambiguities.push(Ambiguity {
+            at: ob.span,
+            known_self,
+            local: false,
+            tys: std::iter::once(ty).chain(args).collect(),
+            report: (!caused).then_some(report),
+        });
+    }
+
+    /// Reports the obligation `ob`, `goal` as inference has decided it, which does not hold
+    /// (`solution`). Where one impl could prove it, the errors are those of that impl's
+    /// bounds that fail, required for it (rustc's confirmation of the one candidate and
+    /// its nested obligations), recursively; the root cause (`?`, a repeat or a bound)
+    /// stays.
+    fn report_failed(&mut self, mut ob: Obligation, goal: Goal, solution: Solution) {
+        self.unproved_roots.insert(ob.root);
+        if !self.judged.insert((goal.clone(), ob.span)) {
+            return;
+        }
+        let Goal { ty, trait_, args } = goal;
+        if solution == Solution::Overflow {
+            // An overflow that a reported block causes is not reported again.
+            if !self.involves_reported_impl(&ty, trait_, &args)
+                && self.overflowed_roots.insert(ob.root)
+            {
                 let shown = self.ty_str(&ty);
+                let trait_name = trait_ref_str(self.resolve, trait_, &args);
                 self.error(overflow_error(ob.span, &shown, &trait_name));
-                return;
+            }
+            return;
+        }
+        // A bound of this function was dropped (E0107), which may be the missing one, or
+        // the bound may be the one of a block the orphan rule rejected (E0214), which was
+        // reported.
+        if self.incomplete_bounds || self.orphan_adt(&ty) {
+            return;
+        }
+        let mut failed = Vec::new();
+        for goal in self
+            .items
+            .nested_goals(&ty, trait_, &args)
+            .unwrap_or_default()
+        {
+            match self.judge(&goal, ob.depth + 1) {
+                s @ (Solution::No | Solution::Overflow) => failed.push((goal, s)),
+                Solution::Yes | Solution::Ambiguous => {}
             }
         }
-        self.unsatisfied(&ob, &ty, &args, &trait_name);
+        if failed.is_empty() {
+            let goal = Goal { ty, trait_, args };
+            if self.repeats_unsatisfied(ob.span, &goal) {
+                return;
+            }
+            let Goal { ty, trait_, args } = goal;
+            let trait_name = trait_ref_str(self.resolve, trait_, &args);
+            self.unsatisfied(&ob, &ty, &args, &trait_name);
+            return;
+        }
+        ob.depth += 1;
+        ob.required_for = Some(Rc::new(RequiredFor { ty, trait_, args }));
+        for (goal, solution) in failed {
+            let nested = Obligation {
+                trait_: goal.trait_,
+                ..ob.clone()
+            };
+            self.report_failed(nested, goal, solution);
+        }
+    }
+
+    /// Whether a bound reported at `span` as not satisfied could be `goal`, which is not
+    /// reported then, as in rustc: `W<{float}>: Clone` says nothing beside `W<f32>: Clone`
+    /// for `(W { V: 1.5 }, W { V: 1f32 })`. Records `goal` when none is.
+    fn repeats_unsatisfied(&mut self, span: Span, goal: &Goal) -> bool {
+        let reported = self.unsatisfied.entry(span).or_default();
+        let repeats = reported.iter().any(|r| {
+            r.trait_ == goal.trait_
+                && self.infer.probe(|infer| {
+                    std::iter::once((&r.ty, &goal.ty))
+                        .chain(r.args.iter().zip(&goal.args))
+                        .all(|(a, b)| infer.unify(a, b).is_ok())
+                })
+        });
+        if !repeats {
+            reported.push(goal.clone());
+        }
+        repeats
     }
 
     /// Whether `tr` is the prelude's `From` or `Into`.
@@ -6661,7 +6782,7 @@ impl<'a> FnCtxt<'a> {
             let (message, from) = match (&ob.required_for, self.try_roots.get(&ob.span)) {
                 (Some(required_for), Some(root)) => {
                     let root = root.clone();
-                    let root = self.infer.resolve_with_defaults(&root);
+                    let root = self.infer.resolve(&root);
                     let root = self.ty_str(&root);
                     (
                         format!("`?` couldn't convert the error: `{shown}: {trait_name}` is not satisfied"),
@@ -6691,6 +6812,24 @@ impl<'a> FnCtxt<'a> {
                 d = d.with_note(format!("required for {required_for}"));
             }
             self.error(d);
+            return;
+        }
+        if matches!(ob.cause, Cause::Repeat) {
+            let mut d = Diagnostic::error(
+                ErrorCode::REPEAT_NEEDS_COPY,
+                format!("the trait bound `{shown}: {trait_name}` is not satisfied"),
+            )
+            .with_label(
+                ob.span,
+                format!("the trait `{trait_name}` is not implemented for `{shown}`"),
+            );
+            if let Some(required_for) = &ob.required_for {
+                d = d.with_note(format!(
+                    "required for {}",
+                    self.required_for_str(required_for)
+                ));
+            }
+            self.error(d.with_note("the operand of a repeat expression `[x; N]` with `N` other than 0 or 1 is copied, so it must be `Copy` (or name a `const` item)"));
             return;
         }
         let mut d = Diagnostic::error(
@@ -6738,12 +6877,8 @@ impl<'a> FnCtxt<'a> {
     /// What an obligation is required for, as inference has decided it by now: "`u8` to
     /// implement `Into<i8>`".
     fn required_for_str(&mut self, r: &RequiredFor) -> String {
-        let ty = self.infer.resolve_with_defaults(&r.ty);
-        let args: Vec<Ty> = r
-            .args
-            .iter()
-            .map(|a| self.infer.resolve_with_defaults(a))
-            .collect();
+        let ty = self.infer.resolve(&r.ty);
+        let args: Vec<Ty> = r.args.iter().map(|a| self.infer.resolve(a)).collect();
         format!(
             "`{}` to implement `{}`",
             self.ty_str(&ty),
@@ -7037,37 +7172,80 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
-    fn finish(mut self) -> BodyTypes {
-        self.select_where_possible();
-        // What the literal defaults decide comes with the never-type fallback: a
-        // comparison with a `!` right operand whose left type is still undecided here
-        // gets no impl from them (`1 == x; x == return`, #183).
-        let mut never_operands = std::mem::take(&mut self.never_operands);
-        for n in &mut never_operands {
-            // A comparison is never a compound assignment's.
-            if n.op.is_comparison() {
-                n.fallback = self.comparison_decided(n.op, &n.lhs) != Some(true);
+    /// `[x; N]` with `N` other than 0 or 1 copies `x`: its type must be `Copy`, unless it
+    /// names a `const` item (rustc's E0277, Sabiko's E0334). An obligation like any other,
+    /// registered when the body is checked, before the fallback, as rustc's
+    /// `check_repeat_exprs` does: a block it is proved by may decide a literal (`impl Copy
+    /// for W<i64>` in `[W { V: 5 }; 2]`), but nothing in the body sees that.
+    fn require_repeats_copy(&mut self) {
+        let Some(copy) = self.items.lang_item(LangItem::Copy) else {
+            return;
+        };
+        for (span, ty) in std::mem::take(&mut self.pending_repeats) {
+            self.push_obligation(Obligation::new(ty, copy, Vec::new(), span, Cause::Repeat));
+        }
+    }
+
+    /// The operations recorded for an operand of type `!` ([`Self::never_operand`]) that a
+    /// later use decided to be something else (`let y = return; let r = y + 1; let _: i32 =
+    /// y;`) are open operations like any other, so that their results take part in the
+    /// selection.
+    fn reopen_decided_operands(&mut self) {
+        for n in std::mem::take(&mut self.never_operands) {
+            if self.is_never_like(&n.lhs) || self.is_never_like(&n.rhs) {
+                self.never_operands.push(n);
+            } else {
+                self.open_operations.push(n);
             }
+        }
+    }
+
+    /// rustc's fallback of the variables still open when a body is checked
+    /// (`fallback_types`), all at once: a literal's to `i32` or `f64`, a diverging one to
+    /// `!` (edition 2024, #85: `let x = return;` leaves `x` unconstrained). In a body
+    /// tainted by errors nothing more is reported about them ([`InferCtxt::fall_back`]).
+    /// Returns whether the body is tainted.
+    fn fall_back(&mut self) -> bool {
+        let tainted = self.sink.error_count() > self.errors_before;
+        let mut never_operands = std::mem::take(&mut self.never_operands);
+        let mut open_operations = std::mem::take(&mut self.open_operations);
+        for n in never_operands.iter_mut().chain(&mut open_operations) {
+            n.fallback =
+                n.op.is_comparison() && self.comparison_decided(n.op, &n.lhs) != Some(true);
+            n.open = if matches!(self.shallow(&n.rhs), Ty::Infer(_)) {
+                OpenOperand::Right
+            } else if matches!(self.shallow(&n.lhs), Ty::Infer(_)) {
+                OpenOperand::Left
+            } else {
+                OpenOperand::None
+            };
         }
         self.never_operands = never_operands;
-        self.select_judging(true);
+        self.open_operations = open_operations;
+        let diverging = std::mem::take(&mut self.diverging_vars);
+        self.infer.fall_back(&diverging, tainted);
+        tainted
+    }
+
+    fn finish(mut self) -> BodyTypes {
+        self.require_repeats_copy();
+        self.reopen_decided_operands();
+        self.select_where_possible();
+        // rustc reports a failed obligation when it selects: what fails now taints the
+        // body before the fallback.
+        let mut reported_impls = self.uses_reported_impls(&self.obligations);
+        self.check_decided_obligations();
+        self.check_never_referents();
+        // The operations on `!` are rustc's obligations, reported after its fallback: they
+        // do not taint it.
+        let tainted = self.fall_back();
+        // What the fallback decides may select more (`W<i32>: Tr<_>`, #206), before
+        // anything still open is an ambiguity.
+        self.select_where_possible();
         self.collect_open_obligations();
-        // Never-type fallback (edition 2024, #85): `let x = return;` leaves `x`
-        // unconstrained; it becomes `!` (`()` in edition 2021). In a body tainted by
-        // errors it becomes an error type, as in rustc, so nothing more is reported
-        // about it (`!: From<i64>` after a mismatch). The operations on `!` are rustc's
-        // obligations, reported after its fallback: they do not taint it.
-        let tainted = self.sink.error_count() > self.errors_before;
-        self.check_never_operands();
+        self.check_never_operands(tainted);
         self.check_never_referents();
         self.check_never_indexes(tainted);
-        for v in std::mem::take(&mut self.diverging_vars) {
-            if tainted {
-                self.infer.fall_back_to_error(&Ty::Infer(v));
-            } else {
-                self.infer.fall_back_to_never(&Ty::Infer(v));
-            }
-        }
         self.check_pending_prints();
         // The types still unknown, reported together as rustc reports its ambiguities,
         // after the errors that taint the body (failed bounds among them); an earlier
@@ -7075,11 +7253,10 @@ impl<'a> FnCtxt<'a> {
         // argument count), and then nothing more is reported.
         self.collect_unknown_locals();
         self.collect_unknown_generic_args();
-        // rustc checks the casts after the fallback, and a repeat's `Copy` is one of its
-        // obligations: both are reported before the ambiguities, and taint them.
+        // rustc checks the casts after the fallback: they are reported before the
+        // ambiguities, and taint them.
         self.check_casts();
-        self.check_pending_repeats();
-        let reported_impls = self.uses_reported_impls(&self.obligations);
+        reported_impls |= self.uses_reported_impls(&self.obligations);
         self.check_obligations();
         let tainted = reported_impls || self.sink.error_count() > self.errors_before;
         self.report_ambiguities(tainted);
@@ -7200,25 +7377,6 @@ impl<'a> FnCtxt<'a> {
                 continue;
             }
             self.check_cast(cast.span, &from, &to);
-        }
-    }
-
-    /// `[x; N]` with `N` other than 0 or 1 copies `x`: its type must be `Copy`, unless it
-    /// names a `const` item (rustc's E0277, Sabiko's E0334).
-    fn check_pending_repeats(&mut self) {
-        for (span, ty) in std::mem::take(&mut self.pending_repeats) {
-            let t = self.infer.resolve_with_defaults(&ty);
-            if !t.has_infer() && !self.items.is_copy_in(&t, &self.env) {
-                let s = self.ty_str(&t);
-                self.error(
-                    Diagnostic::error(
-                        ErrorCode::REPEAT_NEEDS_COPY,
-                        format!("the trait bound `{s}: Copy` is not satisfied"),
-                    )
-                    .with_label(span, format!("the trait `Copy` is not implemented for `{s}`"))
-                    .with_note("the operand of a repeat expression `[x; N]` with `N` other than 0 or 1 is copied, so it must be `Copy` (or name a `const` item)"),
-                );
-            }
         }
     }
 

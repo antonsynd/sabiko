@@ -1,0 +1,18 @@
+// The proof of a tuple's `Clone` goes through its element's block, whose bound `A: Into<B>`
+// makes the two references hold the same loans (#250).
+struct P<A, B> { X: A, Y: B }
+
+impl<A: Into<B>, B> Clone for P<A, B> {
+    fn clone(&self) -> Self { loop {} }
+}
+
+fn Tie<T: Clone>(t: T) -> T { t }
+
+fn F() {
+    let mut a = 1;
+    let b = 2;
+    let p = Tie((P { X: &a, Y: &b }, 1));
+    let q = p.0.Y;
+    a = 3;
+    PrintLine(*q);
+}
