@@ -2813,6 +2813,25 @@ locals, and that walk skipped the fields of a struct or enum without generic arg
 `D<i32>` `drop` nobody emitted (ILVerify's missing method). It now descends into them.
 Test: `tests/run-pass/structs/drop_glue_of_unbuilt_generic_field.sabi`.
 
+Status (2026-12-24): bodies for the built-in and derived `Clone` (#117, second part,
+decision 122). `sabiko_mir::shims` builds the `clone` of a struct, an enum, a tuple or an
+array when monomorphisation reaches it: each field cloned through its own `clone`, in
+rustc's order, the ones before it dropped when it panics. Before, the `clone` of a type
+that is not `Copy` was E0500 and that of any `Copy` type a copy, which was a miscompile:
+`(C { V: 1 }, C { V: 2 }).clone()` skipped a hand-written `clone` of a `Copy` struct `C`,
+and so did arrays, generic derives, and derives with `Copy` written by hand or after
+`Clone`. A derived `Clone` whose field is not `Clone`, and a trait derived twice, were
+accepted and are errors now. Every rule was checked against rustc 1.99.1 with programs
+that print each clone, drop and panic. Tests: `tests/differential/run/clone/`, four
+programs in `differential/traits` and two in `differential/loans`, UI tests
+`typeck/derived_clone_fields` and `codegen/clone_large_array`, `sabiko_driver`'s
+`clone_shims` (the validator and the borrow checker over the shims of a table of types),
+MIR and IL snapshots, and the generator, whose types now all have `Clone`, some with a
+`clone` that prints. Gaps: the `clone` of an array of more than 32 elements that does more
+than copy (E0500; a loop needs a cleanup that drops the first `n` elements); a `drop` that
+panics while unwinding aborts at once, where rustc first drops the rest of the array or
+struct (older than this change).
+
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 
 Work
@@ -2982,22 +3001,3 @@ Open, to decide before the phase that needs them
 4. Collections (Phase 7). Proposal: `Vec<T>` native for `T: unmanaged`; GC collections
    only via `Gc<List<T>>`.
 5. Threads, `Send`, `Sync`. Proposal: out of scope for 0.1.
-
-Status (2026-12-24): bodies for the built-in and derived `Clone` (#117, second part,
-decision 122). `sabiko_mir::shims` builds the `clone` of a struct, an enum, a tuple or an
-array when monomorphisation reaches it: each field cloned through its own `clone`, in
-rustc's order, the ones before it dropped when it panics. Before, the `clone` of a type
-that is not `Copy` was E0500 and that of any `Copy` type a copy, which was a miscompile:
-`(C { V: 1 }, C { V: 2 }).clone()` skipped a hand-written `clone` of a `Copy` struct `C`,
-and so did arrays, generic derives, and derives with `Copy` written by hand or after
-`Clone`. A derived `Clone` whose field is not `Clone`, and a trait derived twice, were
-accepted and are errors now. Every rule was checked against rustc 1.99.1 with programs
-that print each clone, drop and panic. Tests: `tests/differential/run/clone/`, four
-programs in `differential/traits` and two in `differential/loans`, UI tests
-`typeck/derived_clone_fields` and `codegen/clone_large_array`, `sabiko_driver`'s
-`clone_shims` (the validator and the borrow checker over the shims of a table of types),
-MIR and IL snapshots, and the generator, whose types now all have `Clone`, some with a
-`clone` that prints. Gaps: the `clone` of an array of more than 32 elements that does more
-than copy (E0500; a loop needs a cleanup that drops the first `n` elements); a `drop` that
-panics while unwinding aborts at once, where rustc first drops the rest of the array or
-struct (older than this change).
