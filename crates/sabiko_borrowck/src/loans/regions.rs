@@ -229,11 +229,18 @@ impl RegionTy {
                     }
                 }
                 // An array holding references is a one-element tuple of its element.
-                (PlaceElem::Index(_), Self::Tuple(elems)) => match elems.first() {
-                    Some(e) => cur = e,
-                    None => return &Self::Other,
-                },
-                (PlaceElem::Field(..) | PlaceElem::Index(_), _) => return &Self::Other,
+                (PlaceElem::Index(_) | PlaceElem::ConstantIndex { .. }, Self::Tuple(elems)) => {
+                    match elems.first() {
+                        Some(e) => cur = e,
+                        None => return &Self::Other,
+                    }
+                }
+                // Part of an array or a slice holds its element type's origins too.
+                (PlaceElem::Subslice { .. }, _) => {}
+                (
+                    PlaceElem::Field(..) | PlaceElem::Index(_) | PlaceElem::ConstantIndex { .. },
+                    _,
+                ) => return &Self::Other,
                 (PlaceElem::Downcast(v), _) => {
                     variant = Some(*v);
                     continue;

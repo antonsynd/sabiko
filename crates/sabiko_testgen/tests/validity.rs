@@ -555,10 +555,89 @@ fn programs_use_arrays() {
         (
             "out-of-bounds-prone index",
             |s| s.contains(" + 1usize)]") || s.contains(" - 1usize)]"),
-            117,
+            124,
         ),
     ];
     count_checks("arrays", &knobs, &checks);
+}
+
+/// The slice patterns (#45) of a program: the bracketed patterns of `let`s and arms, as
+/// text without their brackets.
+fn slice_patterns(src: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for line in src.lines() {
+        // What follows a `let`, up to `=`, or a line's start, up to `=>`.
+        let lets = line
+            .split("let ")
+            .skip(1)
+            .filter_map(|l| Some(&l[..l.find(" = ")?]));
+        let arm = line.find(" => ").map(|end| &line[..end]);
+        for part in lets.chain(arm.filter(|a| !a.contains("let "))) {
+            let part = part.split(" if ").next().unwrap_or(part);
+            let mut open = Vec::new();
+            for (i, c) in part.char_indices() {
+                match c {
+                    '[' => open.push(i),
+                    ']' => {
+                        let Some(start) = open.pop() else { break };
+                        // Not an index, nor (in a `let`'s type) an array or slice type.
+                        let before = part[..start].trim_end_matches('[');
+                        let pattern = before.is_empty()
+                            || before.ends_with(['(', '&', ' '])
+                                && !part.contains(": [")
+                                && !part.contains(": &");
+                        if pattern && !part[start..i].contains(';') {
+                            found.push(part[start + 1..i].to_owned());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Slice patterns (#45): a fair share of programs match arrays and slices with them, whole
+/// or with a `..` at any position, bind the rest and the elements by value and by
+/// reference, and match elements against refutable patterns.
+#[test]
+fn programs_use_slice_patterns() {
+    fn any(src: &str, holds: impl Fn(&str) -> bool) -> bool {
+        slice_patterns(src).iter().any(|p| holds(p))
+    }
+    let checks: [Check; 8] = [
+        ("slice pattern", |s| any(s, |_| true), 122),
+        ("every element", |s| any(s, |p| !p.contains("..")), 38),
+        ("`..` at the end", |s| any(s, |p| p.ends_with(", ..")), 11),
+        (
+            "`..` at the start",
+            |s| any(s, |p| p.starts_with(".., ")),
+            6,
+        ),
+        (
+            "`..` in the middle",
+            |s| any(s, |p| p.contains(", .., ")),
+            6,
+        ),
+        ("bound rest", |s| any(s, |p| p.contains(" @ ..")), 35),
+        (
+            "`ref mut` rest",
+            |s| {
+                any(s, |p| {
+                    p.split(", ")
+                        .any(|e| e.starts_with("ref mut ") && e.ends_with(" @ .."))
+                })
+            },
+            5,
+        ),
+        (
+            "variant in a slice pattern",
+            |s| any(s, |p| p.contains("::")),
+            4,
+        ),
+    ];
+    count_checks("slice_patterns", &Knobs::default(), &checks);
 }
 
 /// The bracketed groups of a line that hold a range at their top level (`[1..]`,
@@ -732,7 +811,7 @@ fn programs_use_strings_and_ranges() {
             |s| any_range(s, |l, _, close, _| l[close + 1..].starts_with('[')),
             186,
         ),
-        ("write through a range place", writes_through_range, 6),
+        ("write through a range place", writes_through_range, 7),
         (
             "`while i < x[..].len()`",
             |s| {
@@ -881,7 +960,7 @@ fn programs_use_references_to_references() {
         (
             "`&&x` argument",
             |s| s.contains("(&&") || s.contains(", &&") || s.contains("(& &mut "),
-            8,
+            7,
         ),
         (
             "explicit dereferences of a double reference",
@@ -1137,7 +1216,7 @@ fn programs_use_trait_helpers() {
 fn programs_use_the_prelude() {
     let knobs = Knobs::default();
     let patterns = [
-        (").unwrap()", 88),
+        (").unwrap()", 74),
         (").expect(\"generated\")", 6),
         (").unwrap_or(", 30),
         ("None::<", 35),
@@ -1185,8 +1264,8 @@ fn programs_use_try_and_slice_methods() {
         (".first()", 2),
         (".last()", 2),
         ("GenTryFrom(Ok::<", 1),
-        ("GenTryWiden(Ok::<", 1),
-        ("GenTryWiden(Err::<", 1),
+        ("GenTryWiden(Ok::<", 3),
+        ("GenTryWiden(Err::<", 5),
     ];
     let mut counts = [0usize; 18];
     for seed in coverage_seeds() {

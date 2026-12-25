@@ -1,0 +1,43 @@
+// A slice pattern without `..` that must be irrefutable makes a value of unknown type an
+// array of its length, also inside a condition or a guard.
+fn Mk<T>() -> T {
+    loop {}
+}
+
+fn Nested() {
+    let ([a], _) = (Mk(), 1);
+    let x: i32 = a;
+}
+
+fn Assigned() {
+    let x: i32;
+    [x] = Mk();
+}
+
+fn InCondition() {
+    if let 1 = {
+        let [a] = Mk();
+        let x: i32 = a;
+        x
+    } {}
+}
+
+fn InGuard() {
+    match 1 {
+        _ if {
+            let [a] = Mk();
+            let x: i32 = a;
+            x == 1
+        } => {
+            let [b] = Mk();
+            let y: i32 = b;
+        }
+        _ => {}
+    }
+}
+
+fn Main() {
+    let [a, b] = Mk();
+    let x: i32 = a;
+    let y: i32 = b;
+}

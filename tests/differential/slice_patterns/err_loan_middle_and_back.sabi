@@ -1,0 +1,13 @@
+// The middle of a slice reaches the last but one element.
+fn F(a: &mut [i32]) {
+    match *a {
+        [_, ref mut x @ .., _] => match *a {
+            [.., ref mut y, _] => {
+                x[0] = 1;
+                *y = 2;
+            },
+            _ => {},
+        },
+        _ => {},
+    }
+}

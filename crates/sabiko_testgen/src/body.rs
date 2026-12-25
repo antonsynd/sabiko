@@ -981,7 +981,7 @@ impl<'a> BodyGen<'a> {
     fn try_value(&mut self, ty: ValTy, name: &str, depth: u32) -> Expr {
         let kind = self
             .rng
-            .weighted(&[15, 10, 10, 10, 10, 10, 10, 10, 10, 5, 5, 5, 5, 5, 5, 5]);
+            .weighted(&[15, 10, 10, 10, 10, 10, 10, 10, 10, 8, 8, 8, 9, 8, 8, 8]);
         if (5..=8).contains(&kind) {
             let a = self.val_expr(ty, depth);
             let b = self.val_expr(ty, depth);

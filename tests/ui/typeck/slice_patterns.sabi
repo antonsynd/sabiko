@@ -1,0 +1,55 @@
+// Slice patterns (#45). Sabiko codes for rustc's: E0355 for E0527 and E0528, E0356 for E0529,
+// E0208 for E0277 (an unsized binding), E0300 for E0308.
+fn Lengths(a: [i32; 3], e: [i32; 0]) {
+    let [x, y] = a; //~ ERROR E0355 pattern requires 2 elements but array has 3
+    let [x, y, z, w] = a; //~ ERROR E0355 pattern requires 4 elements but array has 3
+    let [x, y, .., z, w] = a; //~ ERROR E0355 pattern requires at least 4 elements but array has 3
+    let [x] = e; //~ ERROR E0355 pattern requires 1 element but array has 0
+    let [x, y, z] = a;
+    let [x, .., z] = a;
+    let [x, y, z, ..] = a;
+    let [] = e;
+    let [..] = e;
+}
+
+fn NotSequences(n: i32, s: &str, t: (i32, i32)) {
+    let [x, y] = n; //~ ERROR E0356 expected an array or slice, found `i32`
+    let [x, ..] = s else { return }; //~ ERROR E0356 expected an array or slice, found `str`
+    let [x, y] = t; //~ ERROR E0356 expected an array or slice, found `(i32, i32)`
+}
+
+fn Assigned(mut a: i32, mut b: i32, r: &[i32; 2]) {
+    [a, b] = [b, a];
+    [a, .., b] = [1, 2, 3];
+    [a, b] = [1, 2, 3]; //~ ERROR E0355 pattern requires 2 elements but array has 3
+    [a, _] = r; //~ ERROR E0356 expected an array or slice, found `&[i32; 2]`
+}
+
+fn Unsized(s: &[i32]) {
+    if let [a, rest @ ..] = *s {} //~ ERROR E0208 the size for values of type `[i32]` cannot be known at compilation time
+    if let &[a, rest @ ..] = s {} //~ ERROR E0208 the size for values of type `[i32]` cannot be known at compilation time
+    if let [a, ref rest @ ..] = *s {}
+    if let &[a, ref rest @ ..] = s {}
+}
+
+fn Modes(a: &[i32; 3]) {
+    let [mut x, ..] = a; //~ ERROR E0337 cannot mutably bind by value within an implicitly-borrowing pattern
+}
+
+fn ModesOfRef(a: &[i32; 3]) {
+    let [ref x, ..] = a; //~ ERROR E0337 cannot explicitly borrow within an implicitly-borrowing pattern
+}
+
+fn Types(a: [i32; 4], s: &mut [i32], r: &mut [i32; 4]) {
+    let [first, rest @ ..] = a;
+    let array: [i32; 3] = rest;
+    let short: [i32; 2] = rest; //~ ERROR E0300 mismatched types
+    if let [first, rest @ ..] = s {
+        let element: &mut i32 = first;
+        let slice: &mut [i32] = rest;
+        let array: &mut [i32; 3] = rest; //~ ERROR E0300 mismatched types
+    }
+    let [rest @ .., last] = r;
+    let array: &mut [i32; 3] = rest;
+    if let [1, true] = [1, 2] {} //~ ERROR E0300 mismatched types
+}

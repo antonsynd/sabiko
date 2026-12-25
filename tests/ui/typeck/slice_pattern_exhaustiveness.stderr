@@ -1,0 +1,127 @@
+[E0328] Error: non-exhaustive patterns: `&[_, _, ..]` not covered
+   ╭─[ tests/ui/typeck/slice_pattern_exhaustiveness.sabi:4:11 ]
+   │
+ 4 │     match s { //~ ERROR E0328 non-exhaustive patterns: `&[_, _, ..]` not covered
+   │           ┬  
+   │           ╰── pattern `&[_, _, ..]` not covered
+   │ 
+   │ Note: ensure that all possible cases are handled, by adding a match arm with a wildcard pattern or an explicit pattern
+───╯
+[E0328] Error: non-exhaustive patterns: `&[]` and `&[_]` not covered
+    ╭─[ tests/ui/typeck/slice_pattern_exhaustiveness.sabi:11:11 ]
+    │
+ 11 │     match s { //~ ERROR E0328 non-exhaustive patterns: `&[]` and `&[_]` not covered
+    │           ┬  
+    │           ╰── patterns `&[]` and `&[_]` not covered
+    │ 
+    │ Note: ensure that all possible cases are handled, by adding a match arm with a wildcard pattern or an explicit pattern
+────╯
+[E0328] Error: non-exhaustive patterns: `&[false, .., true]` not covered
+    ╭─[ tests/ui/typeck/slice_pattern_exhaustiveness.sabi:18:11 ]
+    │
+ 18 │     match s { //~ ERROR E0328 non-exhaustive patterns: `&[false, .., true]` not covered
+    │           ┬  
+    │           ╰── pattern `&[false, .., true]` not covered
+    │ 
+    │ Note: ensure that all possible cases are handled, by adding a match arm with a wildcard pattern or an explicit pattern
+────╯
+[E0328] Error: non-exhaustive patterns: `&[_]` not covered
+    ╭─[ tests/ui/typeck/slice_pattern_exhaustiveness.sabi:26:11 ]
+    │
+ 26 │     match s { //~ ERROR E0328 non-exhaustive patterns: `&[_]` not covered
+    │           ┬  
+    │           ╰── pattern `&[_]` not covered
+    │ 
+    │ Note: ensure that all possible cases are handled, by adding a match arm with a wildcard pattern or an explicit pattern
+────╯
+[E0328] Error: non-exhaustive patterns: `&mut []` not covered
+    ╭─[ tests/ui/typeck/slice_pattern_exhaustiveness.sabi:33:11 ]
+    │
+ 33 │     match s { //~ ERROR E0328 non-exhaustive patterns: `&mut []` not covered
+    │           ┬  
+    │           ╰── pattern `&mut []` not covered
+    │ 
+    │ Note: ensure that all possible cases are handled, by adding a match arm with a wildcard pattern or an explicit pattern
+────╯
+[E0328] Error: non-exhaustive patterns: `[false, .., false]` not covered
+    ╭─[ tests/ui/typeck/slice_pattern_exhaustiveness.sabi:40:11 ]
+    │
+ 40 │     match a { //~ ERROR E0328 non-exhaustive patterns: `[false, .., false]` not covered
+    │           ┬  
+    │           ╰── pattern `[false, .., false]` not covered
+    │ 
+    │ Note: ensure that all possible cases are handled, by adding a match arm with a wildcard pattern or an explicit pattern
+────╯
+[E0328] Error: non-exhaustive patterns: `[false, ..]` not covered
+    ╭─[ tests/ui/typeck/slice_pattern_exhaustiveness.sabi:47:11 ]
+    │
+ 47 │     match a { //~ ERROR E0328 non-exhaustive patterns: `[false, ..]` not covered
+    │           ┬  
+    │           ╰── pattern `[false, ..]` not covered
+    │ 
+    │ Note: ensure that all possible cases are handled, by adding a match arm with a wildcard pattern or an explicit pattern
+────╯
+[E0328] Error: non-exhaustive patterns: `(true, &[_, ..])` and `(false, &[])` not covered
+    ╭─[ tests/ui/typeck/slice_pattern_exhaustiveness.sabi:53:11 ]
+    │
+ 53 │     match t { //~ ERROR E0328 non-exhaustive patterns: `(true, &[_, ..])` and `(false, &[])` not covered
+    │           ┬  
+    │           ╰── patterns `(true, &[_, ..])` and `(false, &[])` not covered
+    │ 
+    │ Note: ensure that all possible cases are handled, by adding a match arm with a wildcard pattern or an explicit pattern
+────╯
+[E0329] Error: refutable pattern in local binding
+    ╭─[ tests/ui/typeck/slice_pattern_exhaustiveness.sabi:60:9 ]
+    │
+ 60 │     let [x, y] = s; //~ ERROR E0329 refutable pattern in local binding
+    │         ───┬──  
+    │            ╰──── patterns `&[]`, `&[_]` and `&[_, _, _, ..]` not covered
+    │ 
+    │ Note: a `let` or parameter pattern must match every value; use `match`, `if let` or `let`-`else` to handle the others
+────╯
+[E0329] Error: refutable pattern in local binding
+    ╭─[ tests/ui/typeck/slice_pattern_exhaustiveness.sabi:64:9 ]
+    │
+ 64 │     let [x, ..] = s; //~ ERROR E0329 refutable pattern in local binding
+    │         ───┬───  
+    │            ╰───── pattern `&[]` not covered
+    │ 
+    │ Note: a `let` or parameter pattern must match every value; use `match`, `if let` or `let`-`else` to handle the others
+────╯
+[E0329] Error: refutable pattern in function argument
+    ╭─[ tests/ui/typeck/slice_pattern_exhaustiveness.sabi:67:23 ]
+    │
+ 67 │ fn RefutableParameter([a, b]: &[i32]) -> i32 { //~ ERROR E0329 refutable pattern in function argument
+    │                       ───┬──  
+    │                          ╰──── patterns `&[]`, `&[_]` and `&[_, _, _, ..]` not covered
+    │ 
+    │ Note: a `let` or parameter pattern must match every value; use `match`, `if let` or `let`-`else` to handle the others
+────╯
+[E0330] Warning: unreachable pattern
+    ╭─[ tests/ui/typeck/slice_pattern_exhaustiveness.sabi:84:9 ]
+    │
+ 84 │         [_, _] => 3, //~ WARN E0330 unreachable pattern
+    │         ───┬──  
+    │            ╰──── no value can reach this
+────╯
+[E0330] Warning: unreachable pattern
+    ╭─[ tests/ui/typeck/slice_pattern_exhaustiveness.sabi:91:9 ]
+    │
+ 91 │         [.., _] => 2, //~ WARN E0330 unreachable pattern
+    │         ───┬───  
+    │            ╰───── no value can reach this
+────╯
+[E0330] Warning: unreachable pattern
+    ╭─[ tests/ui/typeck/slice_pattern_exhaustiveness.sabi:92:14 ]
+    │
+ 92 │         [] | [_] => 3, //~ WARN E0330 unreachable pattern
+    │              ─┬─  
+    │               ╰─── no value can reach this
+────╯
+[E0330] Warning: unreachable pattern
+     ╭─[ tests/ui/typeck/slice_pattern_exhaustiveness.sabi:100:9 ]
+     │
+ 100 │         [.., true] => 3, //~ WARN E0330 unreachable pattern
+     │         ─────┬────  
+     │              ╰────── no value can reach this
+─────╯

@@ -1,0 +1,152 @@
+// Drops of an array that a slice pattern moves elements out of (#45): what is left is
+// dropped from the last part to the first, a part of several elements forwards.
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print(self.V);
+        Print(" ");
+    }
+}
+
+fn New(v: i32) -> D {
+    D { V: v }
+}
+
+fn A5() -> [D; 5] {
+    [New(1), New(2), New(3), New(4), New(5)]
+}
+
+fn First() {
+    let a = A5();
+    let [x, ..] = a;
+    Print("body ");
+}
+
+fn Last() {
+    let a = A5();
+    let [.., x] = a;
+    Print("body ");
+}
+
+fn Mid() {
+    let a = A5();
+    let [_, x, _, y, _] = a;
+    Print("body ");
+}
+
+fn Rest() {
+    let a = A5();
+    let [_, r @ ..] = a;
+    Print("body ");
+}
+
+fn RestMid() {
+    let a = A5();
+    let [_, r @ .., _] = a;
+    Print("body ");
+}
+
+fn Temp() {
+    let [_, x, ..] = A5();
+    Print("body ");
+}
+
+fn Wild() {
+    let [_, _, ..] = A5();
+    Print("body ");
+}
+
+fn Cond(c: bool) {
+    let a = A5();
+    if c {
+        let [_, x, ..] = a;
+        Print("in ");
+    }
+    Print("body ");
+}
+
+fn Cond2(c: i32) {
+    let a = A5();
+    if c == 1 {
+        let [_, x, ..] = a;
+        Print("in ");
+    } else if c == 2 {
+        let [_, _, r @ ..] = a;
+        Print("in2 ");
+    }
+    Print("body ");
+}
+
+fn Arg([_, x, ..]: [D; 5]) {
+    Print("body ");
+}
+
+fn Arg2(a: [D; 5]) {
+    let [_, x, ..] = a;
+    Print("body ");
+}
+
+struct G {
+    A: D,
+    B: D,
+}
+
+fn Fields() {
+    let a = [G { A: New(1), B: New(2) }, G { A: New(3), B: New(4) }, G { A: New(5), B: New(6) }];
+    let [_, G { A, .. }, _] = a;
+    Print("body ");
+}
+
+fn Match(k: i32) {
+    let a = [New(k), New(2), New(3)];
+    match a {
+        [x, ..] if x.V == 1 => Print("one "),
+        [_, y, _] if x2(&y) => Print("two "),
+        [.., z] => Print("else "),
+    }
+    Print("after ");
+}
+
+fn x2(d: &D) -> bool {
+    d.V == 3
+}
+
+fn Main() {
+    First();
+    PrintLine("");
+    Last();
+    PrintLine("");
+    Mid();
+    PrintLine("");
+    Rest();
+    PrintLine("");
+    RestMid();
+    PrintLine("");
+    Temp();
+    PrintLine("");
+    Wild();
+    PrintLine("");
+    Cond(true);
+    PrintLine("");
+    Cond(false);
+    PrintLine("");
+    Cond2(1);
+    PrintLine("");
+    Cond2(2);
+    PrintLine("");
+    Cond2(3);
+    PrintLine("");
+    Arg(A5());
+    PrintLine("");
+    Arg2(A5());
+    PrintLine("");
+    Fields();
+    PrintLine("");
+    Match(1);
+    PrintLine("");
+    Match(7);
+    PrintLine("");
+}

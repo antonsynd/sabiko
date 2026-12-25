@@ -1,0 +1,9 @@
+// Two overlapping rests of a slice cannot both be borrowed mutably.
+fn F(s: &mut [i32]) {
+    if let [ref mut r @ .., _] = *s {
+        if let [_, ref mut b @ ..] = *s {
+            r[0] = 1;
+            b[0] = 2;
+        }
+    }
+}

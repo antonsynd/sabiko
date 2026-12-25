@@ -120,7 +120,10 @@ impl Checker<'_> {
             }
             // A match reads its scrutinee where no pattern matched (decision 106): `let v:
             // Void; match v {}` is E0381.
-            StatementKind::FakeRead(FakeReadCause::ForMatchedPlace, place) => {
+            StatementKind::FakeRead(
+                FakeReadCause::ForMatchedPlace | FakeReadCause::ForGuardRetest,
+                place,
+            ) => {
                 self.check_read(place, statement.span);
             }
             // `let _ = place;` needs no initialised or mutable place: it touches nothing. A
@@ -470,7 +473,12 @@ pub fn describe_place(place: &Place, body: &Body, typeck: &TypeckResults) -> Str
                     place.projection[index + 1..]
                         .iter()
                         .find(|e| !matches!(e, PlaceElem::Downcast(_))),
-                    Some(PlaceElem::Field(..) | PlaceElem::Index(_))
+                    Some(
+                        PlaceElem::Field(..)
+                            | PlaceElem::Index(_)
+                            | PlaceElem::ConstantIndex { .. }
+                            | PlaceElem::Subslice { .. }
+                    )
                 );
                 if !followed_by_field {
                     out.insert(0, '*');
@@ -500,10 +508,12 @@ pub fn describe_place(place: &Place, body: &Body, typeck: &TypeckResults) -> Str
             // rustc does not name the index: `a[_]`.
             PlaceElem::Index(_) => {
                 out.push_str("[_]");
-                ty = match ty {
-                    Ty::Array(elem, _) | Ty::Slice(elem) => *elem,
-                    other => other,
-                };
+                ty = elem.in_sequence(&ty).unwrap_or(ty);
+            }
+            // Nor which elements a slice pattern matches: `a[..]`.
+            PlaceElem::ConstantIndex { .. } | PlaceElem::Subslice { .. } => {
+                out.push_str("[..]");
+                ty = elem.in_sequence(&ty).unwrap_or(ty);
             }
         }
     }

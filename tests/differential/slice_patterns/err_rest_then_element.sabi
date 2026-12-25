@@ -1,0 +1,14 @@
+// `x @ ..` moves every element it covers.
+struct S {
+    V: i32,
+}
+
+struct P {
+    A: [S; 3],
+    B: S,
+}
+
+fn F(p: P) {
+    let P { A: [_, x @ ..], .. } = p;
+    let [_, _, c] = p.A;
+}

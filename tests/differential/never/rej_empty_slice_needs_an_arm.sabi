@@ -1,0 +1,5 @@
+//@ sabiko: E0328
+//@ rustc: E0004
+// A slice of an empty type can be empty.
+enum Void {}
+fn F(s: &[Void]) -> i32 { match s { [_, ..] => 1 } }

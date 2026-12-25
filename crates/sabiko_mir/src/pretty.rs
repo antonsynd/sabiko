@@ -22,7 +22,7 @@ use sabiko_types::TypeckResults;
 
 use crate::{
     AggregateKind, Body, CleanupDrop, FakeReadCause, Local, Operand, Place, PlaceElem, Rvalue,
-    StatementKind, TerminatorKind,
+    StatementKind, SubsliceKind, TerminatorKind,
 };
 
 /// Prints every body, separated by blank lines.
@@ -223,10 +223,26 @@ impl Printer<'_> {
                 }
                 PlaceElem::Index(local) => {
                     let _ = write!(s, "[_{}]", local.0);
-                    ty = match ty {
-                        sabiko_types::Ty::Array(elem, _) | sabiko_types::Ty::Slice(elem) => *elem,
-                        other => other,
+                    ty = elem.in_sequence(&ty).unwrap_or(ty);
+                }
+                // As rustc prints them: `[0 of 2]`, `[-1 of 2]`, `[1:3]`, `[1:-1]`; an
+                // array's part dropped backwards is `[1:3 backwards]`.
+                PlaceElem::ConstantIndex {
+                    offset,
+                    min_length,
+                    from_end,
+                } => {
+                    let sign = if *from_end { "-" } else { "" };
+                    let _ = write!(s, "[{sign}{offset} of {min_length}]");
+                    ty = elem.in_sequence(&ty).unwrap_or(ty);
+                }
+                PlaceElem::Subslice { from, to, kind } => {
+                    let _ = match kind {
+                        SubsliceKind::Array => write!(s, "[{from}:{to}]"),
+                        SubsliceKind::ArrayDroppedBackwards => write!(s, "[{from}:{to} backwards]"),
+                        SubsliceKind::Slice => write!(s, "[{from}:-{to}]"),
                     };
+                    ty = elem.in_sequence(&ty).unwrap_or(ty);
                 }
             }
         }
@@ -349,6 +365,7 @@ impl Printer<'_> {
                 let cause = match cause {
                     FakeReadCause::ForIndex => "ForIndex",
                     FakeReadCause::ForMatchTest => "ForMatchTest",
+                    FakeReadCause::ForGuardRetest => "ForGuardRetest",
                     FakeReadCause::ForMatchedPlace => "ForMatchedPlace",
                 };
                 format!("FakeRead({cause}, {})", self.place(place))

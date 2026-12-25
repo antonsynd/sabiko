@@ -123,6 +123,9 @@ pub(crate) struct Parser<'s, 'd> {
     /// turned into a pattern: when no enclosing expression can still be such a left side,
     /// whatever remains is misplaced (see `parse_assign`).
     assignee_only: Vec<(NodeId, AssigneeOnly)>,
+    /// Where the element of a slice pattern being parsed starts: a binding there may be
+    /// `x @ ..`.
+    slice_elem: Option<Span>,
     /// How many assignment left sides are being parsed around the current position.
     lhs_depth: u32,
     /// Set while an `if`/`while` condition is parsed outside any brackets or block: `let`
@@ -157,6 +160,7 @@ impl<'s, 'd> Parser<'s, 'd> {
             last_error_pos: None,
             depth: 0,
             assignee_only: Vec::new(),
+            slice_elem: None,
             lhs_depth: 0,
             let_allowed: false,
             cond_lets: Vec::new(),

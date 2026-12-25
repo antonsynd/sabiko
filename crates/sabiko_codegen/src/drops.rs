@@ -22,6 +22,18 @@ use crate::{types, Cx, RUNTIME_ASSEMBLY};
 /// never collides with an inherent method of that name, and not callable from C# by name.
 pub(crate) const DROP_METHOD: &str = "Drop.drop";
 
+/// A drop glue method to emit.
+#[derive(Clone)]
+pub(crate) struct Glue {
+    ty: Ty,
+    /// Whether it drops the elements of an array from the last to the first.
+    reversed: bool,
+    /// The method's name.
+    name: String,
+    /// The [`Cx::site`] of the type's first drop.
+    site: Option<Span>,
+}
+
 impl Cx<'_> {
     /// The `call` instruction that drops a value of type `ty` (which must have drop glue)
     /// in place, given its address: its own `drop` when nothing else needs dropping, else
@@ -38,10 +50,32 @@ impl Cx<'_> {
                 return self.own_drop_call(ty, span);
             }
         }
-        let name = format!("<Drop>{}", ty.symbol(self.resolve));
-        if !self.drop_glues.iter().any(|(t, _, _)| t == ty) {
+        self.glue_call(ty, false, span)
+    }
+
+    /// As [`Self::drop_glue_call`] for an array type, dropping its elements from the last
+    /// to the first: the order rustc drops the elements of an `x @ ..` in, when the pattern
+    /// may have moved them out of their array and did not (#45).
+    pub(crate) fn reversed_drop_glue_call(&mut self, ty: &Ty, span: Span) -> String {
+        self.glue_call(ty, true, span)
+    }
+
+    /// The `call` of the glue method itself, which it registers.
+    fn glue_call(&mut self, ty: &Ty, reversed: bool, span: Span) -> String {
+        let prefix = if reversed { "<DropBack>" } else { "<Drop>" };
+        let name = format!("{prefix}{}", ty.symbol(self.resolve));
+        if !self
+            .drop_glues
+            .iter()
+            .any(|glue| glue.ty == *ty && glue.reversed == reversed)
+        {
             let site = self.site_of_use(span);
-            self.drop_glues.push((ty.clone(), name.clone(), site));
+            self.drop_glues.push(Glue {
+                ty: ty.clone(),
+                reversed,
+                name: name.clone(),
+                site,
+            });
         }
         let cil = types::cil_type(self, ty, span);
         format!(
@@ -56,17 +90,18 @@ impl Cx<'_> {
     /// at the site of the type's first drop.
     pub(crate) fn drop_glues(&mut self, out: &mut String) {
         while self.drop_glues_done < self.drop_glues.len() {
-            let (ty, name, site) = self.drop_glues[self.drop_glues_done].clone();
+            let glue = self.drop_glues[self.drop_glues_done].clone();
             self.drop_glues_done += 1;
-            self.at_site(site, |cx| cx.drop_glue(&ty, &name, out));
+            self.at_site(glue.site, |cx| cx.drop_glue(&glue, out));
         }
     }
 
-    fn drop_glue(&mut self, ty: &Ty, name: &str, out: &mut String) {
+    fn drop_glue(&mut self, glue: &Glue, out: &mut String) {
+        let Glue { ty, name, .. } = glue;
         let span = Span::dummy();
         let cil = types::cil_type(self, ty, span);
         if let Ty::Array(elem, n) = ty {
-            self.array_glue(elem, *n, name, &cil, out);
+            self.array_glue(elem, *n, glue, &cil, out);
             return;
         }
         // The own `drop`, then each field with drop glue, as instruction sequences.
@@ -131,10 +166,10 @@ impl Cx<'_> {
     }
 
     /// The glue of an array `[T; N]` (`N > 0`, `T` with drop glue): its elements, first to
-    /// last, through a span over them. Each element's drop is protected by a `fault`
-    /// handler that drops the elements after it, as rustc's array glue does when one
-    /// element's `drop` panics.
-    fn array_glue(&mut self, elem: &Ty, n: u64, name: &str, cil: &str, out: &mut String) {
+    /// last (last to first in the reversed glue), through a span over them. Each element's
+    /// drop is protected by a `fault` handler that drops the elements after it, as rustc's
+    /// array glue does when one element's `drop` panics.
+    fn array_glue(&mut self, elem: &Ty, n: u64, glue: &Glue, cil: &str, out: &mut String) {
         let span = Span::dummy();
         let Some(n) = self.array_len(n, span) else {
             return;
@@ -145,11 +180,22 @@ impl Cx<'_> {
         let class = types::span_class(self, elem, true, span);
         let array_name = cil.trim_start_matches("valuetype ");
         let drop_elem = self.drop_glue_call(elem, span);
+        // The element dropped at step `i` (local 1) or `j` (local 2).
+        let (stack, index) = if glue.reversed {
+            let last = n - 1;
+            (
+                3,
+                [1, 2].map(|step| format!("ldc.i4 {last}\n      ldloc.{step}\n      sub")),
+            )
+        } else {
+            (2, [1, 2].map(|step| format!("ldloc.{step}")))
+        };
+        let [at_i, at_j] = index;
         let _ = writeln!(
             out,
             "  .method public hidebysig static void {}({cil}& 'self') cil managed
   {{
-    .maxstack 2
+    .maxstack {stack}
     .locals init ([0] {span_ty} 'elements', [1] int32 'i', [2] int32 'j')
     ldarg.0
     ldflda {elem_cil} {array_name}::{field}
@@ -163,7 +209,7 @@ impl Cx<'_> {
     .try
     {{
       ldloca.s 0
-      ldloc.1
+      {at_i}
       call instance !0& valuetype {class}::get_Item(int32)
       {drop_elem}
       leave NEXT
@@ -178,7 +224,7 @@ impl Cx<'_> {
       br REST_COND
     REST:
       ldloca.s 0
-      ldloc.2
+      {at_j}
       call instance !0& valuetype {class}::get_Item(int32)
       {drop_elem}
       ldloc.2
@@ -203,7 +249,7 @@ impl Cx<'_> {
     ret
   }}
 ",
-            types::quote(name),
+            types::quote(&glue.name),
             field = types::ARRAY_ELEMENT_FIELD,
         );
     }

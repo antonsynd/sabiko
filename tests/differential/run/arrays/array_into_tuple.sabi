@@ -1,0 +1,25 @@
+// `From<[T; N]> for (T, .., T)` (decision 123), directly and through `Into`.
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        PrintLine(self.V);
+    }
+}
+
+fn Convert<T, U: From<T>>(t: T) -> U {
+    U::from(t)
+}
+
+fn Main() {
+    let (a, b): (u8, u8) = From::from([1u8, 2]);
+    PrintLine(a + b);
+    let (t,): (bool,) = [true].into();
+    PrintLine(t);
+    let (x, y, z): (D, D, D) = Convert([D { V: 1 }, D { V: 2 }, D { V: 3 }]);
+    PrintLine(y.V * 10);
+    let n: (i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].into();
+    PrintLine(n.0 + n.11);
+}

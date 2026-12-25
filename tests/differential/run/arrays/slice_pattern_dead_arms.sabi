@@ -1,0 +1,165 @@
+// An arm that the tests before it rule out moves nothing (#45): the array is dropped whole,
+// forwards.
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print(self.V);
+        Print(" ");
+    }
+}
+
+fn New(v: i32) -> D {
+    D { V: v }
+}
+
+struct W {
+    X: [D; 2],
+    Y: D,
+}
+
+fn N(a: i32) -> W {
+    W { X: [New(a), New(a + 1)], Y: New(a + 2) }
+}
+
+fn A1(q: &[i32]) {
+    let w = [N(1), N(4)];
+    match w {
+        [W { X: [ref a, ref b @ .., ref c], Y: v }, ref d @ .., ref e] => {
+            Print("0 ");
+        },
+        [W { X: [ref a @ .., _], Y: ref y }, v] => {
+            Print("1 ");
+        },
+    }
+    Print("| ");
+}
+
+fn A2(q: &[i32]) {
+    let mut w = [N(1), N(4)];
+    match w {
+        [W { X: [ref mut a, ref b @ .., ref mut c], Y: v }, d @ .., ref mut e] => {
+            Print("0 ");
+        },
+        [W { X: [ref a @ .., _], Y: ref mut y }, v] => {
+            Print("1 ");
+        },
+        _ => {},
+    }
+    Print("| ");
+}
+
+fn A3(k: i32) {
+    let w = [N(1), N(4)];
+    match k {
+        0 => {
+            match w {
+                [W { X: [ref a, ref b @ .., ref c], Y: v }, ref d @ .., ref e] => {
+                    Print("0 ");
+                },
+                _ => {},
+            }
+        },
+        _ => {},
+    }
+    Print("| ");
+}
+
+fn A4(q: &[i32]) {
+    let o = [Some(New(1)), None, Some(New(3))];
+    match o {
+        [ref a, _, ref b @ .., Some(_)] => {
+            Print("0 ");
+        },
+        [_, Some(x), ref c @ .., Some(y)] => {
+            Print("1 ");
+        },
+        _ => {
+            Print("none ");
+        },
+    }
+    Print("| ");
+}
+
+fn A5(q: &[i32]) {
+    let o = [Some(New(1)), None, Some(New(3))];
+    match o {
+        [ref a, _, Some(_)] => {
+            Print("0 ");
+        },
+        [_, Some(x), Some(y)] => {
+            Print("1 ");
+        },
+        _ => {
+            Print("none ");
+        },
+    }
+    Print("| ");
+}
+
+fn A6(k: i32) {
+    let w = [N(1), N(4)];
+    match k {
+        0..=5 => {
+            Print("0 ");
+        },
+        3 => {
+            let [a, b] = w;
+        },
+        _ => {},
+    }
+    Print("| ");
+}
+
+fn A7(k: i32) {
+    let w = [N(1), N(4)];
+    match k {
+        0..=5 => {
+            Print("0 ");
+        },
+        2..=3 => {
+            let [a, b] = w;
+        },
+        _ => {},
+    }
+    Print("| ");
+}
+
+fn B1(q: &[i32]) {
+    let w = [New(1), New(2), New(3)];
+    match q {
+        [_, ..] => {
+            Print("0 ");
+        },
+        [.., x, _] => {
+            Print(*x);
+            let [v @ ..] = w;
+            Print("in ");
+        },
+        _ => {},
+    }
+    Print("| ");
+}
+
+fn Main() {
+    A1(&[1, 2]);
+    PrintLine("");
+    A2(&[1]);
+    PrintLine("");
+    A3(0);
+    PrintLine("");
+    A3(1);
+    PrintLine("");
+    A4(&[1]);
+    PrintLine("");
+    A5(&[1]);
+    PrintLine("");
+    A6(0);
+    PrintLine("");
+    A7(0);
+    PrintLine("");
+    B1(&[1, 2]);
+    PrintLine("");
+}
