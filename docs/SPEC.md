@@ -165,7 +165,7 @@ Clone for Option<S>` or `impl Drop for Option<T>` is E0214 (E0117/E0120), and a 
 the file may be implemented for them. The rejected block is not used and is reported
 once: calls of its methods, and bounds it would have met, are not reported again. The
 prelude's private items (the trait `Debug`, the function `Pow`, the intrinsics `PanicDebug`,
-`MemReplace`, `PowMul` and `SliceSwap`) are not visible
+`MemReplace`, `PowMul`, `SliceSwap` and `CloneFrom`) are not visible
 (E0201, E0202), nor is `Debug` anywhere in Rust's prelude. Library files may contain `pub
 use Enum::{A, B};` and write `!` in a signature; in a user file both stay E0107 until
 Phase 9. Diagnostics may point into the prelude (`library/core/option.sabi`, "variant
@@ -209,7 +209,7 @@ Methods, with Rust's names and panic messages (a panic reports the caller's loca
   `first(&self)`, `first_mut(&mut self)`, `last(&self)`, `last_mut(&mut self)`; and with
   decision 124 `swap(&mut self, a: usize, b: usize)` (panics at the caller with "index out of
   bounds: ..", `a` checked first), `reverse(&mut self)`, `fill(&mut self, value: T) where T:
-  Clone` (clones into every element but the last, each old one dropped after its clone, and
+  Clone` (assigns a clone to every element but the last as Rust's `clone_from` does, and
   moves the value into the last; an empty slice drops it), `split_at(&self, mid: usize) ->
   (&[T], &[T])` (panics at the caller with "mid > len"), `split_first(&self)` and
   `split_last(&self)` `-> Option<(&T, &[T])>`. The `_mut` splits need two disjoint `&mut`
@@ -1070,16 +1070,25 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   Tr for i64`, the literal of `NeedClone(&W { V: 5 })` is an `i64`), as do the built-in and
   derived ones, which need the trait of the type's parts (decision 121: the literal of
   `NeedClone(&(W { V: 5 }, true))` or `[W { V: 5 }; 2]` is an `i64` too); a block of either
-  for another type is E0214 (rustc's E0117), a derive and a block of one trait for one type
-  E0215 (E0119), a derived `Copy` without `Clone` E0341 (E0277), and a `Copy` type needs `Copy`
+  for another type is E0214 (rustc's E0117), a derive and a block of one trait for one type,
+  or one trait derived twice, E0215 (E0119), a derived `Copy` without `Clone` E0341 (E0277),
+  and a `Copy` type needs `Copy`
   fields (E0417, E0204) and no `impl Drop` (E0324, E0184). `T: Copy` makes `T` copied in
-  generic code, `T: Clone` gives `x.clone()`, and a trait with `Clone` or `Copy` among
-  its supertraits has a `Sized` `Self`, as in rustc (a provided method may return `Self`
-  by value). `x.clone()` runs the type's `impl Clone`, or, for the built-in and derived
-  `Clone`, copies `*x`; the built-in or derived `clone` of a type that is not `Copy` (a
-  derived struct with a field that is not `Copy`, a tuple holding one) needs a body that
-  clones field by field, which arrives with derives (#117): E0500 where an instance
-  clones one.
+  generic code, `T: Clone` gives `x.clone()`, and a trait with `Clone`, `Copy`,
+  `From` or `Into` among its supertraits has a `Sized` `Self`, as in rustc (a provided
+  method may return `Self` by value). `x.clone()` runs the type's `impl Clone`. The built-in `clone` of a tuple or an
+  array and a derived one clone each field or element once, in declaration order, through
+  its own `clone` (decision 122), so a hand-written `clone` of a `Copy` type runs there
+  too; an enum's clones the fields of the variant it holds. When one panics, those already
+  cloned are dropped: a struct's, a variant's or a tuple's last first, an array's first to
+  last. A `#[derive(Clone)]` copies `*x` instead only on a type without type parameters
+  whose `Copy` is derived in the same attribute or an earlier one. Each field's type must
+  be `Clone` where the type parameters are (E0341 at the field, rustc's E0277). The
+  `clone` of an array of more than 32 elements is not supported yet unless that only
+  copies it (E0500). A `#[track_caller]` `clone` called by a derived one reports the name
+  `Clone` in the derive when it panics, as in rustc; called by that of a tuple or an
+  array, the derive in the prelude's `option.sabi`, where rustc names a place in its
+  `core`.
 - Type parameters (#114, decision 82): inside a generic function, `T` is a type of its
   own, equal only to itself. Without bounds a `T` value can only be moved, borrowed,
   stored, returned and matched by a binding or `_`: it is not `Copy` (using it twice is a
@@ -1140,7 +1149,8 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   (another type is E0300,
   `-1` E0307, a local E0220); the constants are evaluated first, so a signature may use
   them (`fn F(a: [i32; N])`). A length may name a constant whose own type has a length, in any
-  order; a cycle is E0316 (rustc's E0391). Constants may be arrays (section 11.2, #45). `[T]` is unsized: only `&[T]` and `&mut [T]`
+  order, or an associated constant that is selected by a type with a length, in an `impl`
+  header or a bound too; a cycle is E0316 (rustc's E0391). Constants may be arrays (section 11.2, #45). `[T]` is unsized: only `&[T]` and `&mut [T]`
   exist, a `[T]` parameter, a binding of one by value (`let x = *s;`, one E0208 per
   binding, at the binding) or `*s` as a value is E0208, and its element type must be
   sized. A pattern that binds nothing by value only mentions its place, which may be
@@ -1465,7 +1475,8 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   out of range is E0316 (rustc's E0080), also in an array length; every element is
   evaluated, read or not. Each use of an array constant is a fresh value, as in rustc:
   `T[0] = 5;` changes a temporary. A constant of more than 65536 values (a repeated
-  element counts once, a tuple's elements count too) is E0315. Not supported yet: array
+  element counts once, a tuple's elements count too) is E0315, and a chain of constants
+  whose evaluation nests more than 24000 expressions E0316. Not supported yet: array
   constants in patterns (E0107), ranges of arrays and `is_empty` in constants (E0315). A tuple
   constant is built where it is used; in a pattern it matches like the tuple pattern of its
   elements (`P => ..` tests `p.0 == 1`, then `p.1 == 2`, and counts as `(1, 2)` for

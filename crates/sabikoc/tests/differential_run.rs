@@ -4,7 +4,7 @@
 //! Sabiko programs are compiled in debug mode, like rustc's default, so overflow panics
 //! must agree too: when both exit with 101 the panic reports must match, message and
 //! location (`thread 'main' panicked at FILE:LINE:COL:` with the file names normalised to
-//! each compiler's own input; for a panic inside a library function, an overflow in `pow`,
+//! each compiler's own input; for a panic located in the library, as an overflow in `pow` is,
 //! both locations must be in the compiler's own library and the messages match), and
 //! after a clean exit neither may have written to stderr.
 //! A panic in a destructor during unwinding aborts both (exit 134 on every platform, see

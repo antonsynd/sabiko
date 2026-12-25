@@ -1482,6 +1482,7 @@ Tracking issue #118. Order (decision 82 for the design):
 5. Operator traits, comparisons and derives (#117): `Add`, `Sub`, ..., their `*Assign`
    forms, `PartialEq`/`Eq`/`PartialOrd`/`Ord` on user types and in generic code,
    arithmetic on references, `#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]`.
+   `Clone` done (decision 122).
 
 Moved out: `dyn Trait` goes to Phase 7, with `Gc`; the C# test that implements a Sabiko
 trait goes to Phase 8, which may add opt-in reified exports (decision 82).
@@ -1630,19 +1631,17 @@ E0215 with a derive, E0341 for `Copy` without `Clone`, E0417, E0324). Copy decis
 take the body's bounds, so `T: Copy` copies and a trait with `Copy` as supertrait has a
 `Sized` `Self`. `.clone()` calls the type's `impl Clone`, and monomorphisation turns the
 built-in or derived `clone` of a `Copy` type into a copy; that of a type that is not
-`Copy` is E0500 until #117's derives generate field-by-field bodies. Tests:
+`Copy` was E0500 until decision 122 generated field-by-field bodies. Tests:
 `differential/run/traits/copy_clone_drop.sabi` and `copy_impls_and_clone_probe.sabi`,
 compile-time programs
 `traits/ok_copy_bound_parameter_used_twice`, `ok_clone_then_move` and
 `err_clone_bound_parameter_moved_twice`, UI tests `typeck/copy_clone_drop_impls` and
-`codegen/clone_not_copy` (the `Drop` UI tests now go through the trait machinery;
-`drop_duplicate_impl` moved to `typeck/`), and the generator's `GenCopied<T: Copy>`,
+`codegen/clone_not_copy` (gone with decision 122; the `Drop` UI tests now go through the
+trait machinery; `drop_duplicate_impl` moved to `typeck/`), and the generator's `GenCopied<T: Copy>`,
 `GenCloned<T: Clone>` and `.clone()` of `Copy` values. Not yet, after #116: generic traits
 (#117), associated types, blocks for types holding references or unsized types, `where`
 clauses on types other than parameters (`Self` in an inherent block came with decision
-120), `where Self: Sized`, bounds on struct and enum
-parameters, `<T as Trait>::` paths, the derived or built-in `clone` of a type that is not
-`Copy` (#117).
+120), `where Self: Sized`, bounds on struct and enum parameters, `<T as Trait>::` paths.
 
 Status (2026-11-11): the `core` prelude, first part (#13, decision 90). `library/core/`
 holds `option.sabi`, `result.sabi` and `fmt.sabi`, compiled into `sabikoc`
@@ -2868,7 +2867,12 @@ Update (2026-12-24), constants of array type and slice methods (#45, decision 12
 items and associated constants may be arrays: literals, repeats, nested arrays, arrays of
 tuples, strings and scalars, read with `T[i]` and `T.len()` in constants and array lengths.
 The type of a constant may need a constant whose type needs a length, so both are now
-evaluated on demand, with E0316 for a cycle; before, every length came first. Each constant
+evaluated on demand, with E0316 for a cycle; before, every length came first. The lengths in
+`impl` headers, trait arguments and bounds are known before anything is selected on them:
+they are evaluated in rounds, and everything is checked again on the final signatures
+(`signature_lens` in `sabiko_types`). `[i32; Self::N]` in an `impl` for an array was E0900 in
+a method, and a length through a bound on another array type was accepted in a field. A chain
+of constants too deep for the stack is E0316, not an abort. Each constant
 array is a static field, which `T[i]` reads in place; one holding strings is rebuilt at each
 use. A constant is limited to 65536 values (E0315; a repeated element counts once). The
 prelude has `swap`, `reverse`, `fill`, `split_at`, `split_first` and `split_last`. A trait's
@@ -2877,9 +2881,31 @@ E0277; the tuple was accepted before, and `fn F() -> [Self; 2]` still is. Range
 indexing, also in #45, was done with #10. Known gaps: array constants in patterns (E0107),
 ranges, references, `is_empty`, structs and enums in constants (E0315), `&T` outliving its
 statement (E0413, promotion, #106), `split_at_mut` and the other `_mut` splits, `contains`,
-`==` and `for`. `fill` clones an element that is itself an array as a whole, where rustc
-clones and drops its elements one by one (`clone_from`): the order differs once arrays that
-are not `Copy` can be cloned (E0500 now).
+`==` and `for`. `fill` clones and drops in the order of rustc's `clone_from`, nested arrays
+one element at a time (`run/prelude/slice_fill_clones`).
+
+Status (2026-12-24): bodies for the built-in and derived `Clone` (#117, second part,
+decision 122). `sabiko_mir::shims` builds the `clone` of a struct, an enum, a tuple or an
+array when monomorphisation reaches it: each field cloned through its own `clone`, in
+rustc's order, the ones before it dropped when it panics. Before, the `clone` of a type
+that is not `Copy` was E0500 and that of any `Copy` type a copy, which was a miscompile:
+`(C { V: 1 }, C { V: 2 }).clone()` skipped a hand-written `clone` of a `Copy` struct `C`,
+and so did arrays, generic derives, and derives with `Copy` written by hand or after
+`Clone`. A derived `Clone` whose field is not `Clone`, and a trait derived twice, were
+accepted and are errors now. Every rule was checked against rustc 1.99.1 with programs
+that print each clone, drop and panic. Tests: `tests/differential/run/clone/`, four
+programs in `differential/traits` and two in `differential/loans`, UI tests
+`typeck/derived_clone_fields` and `codegen/clone_large_array`, `sabiko_driver`'s
+`clone_shims` (the validator and the borrow checker over the shims of a table of types),
+MIR and IL snapshots, and the generator, whose types now all have `Clone`, some with a
+`clone` that prints. Gaps: the `clone` of an array of more than 32 elements that does more
+than copy (E0500, #288; a loop needs a cleanup that drops the first `n` elements); a
+`drop` that panics while unwinding aborts at once, where rustc first drops the rest of the
+array or struct (#281, older than this change). A panic in a field's `#[track_caller]`
+`clone` is located at the derive, or in the prelude for a tuple or an array
+(`run/clone/location_*`). Fixed on the way: `PrintLine(s)` for an `s: &&mut str` copied
+the `&mut str`, which the MIR validator rejects with a panic
+(`run/strings/print_mut_str_through_references.sabi`).
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

@@ -233,3 +233,62 @@ fn deep_nesting_is_one_error() {
     let codes: Vec<_> = c.diagnostics.iter().map(|d| d.code).collect();
     assert_eq!(codes, [ErrorCode::NESTING_TOO_DEEP]);
 }
+
+/// `links` constants, each needing the next through `link(i)`, before the last ones.
+fn chain(links: usize, link: fn(usize, usize) -> String, last: &str, nested: usize) -> String {
+    let mut src: String = (0..links).map(|i| link(i, nested)).collect();
+    src.push_str(&last.replace('#', &links.to_string()));
+    src.push_str("\nfn Main() {}\n");
+    src
+}
+
+/// A constant that needs a chain of others is evaluated through them on the compiler's
+/// stack (decision 124): a chain of the length rustc accepts compiles, and one too long
+/// for the stack is E0316, whether it goes through values, lengths or types.
+#[test]
+fn chains_of_constants_compile_or_are_an_error() {
+    let value = |i: usize, n: usize| {
+        let (open, close) = ("(".repeat(n), ")".repeat(n));
+        format!("const C{i}: usize = {open}C{}{close} + 1;\n", i + 1)
+    };
+    let count = |i: usize, n: usize| {
+        let (open, close) = ("(".repeat(n), ")".repeat(n));
+        format!(
+            "const C{i}: usize = {open}[0u8; {open}C{}{close}].len(){close};\n",
+            i + 1
+        )
+    };
+    let ty = |i: usize, _: usize| format!("const C{i}: [u8; C{}.len()] = [0];\n", i + 1);
+    let mixed = |i: usize, _: usize| {
+        format!(
+            "const T{i}: [u8; C{0}] = [0; C{0}];\nconst C{i}: usize = T{i}.len();\n",
+            i + 1
+        )
+    };
+    let one = "const C#: usize = 1;";
+    let array = "const C#: [u8; 1] = [0];";
+    for src in [
+        chain(125, value, one, 180),
+        chain(125, count, one, 90),
+        chain(125, ty, array, 0),
+        chain(125, mixed, one, 0),
+        chain(2000, value, one, 0),
+    ] {
+        let c = compile(&src);
+        let shown = c.render_diagnostics(sabiko_diagnostics::Format::Human);
+        assert!(!c.has_errors(), "{shown}");
+    }
+    for src in [
+        chain(500, value, one, 240),
+        chain(500, count, one, 120),
+        chain(12_000, value, one, 0),
+        chain(12_000, ty, array, 0),
+        chain(6_000, mixed, one, 0),
+    ] {
+        let c = compile(&src);
+        assert!(c.has_errors(), "{}", &src[..80]);
+        for d in &c.diagnostics {
+            assert_eq!(d.code, ErrorCode::CONST_EVAL_FAILED, "{}", d.message);
+        }
+    }
+}

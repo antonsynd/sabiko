@@ -1,0 +1,31 @@
+// A panic in a field's `#[track_caller]` `clone` is located at the name `Clone` in the
+// derive that calls it, not at the call that first needed the derived `clone`, here in a
+// function that never runs (decision 122).
+struct N {
+    Id: i32,
+}
+
+impl Clone for N {
+    #[track_caller]
+    fn clone(&self) -> N {
+        if self.Id == 2 {
+            Panic("cannot clone 2");
+        }
+        N { Id: self.Id }
+    }
+}
+
+#[derive(Clone)]
+struct S {
+    B: N,
+}
+
+fn Never(s: &S) {
+    let t = s.clone();
+}
+
+fn Main() {
+    let a = S { B: N { Id: 1 } }.clone();
+    PrintLine(a.B.Id);
+    let b = S { B: N { Id: 2 } }.clone();
+}

@@ -118,9 +118,10 @@ impl Compilation {
 
 /// Stack of the thread [`compile_str`] runs the pipeline on. Every stage recurses over the
 /// syntax tree, whose depth [`sabiko_parser::MAX_NESTING`] bounds; at that depth a debug
-/// build needs up to 8 MiB, more than a test thread's 2 MiB. The stack is reserved, not
-/// committed, so the margin costs nothing.
-const PIPELINE_STACK_SIZE: usize = 64 << 20;
+/// build needs up to 8 MiB, more than a test thread's 2 MiB, and a chain of constants
+/// nests as deep as `sabiko_types::consts::MAX_CONST_DEPTH`, up to 190 MiB. The stack is
+/// reserved, not committed, so the margin costs nothing.
+const PIPELINE_STACK_SIZE: usize = 256 << 20;
 
 /// Compiles source text given under `name` (used in diagnostics). The pipeline runs on a
 /// thread of its own with a stack sized for the deepest program the parser accepts, so

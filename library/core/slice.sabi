@@ -117,8 +117,8 @@ impl<T> [T] {
         }
     }
 
-    /// Assigns a clone of `value` to every element but the last, which takes `value`
-    /// itself; an empty slice drops it.
+    /// Assigns a clone of `value` to every element but the last (as `Clone::clone_from`
+    /// does), which takes `value` itself; an empty slice drops it.
     pub fn fill(&mut self, value: T)
     where
         T: Clone,
@@ -129,10 +129,52 @@ impl<T> [T] {
         }
         let mut i = 0;
         while i < len - 1 {
-            self[i] = value.clone();
+            CloneFrom(&mut self[i], &value);
             i += 1;
         }
         self[len - 1] = value;
+    }
+}
+
+/// Rust's `Clone::clone_from`: assigns a clone of `*src` to `*dest`. The element types of
+/// `fill` meet the implementations that do not clone the whole value first, those of
+/// arrays, `Option` and `Result`: monomorphisation points each call at one of the
+/// functions below (decision 124); the body is never used. The first argument is a
+/// reference written out (`&mut *to`), which can be made a slice there.
+#[intrinsic]
+fn CloneFrom<T: Clone>(dest: &mut T, src: &T) {
+    loop {}
+}
+
+/// The provided `clone_from`, which every other type has: the clone is made, then the old
+/// value dropped.
+fn CloneFromValue<T: Clone>(dest: &mut T, src: &T) {
+    *dest = src.clone();
+}
+
+/// That of an array, through a slice of the same length: each element's in turn.
+fn CloneFromSlice<T: Clone>(dest: &mut [T], src: &[T]) {
+    let mut i = 0;
+    while i < dest.len() {
+        CloneFrom(&mut dest[i], &src[i]);
+        i += 1;
+    }
+}
+
+/// That of an `Option`: a value in both is cloned into its place.
+fn CloneFromOption<T: Clone>(dest: &mut Option<T>, src: &Option<T>) {
+    match (dest, src) {
+        (Some(to), Some(from)) => CloneFrom(&mut *to, from),
+        (to, from) => *to = from.clone(),
+    }
+}
+
+/// That of a `Result`: a value in the same variant of both is cloned into its place.
+fn CloneFromResult<T: Clone, E: Clone>(dest: &mut Result<T, E>, src: &Result<T, E>) {
+    match (dest, src) {
+        (Ok(to), Ok(from)) => CloneFrom(&mut *to, from),
+        (Err(to), Err(from)) => CloneFrom(&mut *to, from),
+        (to, from) => *to = from.clone(),
     }
 }
 

@@ -912,6 +912,9 @@ impl FnCx<'_, '_> {
                     );
                 });
             }
+            Some(Intrinsic::CloneFrom) => {
+                unreachable!("monomorphisation replaces the calls of `CloneFrom`")
+            }
             None => unreachable!("not an intrinsic"),
         }
     }

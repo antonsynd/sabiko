@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::rc::Rc;
 
-use crate::collect::{self, FieldDef, ItemTypes, VariantKind};
+use crate::collect::{self, DeriveSet, FieldDef, ItemTypes, VariantKind};
 use crate::infer::{Change, InferCtxt, VarKind};
 use crate::traits::{
     instantiate_pred, overflow_error, trait_ref_str, unsatisfied_error, BuiltinImpl, Goal,
@@ -1105,7 +1105,9 @@ impl<'a> FnCtxt<'a> {
     /// Checks `expr` against `expected` (coercing and reporting mismatches) and returns
     /// the expression's own type, which is also recorded.
     fn check_expr(&mut self, expr: &Expr, expected: Option<&Ty>) -> Ty {
+        self.consts.nest(1);
         let ty = self.check_expr_kind(expr, expected);
+        self.consts.unnest(1);
         if let Some(exp) = expected {
             // Blocks, `if` and parentheses pass the expectation on to their tails,
             // branches and operand, which are the coercion sites.
@@ -4697,6 +4699,7 @@ impl<'a> FnCtxt<'a> {
         let items = self.items;
         let env = std::mem::take(&mut self.env);
         let tys: Vec<&Ty> = std::iter::once(ty).chain(args).collect();
+        items.read_unknown_impls(tr, &tys, &[]);
         let out = items
             .impls_of(tr)
             .enumerate()
@@ -6320,8 +6323,7 @@ impl<'a> FnCtxt<'a> {
                 generics: e.generics.clone(),
                 fields: v.fields.clone(),
                 is_unit: false,
-                derives_copy: false,
-                derives_clone: false,
+                derives: DeriveSet::default(),
                 span: v.span,
                 variants: None,
             };
@@ -7581,12 +7583,11 @@ fn strip_parens(mut e: &Expr) -> &Expr {
     e
 }
 
-/// The `Self` of the trait `tr`, if it may be unsized: `Clone` (and so `Copy`) is `Sized`,
-/// as in rustc, so a subtrait's `Self` has a size.
+/// The `Self` of the trait `tr`, if it may be unsized: that of `Clone` (and so of `Copy`),
+/// `From` and `Into` has a size, as in rustc, and so has a subtrait's.
 fn unsized_trait_self(resolve: &ResolveResults, items: &ItemTypes, tr: DefId) -> Option<DefId> {
-    let sized = items
-        .lang_item(LangItem::Clone)
-        .is_some_and(|clone| items.trait_closure(tr).contains(&clone));
+    let mut closure = items.trait_closure(tr).into_iter();
+    let sized = closure.any(|t| resolve.is_sized_trait(t));
     (!sized).then(|| resolve.trait_self(tr))
 }
 

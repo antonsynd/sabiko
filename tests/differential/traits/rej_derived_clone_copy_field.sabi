@@ -1,0 +1,8 @@
+// A type that derives `Copy` beside `Clone` needs `Clone` fields too, and a tuple or an
+// array of a type that is not `Clone` is not (decision 122).
+//@ rustc: E0204 E0277
+//@ sabiko: E0341 E0417
+struct Token { Id: i32 }
+
+#[derive(Copy, Clone)]
+struct S { A: [(Token, i32); 2] }

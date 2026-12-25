@@ -183,8 +183,6 @@ struct Pending<'b> {
     value: Option<&'b Expr>,
     /// The type a `const` item declares; `None` for a discriminant, an `isize`.
     ty: Option<&'b Type>,
-    /// The type of the trait `impl` block it is in, which `Self` names.
-    self_ty: Option<(DefId, &'b Type)>,
 }
 
 /// The constants of a program on the way to their values, computed on demand (decision
@@ -202,22 +200,29 @@ pub(crate) struct ConstQueries<'b> {
     tys: RefCell<HashMap<DefId, Ty>>,
     /// The lengths evaluated so far, those that failed included.
     measured: RefCell<HashSet<NodeId>>,
+    /// The lengths that failed or are not those the signatures were collected with.
+    unsettled: RefCell<Vec<Span>>,
+    /// Whether the signatures' lengths are being evaluated, on signatures that are not all
+    /// known ([`crate::signature_lens`]), and what is drawn from one that is not is dropped.
+    provisional: bool,
+    /// The constants whose type or value waits for a signature not known in this round, so
+    /// that a chain of them is followed once.
+    waiting: RefCell<HashSet<Instance>>,
+    waiting_tys: RefCell<HashSet<DefId>>,
     state: RefCell<EvalState>,
 }
 
 impl<'b> ConstQueries<'b> {
-    /// The constants and explicit discriminants of `file`, whose signatures were collected
-    /// into `items` with every array type unknown.
-    pub(crate) fn new(file: &'b SourceFile, resolve: &ResolveResults, items: &ItemTypes) -> Self {
+    /// The constants and explicit discriminants of `file`, none of them evaluated:
+    /// `provisional` to evaluate the lengths of its signatures, else to check them against
+    /// the signatures these gave.
+    pub(crate) fn new(file: &'b SourceFile, resolve: &ResolveResults, provisional: bool) -> Self {
         let mut pending = HashMap::default();
         for top in &file.items {
-            let (self_ty, members) = match &top.kind {
-                ItemKind::Impl(imp) => (
-                    resolve.item_def(top.id).map(|def| (def, &imp.self_ty)),
-                    &imp.items[..],
-                ),
-                ItemKind::Trait(t) => (None, &t.items[..]),
-                _ => (None, &[][..]),
+            let members = match &top.kind {
+                ItemKind::Impl(imp) => &imp.items[..],
+                ItemKind::Trait(t) => &t.items[..],
+                _ => &[][..],
             };
             for item in std::iter::once(top).chain(members) {
                 match &item.kind {
@@ -227,7 +232,6 @@ impl<'b> ConstQueries<'b> {
                             Pending {
                                 value: c.value.as_ref(),
                                 ty: Some(&c.ty),
-                                self_ty,
                             },
                         );
                     }
@@ -242,7 +246,6 @@ impl<'b> ConstQueries<'b> {
                                     Pending {
                                         value: Some(value),
                                         ty: None,
-                                        self_ty: None,
                                     },
                                 );
                             }
@@ -258,8 +261,8 @@ impl<'b> ConstQueries<'b> {
         }
         Self {
             pending,
-            lens: RefCell::new(items.sig_cx.clone()),
             state: RefCell::new(state),
+            provisional,
             ..Self::default()
         }
     }
@@ -274,6 +277,30 @@ impl<'b> ConstQueries<'b> {
     /// The evaluated lengths of the signatures' arrays.
     pub(crate) fn lens(&self) -> ArrayLens {
         self.lens.borrow().clone()
+    }
+
+    /// Sets the lengths known and what `Self` names in the trait `impl` blocks of `items`,
+    /// collected with them.
+    pub(crate) fn set_lens(&self, mut lens: ArrayLens, items: &ItemTypes) {
+        lens.set_impl_self(items);
+        self.lens.replace(lens);
+        self.waiting.borrow_mut().clear();
+        self.waiting_tys.borrow_mut().clear();
+    }
+
+    /// Whether the evaluation of a length failed.
+    pub(crate) fn has_failed_lens(&self) -> bool {
+        self.measured.borrow().len() > self.lens.borrow().count()
+    }
+
+    /// Reports that the lengths `left` depend on themselves, at the first of them, and
+    /// evaluates none of them.
+    pub(crate) fn reject_lens(&self, left: &[(&Expr, bool)], sink: &mut DiagnosticSink) {
+        if let Some((first, _)) = left.first() {
+            sink.emit(signature_cycle(first.span));
+        }
+        let ids = left.iter().map(|(len, _)| len.id);
+        self.measured.borrow_mut().extend(ids);
     }
 
     /// The initialisers, and the tables of the bodies checked.
@@ -304,6 +331,9 @@ impl<'b> ConstCx<'_, 'b> {
         };
         let pending = queries.pending.get(&def)?;
         let value = pending.value?;
+        if self.undecided() {
+            return None;
+        }
         if let Some(body) = queries.bodies.borrow().get(&def) {
             return Some((value, Body::Now(body.clone())));
         }
@@ -323,6 +353,9 @@ impl<'b> ConstCx<'_, 'b> {
             cx.check_const(value)
         };
         queries.checking.borrow_mut().remove(&def);
+        if self.undecided() {
+            return None;
+        }
         let body = Rc::new(body);
         queries.bodies.borrow_mut().insert(def, body.clone());
         Some((value, Body::Now(body)))
@@ -335,62 +368,66 @@ impl<'b> ConstCx<'_, 'b> {
         let (Some(queries), true) = (self.queries, known.references_error()) else {
             return known.clone();
         };
-        let Some(&Pending {
-            ty: Some(ty),
-            self_ty,
-            ..
-        }) = queries.pending.get(&def)
-        else {
+        let Some(ty) = queries.pending.get(&def).and_then(|p| p.ty) else {
             return known.clone();
         };
         if let Some(ty) = queries.tys.borrow().get(&def) {
             return ty.clone();
         }
-        let in_prelude = self.resolve.is_prelude(def);
-        let lower = |ty: &Type| collect::lower_sig_type(ty, self.resolve, &queries.lens.borrow());
-        if let Some((imp, self_ty)) = self_ty {
-            self.eval_type_lens(self_ty, in_prelude, sink);
-            let self_ty = lower(self_ty);
-            queries.lens.borrow_mut().set_impl_self(imp, self_ty);
+        if queries.waiting_tys.borrow().contains(&def) {
+            self.items.note_unknown();
+            return known.clone();
         }
-        self.eval_type_lens(ty, in_prelude, sink);
-        let ty = lower(ty);
+        for len in array_lens(ty) {
+            self.eval_type_len(len, self.resolve.is_prelude(def), sink);
+        }
+        let ty = collect::lower_sig_type(ty, self.resolve, &queries.lens.borrow());
+        if ty.references_error() && self.resolve.parent_kind(def) == Some(DefKind::Impl) {
+            // Through `Self` it may be a type not known yet, not one that failed.
+            let block = self.resolve.def(def).parent.expect("a parent");
+            self.items.read_unknown_def(block);
+        }
+        if self.undecided() {
+            queries.waiting_tys.borrow_mut().insert(def);
+            return ty;
+        }
         queries.tys.borrow_mut().insert(def, ty.clone());
         ty
     }
 
-    /// Checks and evaluates the lengths of the arrays in the type `root` of a signature
-    /// that were not evaluated yet, in source order.
-    pub(crate) fn eval_type_lens(&self, root: &Type, in_prelude: bool, sink: &mut DiagnosticSink) {
-        let mut stack = vec![root];
-        while let Some(ty) = stack.pop() {
-            match &ty.kind {
-                TypeKind::Array(elem, len) => {
-                    self.eval_type_len(len, in_prelude, sink);
-                    stack.push(elem);
-                }
-                TypeKind::Slice(inner) | TypeKind::Ref { inner, .. } => stack.push(inner),
-                TypeKind::Tuple(elems) => stack.extend(elems.iter().rev()),
-                // The generic arguments of a struct or enum: `Option<[i32; 3]>` (#137).
-                TypeKind::Path(path) => stack.extend(
-                    path.generic_args
-                        .iter()
-                        .rev()
-                        .flat_map(|a| a.args.iter().rev()),
-                ),
-                TypeKind::Unit | TypeKind::Never | TypeKind::Infer => {}
-            }
+    /// Whether the lengths of the signatures are being evaluated and an answer was drawn
+    /// from a signature that is not known yet: what follows from it is dropped, and the
+    /// length waits until more is known.
+    fn undecided(&self) -> bool {
+        self.queries.is_some_and(|q| q.provisional) && self.items.read_unknown()
+    }
+
+    /// Counts `levels` more, or less, of the nesting [`MAX_CONST_DEPTH`] limits.
+    pub(crate) fn nest(&self, levels: usize) {
+        if let Some(queries) = self.queries {
+            queries.state.borrow_mut().depth += levels;
         }
     }
 
-    fn eval_type_len(&self, len: &Expr, in_prelude: bool, sink: &mut DiagnosticSink) {
+    pub(crate) fn unnest(&self, levels: usize) {
+        if let Some(queries) = self.queries {
+            queries.state.borrow_mut().depth -= levels;
+        }
+    }
+
+    /// Checks and evaluates `len`, the length of an array in the type of a signature, if it
+    /// was not evaluated yet.
+    pub(crate) fn eval_type_len(&self, len: &Expr, in_prelude: bool, sink: &mut DiagnosticSink) {
         let queries = self
             .queries
             .expect("signatures are measured with the constants");
-        if queries.measured.borrow().contains(&len.id) {
+        if queries.measured.borrow().contains(&len.id) || self.undecided() {
             return;
         }
         if !queries.measuring.borrow_mut().insert(len.id) {
+            // Failed, whatever value it comes to: `[1; 2]` has one as the value of a constant
+            // of an unknown type.
+            queries.measured.borrow_mut().insert(len.id);
             sink.emit(
                 Diagnostic::error(
                     ErrorCode::CONST_EVAL_FAILED,
@@ -400,17 +437,73 @@ impl<'b> ConstCx<'_, 'b> {
             );
             return;
         }
+        if queries.state.borrow().depth > MAX_CONST_DEPTH {
+            sink.emit(too_deep("an array length", len.span));
+            queries.measured.borrow_mut().insert(len.id);
+            queries.measuring.borrow_mut().remove(&len.id);
+            return;
+        }
+        self.nest(CONST_DEPTH);
         let body = FnCtxt::new(self, sink, Ty::Prim(PrimTy::Usize))
             .in_prelude(in_prelude)
             .check_const(len);
-        if !body.has_errors {
-            if let Some(n) = eval_len(self, len, &body, sink) {
-                queries.lens.borrow_mut().insert(len.id, n);
-            }
-        }
+        let value = (!body.has_errors)
+            .then(|| eval_len(self, len, &body, sink))
+            .flatten();
+        self.unnest(CONST_DEPTH);
         queries.measuring.borrow_mut().remove(&len.id);
-        queries.measured.borrow_mut().insert(len.id);
+        if self.undecided() {
+            return;
+        }
+        let is_cyclic = !queries.measured.borrow_mut().insert(len.id);
+        let value = value.filter(|_| !is_cyclic);
+        let known = queries.lens.borrow().get(len.id).copied();
+        if !queries.provisional && (value.is_none() || value != known) {
+            queries.unsettled.borrow_mut().push(len.span);
+        }
+        if let (Some(n), None) = (value, known) {
+            queries.lens.borrow_mut().insert(len.id, n);
+        }
     }
+
+    /// Reports the lengths that did not come out, on the signatures they led to, as they
+    /// went in, unless an error explains it: a signature that decides the value of a length
+    /// (the type or a bound of an `impl` block, by which an associated constant is
+    /// selected) depends on that length.
+    pub(crate) fn check_settled(&self, sink: &mut DiagnosticSink) {
+        let queries = self.queries.expect("the lengths of the signatures");
+        if sink.has_errors() {
+            return;
+        }
+        for &span in queries.unsettled.borrow().iter() {
+            sink.emit(signature_cycle(span));
+        }
+    }
+}
+
+/// The lengths of the arrays in the type `root`, in source order.
+pub(crate) fn array_lens(root: &Type) -> Vec<&Expr> {
+    let mut lens = Vec::new();
+    let mut stack = vec![root];
+    while let Some(ty) = stack.pop() {
+        match &ty.kind {
+            TypeKind::Array(elem, len) => {
+                lens.push(&**len);
+                stack.push(elem);
+            }
+            TypeKind::Slice(inner) | TypeKind::Ref { inner, .. } => stack.push(inner),
+            TypeKind::Tuple(elems) => stack.extend(elems.iter().rev()),
+            // The generic arguments of a struct or enum: `Option<[i32; 3]>` (#137).
+            TypeKind::Path(path) => stack.extend(
+                path.generic_args
+                    .iter()
+                    .rev()
+                    .flat_map(|a| a.args.iter().rev()),
+            ),
+            TypeKind::Unit | TypeKind::Never | TypeKind::Infer => {}
+        }
+    }
+    lens
 }
 
 /// The table of a constant's body: one checked before, or one of [`ConstQueries`].
@@ -428,6 +521,27 @@ impl std::ops::Deref for Body<'_> {
             Body::Now(body) => body,
         }
     }
+}
+
+/// The length at `span` decides which signatures it is evaluated from.
+fn signature_cycle(span: Span) -> Diagnostic {
+    Diagnostic::error(
+        ErrorCode::CONST_EVAL_FAILED,
+        "cycle detected when evaluating an array length",
+    )
+    .with_label(
+        span,
+        "the signatures this length is evaluated from depend on it",
+    )
+}
+
+/// `what`, needed at `span`, is nested deeper than [`MAX_CONST_DEPTH`].
+fn too_deep(what: &str, span: Span) -> Diagnostic {
+    Diagnostic::error(
+        ErrorCode::CONST_EVAL_FAILED,
+        format!("reached the depth limit while evaluating {what}"),
+    )
+    .with_label(span, "needed by a chain of constants that is too long")
 }
 
 /// The value of the constant `def`, used at `span`, depends on itself (rustc's E0391).
@@ -537,9 +651,21 @@ pub(crate) fn eval_len(
 /// the generic arguments it is evaluated at (none for any other).
 type Instance = (DefId, Vec<Ty>);
 
+/// How deep the evaluation of one constant may nest, in expressions, through the constants
+/// and the array lengths it needs, each [`CONST_DEPTH`] more: a deeper one is E0316. The
+/// compiler's stack bounds it (`sabiko_driver`: a level takes up to 8 KiB in a debug
+/// build). rustc stops at about 125 constants; those fit unless each nests its use of the
+/// next more than 180 expressions deep.
+pub const MAX_CONST_DEPTH: usize = 24_000;
+
+/// What a constant or an array length adds to the depth, beside its expressions.
+const CONST_DEPTH: usize = 4;
+
 /// The constants evaluated, being evaluated and failed (which was reported).
 #[derive(Default)]
 struct EvalState {
+    /// How deep the constants being checked and evaluated are nested ([`MAX_CONST_DEPTH`]).
+    depth: usize,
     done: HashMap<Instance, ConstValue>,
     visiting: HashSet<Instance>,
     failed: HashSet<Instance>,
@@ -623,16 +749,49 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
         if let Some(v) = self.state.borrow().done.get(&key) {
             return Some(v.clone());
         }
-        if self.state.borrow().failed.contains(&key) {
+        if self.state.borrow().failed.contains(&key) || self.cx.undecided() {
             return None;
+        }
+        if let Some(queries) = self.cx.queries {
+            if queries.waiting.borrow().contains(&key) {
+                self.cx.items.note_unknown();
+                return None;
+            }
         }
         let assoc = is_assoc_const(self.cx.resolve, def);
         if self.cx.queries.is_none() && !assoc {
             // Evaluated with every `const` item: this one failed, and was reported.
             return None;
         }
-        let Some((expr, body)) = self.cx.body(def, use_span, self.sink) else {
+        if self.state.borrow().depth > MAX_CONST_DEPTH {
+            let info = self.cx.resolve.def(def);
+            let what = format!("constant `{}`", info.name);
+            let span = use_span.unwrap_or(info.span);
+            self.sink.emit(too_deep(&what, span));
             self.state.borrow_mut().failed.insert(key);
+            return None;
+        }
+        self.state.borrow_mut().depth += CONST_DEPTH;
+        let value = self.eval_new(key.clone(), assoc, use_span);
+        self.state.borrow_mut().depth -= CONST_DEPTH;
+        if let Some(queries) = self.cx.queries.filter(|_| self.cx.undecided()) {
+            queries.waiting.borrow_mut().insert(key);
+        }
+        value
+    }
+
+    /// [`Self::eval_const`] for a constant evaluated for the first time.
+    fn eval_new(
+        &mut self,
+        key: Instance,
+        assoc: bool,
+        use_span: Option<Span>,
+    ) -> Option<ConstValue> {
+        let def = key.0;
+        let Some((expr, body)) = self.cx.body(def, use_span, self.sink) else {
+            if !self.cx.undecided() {
+                self.state.borrow_mut().failed.insert(key);
+            }
             return None;
         };
         if body.has_errors {
@@ -654,6 +813,9 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
         let result = self.eval(expr, &body);
         self.subst = outer;
         self.state.borrow_mut().visiting.remove(&key);
+        if self.cx.undecided() {
+            return None;
+        }
         match result {
             Ok(v) => {
                 self.state.borrow_mut().done.insert(key, v.clone());
@@ -745,6 +907,13 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
     }
 
     fn eval(&mut self, expr: &Expr, body: &BodyTypes) -> Result<ConstValue, ConstError> {
+        self.state.borrow_mut().depth += 1;
+        let value = self.eval_nested(expr, body);
+        self.state.borrow_mut().depth -= 1;
+        value
+    }
+
+    fn eval_nested(&mut self, expr: &Expr, body: &BodyTypes) -> Result<ConstValue, ConstError> {
         // A trait's constant has `Self`'s type where it is evaluated.
         let ty = body.expr_ty(expr.id).subst(&self.subst.0, &self.subst.1);
         // An error type comes from a mistake reported elsewhere, such as an unresolved

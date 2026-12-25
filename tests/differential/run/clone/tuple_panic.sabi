@@ -1,0 +1,39 @@
+// The built-in `clone` of a tuple, of any length, clones its elements in order; one that
+// panics drops those cloned before it, last first (decision 122).
+struct Noisy {
+    Id: i32,
+}
+
+impl Clone for Noisy {
+    fn clone(&self) -> Noisy {
+        Print("clone ");
+        PrintLine(self.Id);
+        if self.Id == 9 {
+            Panic("cannot clone 9");
+        }
+        Noisy { Id: self.Id + 100 }
+    }
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        Print("drop ");
+        PrintLine(self.Id);
+    }
+}
+
+fn New(id: i32) -> Noisy {
+    Noisy { Id: id }
+}
+
+fn Main() {
+    let small = (New(1), 2, "three", (New(4), 5.5));
+    let copy = small.clone();
+    Print(copy.2);
+    PrintLine((copy.3).0.Id);
+    let wide = (
+        New(10), 1, 2, 3, 4, 5, 6, New(11), 8, 9, 10, 11, 12, 13, New(12), New(9), New(13),
+    );
+    let again = wide.clone();
+    PrintLine("unreachable");
+}

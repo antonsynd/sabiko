@@ -33,7 +33,7 @@ use sabiko_ast::{
     SourceFile, Stmt, StmtKind, StructKind, Type, TypeKind, VariantData,
 };
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
-use sabiko_span::fx::HashMap;
+use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
 /// Identifies an item definition within one compilation.
@@ -339,16 +339,21 @@ pub enum Intrinsic {
     /// dropping neither, after checking the index `a` and then `b` (decision 124);
     /// `<[T]>::swap` and `reverse` are written with it.
     SliceSwap,
+    /// `fn CloneFrom<T: Clone>(dest: &mut T, src: &T)`, Rust's `Clone::clone_from`, which
+    /// arrays, `Option` and `Result` implement (decision 124): monomorphisation makes each
+    /// call one of the prelude function for its `T`, so none reaches code generation.
+    CloneFrom,
 }
 
 impl Intrinsic {
-    pub const ALL: [Intrinsic; 6] = [
+    pub const ALL: [Intrinsic; 7] = [
         Self::PanicDebug,
         Self::SliceLen,
         Self::ArrayIntoTuple,
         Self::MemReplace,
         Self::PowMul,
         Self::SliceSwap,
+        Self::CloneFrom,
     ];
 
     /// The function's name in the prelude.
@@ -361,6 +366,7 @@ impl Intrinsic {
             Self::MemReplace => "MemReplace",
             Self::PowMul => "PowMul",
             Self::SliceSwap => "SliceSwap",
+            Self::CloneFrom => "CloneFrom",
         }
     }
 }
@@ -528,6 +534,8 @@ pub struct ResolveResults {
     required: sabiko_span::fx::HashSet<DefId>,
     /// The supertraits of each trait, as written.
     supertraits: HashMap<DefId, Vec<DefId>>,
+    /// The prelude's traits declared `: Sized`.
+    sized_traits: HashSet<DefId>,
     /// The functions and trait `impl` blocks a bound of which was dropped as not supported
     /// (E0107): what fails for lack of it is not reported again.
     incomplete_bounds: sabiko_span::fx::HashSet<DefId>,
@@ -842,6 +850,14 @@ impl ResolveResults {
         self.supertraits.get(&def).map_or(&[], Vec::as_slice)
     }
 
+    /// Whether only a type with a size implements the trait `def` by its own declaration:
+    /// `Clone`, or a prelude trait declared `: Sized` as in Rust's `core`. (A program's
+    /// trait takes no `: Sized` yet; it is one through its supertraits.)
+    #[must_use]
+    pub fn is_sized_trait(&self, def: DefId) -> bool {
+        self.sized_traits.contains(&def) || self.lang_of(def) == Some(LangItem::Clone)
+    }
+
     /// The trait the trait `impl` block `def` implements.
     #[must_use]
     pub fn impl_trait(&self, def: DefId) -> Option<DefId> {
@@ -981,12 +997,13 @@ impl ResolveResults {
     }
 
     /// The name of `def` in the names of generated code: its name, qualified as
-    /// `core::Name` for an item of the prelude (decision 90), so a user item of the same
-    /// name never collides with it.
+    /// `core::Name` for an item of the prelude (decision 90) or a language trait (a program
+    /// may both derive `Clone` and have a trait `Clone`, decision 122), so a user item of
+    /// the same name never collides with it.
     #[must_use]
     pub fn symbol_name(&self, def: DefId) -> String {
         let name = &self.def(def).name;
-        if self.is_prelude(def) {
+        if self.is_prelude(def) || self.lang_of(def).is_some() {
             format!("core::{name}")
         } else {
             name.clone()
@@ -2722,11 +2739,15 @@ impl Resolver<'_> {
                         self.ty_params.push(param.clone());
                     }
                     self.ty_params.clone_from(&params);
-                    let supers: Vec<DefId> = t
-                        .supertraits
-                        .iter()
-                        .filter_map(|s| self.resolve_trait_ref(s))
-                        .collect();
+                    let mut supers = Vec::new();
+                    for s in &t.supertraits {
+                        if self.results.is_prelude(tr) && s.path.segments[0].name == "Sized" {
+                            self.results.sized_traits.insert(tr);
+                            self.results.res.insert(s.id, Res::Err);
+                        } else {
+                            supers.extend(self.resolve_trait_ref(s));
+                        }
+                    }
                     self.results.supertraits.insert(tr, supers);
                     for member in &t.items {
                         if let ItemKind::Fn(f) = &member.kind {

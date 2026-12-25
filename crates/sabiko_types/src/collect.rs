@@ -7,7 +7,7 @@ use sabiko_resolve::{Builtin, DefId, DefKind, LangItem, PrimTy, Res, ResolveResu
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
-use crate::traits::Predicate;
+use crate::traits::{may_be_same, meet_unknown_len, BuiltinImpl, Predicate};
 use crate::ty::{Mutability, Ty};
 
 /// What lowering a type written in a signature needs besides the resolver's tables: the
@@ -18,25 +18,57 @@ use crate::ty::{Mutability, Ty};
 pub(crate) struct ArrayLens {
     lens: HashMap<NodeId, u64>,
     impl_self: HashMap<DefId, Ty>,
+    /// Lowers an array whose length is missing to one of [`UNKNOWN_LEN`] elements, not to
+    /// an error type: the header of a block that may match a type once it is known.
+    unknown_len: bool,
 }
 
-impl ArrayLens {
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
+/// The length that stands for one not known yet in [`Unknowns`], and only there.
+pub(crate) const UNKNOWN_LEN: u64 = u64::MAX;
 
+impl ArrayLens {
     pub(crate) fn get(&self, len: NodeId) -> Option<&u64> {
-        self.lens.get(&len)
+        self.lens
+            .get(&len)
+            .or(self.unknown_len.then_some(&UNKNOWN_LEN))
     }
 
     pub(crate) fn insert(&mut self, len: NodeId, n: u64) {
         self.lens.insert(len, n);
     }
 
-    /// Sets the type `Self` names in the trait `impl` block `imp`.
-    pub(crate) fn set_impl_self(&mut self, imp: DefId, ty: Ty) {
-        self.impl_self.insert(imp, ty);
+    /// How many lengths there are.
+    pub(crate) fn count(&self) -> usize {
+        self.lens.len()
     }
+
+    /// Takes the types `Self` names in the trait `impl` blocks from `items`.
+    pub(crate) fn set_impl_self(&mut self, items: &ItemTypes) {
+        self.impl_self.clone_from(&items.sig_cx.impl_self);
+    }
+}
+
+/// The type parameters of a trait `impl` block, then its type and its trait's arguments.
+type Header = (Vec<DefId>, Vec<Ty>);
+
+/// The signatures that hold the type of an array whose length is still to be evaluated (or
+/// failed), while [`crate::signature_lens`] evaluates the lengths, and whether an answer
+/// was drawn from one of them: it may be another once the length is known, so nothing that
+/// depends on it is kept. Empty in the signatures the program is checked against.
+#[derive(Clone, Debug, Default)]
+struct Unknowns {
+    /// The traits (defaults and supertraits), the trait `impl` blocks (their type) and the
+    /// functions and constants (the bounds in scope).
+    defs: HashSet<DefId>,
+    /// The headers of the trait `impl` blocks, by trait, an array of unknown length being
+    /// one of [`UNKNOWN_LEN`] elements.
+    impls: HashMap<DefId, Vec<Header>>,
+    /// The traits with two blocks whose headers may be the same by an unknown length:
+    /// whether they overlap is not known, so nothing is selected through the trait. (rustc
+    /// checks a trait's coherence before it selects through it, E0391 where that needs the
+    /// selection.)
+    incoherent: HashSet<DefId>,
+    read: std::cell::Cell<bool>,
 }
 
 /// Whether `Print`/`PrintLine` accept a value of type `ty`: every integer and float
@@ -114,6 +146,41 @@ pub struct FieldDef {
     pub span: Span,
 }
 
+/// The traits a struct or enum derives (decision 122).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeriveSet {
+    /// One bit per [`LangItem`].
+    traits: u8,
+    clone_copies: bool,
+    clone_span: Option<Span>,
+}
+
+impl DeriveSet {
+    #[must_use]
+    pub fn contains(self, item: LangItem) -> bool {
+        self.traits & (1 << item as u8) != 0
+    }
+
+    /// Whether the derived `clone` is `*self` and calls no field's `clone`: rustc's, for a
+    /// type without type parameters whose `Copy` derive is in the attribute of its `Clone`
+    /// derive or in one before it.
+    #[must_use]
+    pub fn clone_copies(self) -> bool {
+        self.clone_copies
+    }
+
+    /// The name `Clone` in the derive, where rustc locates the calls its `clone` makes;
+    /// `None` when `Clone` is not derived.
+    #[must_use]
+    pub fn clone_span(self) -> Option<Span> {
+        self.clone_span
+    }
+
+    fn insert(&mut self, item: LangItem) {
+        self.traits |= 1 << item as u8;
+    }
+}
+
 /// A struct, or an enum (`variants` is `Some`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdtDef {
@@ -126,27 +193,15 @@ pub struct AdtDef {
     pub fields: Vec<FieldDef>,
     /// `struct S;`
     pub is_unit: bool,
-    /// `#[derive(Copy)]`: values are copied, not moved, when the type arguments are
-    /// `Copy` (decision 86).
-    pub derives_copy: bool,
-    /// `#[derive(Clone)]`: the type is `Clone` when its type arguments are.
-    pub derives_clone: bool,
+    /// The traits it derives, each implemented when its type arguments implement it too
+    /// (decision 86).
+    pub derives: DeriveSet,
     pub span: Span,
     /// The variants of an enum, in declaration order; `None` for a struct.
     pub variants: Option<Vec<VariantDef>>,
 }
 
 impl AdtDef {
-    /// Whether the type derives the language trait `item`.
-    #[must_use]
-    pub fn derives(&self, item: LangItem) -> bool {
-        match item {
-            LangItem::Copy => self.derives_copy,
-            LangItem::Clone => self.derives_clone,
-            LangItem::Drop => false,
-        }
-    }
-
     /// The type `ty` of one of this type's fields, in the instance with generic arguments
     /// `args` (empty for a type that is not generic).
     #[must_use]
@@ -189,12 +244,16 @@ impl AdtDef {
         &self.variants()[index]
     }
 
-    /// Every field type of the value: a struct's fields, or every variant's fields.
-    pub fn all_field_tys(&self) -> impl Iterator<Item = &Ty> {
+    /// Every field of the value: a struct's fields, or every variant's fields.
+    pub fn all_fields(&self) -> impl Iterator<Item = &FieldDef> {
         self.fields
             .iter()
             .chain(self.variants().iter().flat_map(|v| v.fields.iter()))
-            .map(|f| &f.ty)
+    }
+
+    /// The type of every field ([`AdtDef::all_fields`]).
+    pub fn all_field_tys(&self) -> impl Iterator<Item = &Ty> {
+        self.all_fields().map(|f| &f.ty)
     }
 
     /// Whether every variant is a unit variant (and there is at least one): `as` casts the
@@ -318,6 +377,7 @@ pub struct ItemTypes {
     /// acyclic supertrait graph cannot realistically reach: reported as an internal
     /// error rather than hanging.
     pub(crate) elaboration_cut: std::cell::Cell<Option<DefId>>,
+    unknowns: Unknowns,
 }
 
 impl ItemTypes {
@@ -395,6 +455,7 @@ impl ItemTypes {
     /// The trait `def`, if it is one.
     #[must_use]
     pub fn trait_def(&self, def: DefId) -> Option<&TraitDef> {
+        self.read_unknown_def(def);
         self.traits.get(&def)
     }
 
@@ -431,6 +492,7 @@ impl ItemTypes {
     /// did not resolve, or it is not one).
     #[must_use]
     pub fn impl_self_ty(&self, def: DefId) -> Ty {
+        self.read_unknown_def(def);
         self.sig_cx
             .impl_self
             .get(&def)
@@ -438,9 +500,150 @@ impl ItemTypes {
             .unwrap_or(Ty::Error)
     }
 
+    /// Finds the signatures with types not known yet and starts to record the answers
+    /// drawn from them ([`ItemTypes::read_unknown`]).
+    pub(crate) fn track_unknowns(
+        &mut self,
+        file: &SourceFile,
+        resolve: &ResolveResults,
+        lens: &ArrayLens,
+    ) {
+        let unknown = |preds: &[Predicate]| {
+            preds
+                .iter()
+                .any(|p| p.self_ty.references_error() || p.args.iter().any(Ty::references_error))
+        };
+        let mut unknowns = Unknowns::default();
+        for (&def, tr) in &self.traits {
+            let mut args = tr.supertraits.iter().flat_map(|(_, args)| args);
+            if args.any(Ty::references_error)
+                || tr.defaults.iter().flatten().any(Ty::references_error)
+            {
+                unknowns.defs.insert(def);
+            }
+        }
+        for (&def, env) in &self.param_envs {
+            if unknown(env) {
+                unknowns.defs.insert(def);
+            }
+        }
+        let mut shapes = lens.clone();
+        shapes.unknown_len = true;
+        for item in &file.items {
+            let (ItemKind::Impl(imp), Some(def)) = (&item.kind, resolve.item_def(item.id)) else {
+                continue;
+            };
+            let self_ty = self.sig_cx.impl_self.get(&def).unwrap_or(&Ty::Error);
+            if self_ty.references_error() {
+                unknowns.defs.insert(def);
+            }
+            let (Some(tr), Some(tr_ref)) = (resolve.impl_trait(def), &imp.trait_ref) else {
+                continue;
+            };
+            // A block with an error type may have been left out.
+            let known = self.impl_def(def).is_some_and(|imp| {
+                !imp.self_ty.references_error()
+                    && !imp.trait_args.iter().any(Ty::references_error)
+                    && !unknown(&imp.preds)
+            });
+            if !known {
+                let self_ty = lower_sig_type(&imp.self_ty, resolve, &shapes);
+                shapes.impl_self.insert(def, self_ty.clone());
+                let args = lower_trait_args(self, tr, tr_ref, &self_ty, resolve, &shapes);
+                let header = std::iter::once(self_ty).chain(args).collect();
+                let block = (resolve.generics(def).to_vec(), header);
+                unknowns.impls.entry(tr).or_default().push(block);
+            }
+        }
+        for (&tr, blocks) in &unknowns.impls {
+            if self.overlap_is_unknown(tr, blocks) {
+                unknowns.incoherent.insert(tr);
+            }
+        }
+        self.unknowns = unknowns;
+    }
+
+    /// Whether the headers of two blocks of `tr` may be the same, one of them among
+    /// `unknown` and by the length of an array in it.
+    fn overlap_is_unknown(&self, tr: DefId, unknown: &[Header]) -> bool {
+        // Two structs are never the same, so the blocks are compared by theirs.
+        let head = |ty: &Ty| match ty {
+            Ty::Adt(def, _) => Some(*def),
+            _ => None,
+        };
+        let known = self.impls_of(tr).map(|imp| {
+            let header = std::iter::once(&imp.self_ty).chain(&imp.trait_args);
+            (imp.generics.clone(), header.cloned().collect::<Vec<_>>())
+        });
+        let known: Vec<Header> = known
+            .filter(|(_, header)| !header.iter().any(Ty::references_error))
+            .collect();
+        let mut by_head: HashMap<Option<DefId>, Vec<&Header>> = HashMap::default();
+        for block in unknown.iter().chain(&known) {
+            by_head.entry(head(&block.1[0])).or_default().push(block);
+        }
+        let of = |key| by_head.get(&key).map_or(&[][..], Vec::as_slice);
+        unknown.iter().any(|a| {
+            let own = head(&a.1[0]);
+            let others = if own.is_none() {
+                by_head.values().flatten().copied().collect()
+            } else {
+                [of(own), of(None)].concat()
+            };
+            others.into_iter().any(|b| {
+                let any = |p: DefId| a.0.contains(&p) || b.0.contains(&p);
+                let mut pairs = a.1.iter().zip(&b.1);
+                !std::ptr::eq(a, b)
+                    && pairs.clone().all(|(x, y)| may_be_same(x, y, &any))
+                    && pairs.any(|(x, y)| meet_unknown_len(x, y))
+            })
+        })
+    }
+
+    /// Whether an answer was drawn from a signature not known yet since
+    /// [`ItemTypes::forget_unknown_reads`].
+    pub(crate) fn read_unknown(&self) -> bool {
+        self.unknowns.read.get()
+    }
+
+    pub(crate) fn forget_unknown_reads(&self) {
+        self.unknowns.read.set(false);
+    }
+
+    /// Records an answer drawn from a type not known yet.
+    pub(crate) fn note_unknown(&self) {
+        self.unknowns.read.set(true);
+    }
+
+    pub(crate) fn read_unknown_def(&self, def: DefId) {
+        if self.unknowns.defs.contains(&def) {
+            self.note_unknown();
+        }
+    }
+
+    /// Records that the `impl` blocks of `tr` are searched for one that matches `header`
+    /// (the type, then the trait's arguments), whose parameters `vars` stand for any type:
+    /// the answer is not known when one of them may, by what is known of its header.
+    pub(crate) fn read_unknown_impls(&self, tr: DefId, header: &[&Ty], vars: &[DefId]) {
+        let Some(blocks) = self.unknowns.impls.get(&tr) else {
+            return;
+        };
+        let may_match = |(generics, block): &Header| {
+            let any = |p: DefId| generics.contains(&p) || vars.contains(&p);
+            block
+                .iter()
+                .zip(header)
+                .all(|(a, b)| may_be_same(a, b, &any))
+        };
+        if self.unknowns.incoherent.contains(&tr) || blocks.iter().any(may_match) {
+            self.note_unknown();
+        }
+    }
+
     /// The bounds that hold in the signature and body of the function `def`.
     #[must_use]
     pub fn param_env(&self, def: DefId) -> &[Predicate] {
+        self.read_unknown_def(def);
         self.param_envs.get(&def).map_or(&[], Vec::as_slice)
     }
 
@@ -518,10 +721,16 @@ impl ItemTypes {
     }
 }
 
-/// Reads `#[derive(...)]` attributes: whether the item derives `Copy` and `Clone`
-/// (decision 86). Every other trait waits for #117 (E0107).
-fn derives(item: &sabiko_ast::Item, sink: &mut DiagnosticSink) -> (bool, bool) {
-    let (mut copy, mut clone) = (false, false);
+/// Reads `#[derive(...)]` attributes (decision 86): `Copy` and `Clone`; every other trait
+/// waits for #117 (E0107). A trait derived twice conflicts with itself (E0215, rustc's
+/// E0119).
+fn derives(
+    item: &sabiko_ast::Item,
+    def: DefId,
+    resolve: &ResolveResults,
+    sink: &mut DiagnosticSink,
+) -> DeriveSet {
+    let mut set = DeriveSet::default();
     for attr in &item.attrs {
         if !attr.path.is_single() || attr.path.segments[0].name != "derive" {
             continue;
@@ -531,22 +740,58 @@ fn derives(item: &sabiko_ast::Item, sink: &mut DiagnosticSink) -> (bool, bool) {
             .trim()
             .trim_start_matches('(')
             .trim_end_matches(')');
-        for name in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-            match name {
-                "Copy" => copy = true,
-                "Clone" => clone = true,
-                other => sink.emit(
-                    Diagnostic::error(
-                        ErrorCode::UNSUPPORTED_SYNTAX,
-                        format!("not yet supported: `#[derive({other})]`"),
-                    )
-                    .with_label(attr.span, "only `Copy` and `Clone` can be derived for now")
-                    .with_note("the comparison traits and their derives arrive with #117; see docs/PLAN.md"),
-                ),
+        let had_clone = set.contains(LangItem::Clone);
+        // Where the next name starts, in the file (the args are its text).
+        let opened = attr.args.len() - attr.args.trim_start_matches('(').len();
+        let mut next = attr.args_span.start as usize + opened;
+        for part in list.split(',') {
+            let derived = part.trim();
+            let start = next + part.len() - part.trim_start().len();
+            next += part.len() + 1;
+            if derived.is_empty() {
+                continue;
+            }
+            let item = match derived {
+                "Copy" => LangItem::Copy,
+                "Clone" => LangItem::Clone,
+                other => {
+                    sink.emit(
+                        Diagnostic::error(
+                            ErrorCode::UNSUPPORTED_SYNTAX,
+                            format!("not yet supported: `#[derive({other})]`"),
+                        )
+                        .with_label(attr.span, "only `Copy` and `Clone` can be derived for now")
+                        .with_note("the comparison traits and their derives arrive with #117; see docs/PLAN.md"),
+                    );
+                    continue;
+                }
+            };
+            if set.contains(item) {
+                sink.emit(
+                    conflicting_derive(derived, &resolve.def(def).name)
+                        .with_label(attr.span, format!("`{derived}` is derived twice")),
+                );
+            }
+            set.insert(item);
+            if item == LangItem::Clone && set.clone_span.is_none() {
+                let at = |offset| u32::try_from(offset).expect("source files are below 4 GiB");
+                let (start, end) = (at(start), at(start + derived.len()));
+                set.clone_span = Some(Span::new(attr.args_span.file, start, end));
             }
         }
+        if !had_clone && set.contains(LangItem::Clone) {
+            set.clone_copies = set.contains(LangItem::Copy) && resolve.generics(def).is_empty();
+        }
     }
-    (copy, clone)
+    set
+}
+
+/// E0215 (rustc's E0119) for a derive of the trait `derived` for the type `adt`.
+fn conflicting_derive(derived: &str, adt: &str) -> Diagnostic {
+    Diagnostic::error(
+        ErrorCode::CONFLICTING_IMPLS,
+        format!("conflicting implementations of trait `{derived}` for type `{adt}`"),
+    )
 }
 
 /// References inside struct fields (also inside a tuple-typed field) need lifetime
@@ -821,11 +1066,14 @@ fn fn_sig(
     }
 }
 
+/// The signatures of `file`, its arrays' lengths being `lens`. Those of a `provisional` round
+/// of [`crate::signature_lens`] are not checked against each other.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn collect(
     file: &SourceFile,
     resolve: &ResolveResults,
     lens: &ArrayLens,
+    provisional: bool,
     sink: &mut DiagnosticSink,
 ) -> ItemTypes {
     let mut items = ItemTypes::default();
@@ -862,7 +1110,7 @@ pub(crate) fn collect(
                     StructKind::Named(fields) => (lower_fields(fields, resolve, lens, sink), false),
                     StructKind::Unit => (Vec::new(), true),
                 };
-                let (derives_copy, derives_clone) = derives(item, sink);
+                let derives = derives(item, def, resolve, sink);
                 items.adts.insert(
                     def,
                     AdtDef {
@@ -870,8 +1118,7 @@ pub(crate) fn collect(
                         generics: resolve.generics(def).to_vec(),
                         fields,
                         is_unit,
-                        derives_copy,
-                        derives_clone,
+                        derives,
                         span: s.name.span,
                         variants: None,
                     },
@@ -918,7 +1165,7 @@ pub(crate) fn collect(
                         span: v.name.span,
                     });
                 }
-                let (derives_copy, derives_clone) = derives(item, sink);
+                let derives = derives(item, def, resolve, sink);
                 items.adts.insert(
                     def,
                     AdtDef {
@@ -926,8 +1173,7 @@ pub(crate) fn collect(
                         generics: resolve.generics(def).to_vec(),
                         fields: Vec::new(),
                         is_unit: false,
-                        derives_copy,
-                        derives_clone,
+                        derives,
                         span: e.name.span,
                         variants: Some(variants),
                     },
@@ -1006,7 +1252,11 @@ pub(crate) fn collect(
     items.sig_cx = ArrayLens {
         lens: HashMap::default(),
         impl_self: lens.impl_self.clone(),
+        unknown_len: false,
     };
+    if !provisional {
+        check_traits(resolve, &mut items, sink);
+    }
     check_recursive_structs(resolve, &items, sink);
     items.recursive_fields = recursive_fields(resolve, &items);
     check_unused_params(resolve, &items, sink);
@@ -1015,11 +1265,9 @@ pub(crate) fn collect(
     items
 }
 
-/// The traits, the trait `impl` blocks and the bounds of each function, then the checks
-/// that need them all: each block's type (E0107 for one with references or unsized) and
-/// type parameters (E0352, rustc's E0207), its methods' signatures against its trait's
-/// (E0053, E0050, E0049, E0185/E0186, E0276), its supertraits (E0277), and that no two
-/// blocks of one trait overlap (E0215, E0119).
+/// The traits, the trait `impl` blocks and the bounds of each function, with the checks of
+/// each alone: each block's type (E0107 for one with references or unsized) and type
+/// parameters (E0352, rustc's E0207).
 fn collect_traits(
     file: &SourceFile,
     resolve: &ResolveResults,
@@ -1033,6 +1281,13 @@ fn collect_traits(
     collect_predicates(resolve, lens, items, &refs, sink);
     collect_impls(file, resolve, lens, items, sink);
     collect_param_envs(resolve, items);
+}
+
+/// The checks that need the traits and the trait `impl` blocks all: that no two blocks of
+/// one trait overlap (E0215, E0119), that no bound's proof overflows, each block's
+/// supertraits (E0277), and its methods' signatures against its trait's (E0053, E0050,
+/// E0049, E0185/E0186, E0276).
+fn check_traits(resolve: &ResolveResults, items: &mut ItemTypes, sink: &mut DiagnosticSink) {
     items.conflicting = check_overlap(resolve, items, sink);
     let mut overflowing = check_bound_overflow(resolve, items, &items.conflicting, sink);
     overflowing.extend(check_concrete_bounds(resolve, items, sink));
@@ -2443,44 +2698,26 @@ fn check_lang_impls(resolve: &ResolveResults, items: &ItemTypes, sink: &mut Diag
             })
         };
         for item in [LangItem::Copy, LangItem::Clone] {
-            if let (true, Some(imp)) = (adt.derives(item), block(item)) {
+            if let (true, Some(imp)) = (adt.derives.contains(item), block(item)) {
                 let name = item.name();
                 sink.emit(
-                    Diagnostic::error(
-                        ErrorCode::CONFLICTING_IMPLS,
-                        format!(
-                            "conflicting implementations of trait `{name}` for type `{}`",
-                            adt.name
+                    conflicting_derive(name, &adt.name)
+                        .with_label(
+                            imp.span,
+                            format!("conflicting implementation for `{}`", adt.name),
+                        )
+                        .with_label(
+                            adt.span,
+                            format!("first implementation here, by `#[derive({name})]`"),
                         ),
-                    )
-                    .with_label(
-                        imp.span,
-                        format!("conflicting implementation for `{}`", adt.name),
-                    )
-                    .with_label(
-                        adt.span,
-                        format!("first implementation here, by `#[derive({name})]`"),
-                    ),
                 );
             }
         }
-        if !adt.derives_copy {
+        check_derived_clone(resolve, items, def, &own, sink);
+        if !adt.derives.contains(LangItem::Copy) {
             continue;
         }
-        // The derive requires `T: Copy` of each parameter.
-        let env: Vec<Predicate> = lang(LangItem::Copy)
-            .map(|copy| {
-                adt.generics
-                    .iter()
-                    .map(|&param| Predicate {
-                        self_ty: Ty::Param(param),
-                        trait_: copy,
-                        args: Vec::new(),
-                        span: adt.span,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let env = derive_env(items, adt, &own, LangItem::Copy);
         check_copy_type(
             resolve,
             items,
@@ -2530,6 +2767,74 @@ fn check_lang_impls(resolve: &ResolveResults, items: &ItemTypes, sink: &mut Diag
     }
 }
 
+/// The bounds under which the derived `impl` of the trait `item` for `own`, the struct or
+/// enum `adt` at its own parameters, holds: what [`ItemTypes::builtin_impl`] asks of the
+/// parameters wherever the impl is used.
+fn derive_env(items: &ItemTypes, adt: &AdtDef, own: &Ty, item: LangItem) -> Vec<Predicate> {
+    let derived = items
+        .lang_item(item)
+        .and_then(|tr| items.builtin_impl(own, tr));
+    let Some(BuiltinImpl::When { nested, .. }) = derived else {
+        return Vec::new();
+    };
+    nested
+        .into_iter()
+        .map(|goal| Predicate {
+            self_ty: goal.ty,
+            trait_: goal.trait_,
+            args: goal.args,
+            span: adt.span,
+        })
+        .collect()
+}
+
+/// A derived `Clone` clones each field, so each field's type is `Clone` where the type
+/// parameters are (E0341 at the field, rustc's E0277). Where the derived `clone` only
+/// copies, rustc asserts it once for each type written as a plain name.
+fn check_derived_clone(
+    resolve: &ResolveResults,
+    items: &ItemTypes,
+    def: DefId,
+    own: &Ty,
+    sink: &mut DiagnosticSink,
+) {
+    let adt = items.adt(def);
+    let Some(clone) = items
+        .lang_item(LangItem::Clone)
+        .filter(|_| adt.derives.contains(LangItem::Clone))
+    else {
+        return;
+    };
+    let env = derive_env(items, adt, own, LangItem::Clone);
+    let mut asserted: HashSet<DefId> = HashSet::default();
+    for (k, field) in adt.all_fields().enumerate() {
+        // E0206 is that field's error.
+        if items.is_recursive_field(def, k) {
+            continue;
+        }
+        if let (true, Ty::Adt(d, args)) = (adt.derives.clone_copies(), &field.ty) {
+            if args.is_empty() && !asserted.insert(*d) {
+                continue;
+            }
+        }
+        if items.implements(&field.ty, clone, &[], &env) == crate::traits::Solution::Yes {
+            continue;
+        }
+        let shown = field.ty.display(resolve);
+        sink.emit(
+            Diagnostic::error(
+                ErrorCode::UNSATISFIED_BOUND,
+                format!("the trait bound `{shown}: Clone` is not satisfied"),
+            )
+            .with_label(
+                field.span,
+                format!("the trait `Clone` is not implemented for `{shown}`"),
+            )
+            .with_label(adt.span, "`Clone` derived here"),
+        );
+    }
+}
+
 /// The struct or enum `def` at the type `ty` (its own parameters, or a block's type) is
 /// `Copy` where `env` holds: no `impl Drop` (E0324) and only `Copy` fields (E0417).
 #[allow(clippy::too_many_arguments)]
@@ -2560,8 +2865,7 @@ fn check_copy_type(
     let Ty::Adt(_, args) = ty else {
         return;
     };
-    let variant_fields = adt.variants().iter().flat_map(|v| v.fields.iter());
-    for (k, field) in adt.fields.iter().chain(variant_fields).enumerate() {
+    for (k, field) in adt.all_fields().enumerate() {
         // E0206 is that field's error.
         if items.is_recursive_field(def, k) {
             continue;

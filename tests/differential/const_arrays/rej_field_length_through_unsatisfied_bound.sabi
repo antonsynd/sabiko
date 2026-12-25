@@ -1,0 +1,22 @@
+//@ sabiko: E0341
+//@ rustc: E0599
+// As `rej_length_through_unsatisfied_bound`, in a field.
+trait Mk<X> {}
+
+struct S;
+
+impl Mk<[i32; 2]> for S {}
+
+struct W<T> {
+    X: T,
+}
+
+impl<T: Mk<[i32; 3]>> W<T> {
+    const N: usize = 3;
+}
+
+struct Q {
+    A: [i32; W::<S>::N],
+}
+
+fn Main() {}

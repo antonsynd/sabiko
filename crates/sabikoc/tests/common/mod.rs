@@ -530,7 +530,8 @@ pub fn panic_report(stderr: &str) -> Result<PanicReport, String> {
 /// Compares the panic reports of two panicking runs: the messages must be identical, the
 /// locations must have the same line and column, and each must name the file its compiler
 /// was given. A panic inside a library function that is not `#[track_caller]` (an
-/// overflow in an integer's `pow`) is located in each compiler's own library, whose
+/// overflow in an integer's `pow`), or in a `#[track_caller]` `clone` that the `clone` of
+/// a tuple, an array or an `Option` calls, is located in each compiler's own library, whose
 /// sources differ: both locations must be library ones then, and only the messages are
 /// compared.
 pub fn compare_panics(rust: &Run, sabi: &Run) -> Result<(), String> {

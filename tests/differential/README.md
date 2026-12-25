@@ -110,12 +110,13 @@ overflow-checks=off`): arithmetic wraps, division and shift checks stay
   panic locations (`run/panics/location_*` aim at the edge cases: parentheses, tabs, wide
   and zero-width characters, multi-line expressions; `run/prelude/panic_*` check that
   `unwrap` and `expect` and the program's own `#[track_caller]` functions report their
-  caller, at a method call's name). The one exception is a panic inside a library
+  caller, at a method call's name). The exception is a panic inside a library
   function that is not `#[track_caller]`, an overflow in an integer's `pow`: rustc's
   location is in its `core` (`/rustc/<commit>/library/core/src/num/mod.rs`) and Sabiko's
   in its prelude (`library/core/num.sabi`), so the messages must be identical and both
   locations library ones, and lines and columns are not compared
-  (`run/prelude/panic_pow_overflow_*`); a library location on one side and a program
+  (`run/prelude/panic_pow_overflow_*`). So is a panic in a `#[track_caller]` `clone` that
+  the `clone` of a tuple, an array or an `Option` calls (`run/clone/location_*`). A library location on one side and a program
   location on the other disagree.
 
 For the run-time tests the prelude goes *after* the program, so that its lines keep their

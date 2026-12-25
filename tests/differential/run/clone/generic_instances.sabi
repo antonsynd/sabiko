@@ -1,0 +1,78 @@
+// Derived clones of generic types at references, strings, units and other clones' types,
+// and through a hand-written generic `clone` (decision 122).
+struct Loud {
+    Id: i32,
+}
+
+impl Clone for Loud {
+    fn clone(&self) -> Loud {
+        Print("clone ");
+        PrintLine(self.Id);
+        Loud { Id: self.Id + 100 }
+    }
+}
+
+struct Wrap<T> {
+    X: T,
+}
+
+impl<T: Clone> Clone for Wrap<T> {
+    fn clone(&self) -> Wrap<T> {
+        Print("wrap ");
+        Wrap { X: self.X.clone() }
+    }
+}
+
+#[derive(Clone)]
+struct Unit;
+
+#[derive(Clone)]
+struct Pair<T, U> {
+    A: T,
+    B: U,
+    C: [T; 2],
+}
+
+#[derive(Clone)]
+struct Deep<T> {
+    L: Wrap<T>,
+    R: Option<Wrap<(T, i32)>>,
+    U: ((), Unit, [Unit; 2]),
+}
+
+fn Dup<T: Clone>(x: &T) -> T {
+    x.clone()
+}
+
+fn First(n: &i32) -> &i32 {
+    let pair = (n, Loud { Id: 40 });
+    pair.clone().0
+}
+
+fn Main() {
+    let x = 5;
+    let loud = Loud { Id: 1 };
+    let refs = Pair { A: &loud, B: Loud { Id: 2 }, C: [&loud, &loud] };
+    let copy = refs.clone();
+    PrintLine(copy.A.Id + copy.B.Id + copy.C[1].Id);
+    let text = Pair { A: "a", B: (&x, 'c', 1.5, true, 7u64), C: ["b", "c"] };
+    let again = Dup(&text);
+    Print(again.C[1]);
+    PrintLine(*again.B.0);
+    let deep = Deep {
+        L: Wrap { X: Loud { Id: 3 } },
+        R: Some(Wrap { X: (Loud { Id: 4 }, 6) }),
+        U: ((), Unit, [Unit, Unit]),
+    };
+    let e = Dup(&[deep]);
+    match &e[0].R {
+        Some(w) => PrintLine((w.X).0.Id),
+        None => PrintLine("none"),
+    }
+    let failed: Result<Loud, &str> = Err("failed");
+    match failed.clone() {
+        Ok(l) => PrintLine(l.Id),
+        Err(s) => PrintLine(s),
+    }
+    PrintLine(*First(&x));
+}

@@ -12,14 +12,15 @@ use std::collections::hash_map::Entry;
 
 use sabiko_ast::{Item, ItemKind, SourceFile};
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
-use sabiko_resolve::{DefId, DefKind, Intrinsic, ResolveResults};
+use sabiko_resolve::{CoreItem, DefId, DefKind, Intrinsic, LangItem, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 use sabiko_types::{ConstValue, ItemTypes, Ty, TypeckResults};
 
+use crate::shims::Shims;
 use crate::{
-    AggregateKind, Body, CleanupScope, Operand, Place, PlaceElem, Rvalue, StatementKind,
-    TerminatorKind,
+    AggregateKind, Body, CleanupScope, Local, LocalKind, Operand, Place, PlaceElem, Rvalue,
+    StatementKind, TerminatorKind,
 };
 
 /// How deep a chain of instances may get, each instantiated from the one before at a
@@ -174,12 +175,13 @@ pub fn monomorphize(
     let is_generic = |def: DefId| made_on_demand(def, resolve, typeck);
     let mut generic: HashMap<DefId, Body> = HashMap::default();
     let mut deferred = DeferredBodies::new(file, resolve, typeck);
+    let shims = Shims::new(resolve, typeck);
     let mut out = Vec::new();
     for mut body in bodies {
         if is_generic(body.def) {
             generic.insert(body.def, body);
         } else {
-            resolve_trait_calls(&mut body, resolve, typeck, sink);
+            resolve_trait_calls(&mut body, resolve, typeck, &shims);
             out.push(body);
         }
     }
@@ -190,7 +192,7 @@ pub fn monomorphize(
     let mut origins: Vec<Origin> = Vec::new();
     for body in &out {
         let origin = Origin::root(body.span);
-        enqueue(body, 0, origin, resolve, &mut queue, &mut seen);
+        enqueue(body, 0, origin, &shims, &mut queue, &mut seen);
         origins.push(origin);
     }
     let mut limits = LimitReports::default();
@@ -206,6 +208,18 @@ pub fn monomorphize(
                 origin,
             } = queue[next].clone();
             next += 1;
+            // A shim calls methods only at the types its own type is made of, so it adds
+            // nothing to the depth of a chain: one without end goes through instances of
+            // the program's functions, which count. rustc's limit is per function too.
+            if shims.is_shim(def) {
+                if let Some(mut shim) = shims.build(def, &args, origin.user_call, sink) {
+                    resolve_trait_calls(&mut shim, resolve, typeck, &shims);
+                    enqueue(&shim, depth - 1, origin, &shims, &mut queue, &mut seen);
+                    out.push(shim);
+                    origins.push(origin);
+                }
+                continue;
+            }
             if let Some(diagnostic) = limit_reached(def, &args, depth, origin, resolve, typeck) {
                 limits.hit(origin.root, resolve.is_prelude(def), diagnostic, sink);
                 // The chain stops here; other instances are still made.
@@ -232,7 +246,8 @@ pub fn monomorphize(
             };
             let params = &typeck.items.fn_sig(def).generics;
             let mut own = DiagnosticSink::new();
-            let mut instance = instantiate(template, params, &args, resolve, typeck, &mut own);
+            let mut instance =
+                instantiate(template, params, &args, resolve, typeck, &shims, &mut own);
             instance.instantiated_at = Some(origin.user_call);
             for mut d in own.into_vec() {
                 // An error found in a prelude body is the user's call's: point at it.
@@ -241,7 +256,7 @@ pub fn monomorphize(
                 }
                 sink.emit(d);
             }
-            enqueue(&instance, depth, origin, resolve, &mut queue, &mut seen);
+            enqueue(&instance, depth, origin, &shims, &mut queue, &mut seen);
             out.push(instance);
             origins.push(origin);
         }
@@ -456,17 +471,23 @@ impl LimitReports {
 
 /// Points each call of a trait's method in `body`, whose generic arguments are concrete,
 /// at the method that runs: the implementing block's, or the trait's provided one
-/// (decision 84). A call of a block's method that is not generic then names no instance.
+/// (decision 84). A call of a block's method that is not generic then names no instance;
+/// one still naming a method without a body names its shim (decision 122), unless it only
+/// copies. A call of the prelude's `CloneFrom` becomes one of the function for its type.
 fn resolve_trait_calls(
     body: &mut Body,
     resolve: &ResolveResults,
     typeck: &TypeckResults,
-    sink: &mut DiagnosticSink,
+    shims: &Shims,
 ) {
-    for data in &mut body.blocks {
+    let Body { blocks, locals, .. } = body;
+    for data in blocks {
         let term = data.terminator.as_mut().expect("block has a terminator");
         if let TerminatorKind::Call {
-            func, generic_args, ..
+            func,
+            generic_args,
+            args: operands,
+            ..
         } = &mut term.kind
         {
             if generic_args.is_empty() || generic_args.iter().any(Ty::has_param) {
@@ -477,88 +498,133 @@ fn resolve_trait_calls(
                 .resolve_trait_call(resolve, *func, generic_args);
             *func = f;
             *generic_args = args;
+            for (operand, ty) in clone_from_call(func, generic_args, operands, resolve, shims) {
+                let slice = Place::local(Local(
+                    u32::try_from(locals.len()).expect("fewer than 2^32 locals"),
+                ));
+                let coerced = match operand {
+                    Operand::Copy(_) => Operand::Copy(slice.clone()),
+                    _ => Operand::Move(slice.clone()),
+                };
+                let array = std::mem::replace(operand, coerced);
+                data.statements.push(crate::Statement {
+                    kind: StatementKind::Assign(slice, Rvalue::PointerCoercion(array, ty.clone())),
+                    span: term.span,
+                });
+                locals.push(crate::shims::local_decl(ty, LocalKind::Temp, term.span));
+            }
         }
-        if let Some(copy) = builtin_clone(term, resolve, typeck, sink) {
-            data.statements.push(copy.0);
-            term.kind = TerminatorKind::Goto { target: copy.1 };
+        if let Some((copy, target)) = copying_clone(term, resolve, shims) {
+            data.statements.push(copy);
+            term.kind = TerminatorKind::Goto { target };
         }
     }
 }
 
-/// `Clone::clone(r)` at a `Self` that no `impl Clone` block implements (decision 86):
-/// rustc's built-in or derived `clone`, which for a `Copy` type is a copy of `*r`, the
-/// statement returned with the block to go to. A derived or tuple's `clone` that has to
-/// clone fields of a type that is not `Copy` needs a generated body (#117): E0500.
-fn builtin_clone(
+/// For `CloneFrom::<T>(dest, src)` at a concrete `T` (decision 124): makes it a call of the
+/// prelude's function that assigns as `<T as Clone>::clone_from` does. The operands to
+/// coerce first to the slices given: those of an array's. A type whose clone is a copy is
+/// left to [`copying_clone`].
+fn clone_from_call<'a>(
+    func: &mut DefId,
+    generic_args: &mut Vec<Ty>,
+    args: &'a mut [Operand],
+    resolve: &ResolveResults,
+    shims: &Shims,
+) -> Vec<(&'a mut Operand, Ty)> {
+    if resolve.intrinsic(*func) != Some(Intrinsic::CloneFrom)
+        || shims.clone_copies(&generic_args[0])
+    {
+        return Vec::new();
+    }
+    let ty = generic_args[0].clone();
+    let core = |def| resolve.core_item_of(def);
+    let (name, of) = match &ty {
+        Ty::Array(elem, _) => ("CloneFromSlice", vec![(**elem).clone()]),
+        Ty::Adt(def, of) if core(*def) == Some(CoreItem::Option) => {
+            ("CloneFromOption", of.to_vec())
+        }
+        Ty::Adt(def, of) if core(*def) == Some(CoreItem::Result) => {
+            ("CloneFromResult", of.to_vec())
+        }
+        _ => ("CloneFromValue", vec![ty.clone()]),
+    };
+    *func = resolve
+        .defs_of_kind(DefKind::Fn)
+        .find(|&f| resolve.is_prelude(f) && resolve.def(f).name == name)
+        .expect("a function of the prelude");
+    *generic_args = of;
+    let Ty::Array(elem, _) = ty else {
+        return Vec::new();
+    };
+    let slice = Ty::Slice(elem);
+    let tys = [Ty::mut_ref(slice.clone()), Ty::shared_ref(slice)];
+    args.iter_mut().zip(tys).collect()
+}
+
+/// For `Clone::clone(r)` at a `Self` that no `impl Clone` block implements and whose
+/// `clone` is a copy of `*r` ([`Shims::clone_copies`], decision 122), and for
+/// `CloneFrom(dest, r)` at such a type: the statement making it, and the block to go to.
+fn copying_clone(
     term: &crate::Terminator,
     resolve: &ResolveResults,
-    typeck: &TypeckResults,
-    sink: &mut DiagnosticSink,
+    shims: &Shims,
 ) -> Option<(crate::Statement, crate::BasicBlock)> {
     let TerminatorKind::Call {
         func,
         generic_args,
         args,
         destination,
-        target,
+        target: Some(target),
         ..
     } = &term.kind
     else {
         return None;
     };
-    if !resolve.is_lang_method(*func, sabiko_resolve::LangItem::Clone) {
+    let assigns = resolve.intrinsic(*func) == Some(Intrinsic::CloneFrom);
+    if !(assigns || resolve.is_lang_method(*func, LangItem::Clone))
+        || !generic_args.first().is_some_and(|t| shims.clone_copies(t))
+    {
         return None;
     }
-    let self_ty = generic_args.first()?;
-    if self_ty.has_param() {
-        return None;
-    }
-    if !typeck.items.is_copy(self_ty) {
-        sink.emit(
-            Diagnostic::error(
-                ErrorCode::UNSUPPORTED_CODEGEN,
-                format!(
-                    "not yet supported: the built-in or derived `clone` of `{}`, which is not `Copy`",
-                    self_ty.display(resolve)
-                ),
-            )
-            .with_label(term.span, "cloned here")
-            .with_note("cloning a derived type or a tuple or array field by field arrives with derives (#117); implement `Clone` by hand for now"),
-        );
-        return None;
-    }
-    let (Some(target), Some(Operand::Copy(r) | Operand::Move(r))) = (target, args.first()) else {
-        return None;
+    let r = args.last().and_then(Operand::place)?.clone();
+    let destination = if assigns {
+        args[0].place()?.clone().deref()
+    } else {
+        destination.clone()
     };
     let copy = crate::Statement {
-        kind: StatementKind::Assign(
-            destination.clone(),
-            Rvalue::Use(Operand::Copy(r.clone().deref())),
-        ),
+        kind: StatementKind::Assign(destination, Rvalue::Use(Operand::Copy(r.deref()))),
         span: term.span,
     };
     Some((copy, *target))
 }
 
 /// Queues the instances of generic functions `body` calls that are not made yet, `body`
-/// being reached along `origin` (a chain starts at each call of a body at `depth` 0).
+/// being reached along `origin` (a chain starts at each call of a body at `depth` 0). A
+/// shim's calls are no code of the program: they keep the origin of the shim itself.
 fn enqueue(
     body: &Body,
     depth: usize,
     origin: Origin,
-    resolve: &ResolveResults,
+    shims: &Shims,
     queue: &mut Vec<Pending>,
     seen: &mut HashSet<(DefId, Vec<Ty>)>,
 ) {
-    let user_body = !resolve.is_prelude(body.def);
-    for (def, args, span) in generic_calls(body, resolve) {
+    let shim = shims.is_shim(body.def);
+    let user_body = !shim && !shims.resolve.is_prelude(body.def);
+    for (def, args, span) in generic_calls(body, shims.resolve) {
         if seen.insert((def, args.clone())) {
             queue.push(Pending {
                 def,
                 args,
                 depth: depth + 1,
                 origin: Origin {
-                    root: if depth == 0 { span } else { origin.root },
+                    root: if depth == 0 && !shim {
+                        span
+                    } else {
+                        origin.root
+                    },
                     user_call: if user_body { span } else { origin.user_call },
                 },
             });
@@ -624,6 +690,7 @@ fn instantiate(
     args: &[Ty],
     resolve: &ResolveResults,
     typeck: &TypeckResults,
+    shims: &Shims,
     sink: &mut DiagnosticSink,
 ) -> Body {
     let mut body = template.clone();
@@ -700,7 +767,7 @@ fn instantiate(
     }
     prune_cleanups(&mut body, typeck);
     copy_copy_operands(&mut body, typeck);
-    resolve_trait_calls(&mut body, resolve, typeck, sink);
+    resolve_trait_calls(&mut body, resolve, typeck, shims);
     eval_assoc_consts(&mut body, resolve, typeck, true, sink);
     body.name = instance_name(resolve, &typeck.items, template.def, args);
     body.instance = args.to_vec();

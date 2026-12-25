@@ -19,8 +19,8 @@ use std::cell::RefCell;
 
 pub use check::{rest_positions, BodyTypes, FieldAccess, MethodCallee, PatConst};
 pub use collect::{
-    is_printable, print_derefs, AdtDef, FieldDef, FnSig, ImplDef, ItemTypes, TraitDef, VariantDef,
-    VariantKind,
+    is_printable, print_derefs, AdtDef, DeriveSet, FieldDef, FnSig, ImplDef, ItemTypes, TraitDef,
+    VariantDef, VariantKind,
 };
 pub use consts::ConstValue;
 pub use sabiko_ast::SelfKind;
@@ -184,39 +184,39 @@ pub fn typeck_with_prelude_bodies(
 /// Type-checks every item in `file`, the bodies of the `core` prelude's functions only
 /// with `prelude_bodies`.
 ///
-/// Array lengths in item signatures are constants, so they come first: the signatures are
-/// collected once with every array type unknown (diagnostics discarded), which is enough to
-/// check and evaluate each length as a `usize` constant, and on the way the constants it
-/// needs, their own types included ([`consts::ConstQueries`]). The signatures are collected
-/// again with the lengths, the other constants and the discriminants are checked against
-/// them and evaluated, and then the function bodies are checked, evaluating the lengths
-/// they write on the way.
+/// Array lengths in item signatures are constants, so they come first ([`signature_lens`]),
+/// with nothing reported and only the lengths kept. The signatures are then collected with
+/// them, and everything is checked against these: the lengths again, which must come out as
+/// they went in ([`consts::ConstCx::check_settled`]), the constants and the discriminants,
+/// which are evaluated ([`consts::ConstQueries`]), and then the function bodies, evaluating
+/// the lengths they write on the way.
 fn typeck_bodies(
     file: &SourceFile,
     resolve: &ResolveResults,
     prelude_bodies: bool,
     sink: &mut DiagnosticSink,
 ) -> TypeckResults {
-    let no_lens = collect::ArrayLens::new();
-    let items0 = collect::collect(file, resolve, &no_lens, &mut DiagnosticSink::new());
-    let queries = consts::ConstQueries::new(file, resolve, &items0);
-    let (no_bodies, no_values) = (HashMap::default(), HashMap::default());
-    let query_cx = consts::ConstCx {
-        resolve,
-        items: &items0,
-        bodies: &no_bodies,
-        values: &no_values,
-        queries: Some(&queries),
-    };
-    signature_lens(file, &query_cx, sink);
-    let mut items = collect::collect(file, resolve, &queries.lens(), sink);
-    let consts = consts::eval_all(
-        &consts::ConstCx {
+    let written = written_lens(file, resolve);
+    let (lens, cyclic) = signature_lens(file, resolve, &written);
+    let mut items = collect::collect(file, resolve, &lens, false, sink);
+    let queries = consts::ConstQueries::new(file, resolve, false);
+    queries.set_lens(lens, &items);
+    queries.reject_lens(&cyclic, sink);
+    let consts = {
+        let cx = consts::ConstCx {
+            resolve,
             items: &items,
-            ..query_cx
-        },
-        sink,
-    );
+            bodies: &HashMap::default(),
+            values: &HashMap::default(),
+            queries: Some(&queries),
+        };
+        for &(len, in_prelude) in &written {
+            cx.eval_type_len(len, in_prelude, sink);
+        }
+        let consts = consts::eval_all(&cx, sink);
+        cx.check_settled(sink);
+        consts
+    };
     // From here on, only the constants of traits and trait `impl` blocks are evaluated,
     // at the instances their uses name (#116).
     let checked = queries.into_bodies();
@@ -428,32 +428,76 @@ fn bound_args<'a>(
         .flat_map(trait_args)
 }
 
-/// Checks and evaluates every array length written in an item signature (parameter and
-/// return types, fields, constant types, the types of `impl` blocks), in source order, into
-/// `consts.queries`.
-fn signature_lens(file: &SourceFile, consts: &consts::ConstCx, sink: &mut DiagnosticSink) {
-    let resolve = consts.resolve;
-    let mut types: Vec<&sabiko_ast::Type> = Vec::new();
-    // Where the prelude's types start in `types`: their lengths are checked with the
-    // prelude's traits in scope (decision 100).
-    let mut prelude_types = None;
+/// Every array length written in an item signature (parameter and return types, fields,
+/// constant types, the types, trait arguments and bounds of `impl` blocks), in source
+/// order, and whether it is the prelude's, checked with the prelude's traits in scope
+/// (decision 100).
+fn written_lens<'a>(
+    file: &'a SourceFile,
+    resolve: &ResolveResults,
+) -> Vec<(&'a sabiko_ast::Expr, bool)> {
+    let mut lens = Vec::new();
     for (index, top) in file.items.iter().enumerate() {
-        if index == resolve.prelude_start() {
-            prelude_types = Some(types.len());
-        }
         let members: &[sabiko_ast::Item] = match &top.kind {
             ItemKind::Impl(imp) => &imp.items,
             ItemKind::Trait(t) => &t.items,
             _ => &[],
         };
+        let mut types: Vec<&sabiko_ast::Type> = Vec::new();
         for item in std::iter::once(top).chain(members) {
             signature_types(item, &mut types);
         }
+        let in_prelude = index >= resolve.prelude_start();
+        let found = types.into_iter().flat_map(consts::array_lens);
+        lens.extend(found.map(|len| (len, in_prelude)));
     }
-    let prelude_types = prelude_types.unwrap_or(types.len());
-    for (index, &root) in types.iter().enumerate() {
-        consts.eval_type_lens(root, index >= prelude_types, sink);
+    lens
+}
+
+/// Evaluates the array lengths `written` in the signatures of `file`. One that fails is
+/// missing, and is reported when it is checked against the final signatures. The lengths
+/// that depend on themselves are returned beside, if none failed.
+///
+/// A length may need any other: that of `[i32; <[u8; 2] as Tr>::N]` those in the headers of
+/// the blocks of `Tr`. So the signatures are collected with the lengths known so far, the
+/// other array types being unknown, and each length left is evaluated against them; one
+/// whose evaluation asks about a type still unknown (a block that may match once it is
+/// known, a bound, a trait's argument) waits for the next round, and nothing found on the
+/// way is kept. It ends when no length waits or a round finds no new one: those left depend
+/// on themselves, or on one that failed.
+fn signature_lens<'a>(
+    file: &SourceFile,
+    resolve: &ResolveResults,
+    written: &[(&'a sabiko_ast::Expr, bool)],
+) -> (collect::ArrayLens, Vec<(&'a sabiko_ast::Expr, bool)>) {
+    let queries = consts::ConstQueries::new(file, resolve, true);
+    let mut left = written.to_vec();
+    while !left.is_empty() {
+        let lens = queries.lens();
+        let known = lens.count();
+        let mut items = collect::collect(file, resolve, &lens, true, &mut DiagnosticSink::new());
+        items.track_unknowns(file, resolve, &lens);
+        queries.set_lens(lens, &items);
+        let cx = consts::ConstCx {
+            resolve,
+            items: &items,
+            bodies: &HashMap::default(),
+            values: &HashMap::default(),
+            queries: Some(&queries),
+        };
+        left.retain(|&(len, in_prelude)| {
+            items.forget_unknown_reads();
+            cx.eval_type_len(len, in_prelude, &mut DiagnosticSink::new());
+            items.read_unknown()
+        });
+        if queries.lens().count() == known {
+            break;
+        }
     }
+    if queries.has_failed_lens() {
+        left.clear();
+    }
+    (queries.lens(), left)
 }
 
 /// The types written in `item`'s signature, in source order (see [`signature_lens`]).

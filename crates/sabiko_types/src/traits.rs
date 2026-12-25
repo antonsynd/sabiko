@@ -18,7 +18,7 @@ use sabiko_resolve::{DefId, LangItem, PrimTy, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
-use crate::collect::{ImplDef, ItemTypes};
+use crate::collect::{ImplDef, ItemTypes, UNKNOWN_LEN};
 use crate::ty::{Mutability, Ty};
 
 /// A bound `self_ty: trait_<args>`, with the trait's arguments lowered
@@ -166,6 +166,7 @@ impl Proof<'_> {
     /// Whether `ty: tr<args>` holds, `depth` confirmations below the root.
     fn solve(&mut self, ty: &Ty, tr: DefId, args: &[Ty], depth: usize) -> Solution {
         if ty.references_error() || args.iter().any(Ty::references_error) {
+            self.items.note_unknown();
             return Solution::Yes;
         }
         if depth >= DEPTH_LIMIT {
@@ -353,6 +354,8 @@ impl ItemTypes {
     /// the blocks are not checked (see [`ItemTypes::select_impl`]).
     #[must_use]
     pub fn matching_impls(&self, tr: DefId, ty: &Ty, args: &[Ty]) -> Vec<(&ImplDef, Vec<Ty>)> {
+        let header: Vec<&Ty> = std::iter::once(ty).chain(args).collect();
+        self.read_unknown_impls(tr, &header, &[]);
         self.impls_of(tr)
             .filter_map(|imp| {
                 let mut bound: Vec<Option<Ty>> = vec![None; imp.generics.len()];
@@ -430,7 +433,8 @@ impl ItemTypes {
         let Ty::Adt(def, _) = ty else {
             return true;
         };
-        self.adt_def(*def).is_some_and(|adt| adt.derives(lang))
+        self.adt_def(*def)
+            .is_some_and(|adt| adt.derives.contains(lang))
             || self.could_have_impl(tr, ty, args, vars)
     }
 
@@ -441,6 +445,7 @@ impl ItemTypes {
     pub fn could_have_impl(&self, tr: DefId, ty: &Ty, args: &[Ty], vars: &[DefId]) -> bool {
         let mut target = vec![ty.clone()];
         target.extend(args.iter().cloned());
+        self.read_unknown_impls(tr, &target.iter().collect::<Vec<_>>(), vars);
         self.impls_of(tr).any(|imp| {
             let mut header = vec![imp.self_ty.clone()];
             header.extend(imp.trait_args.iter().cloned());
@@ -564,8 +569,7 @@ impl ItemTypes {
     #[must_use]
     pub fn builtin_impl(&self, ty: &Ty, tr: DefId) -> Option<BuiltinImpl> {
         let lang = self.lang_of(tr)?;
-        let derived =
-            matches!(ty, Ty::Adt(def, _) if self.adt_def(*def).is_some_and(|a| a.derives(lang)));
+        let derived = matches!(ty, Ty::Adt(def, _) if self.adt_def(*def).is_some_and(|a| a.derives.contains(lang)));
         let rule = match lang {
             LangItem::Copy | LangItem::Clone => copy_clone_rule(ty, derived)?,
             LangItem::Drop => return None,
@@ -697,6 +701,49 @@ pub fn instantiate_pred(pred: &Predicate, params: &[DefId], args: &[Ty]) -> (Ty,
 #[must_use]
 pub fn is_unsized(ty: &Ty) -> bool {
     matches!(ty, Ty::Prim(sabiko_resolve::PrimTy::Str) | Ty::Slice(_))
+}
+
+/// Whether `a` and `b` may be the same type once the types in them that are not known yet
+/// (an error type, an inference variable, an array of [`UNKNOWN_LEN`] elements) are, for
+/// some types of the parameters `vars` holds for. `false` only when they differ whatever
+/// these are.
+pub(crate) fn may_be_same(a: &Ty, b: &Ty, vars: &impl Fn(DefId) -> bool) -> bool {
+    let any = |ty: &Ty| match ty {
+        Ty::Error | Ty::Infer(_) => true,
+        Ty::Param(p) => vars(*p),
+        _ => false,
+    };
+    let all = |a: &[Ty], b: &[Ty]| {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| may_be_same(x, y, vars))
+    };
+    if any(a) || any(b) {
+        return true;
+    }
+    match (a, b) {
+        (Ty::Ref(m1, a), Ty::Ref(m2, b)) => m1 == m2 && may_be_same(a, b, vars),
+        (Ty::Array(a, n), Ty::Array(b, m)) => {
+            (n == m || *n == UNKNOWN_LEN || *m == UNKNOWN_LEN) && may_be_same(a, b, vars)
+        }
+        (Ty::Slice(a), Ty::Slice(b)) => may_be_same(a, b, vars),
+        (Ty::Tuple(a), Ty::Tuple(b)) => all(a, b),
+        (Ty::Adt(d1, a), Ty::Adt(d2, b)) => d1 == d2 && all(a, b),
+        _ => a == b,
+    }
+}
+
+/// Whether comparing `a` and `b`, which may be the same type ([`may_be_same`]), compares the
+/// length of an array of [`UNKNOWN_LEN`] elements.
+pub(crate) fn meet_unknown_len(a: &Ty, b: &Ty) -> bool {
+    let any = |a: &[Ty], b: &[Ty]| a.iter().zip(b).any(|(x, y)| meet_unknown_len(x, y));
+    match (a, b) {
+        (Ty::Array(a, n), Ty::Array(b, m)) => {
+            *n == UNKNOWN_LEN || *m == UNKNOWN_LEN || meet_unknown_len(a, b)
+        }
+        (Ty::Ref(_, a), Ty::Ref(_, b)) | (Ty::Slice(a), Ty::Slice(b)) => meet_unknown_len(a, b),
+        (Ty::Tuple(a), Ty::Tuple(b)) => any(a, b),
+        (Ty::Adt(_, a), Ty::Adt(_, b)) => any(a, b),
+        _ => false,
+    }
 }
 
 /// Whether `ty` is an instance of the pattern `pat`, whose parameters `params` stand for

@@ -8,14 +8,14 @@
 //! with it, through the blanket implementation below.
 
 /// A conversion from a `T` into `Self`, which cannot fail.
-pub trait From<T> {
+pub trait From<T>: Sized {
     /// Converts `value` into a `Self`.
     fn from(value: T) -> Self;
 }
 
 /// A conversion of `Self` into a `T`, which cannot fail: implement `From` instead, which
 /// gives this one.
-pub trait Into<T> {
+pub trait Into<T>: Sized {
     /// Converts the value into a `T`.
     fn into(self) -> T;
 }
