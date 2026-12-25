@@ -292,6 +292,12 @@ pub fn witnesses_label(witnesses: &[String]) -> String {
     format!("{noun} {}", joined_witnesses(witnesses))
 }
 
+/// Whether `ty` is visibly uninhabited (`Checker::is_uninhabited`).
+#[must_use]
+pub fn is_uninhabited(cx: &dyn PatCx, ty: &Ty) -> bool {
+    Checker::new(cx).is_uninhabited(ty)
+}
+
 /// Whether rustc words a non-exhaustive `match` as "non-exhaustive patterns: type `T` is
 /// non-empty" instead of listing witnesses: the match has no arms and the scrutinee type
 /// is not an enum with at least one variant (`i32`, a struct, `&Light`, `&Never`). Only

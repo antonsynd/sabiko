@@ -1,0 +1,52 @@
+// In a generic body the call returns; at `A` its type is an empty enum and it panics.
+
+enum Void {}
+
+trait It {
+    type X;
+    fn Get(&self) -> Self::X;
+}
+
+struct A {}
+
+impl It for A {
+    type X = Void;
+    fn Get(&self) -> Void {
+        PrintLine("A.Get");
+        Panic("no value")
+    }
+}
+
+struct B {
+    V: i32,
+}
+
+impl It for B {
+    type X = (i32, i32);
+    fn Get(&self) -> Self::X {
+        (self.V, 1)
+    }
+}
+
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        PrintLine(self.V);
+    }
+}
+
+fn Do<T: It>(t: &T) -> i32 {
+    let d = D { V: 5 };
+    let x = t.Get();
+    PrintLine("returned");
+    let y = x;
+    7
+}
+
+fn Main() {
+    PrintLine(Do(&B { V: 3 }));
+    PrintLine(Do(&A {}));
+}

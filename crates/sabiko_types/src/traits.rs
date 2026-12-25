@@ -884,7 +884,8 @@ impl ItemTypes {
     }
 
     /// Whether a bound in `env` implies `ty: tr<args>`.
-    fn holds_in_env(&self, ty: &Ty, tr: DefId, args: &[Ty], env: &[Predicate]) -> bool {
+    #[must_use]
+    pub fn holds_in_env(&self, ty: &Ty, tr: DefId, args: &[Ty], env: &[Predicate]) -> bool {
         env.iter().any(|pred| self.implied_by(pred, ty, tr, args))
     }
 

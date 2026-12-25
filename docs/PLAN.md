@@ -2900,8 +2900,9 @@ E0106), and 4200 random ones (750 over trait systems with generic functions, 115
 loans passed through associated types, 2300 over inference), of which six differ, all in
 one way: a block's value that borrows the block's local and is never read is accepted, as
 without traits. 1050 more compare associated types with `PartialEq` and `PartialOrd`
-(decision 126); six differ, as `&&T` is not coerced to `&T`, with or without traits.
-Tests: 116 programs in `tests/differential/assoc_types`,
+(decision 126); six differ, as `&&T` is not coerced to `&T`, with or without traits. 2000
+more copy types whose `Copy` impl bounds a parameter by an associated type (decision 127);
+none differs. Tests: 120 programs in `tests/differential/assoc_types`,
 `tests/ui/{parse,resolve,typeck}/assoc_types.sabi`, `typeck/assoc_type_of_enum.sabi`,
 `typeck/assoc_type_paths.sabi`, the round-trip test and the generator's `GenIt` helpers.
 Not yet: `T: Trait<Item = U>` (part 5b), `<T as Trait>::Item`, bounds, `where` clauses,
@@ -2909,6 +2910,25 @@ defaults and parameters on associated types, `where T::Item: Trait`, an associat
 an `impl` header or as a path in an expression or pattern. A nested type whose associated
 type doubles at every level takes time and memory in proportion to that type, as 20 nested
 `let a = (b, b);` do.
+Update (2026-12-24), loans through a type's `Copy` impl (#284, decision 127). Using a value
+by copy proves its type `Copy`, and an `impl` block whose bounds or header relate the type's
+parameters then relates their loans; Sabiko did so for calls only, and accepted a write to
+a local that a copy still borrowed. Every copy of a place and every repeat of length above 1
+now does, and the origins it relates in a local's type are one origin in the whole body, as in
+rustc's NLL. A bound in scope that proves the goal (`where Self: Copy`) relates nothing, here
+and for a call's bounds, where it was an internal error (E0900). Sabiko's other constraints
+stay location-sensitive (decision 23): it accepts what `-Zpolonius` accepts and NLL does not.
+Compared with rustc 1.99.1 on hand-written and random programs, no other difference comes from
+a copy. Tests: 56 programs in `tests/differential/copy_bounds` and three unit tests in
+`crates/sabiko_borrowck/tests/loans.rs`. Gap: many rounds of copying a field back into its own
+value (`p = (p.0, 1)`) with a type of many references that are related check about ten times
+slower than before (64 references and 20 rounds take about 6 s in a debug build).
+
+Update (2026-12-25), calls that cannot return (#189, decision 129). A call whose type has no
+values (`fn Fail() -> Void`, `(i32, Void)`, a struct holding one) has no return edge in MIR,
+as in rustc, so moves, loans and uninitialised uses after it are no longer reported. This
+closes the gap named in the entries on matched places above. Tests: seven programs in
+`tests/differential/never` and four in `tests/differential/run/panics`.
 
 Status (2026-12-24): bodies for the built-in and derived `Clone` (#117, second part,
 decision 122). `sabiko_mir::shims` builds the `clone` of a struct, an enum, a tuple or an
