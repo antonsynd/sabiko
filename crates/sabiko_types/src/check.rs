@@ -175,15 +175,16 @@ pub struct BodyTypes {
     /// value (`ref`/`ref mut` by default binding mode), keyed by the `PatKind::Ident`
     /// node; absent for a by-value binding.
     pub ref_bindings: HashMap<NodeId, Mutability>,
-    /// Expressions of type `&mut T` that are reborrowed where they are coerced, rather
-    /// than moved: `&mut *e`, or `&*e` (`Mutability::Not`) where a `&T` is expected.
+    /// References that are reborrowed where they are coerced: a `&mut T` rather than moved
+    /// (`&mut *e`, or `&*e` where a `&T` is expected), and a reference to a reference
+    /// where one to its referent is expected (rustc's deref coercion: `&**e`, #293).
     /// rustc's reborrow adjustment, which its coercion inserts only when the target type
     /// is already known to be a reference at the coercion site: a parameter of type
     /// `&mut u8` reborrows its argument, one of type `T` (an inference variable then)
     /// moves it, and so do `let x = r;` and an element of a tuple nothing types (#132).
     /// Keyed by the coerced expression's node inside any parentheses; read through
     /// [`BodyTypes::reborrow`].
-    pub(crate) reborrows: HashMap<NodeId, Mutability>,
+    pub(crate) reborrows: HashMap<NodeId, Reborrow>,
     /// The callee of every method call, keyed by the `ExprKind::MethodCall` node.
     pub method_calls: HashMap<NodeId, MethodCallee>,
     /// The trait member a path names where the type checker chose another than the
@@ -216,8 +217,9 @@ pub struct BodyTypes {
     pub len_calls: HashMap<NodeId, usize>,
     /// Expressions whose value is coerced to another pointer representation where it is
     /// used, with the target type: `&[T; N]` or `&mut [T; N]` to `&[T]` / `&mut [T]`
-    /// (unsizing), and `&mut [T]` to `&[T]`. Keyed by the expression's node inside any
-    /// parentheses, read through [`BodyTypes::coercion`]; or by the pattern node of a
+    /// (unsizing; `&mut [T]` to `&[T]` is a reborrow). Keyed by the expression's node inside any
+    /// parentheses, or by the `Block` node of an `if`'s `then` branch, read through
+    /// [`BodyTypes::coercion`] and [`BodyTypes::block_coercion`]; or by the pattern node of a
     /// destructuring assignment's assignee ([`BodyTypes::assignee_coercion`]).
     pub(crate) coercions: HashMap<NodeId, Ty>,
     /// The evaluated count of each repeat expression `[v; N]`, keyed by its node.
@@ -235,6 +237,24 @@ pub struct BodyTypes {
     pub try_conversions: HashMap<NodeId, (DefId, Vec<Ty>)>,
     /// `true` when at least one error was reported inside this body.
     pub has_errors: bool,
+}
+
+/// A reborrow `&[mut] *..*e` of a reference where it is coerced (see
+/// [`BodyTypes::reborrows`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reborrow {
+    pub mutability: Mutability,
+    /// How many references it looks through, at least one.
+    pub derefs: usize,
+}
+
+impl Reborrow {
+    /// Whether it is `&mut *e`, which borrows for a value that is not a place what moving
+    /// that value does.
+    #[must_use]
+    pub fn is_plain_mut(self) -> bool {
+        self.derefs == 1 && self.mutability.is_mut()
+    }
 }
 
 /// What a literal, constant or range pattern compares the matched value with.
@@ -277,11 +297,26 @@ impl BodyTypes {
         self.coercions.get(&pat)
     }
 
-    /// How `expr`, a `&mut T`, is reborrowed where it is coerced (see `reborrows`);
-    /// `None` when it is moved. Through parentheses, as [`BodyTypes::coercion`].
+    /// How the value written to the assignee pattern `pat` is reborrowed first.
     #[must_use]
-    pub fn reborrow(&self, expr: &Expr) -> Option<Mutability> {
+    pub fn assignee_reborrow(&self, pat: NodeId) -> Option<Reborrow> {
+        self.reborrows.get(&pat).copied()
+    }
+
+    /// How `expr` is reborrowed where it is coerced (see `reborrows`); `None` when it is
+    /// moved or copied. Through parentheses, as [`BodyTypes::coercion`].
+    #[must_use]
+    pub fn reborrow(&self, expr: &Expr) -> Option<Reborrow> {
         self.reborrows.get(&strip_parens(expr).id).copied()
+    }
+
+    /// The adjustments of the value of `block`, an `if`'s `then` branch.
+    #[must_use]
+    pub fn block_coercion(&self, block: &Block) -> (Option<Reborrow>, Option<&Ty>) {
+        (
+            self.reborrows.get(&block.id).copied(),
+            self.coercions.get(&block.id),
+        )
     }
 
     #[must_use]
@@ -297,12 +332,49 @@ impl BodyTypes {
     }
 }
 
+/// How a value is adjusted by a coercion: reborrowed, then unsized to the type given
+/// (rustc's `Deref`/`Borrow` and `Unsize` adjustments).
+#[derive(Clone, Default)]
+struct Adjustment {
+    reborrow: Option<Reborrow>,
+    unsized_to: Option<Ty>,
+}
+
+/// rustc's `CoerceMany`: the values of the branches of an `if` or `match`, the elements of
+/// an array or the `break` values of a `loop`, merged into one type as they are checked
+/// ([`FnCtxt::coerce_site`]).
+struct CoerceMany {
+    /// What the first site is coerced to: what is expected of the whole, or a variable the
+    /// first site decides.
+    target: Ty,
+    /// The least upper bound of the sites so far; `None` while every one was `!`.
+    merged: Option<Ty>,
+    /// Whether there was a site, `!` or not.
+    started: bool,
+    /// The nodes of the sites so far but the `!` ones, whose adjustments a later site may
+    /// still change.
+    sites: Vec<NodeId>,
+}
+
+impl CoerceMany {
+    fn new(target: Ty) -> Self {
+        Self {
+            target,
+            merged: None,
+            started: false,
+            sites: Vec::new(),
+        }
+    }
+
+    fn merged_ty(&self) -> &Ty {
+        self.merged.as_ref().unwrap_or(&self.target)
+    }
+}
+
 struct LoopCtxt {
     is_loop: bool,
-    /// Type carried by `break value` (for `loop` only); `None` until the first `break`.
-    break_ty: Option<Ty>,
-    /// What the `loop` expression is expected to produce.
-    expected: Option<Ty>,
+    /// The values of the `break`s of a `loop`.
+    values: CoerceMany,
     has_break: bool,
 }
 
@@ -436,7 +508,7 @@ pub(crate) struct FnCtxt<'a> {
     field_accesses: HashMap<NodeId, FieldAccess>,
     pat_derefs: HashMap<NodeId, usize>,
     ref_bindings: HashMap<NodeId, Mutability>,
-    reborrows: HashMap<NodeId, Mutability>,
+    reborrows: HashMap<NodeId, Reborrow>,
     /// While a call argument is checked against an [`Self::expected_inputs`] hint: its
     /// node (inside any parentheses) and, once checked, its own failed coercion to the
     /// hint (where, expected, found), which [`Self::check_args`] reports instead of
@@ -469,6 +541,12 @@ pub(crate) struct FnCtxt<'a> {
     /// `(*s).len()`); only its value has no size. Consumed by the next expression checked
     /// (passed through parentheses).
     unsized_place: bool,
+    /// Set while checking the operand of a `&` that is expected to be a `&[T]`: the slice
+    /// `[T]`, rustc's `ExpectRvalueLikeUnsized`. It says what an array's elements are, not
+    /// what the operand is, and reaches an array through parentheses, a block's tail and
+    /// the branches of an `if` or `match` (a repeat expression ignores it, as in rustc).
+    /// Consumed by the next expression checked.
+    slice_hint: Option<Ty>,
     int_lits: Vec<IntLit>,
     casts: Vec<PendingCast>,
     /// `-e` where `e` was still `{integer}`: rejected at the end if it becomes unsigned.
@@ -634,6 +712,7 @@ impl<'a> FnCtxt<'a> {
             negating: false,
             double_negation: false,
             unsized_place: false,
+            slice_hint: None,
             int_lits: Vec::new(),
             casts: Vec::new(),
             pending_negs: Vec::new(),
@@ -873,31 +952,49 @@ impl<'a> FnCtxt<'a> {
     /// [`Self::coerce`], returning a plain mismatch (where, expected, found) instead of
     /// reporting it. A cyclic type is reported here.
     fn coerce_or_mismatch(&mut self, span: Span, found: &Ty, expected: &Ty) -> Option<Mismatch> {
-        // rustc resolves a coercion's source with its obligations first when it still has
-        // variables: an index decided since it was checked is judged before its variable
-        // is coerced (`a[v]; let w: i64 = { v = 1; v };` is E0308 at `v`, #183).
+        self.judge_before_coercing(found);
+        match self.try_coerce(found, expected) {
+            Ok(()) => None,
+            Err(()) => self.uncoercible(span, found, expected),
+        }
+    }
+
+    /// rustc resolves a coercion's source with its obligations first when it still has
+    /// variables: an index decided since it was checked is judged before its variable is
+    /// coerced (`a[v]; let w: i64 = { v = 1; v };` is E0308 at `v`, #183).
+    fn judge_before_coercing(&mut self, found: &Ty) {
         if !self.index_watch.is_empty() && self.infer.has_undecided(found) {
             self.judge_open_indexes();
         }
-        if self.try_coerce(found, expected).is_err() {
-            if self.infer.is_cyclic(found, expected) {
-                let (e, f) = (self.ty_str(expected), self.ty_str(found));
-                self.error(
-                    Diagnostic::error(ErrorCode::TYPE_MISMATCH, "mismatched types")
-                        .with_label(span, format!("expected `{e}`, found `{f}`"))
-                        .with_note("cyclic type of infinite size"),
-                );
-                // The variable stays open (`let r; r = &r;`); that is the same problem.
-                self.infer.bind_error(found);
-                self.infer.bind_error(expected);
-            } else {
-                return Some((span, expected.clone(), found.clone()));
-            }
+    }
+
+    /// The mismatch of a failed coercion, unless it is a cyclic type, reported here.
+    fn uncoercible(&mut self, span: Span, found: &Ty, expected: &Ty) -> Option<Mismatch> {
+        if !self.infer.is_cyclic(found, expected) {
+            return Some((span, expected.clone(), found.clone()));
         }
+        let (e, f) = (self.ty_str(expected), self.ty_str(found));
+        self.error(
+            Diagnostic::error(ErrorCode::TYPE_MISMATCH, "mismatched types")
+                .with_label(span, format!("expected `{e}`, found `{f}`"))
+                .with_note("cyclic type of infinite size"),
+        );
+        // The variable stays open (`let r; r = &r;`); that is the same problem.
+        self.infer.bind_error(found);
+        self.infer.bind_error(expected);
         None
     }
 
+    /// Whether `found` coerces to `expected` without looking through a reference: for a
+    /// pattern or an operand of a comparison, which are not coercion sites in rustc.
     fn try_coerce(&mut self, found: &Ty, expected: &Ty) -> Result<(), ()> {
+        self.adjust(found, expected, false).map(|_| ())
+    }
+
+    /// rustc's `Coerce::coerce`: how a value of type `found` is adjusted to become an
+    /// `expected`. Nothing is unified when it does not coerce. With `autoderef`, a
+    /// reference to a reference coerces to one to its referent (`&&T` to `&T`, #293).
+    fn adjust(&mut self, found: &Ty, expected: &Ty, autoderef: bool) -> Result<Adjustment, ()> {
         let found = self.shallow(found);
         let expected = self.shallow(expected);
         if found.is_never() {
@@ -910,28 +1007,113 @@ impl<'a> FnCtxt<'a> {
                     self.diverging_vars.insert(v);
                 }
             }
-            return Ok(());
+            return Ok(Adjustment::default());
         }
-        if self.infer.unify(&found, &expected).is_ok() {
-            return Ok(());
+        let (Ty::Ref(from, a), Ty::Ref(to, b)) = (&found, &expected) else {
+            return match self.infer.unify_or_rollback(&found, &expected) {
+                Ok(()) => Ok(Adjustment::default()),
+                Err(_) => Err(()),
+            };
+        };
+        if to.is_mut() && !from.is_mut() {
+            return Err(());
         }
-        // `&mut T` weakens to `&T`.
-        if let (Ty::Ref(Mutability::Mut, a), Ty::Ref(Mutability::Not, b)) = (&found, &expected) {
-            if self.infer.unify(a, b).is_ok() {
-                return Ok(());
-            }
-        }
+        // A `&mut` is reborrowed; a `&` is copied.
+        let reborrow = from.is_mut().then_some(Reborrow {
+            mutability: *to,
+            derefs: 1,
+        });
         // Unsizing: `&[T; N]` to `&[T]`, `&mut [T; N]` to `&mut [T]` or `&[T]`.
-        if let (Ty::Ref(mf, a), Ty::Ref(me, b)) = (&found, &expected) {
-            if mf.is_mut() || !me.is_mut() {
-                if let (Ty::Array(ea, _), Ty::Slice(eb)) = (self.shallow(a), self.shallow(b)) {
-                    if self.infer.unify(&ea, &eb).is_ok() {
-                        return Ok(());
-                    }
-                }
+        if let (Ty::Array(ea, _), Ty::Slice(eb)) = (self.shallow(a), self.shallow(b)) {
+            return match self.infer.unify_or_rollback(&ea, &eb) {
+                Ok(()) => Ok(Adjustment {
+                    reborrow,
+                    unsized_to: Some(expected.clone()),
+                }),
+                Err(_) => Err(()),
+            };
+        }
+        if self.infer.unify_or_rollback(a, b).is_ok() {
+            return Ok(Adjustment {
+                reborrow,
+                unsized_to: None,
+            });
+        }
+        let mut referent = self.shallow(a);
+        let mut derefs = 1;
+        while let (true, Ty::Ref(_, inner)) = (autoderef, &referent) {
+            derefs += 1;
+            if self.infer.unify_or_rollback(inner, b).is_ok() {
+                return Ok(Adjustment {
+                    reborrow: Some(Reborrow {
+                        mutability: *to,
+                        derefs,
+                    }),
+                    unsized_to: None,
+                });
             }
+            referent = self.shallow(inner);
         }
         Err(())
+    }
+
+    /// Records the adjustment of the value of `node`, an expression inside any
+    /// parentheses, a `then` block or an assignee pattern. One that only unsizes a `&`
+    /// keeps the reborrow that made it one of a `&mut`.
+    fn record_adjustment(&mut self, node: NodeId, adjustment: Adjustment) {
+        if let Some(reborrow) = adjustment.reborrow {
+            self.reborrows.insert(node, reborrow);
+            self.coercions.remove(&node);
+        }
+        if let Some(target) = adjustment.unsized_to {
+            self.coercions.insert(node, target);
+        }
+    }
+
+    /// Merges the value of `node`, of type `found`, into the sites of `many` so far, as
+    /// rustc's `CoerceMany`: the first is coerced to the target; a later one is coerced to
+    /// the type merged so far or else, as in `try_find_coercion_lub`, every earlier one is
+    /// coerced to its type, which becomes the merged one (`&mut T` then `&T`, #144). A `!`
+    /// decides nothing. The error is the type it does not go with.
+    fn coerce_site(&mut self, many: &mut CoerceMany, node: NodeId, found: &Ty) -> Result<(), Ty> {
+        let merged = many.merged_ty().clone();
+        let first = !std::mem::replace(&mut many.started, true);
+        self.judge_before_coercing(found);
+        self.select_for(found);
+        if !first {
+            self.select_for(&merged);
+        }
+        if self.shallow(found).is_never() {
+            return self.try_coerce(found, &merged).map_err(|()| merged);
+        }
+        if let Ok(adjustment) = self.adjust(found, &merged, true) {
+            self.record_adjustment(node, adjustment);
+            many.merged = Some(merged);
+        } else if first || !self.can_readjust(&many.sites) {
+            return Err(merged);
+        } else {
+            let Ok(adjustment) = self.adjust(&merged, found, true) else {
+                return Err(merged);
+            };
+            for &site in &many.sites {
+                self.record_adjustment(site, adjustment.clone());
+            }
+            many.merged = Some(found.clone());
+        }
+        many.sites.push(node);
+        Ok(())
+    }
+
+    /// Whether every site can be coerced once more. rustc composes an adjustment only
+    /// with a plain reborrow (`&mut *e`, `&*e`): on a deref coercion or an unsizing it
+    /// ends in an internal compiler error (`match c { 0 => a, 1 => b, _ => c }` with a
+    /// `&&&T`, a `&&T` and a `&T`), so such a program is a mismatch here. A site has
+    /// neither when every earlier merge was the other way round.
+    fn can_readjust(&self, sites: &[NodeId]) -> bool {
+        sites.iter().all(|site| {
+            !self.coercions.contains_key(site)
+                && self.reborrows.get(site).is_none_or(|r| r.derefs == 1)
+        })
     }
 
     fn lower_type(&mut self, ty: &Type) -> Ty {
@@ -987,9 +1169,11 @@ impl<'a> FnCtxt<'a> {
     fn check_block(&mut self, block: &Block, expected: Option<&Ty>) -> Ty {
         let outer_diverges = self.diverges;
         self.diverges = false;
+        let slice_hint = self.slice_hint.take();
         for stmt in &block.stmts {
             self.check_stmt(stmt);
         }
+        self.slice_hint = slice_hint;
         let ty = match &block.tail {
             // The tail's type even when an earlier statement diverges, as in rustc:
             // `{ return; 2i32 }` is `i32`, so `if c { 1u8 } else { return; 2i32 }` is a
@@ -1005,7 +1189,13 @@ impl<'a> FnCtxt<'a> {
                     _ => ty,
                 }
             }
-            None if self.diverges => Ty::Never,
+            None if self.diverges => {
+                if let Some(exp) = expected {
+                    // A variable it decides is diverging (`let x: _ = { return; };`).
+                    let _ = self.try_coerce(&Ty::Never, exp);
+                }
+                Ty::Never
+            }
             None => {
                 if let Some(exp) = expected {
                     // Point at the closing brace, like rustc.
@@ -1053,7 +1243,10 @@ impl<'a> FnCtxt<'a> {
                     // `let _ = *s;` only mentions the place `*s` (see
                     // `check_sized_bindings`).
                     self.unsized_place = true;
-                    self.check_expr(init, annot.as_ref())
+                    match &annot {
+                        Some(annot) => self.check_expr(init, Some(annot)),
+                        None => self.check_scrutinee(init, [&l.pat]),
+                    }
                 });
                 if let (Some(a), Some(init)) = (&annot, &l.init) {
                     // Only a place may be unsized: a value of an annotated unsized type
@@ -1069,16 +1262,7 @@ impl<'a> FnCtxt<'a> {
                 }
                 let ty = match (annot, init_ty) {
                     (Some(a), _) => a,
-                    (None, Some(i)) => {
-                        // `let x = return;` gives `x: !`; keep it as a fresh variable so
-                        // uses of `x` are not all typed `!`. An explicit `ref` binding
-                        // takes the initialiser's own type, as in rustc (#99).
-                        if self.shallow(&i).is_never() && !has_explicit_ref_binding(&l.pat) {
-                            self.new_diverging_var()
-                        } else {
-                            i
-                        }
-                    }
+                    (None, Some(i)) => i,
                     (None, None) => self.infer.new_var(VarKind::General),
                 };
                 let mut bound = Vec::new();
@@ -1127,31 +1311,19 @@ impl<'a> FnCtxt<'a> {
     /// the expression's own type, which is also recorded.
     fn check_expr(&mut self, expr: &Expr, expected: Option<&Ty>) -> Ty {
         let ty = self.check_expr_kind(expr, expected);
-        if let Some(exp) = expected {
-            // Blocks, `if` and parentheses pass the expectation on to their tails,
-            // branches and operand, which are the coercion sites.
-            if !matches!(
-                expr.kind,
-                ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::Paren(_)
-            ) {
-                self.note_reborrow(expr, &ty, exp);
-            }
-        }
         self.coerce_to_expected(expr, &ty, expected);
         self.record(expr, ty)
     }
 
-    /// Records that `expr`, of type `found`, is reborrowed where it is coerced to
-    /// `target` (see [`BodyTypes::reborrows`]): when it is a `&mut` and the target is
-    /// already known to be a reference. A target that is still an inference variable (a
-    /// generic parameter's `T`, an unannotated `let`) is unified with `found` instead,
-    /// and the reference is moved, as in rustc's `coerce`.
-    fn note_reborrow(&mut self, expr: &Expr, found: &Ty, target: &Ty) {
-        if let (Ty::Ref(Mutability::Mut, _), Ty::Ref(m, _)) =
-            (self.shallow(found), self.shallow(target))
-        {
-            self.reborrows.insert(strip_parens(expr).id, m);
-        }
+    /// Checks `expr`, a site of a [`CoerceMany`], with `hint` as its expectation, which
+    /// reaches the coercion sites inside it (a block's tail) but which its own value is
+    /// not coerced to: the caller merges that. Parentheses are transparent.
+    fn check_site(&mut self, expr: &Expr, hint: &Ty) -> Ty {
+        let ty = match &expr.kind {
+            ExprKind::Paren(inner) => self.check_site(inner, hint),
+            _ => self.check_expr_kind(expr, Some(hint)),
+        };
+        self.record(expr, ty)
     }
 
     /// rustc's `adjust_for_branches`: the expectation the branches of an `if` or the arms
@@ -1363,37 +1535,44 @@ impl<'a> FnCtxt<'a> {
         }
         let ty = self.check_expr_kind(expr, Some(target));
         self.select_for(target);
-        if !matches!(expr.kind, ExprKind::Block(_) | ExprKind::If { .. }) {
-            self.note_reborrow(expr, &ty, target);
-        }
         self.coerce_to_expected(expr, &ty, Some(target));
         self.record(expr, ty)
     }
 
     fn coerce_to_expected(&mut self, expr: &Expr, ty: &Ty, expected: Option<&Ty>) {
         if let Some(exp) = expected {
-            // Blocks and `if` report mismatches on their tails / branches themselves.
+            // Blocks, `if` and parentheses pass the expectation on to their tails,
+            // branches and operand, which are the coercion sites.
             if !matches!(
                 expr.kind,
                 ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::Paren(_)
             ) {
-                self.coerce_expr(expr, ty, exp);
+                self.coerce_expr(expr, ty, exp, true);
             }
         }
     }
 
-    /// Coerces the type `ty` of `expr` to `expected` as a whole, as
-    /// [`Self::coerce_to_expected`] does for an expression whose inside did not see
-    /// `expected` (an operand of a binary operator: [`Self::check_operand_with`]).
-    fn coerce_expr(&mut self, expr: &Expr, ty: &Ty, expected: &Ty) {
-        let deferred = matches!(self.deferred_mismatch, Some((id, None)) if id == expr.id);
-        if deferred {
-            let m = self.coerce_or_mismatch(expr.span, ty, expected);
-            self.deferred_mismatch = Some((expr.id, m));
-        } else {
-            self.coerce(expr.span, ty, expected);
+    /// Coerces the value of `expr`, of type `ty`, to `expected` as a whole and records how,
+    /// also for an expression whose inside did not see `expected`: an `if` whose
+    /// expectation was a variable, or an operand of a binary operator
+    /// ([`Self::check_operand_with`]), which is not looked through (no `autoderef`).
+    fn coerce_expr(&mut self, expr: &Expr, ty: &Ty, expected: &Ty, autoderef: bool) {
+        self.judge_before_coercing(ty);
+        let mismatch = match self.adjust(ty, expected, autoderef) {
+            Ok(adjustment) => {
+                self.record_adjustment(strip_parens(expr).id, adjustment);
+                None
+            }
+            Err(()) => self.uncoercible(expr.span, ty, expected),
+        };
+        match &mut self.deferred_mismatch {
+            Some((id, deferred @ None)) if *id == expr.id => *deferred = mismatch,
+            _ => {
+                if let Some((span, expected, found)) = mismatch {
+                    self.mismatch(span, &expected, &found);
+                }
+            }
         }
-        self.note_pointer_coercion(strip_parens(expr).id, ty, expected);
     }
 
     /// Checks an operand of a binary operator, also saying whether its type is `!` or a
@@ -1433,7 +1612,9 @@ impl<'a> FnCtxt<'a> {
             match (how, expected) {
                 // The operand did not see `expected`: coerced as a whole, a block or an
                 // `if` included.
-                (OperandExpectation::Operator, Some(exp)) => self.coerce_expr(expr, &ty, exp),
+                (OperandExpectation::Operator, Some(exp)) => {
+                    self.coerce_expr(expr, &ty, exp, false);
+                }
                 _ => self.coerce_to_expected(expr, &ty, expected),
             }
         }
@@ -1462,25 +1643,10 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
-    /// Records a coercion of `found` to `expected` that changes the pointer's
-    /// representation (see [`BodyTypes::coercions`]).
-    fn note_pointer_coercion(&mut self, id: NodeId, found: &Ty, expected: &Ty) {
-        let (Ty::Ref(mf, a), Ty::Ref(me, b)) = (self.shallow(found), self.shallow(expected)) else {
-            return;
-        };
-        let changes = match (self.shallow(&a), self.shallow(&b)) {
-            (Ty::Array(..), Ty::Slice(_)) => true,
-            (Ty::Slice(_), Ty::Slice(_)) => mf != me,
-            _ => false,
-        };
-        if changes {
-            self.coercions.insert(id, expected.clone());
-        }
-    }
-
     #[allow(clippy::too_many_lines)]
     fn check_expr_kind(&mut self, expr: &Expr, expected: Option<&Ty>) -> Ty {
         let unsized_place = std::mem::take(&mut self.unsized_place);
+        let slice_hint = self.slice_hint.take();
         match &expr.kind {
             ExprKind::Lit(lit) => self.check_lit(lit, expr.span, expected),
             ExprKind::Unit => Ty::Unit,
@@ -1491,11 +1657,12 @@ impl<'a> FnCtxt<'a> {
                 }
                 ty
             }
-            ExprKind::Array(elems) => self.check_array(elems, expected),
+            ExprKind::Array(elems) => self.check_array(elems, expected.or(slice_hint.as_ref())),
             ExprKind::Repeat(value, count) => self.check_repeat(expr, value, count, expected),
             ExprKind::Path(_) => self.check_path(expr, false),
             ExprKind::Paren(inner) => {
                 self.unsized_place = unsized_place;
+                self.slice_hint = slice_hint;
                 self.check_expr(inner, expected)
             }
             ExprKind::Unary(op, operand) => self.check_unary(*op, operand, expected),
@@ -1573,6 +1740,7 @@ impl<'a> FnCtxt<'a> {
                 expr: inner,
             } => {
                 let m = Mutability::from_bool(*mutable);
+                let mut slice_hint = None;
                 let inner_expected = match expected.map(|e| self.shallow(e)) {
                     // Only a diverging operand fits `&!`; checking against `!` would
                     // report the operand rather than the reference (rustc: "expected
@@ -1584,16 +1752,13 @@ impl<'a> FnCtxt<'a> {
                     {
                         Some(*t)
                     }
-                    // An array literal under a `&[T]` expectation has `T` elements (rustc's
-                    // rvalue hint for an unsized referent), so each element is a coercion
-                    // site: `let c: &[&[i32]] = &[&[1, 2], &[3]];` (#94).
-                    Some(Ty::Ref(_, t)) => match (self.shallow(&t), &strip_parens(inner).kind) {
-                        (Ty::Slice(elem), ExprKind::Array(elems)) => Some(Ty::Array(
-                            elem,
-                            u64::try_from(elems.len()).expect("fewer than 2^64 elements"),
-                        )),
-                        _ => None,
-                    },
+                    // An array under a `&[T]` expectation has `T` elements (rustc's rvalue
+                    // hint for an unsized referent), so each element is a coercion site:
+                    // `let c: &[&[i32]] = &[&[1, 2], &[3]];` (#94).
+                    Some(Ty::Ref(_, t)) if !t.is_never() => {
+                        slice_hint = Some(*t);
+                        None
+                    }
                     _ => None,
                 };
                 let errors_before = self.sink.error_count();
@@ -1601,8 +1766,15 @@ impl<'a> FnCtxt<'a> {
                 // coercion site, so `let q: &Point = &loop {};` is a mismatch, while
                 // `*&return 9` is `!` again. The code after it is unreachable.
                 self.unsized_place = true;
-                let inner_ty = self.check_expr(inner, inner_expected.as_ref());
-                if inner_expected.is_some() && self.sink.error_count() > errors_before {
+                // The referent expected is only a hint: the operand is not coerced to it, the
+                // reference is (`let r: &u8 = &&5;`; `&m` with `m: &mut u8` is no `&&u8`).
+                let hinted = inner_expected.is_some() || slice_hint.is_some();
+                self.slice_hint = slice_hint;
+                let inner_ty = match &inner_expected {
+                    Some(hint) => self.check_site(inner, hint),
+                    None => self.check_expr(inner, None),
+                };
+                if hinted && self.sink.error_count() > errors_before {
                     // The operand already failed against the expected referent; a second
                     // report for the reference would say the same thing.
                     return Ty::Error;
@@ -1656,17 +1828,19 @@ impl<'a> FnCtxt<'a> {
                 });
                 to
             }
-            ExprKind::Block(block) => self.check_block(block, expected),
+            ExprKind::Block(block) => {
+                self.slice_hint = slice_hint;
+                self.check_block(block, expected)
+            }
             ExprKind::If { cond, then, els } => {
-                self.check_if(cond, then, els.as_deref(), expected, expr.span)
+                self.check_if(expr, cond, then, els.as_deref(), expected, slice_hint)
             }
             ExprKind::While { cond, body } => {
                 self.check_expr(cond, Some(&Ty::BOOL));
                 let cond_diverges = self.diverges;
                 self.loops.push(LoopCtxt {
                     is_loop: false,
-                    break_ty: None,
-                    expected: None,
+                    values: CoerceMany::new(Ty::Unit),
                     has_break: false,
                 });
                 self.check_block(body, Some(&Ty::Unit));
@@ -1676,10 +1850,13 @@ impl<'a> FnCtxt<'a> {
                 Ty::Unit
             }
             ExprKind::Loop { body } => {
+                let target = match expected {
+                    Some(exp) => exp.clone(),
+                    None => self.infer.new_var(VarKind::General),
+                };
                 self.loops.push(LoopCtxt {
                     is_loop: true,
-                    break_ty: None,
-                    expected: expected.cloned(),
+                    values: CoerceMany::new(target),
                     has_break: false,
                 });
                 let before = self.diverges;
@@ -1687,7 +1864,7 @@ impl<'a> FnCtxt<'a> {
                 let ctxt = self.loops.pop().expect("loop context pushed above");
                 if ctxt.has_break {
                     self.diverges = before;
-                    ctxt.break_ty.unwrap_or(Ty::Unit)
+                    ctxt.values.merged_ty().clone()
                 } else {
                     self.diverges = true;
                     Ty::Never
@@ -1735,13 +1912,11 @@ impl<'a> FnCtxt<'a> {
             }
             ExprKind::Struct { fields, .. } => self.check_struct_literal(expr, fields, expected),
             ExprKind::Match { scrutinee, arms } => {
-                self.check_match(expr, scrutinee, arms, expected)
+                self.check_match(expr, scrutinee, arms, expected, slice_hint.as_ref())
             }
             ExprKind::Let(pat, scrutinee) => {
                 // Only in the condition of an `if` or `while`, where it is a `bool`.
-                self.unsized_place = true;
-                let ty = self.check_expr(scrutinee, None);
-                let ty = self.scrutinee_ty(ty, [&**pat]);
+                let ty = self.check_scrutinee(scrutinee, [&**pat]);
                 self.check_pat(pat, &ty, Some(scrutinee.span));
                 self.check_sized_bindings(pat, &ty);
                 Ty::BOOL
@@ -1752,9 +1927,9 @@ impl<'a> FnCtxt<'a> {
     /// `(a, b, ...)`. With an expected tuple type of the same arity, each element is
     /// checked (and coerced) against its expected element type, which becomes the
     /// element's type, so the tuple as a whole matches the expectation (rustc's
-    /// expectation flows into tuple elements the same way). An element that diverges
-    /// without an expectation gets a fresh variable that falls back to `!` when nothing
-    /// else decides it, as a diverging `let` initialiser does.
+    /// expectation flows into tuple elements the same way). Without an expectation each is
+    /// checked against a fresh variable, which falls back to `!` when the element diverges
+    /// and nothing else decides it, as for a `let` initialiser.
     fn check_tuple(&mut self, elems: &[Expr], expected: Option<&Ty>) -> Ty {
         let expected_elems = match expected.map(|e| self.shallow(e)) {
             Some(Ty::Tuple(tys)) if tys.len() == elems.len() => Some(tys),
@@ -1762,13 +1937,11 @@ impl<'a> FnCtxt<'a> {
         };
         let mut tys = Vec::with_capacity(elems.len());
         for (i, e) in elems.iter().enumerate() {
-            let exp = expected_elems.as_ref().map(|tys| tys[i].clone());
-            let found = self.check_expr(e, exp.as_ref());
-            let ty = match exp {
-                Some(exp) => exp,
-                None if self.shallow(&found).is_never() => self.new_diverging_var(),
-                None => found,
+            let ty = match &expected_elems {
+                Some(tys) => tys[i].clone(),
+                None => self.infer.new_var(VarKind::General),
             };
+            self.check_expr(e, Some(&ty));
             tys.push(ty);
         }
         Ty::Tuple(tys.into())
@@ -1783,17 +1956,32 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
-    /// `[a, b, c]`: every element has the element type; the first fixes it when nothing
-    /// is expected, and each later one is checked against it.
+    /// `[a, b, c]`: the elements are merged into one type ([`Self::coerce_site`]), each
+    /// checked with the expected element type as its hint, or with the first one's when
+    /// nothing is expected (rustc's: `[r, { &a }]` is a mismatch for `r: &mut u8`, `[r,
+    /// &a]` is not).
     fn check_array(&mut self, elems: &[Expr], expected: Option<&Ty>) -> Ty {
-        let elem = self
-            .expected_elem(expected)
-            .unwrap_or_else(|| self.infer.new_var(VarKind::General));
+        let target = match self.expected_elem(expected) {
+            Some(elem) if !self.is_open(&elem) => elem,
+            _ => self.infer.new_var(VarKind::General),
+        };
+        let mut many = CoerceMany::new(target);
         for e in elems {
-            self.check_expr(e, Some(&elem));
+            let found = self.check_site(e, &many.target);
+            self.merge_site(&mut many, e, &found);
         }
         let n = u64::try_from(elems.len()).expect("fewer than 2^64 elements");
-        Ty::Array(Box::new(elem), n)
+        Ty::Array(Box::new(many.merged_ty().clone()), n)
+    }
+
+    /// [`Self::coerce_site`] for an array element, a `break` value or an arm of a `match` of
+    /// expected type, reporting a mismatch.
+    fn merge_site(&mut self, many: &mut CoerceMany, expr: &Expr, found: &Ty) {
+        if let Err(merged) = self.coerce_site(many, strip_parens(expr).id, found) {
+            if let Some((span, expected, found)) = self.uncoercible(expr.span, found, &merged) {
+                self.mismatch(span, &expected, &found);
+            }
+        }
     }
 
     /// `[value; count]`: `count` is a `usize` constant; for a count other than 0 or 1 the
@@ -1806,9 +1994,10 @@ impl<'a> FnCtxt<'a> {
         count: &Expr,
         expected: Option<&Ty>,
     ) -> Ty {
-        let expected_elem = self.expected_elem(expected);
-        let found = self.check_expr(value, expected_elem.as_ref());
-        let elem = expected_elem.unwrap_or(found);
+        let elem = self
+            .expected_elem(expected)
+            .unwrap_or_else(|| self.infer.new_var(VarKind::General));
+        self.check_expr(value, Some(&elem));
         let Some(n) = self.array_len(count) else {
             return Ty::Error;
         };
@@ -2966,18 +3155,30 @@ impl<'a> FnCtxt<'a> {
         self.check_expr(e, Some(ty));
     }
 
-    /// The type a `match` (with arms) or `let` pattern is checked against for a scrutinee of
-    /// type `ty`: rustc's `demand_scrutinee_type`. A diverging scrutinee coerces to a fresh
-    /// variable the patterns decide (`match return 1 { E::A(b) => b, E::B => 2 }`), which
-    /// falls back to `!` when they do not; with an explicit `ref`/`ref mut` binding in a
-    /// pattern the scrutinee's own type is used, as rustc needs the precise type there
+    /// Checks the scrutinee of a `match` (with arms) or `let` pattern, or the initialiser of
+    /// a `let` without an annotation, which may be an unsized place, and returns the type
+    /// the patterns are checked against: rustc's `demand_scrutinee_type`. The scrutinee is
+    /// checked against a fresh variable, which the first `break` value of a `loop` decides,
+    /// and which the patterns decide for a diverging one (`match return 1 { E::A(b) => b,
+    /// E::B => 2 }`), or else it falls back to `!`. With an explicit `ref`/`ref mut` binding
+    /// in a pattern the scrutinee's own type is used, as rustc needs the precise type there
     /// (#99).
-    fn scrutinee_ty<'p>(&mut self, ty: Ty, pats: impl IntoIterator<Item = &'p Pat>) -> Ty {
-        let mut pats = pats.into_iter();
-        if !self.shallow(&ty).is_never() || pats.any(has_explicit_ref_binding) {
-            return ty;
+    fn check_scrutinee<'p>(
+        &mut self,
+        scrutinee: &Expr,
+        pats: impl IntoIterator<Item = &'p Pat>,
+    ) -> Ty {
+        self.unsized_place = true;
+        if pats.into_iter().any(has_explicit_ref_binding) {
+            return self.check_expr(scrutinee, None);
         }
-        self.new_diverging_var()
+        let var = self.infer.new_var(VarKind::General);
+        let ty = self.check_expr(scrutinee, Some(&var));
+        if self.shallow(&ty).is_never() {
+            var
+        } else {
+            ty
+        }
     }
 
     /// A pattern matched against a place of type `ty` (a `let`, a scrutinee, the right
@@ -3013,21 +3214,23 @@ impl<'a> FnCtxt<'a> {
         scrutinee: &Expr,
         arms: &[Arm],
         expected: Option<&Ty>,
+        slice_hint: Option<&Ty>,
     ) -> Ty {
-        self.unsized_place = true;
-        let scrut_ty = self.check_expr(scrutinee, None);
         let scrut_ty = if arms.is_empty() {
-            scrut_ty
+            self.unsized_place = true;
+            self.check_expr(scrutinee, None)
         } else {
-            self.scrutinee_ty(scrut_ty, arms.iter().map(|a| &a.pat))
+            self.check_scrutinee(scrutinee, arms.iter().map(|a| &a.pat))
         };
         let scrut_diverges = self.diverges;
         // The caller coerces the `match` to an expectation dropped here.
         let expected = self.expectation_for_branches(expected);
-        let expected = expected.as_ref();
-        let mut result: Option<Ty> = expected.cloned();
-        let mut first_ty: Option<(Ty, Span)> = None;
-        let mut never_arm = false;
+        let target = match &expected {
+            Some(exp) => exp.clone(),
+            None => self.infer.new_var(VarKind::General),
+        };
+        let mut many = CoerceMany::new(target);
+        let mut first_span: Option<Span> = None;
         let mut all_diverge = true;
         for arm in arms {
             self.diverges = false;
@@ -3037,67 +3240,40 @@ impl<'a> FnCtxt<'a> {
                 self.check_expr(g, Some(&Ty::BOOL));
             }
             self.diverges = false;
-            let ty = match (&result, expected) {
-                (_, Some(exp)) => self.check_expr(&arm.body, Some(exp)),
-                (Some(r), None) => {
-                    let r = r.clone();
-                    let found = self.check_expr(&arm.body, None);
-                    // Coerced to the first arm's type, which is known: a `&mut` place
-                    // there is reborrowed (rustc's least-upper-bound coercion).
-                    if !matches!(
-                        strip_parens(&arm.body).kind,
-                        ExprKind::Block(_) | ExprKind::If { .. }
-                    ) {
-                        self.note_reborrow(strip_parens(&arm.body), &found, &r);
-                    }
-                    if self.try_coerce(&found, &r).is_err() {
-                        let (e, f) = (self.ty_str(&r), self.ty_str(&found));
-                        let mut d = Diagnostic::error(
-                            ErrorCode::TYPE_MISMATCH,
-                            "`match` arms have incompatible types",
-                        )
-                        .with_label(arm.body.span, format!("expected `{e}`, found `{f}`"));
-                        if let Some((_, span)) = &first_ty {
-                            d = d.with_label(*span, format!("this is found to be of type `{e}`"));
-                        }
-                        self.error(d.with_label(expr.span, "`match` arms have incompatible types"));
-                    }
-                    found
-                }
-                (None, None) => {
-                    let found = self.check_expr(&arm.body, None);
-                    if self.shallow(&found).is_never() {
-                        never_arm = true;
-                    } else {
-                        // The `!` arms before it are coerced to its type too: a
-                        // variable there is diverging (#151).
-                        if never_arm {
-                            let _ = self.try_coerce(&Ty::Never, &found);
-                        }
-                        result = Some(found.clone());
-                        first_ty = Some((found.clone(), arm.body.span));
-                    }
-                    found
-                }
+            self.slice_hint = slice_hint.cloned();
+            let found = match &expected {
+                Some(exp) => self.check_site(&arm.body, exp),
+                None => self.check_expr(&arm.body, None),
             };
-            let _ = ty;
+            if expected.is_some() {
+                self.merge_site(&mut many, &arm.body, &found);
+            } else if let Err(merged) =
+                self.coerce_site(&mut many, strip_parens(&arm.body).id, &found)
+            {
+                let (e, f) = (self.ty_str(&merged), self.ty_str(&found));
+                let mut d = Diagnostic::error(
+                    ErrorCode::TYPE_MISMATCH,
+                    "`match` arms have incompatible types",
+                )
+                .with_label(arm.body.span, format!("expected `{e}`, found `{f}`"));
+                if let Some(span) = first_span {
+                    d = d.with_label(span, format!("this is found to be of type `{e}`"));
+                }
+                self.error(d.with_label(expr.span, "`match` arms have incompatible types"));
+            } else if many.sites.len() == 1 {
+                first_span.get_or_insert(arm.body.span);
+            }
             all_diverge &= self.diverges;
         }
         self.diverges = scrut_diverges || all_diverge;
         if arms.is_empty() {
             return Ty::Never;
         }
-        match result {
-            Some(t) if expected.is_none() => t,
-            Some(t) => {
-                // Every arm was coerced to the expectation; `!` arms only diverge.
-                if all_diverge {
-                    Ty::Never
-                } else {
-                    t
-                }
-            }
-            None => Ty::Never,
+        match many.merged {
+            Some(t) if expected.is_none() || !all_diverge => t,
+            None if !all_diverge => many.target,
+            // `!` arms only diverge.
+            _ => Ty::Never,
         }
     }
 
@@ -3691,6 +3867,9 @@ impl<'a> FnCtxt<'a> {
         expected: Option<&Ty>,
         span: Span,
     ) -> Ty {
+        // A variable says nothing of the operands, and they do not decide it: the
+        // operator's result does (`let x = 1u8 + w;` with `w` still open).
+        let expected = expected.filter(|e| !self.is_open(e));
         match op {
             BinOp::And | BinOp::Or => {
                 self.check_expr(lhs, Some(&Ty::BOOL));
@@ -3800,7 +3979,11 @@ impl<'a> FnCtxt<'a> {
     /// outer reference from the left one and coerces to it, so a `&mut` right operand of a
     /// `&` left one is accepted, but every inner level must match exactly.
     fn check_ref_comparison(&mut self, op: BinOp, lhs_ty: &Ty, rhs: &Expr, span: Span) {
-        let (rhs_ty, rhs_never) = self.check_operand(rhs, None);
+        // rustc checks the right operand against a variable: the first `break` value of a
+        // `loop` decides it.
+        let var = self.infer.new_var(VarKind::General);
+        let (rhs_ty, rhs_never) =
+            self.check_operand_with(rhs, Some(&var), false, OperandExpectation::Operand);
         if rhs_never {
             if self.comparison_decided(op, lhs_ty) == Some(true) {
                 self.coerce(rhs.span, &rhs_ty, lhs_ty);
@@ -4381,13 +4564,9 @@ impl<'a> FnCtxt<'a> {
     /// binding modes), then each assignment of a fresh local to its place, in order. A
     /// pointer coercion of such an assignment is recorded under the assignee's pattern.
     fn check_destructuring_assign(&mut self, pat: &Pat, rhs: &Expr) {
-        self.unsized_place = true;
-        let mut ty = self.check_expr(rhs, None);
-        if self.shallow(&ty).is_never() {
-            // `(a, b) = return;`: as for `let (x, y) = return;`, the pattern gets a fresh
-            // variable, not `!`.
-            ty = self.new_diverging_var();
-        }
+        // rustc's desugaring is a `let` without an annotation, whose bindings are all
+        // by value.
+        let ty = self.check_scrutinee(rhs, []);
         let saved = std::mem::replace(&mut self.in_assignee, true);
         self.check_pat(pat, &ty, Some(rhs.span));
         self.in_assignee = saved;
@@ -4403,8 +4582,11 @@ impl<'a> FnCtxt<'a> {
                 .expect("an assignee pattern has a local");
             let value_ty = self.local_types[&local].clone();
             let place_ty = self.check_place(place);
-            self.coerce(place.span, &value_ty, &place_ty);
-            self.note_pointer_coercion(p.id, &value_ty, &place_ty);
+            self.judge_before_coercing(&value_ty);
+            match self.adjust(&value_ty, &place_ty, true) {
+                Ok(adjustment) => self.record_adjustment(p.id, adjustment),
+                Err(()) => self.coerce(place.span, &value_ty, &place_ty),
+            }
         }
     }
 
@@ -6005,16 +6187,6 @@ impl<'a> FnCtxt<'a> {
         diverging
     }
 
-    /// A fresh variable for a diverging value (`let x = return;`), which falls back to
-    /// `!` when nothing decides it.
-    fn new_diverging_var(&mut self) -> Ty {
-        let v = self.infer.new_var(VarKind::General);
-        if let Ty::Infer(id) = v {
-            self.diverging_vars.insert(id);
-        }
-        v
-    }
-
     /// Reports a `Print`/`PrintLine` argument of known type `ty` that cannot be printed.
     fn check_printable(&mut self, builtin: Builtin, span: Span, ty: &Ty) {
         // A reference prints what it points to (`&5`, `&&s`; rustc's `Display` for `&T`).
@@ -6172,12 +6344,14 @@ impl<'a> FnCtxt<'a> {
 
     fn check_if(
         &mut self,
+        expr: &Expr,
         cond: &Expr,
         then: &Block,
         els: Option<&Expr>,
         expected: Option<&Ty>,
-        span: Span,
+        slice_hint: Option<Ty>,
     ) -> Ty {
+        let span = expr.span;
         self.check_expr(cond, Some(&Ty::BOOL));
         let cond_diverges = self.diverges;
         let Some(els) = els else {
@@ -6204,11 +6378,12 @@ impl<'a> FnCtxt<'a> {
             return Ty::Unit;
         };
         let adjusted = self.expectation_for_branches(expected);
+        self.slice_hint = slice_hint;
         let ty = self.check_branches(then, els, adjusted.as_ref(), cond_diverges, span);
         if let (Some(var), None) = (expected, &adjusted) {
             // The expectation was a variable, which the branches were not checked against
             // (see `expectation_for_branches`): the `if` as a whole is coerced to it.
-            self.coerce(span, &ty, var);
+            self.coerce_expr(expr, &ty, var, true);
         }
         ty
     }
@@ -6222,9 +6397,11 @@ impl<'a> FnCtxt<'a> {
         cond_diverges: bool,
         span: Span,
     ) -> Ty {
+        let slice_hint = self.slice_hint.clone();
         let then_ty = self.check_block(then, expected);
         let then_diverges = self.diverges;
         self.diverges = cond_diverges;
+        self.slice_hint = slice_hint;
         let els_ty = self.check_expr(els, expected);
         let els_diverges = self.diverges;
         self.diverges = cond_diverges || (then_diverges && els_diverges);
@@ -6235,17 +6412,11 @@ impl<'a> FnCtxt<'a> {
                 (t, _) => t,
             };
         }
-        let then_r = self.shallow(&then_ty);
-        let els_r = self.shallow(&els_ty);
-        if then_r.is_never() {
-            // The `!` branch is coerced to the other's type too: a variable there is
-            // diverging (`if c { return } else { Mk() }`, #151).
-            let _ = self.try_coerce(&then_r, &els_r);
-            return els_ty;
-        }
-        // An `else` of type `!` coerces to the `then` branch's type here, likewise.
-        if self.try_coerce(&els_r, &then_r).is_err() {
-            let (t, e) = (self.ty_str(&then_r), self.ty_str(&els_r));
+        let mut many = CoerceMany::new(self.infer.new_var(VarKind::General));
+        // The first site is coerced to a fresh variable, which cannot fail.
+        let _ = self.coerce_site(&mut many, then.id, &then_ty);
+        if let Err(merged) = self.coerce_site(&mut many, strip_parens(els).id, &els_ty) {
+            let (t, e) = (self.ty_str(&merged), self.ty_str(&els_ty));
             self.error(
                 Diagnostic::error(
                     ErrorCode::TYPE_MISMATCH,
@@ -6256,7 +6427,7 @@ impl<'a> FnCtxt<'a> {
             );
             return Ty::Error;
         }
-        then_ty
+        many.merged.unwrap_or(Ty::Never)
     }
 
     fn check_break(&mut self, value: Option<&Expr>, span: Span) {
@@ -6286,28 +6457,22 @@ impl<'a> FnCtxt<'a> {
             return;
         }
         self.loops[depth].has_break = true;
-        let expected = self.loops[depth]
-            .break_ty
-            .clone()
-            .or_else(|| self.loops[depth].expected.clone());
-        let ty = if let Some(v) = value {
-            self.check_expr(v, expected.as_ref())
-        } else {
-            if let Some(e) = &expected {
-                self.coerce(span, &Ty::Unit, e);
-            }
-            Ty::Unit
+        let target = self.loops[depth].values.target.clone();
+        let found = match value {
+            Some(v) => self.check_site(v, &target),
+            None => Ty::Unit,
         };
-        if self.loops[depth].break_ty.is_none() {
-            let ty = if self.shallow(&ty).is_never() {
-                // `break return` coerces `!` to the loop's type: a diverging variable,
-                // `!` when nothing else decides it (rustc's `NeverToAny`).
-                expected.unwrap_or_else(|| self.new_diverging_var())
-            } else {
-                expected.unwrap_or(ty)
-            };
-            self.loops[depth].break_ty = Some(ty);
+        // Taken only now: the value may itself `break` the loop.
+        let fresh = CoerceMany::new(target);
+        let mut values = std::mem::replace(&mut self.loops[depth].values, fresh);
+        if let Some(v) = value {
+            self.merge_site(&mut values, v, &found);
+        } else {
+            let merged = values.merged_ty().clone();
+            self.coerce(span, &found, &merged);
+            values.merged = Some(merged);
         }
+        self.loops[depth].values = values;
     }
 
     fn check_struct_literal(

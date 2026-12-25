@@ -1,0 +1,5 @@
+// Two `&mut` arms: the first is moved, the second reborrowed.
+fn F(c: bool, r: &mut u8, s: &mut u8) {
+    let x = match c { true => r, _ => s };
+    *r = 1;
+}

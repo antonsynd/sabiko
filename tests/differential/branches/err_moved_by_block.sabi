@@ -1,0 +1,5 @@
+// The site of an `if` is its block: the `&mut` inside is moved, not reborrowed (#144).
+fn F(c: bool, r: &mut u8, a: &u8) {
+    let x = if c { r } else { a };
+    *r = 1;
+}

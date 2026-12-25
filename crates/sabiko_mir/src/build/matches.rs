@@ -1394,7 +1394,7 @@ impl Builder<'_> {
         self.enter(then_block);
         self.with_bindings(&locals, then.span, |this| {
             this.in_temp_scope(then.span, |this| match dest {
-                Some(dest) => this.lower_block_into(dest.place, then, dest.extending),
+                Some(dest) => this.lower_then_into(dest, then),
                 None => this.lower_block_discard(then),
             });
         });
@@ -1476,7 +1476,7 @@ impl Builder<'_> {
         });
         if reachable {
             self.in_temp_scope(then.span, |this| match dest {
-                Some(dest) => this.lower_block_into(dest.place, then, dest.extending),
+                Some(dest) => this.lower_then_into(dest, then),
                 None => this.lower_block_discard(then),
             });
         }

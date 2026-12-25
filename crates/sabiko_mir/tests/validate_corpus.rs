@@ -9,7 +9,7 @@ use sabiko_mir::{
     StatementKind, TerminatorKind,
 };
 use sabiko_span::fx::HashSet;
-use sabiko_types::{ConstValue, Ty};
+use sabiko_types::{ConstValue, Mutability, Ty};
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -397,6 +397,7 @@ fn validator_rejects_malformed_enum_mir() {
 /// a `&mut [T]` into a `&[T]`, and never adds `mut`. An operand of error type is accepted
 /// as a coercion's source, as everywhere.
 #[test]
+#[allow(clippy::too_many_lines)]
 fn validator_rejects_malformed_array_mir() {
     let src = "fn Head(s: &mut [i32]) -> &mut [i32] { s }\n\
                fn F(a: &mut [i32; 3], i: usize) -> i32 {\n\
@@ -429,7 +430,7 @@ fn validator_rejects_malformed_array_mir() {
     bad_index[f].locals[index.index()].ty = Ty::I32;
     rejects(&bad_index, "has type Prim(I32)");
 
-    // The two coercions: `&mut [i32; 3]` to `&mut [i32]`, then `&mut [i32]` to `&[i32]`.
+    // The coercion `&mut [i32; 3]` to `&mut [i32]`.
     let coercions: Vec<(usize, usize)> = bodies[f]
         .blocks
         .iter()
@@ -447,10 +448,10 @@ fn validator_rejects_malformed_array_mir() {
                 .map(move |(i, _)| (bb, i))
         })
         .collect();
-    assert_eq!(coercions.len(), 2, "{:#?}", bodies[f]);
-    let with_target = |which: usize, to: Ty| {
-        let mut bodies = bodies.clone();
-        let (bb, i) = coercions[which];
+    assert_eq!(coercions.len(), 1, "{:#?}", bodies[f]);
+    let with_target = |bodies: &[Body], to: Ty| {
+        let mut bodies = bodies.to_vec();
+        let (bb, i) = coercions[0];
         let StatementKind::Assign(dest, Rvalue::PointerCoercion(_, target)) =
             &mut bodies[f].blocks[bb].statements[i].kind
         else {
@@ -462,18 +463,9 @@ fn validator_rejects_malformed_array_mir() {
         bodies
     };
     let slice = |t: Ty| Ty::Slice(Box::new(t));
-    // `&mut [i32; 3]` to `&mut [bool]`, and the slice coercion adding nothing or `mut`, or
-    // changing the element type.
+    // `&mut [i32; 3]` to `&mut [bool]`.
     rejects(
-        &with_target(0, Ty::mut_ref(slice(Ty::BOOL))),
-        "pointer coercion",
-    );
-    rejects(
-        &with_target(1, Ty::mut_ref(slice(Ty::I32))),
-        "pointer coercion",
-    );
-    rejects(
-        &with_target(1, Ty::shared_ref(slice(Ty::BOOL))),
+        &with_target(&bodies, Ty::mut_ref(slice(Ty::BOOL))),
         "pointer coercion",
     );
     // `&[i32; 3]` to `&mut [i32]`: the array is shared.
@@ -487,6 +479,28 @@ fn validator_rejects_malformed_array_mir() {
     let source = op.place().expect("a place operand").local;
     shared_array[f].locals[source.index()].ty = Ty::shared_ref(Ty::Array(Box::new(Ty::I32), 3));
     rejects(&shared_array, "pointer coercion");
+    // From a slice, `&mut [i32]`: to `&[i32]`, but not adding nothing or changing the
+    // element type; and from `&[i32]`, not adding `mut`.
+    let from_slice = |m: Mutability| {
+        let mut bodies = bodies.clone();
+        bodies[f].locals[source.index()].ty = Ty::Ref(m, Box::new(slice(Ty::I32)));
+        bodies
+    };
+    let from_mut = from_slice(Mutability::Mut);
+    rejects(&from_mut, "pointer coercion");
+    rejects(
+        &with_target(&from_mut, Ty::shared_ref(slice(Ty::BOOL))),
+        "pointer coercion",
+    );
+    let errors = sabiko_mir::validate::validate_all(
+        &with_target(&from_mut, Ty::shared_ref(slice(Ty::I32))),
+        &typeck,
+    );
+    assert!(
+        !errors.iter().any(|e| e.contains("pointer coercion")),
+        "{errors:#?}"
+    );
+    rejects(&from_slice(Mutability::Not), "pointer coercion");
     // An operand of error type is no wrong coercion (its move is reported, as a move of a
     // `Copy` type).
     let mut error_operand = bodies.clone();

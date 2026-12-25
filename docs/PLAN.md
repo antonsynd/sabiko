@@ -2886,6 +2886,19 @@ array or struct (#281, older than this change). A panic in a field's `#[track_ca
 the `&mut str`, which the MIR validator rejects with a panic
 (`run/strings/print_mut_str_through_references.sabi`).
 
+Update (2026-12-24), least upper bounds and deref coercion (#302, #144, #293, decision 128).
+`if c { &b[..] } else { b }` without an expected type was accepted without recording the
+unsizing, which the MIR validator answered with a panic; the reverse order, and a `&mut T`
+before a `&T`, were E0300, as was `&&T` for `&T`. The type checker now merges branches, arms,
+elements and `break` values as rustc's `CoerceMany` does and records a reborrow with its
+number of dereferences. Also fixed: `let x: _ = { return; };` (E0313), and an array behind
+`&` and a block, `if` or `match` where a `&[T]` is expected. Checked with a table of rustc
+1.99.1 verdicts and random programs; tests in `tests/differential/branches/`,
+`run/refs/branch_least_upper_bound`, `run/refs/deref_coercion` and UI
+`typeck/branch_lub_twice_adjusted`. Gaps: a `&'static` constant initialised with a `&&T`
+(E0315, references in constants), and invariant lifetimes of a merged value that is never
+read (accepted; rustc reports a lifetime error).
+
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 
 Work
