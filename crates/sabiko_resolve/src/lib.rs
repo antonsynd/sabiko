@@ -267,10 +267,11 @@ impl LangItem {
     }
 }
 
-/// An item of the `core` prelude the compiler itself refers to (rustc's `#[lang]` items
-/// `Option`, `Result` and `From`): `e?` matches on one of the types, returns one, and
-/// converts the error with `From::from` (decisions 93, 95). Found by name among the
-/// prelude's items, so a user item of the same name is never one.
+/// An item of the `core` prelude the compiler itself refers to (rustc's `#[lang]` items):
+/// `e?` matches on `Option` or `Result`, returns one, and converts the error with
+/// `From::from` (decisions 93, 95); the comparison traits have built-in implementations,
+/// whose methods monomorphisation lowers to calls of the functions (decision 126). Found by
+/// name among the prelude's items, so a user item of the same name is never one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CoreItem {
     /// `enum Option<T> { None, Some(T) }`
@@ -279,18 +280,70 @@ pub enum CoreItem {
     Result,
     /// `trait From<T> { fn from(value: T) -> Self; }`
     From,
+    /// `trait PartialEq<Rhs = Self> { fn eq(&self, other: &Rhs) -> bool; .. }`
+    PartialEq,
+    /// `trait Eq: PartialEq {}`
+    Eq,
+    /// `trait PartialOrd<Rhs = Self>: PartialEq<Rhs> { fn partial_cmp(..); .. }`
+    PartialOrd,
+    /// `trait Ord: Eq + PartialOrd { fn cmp(&self, other: &Self) -> Ordering; }`
+    Ord,
+    /// `fn PrimCmp<T>(a: &T, b: &T) -> Ordering`: `cmp` of a primitive but `str`.
+    PrimCmp,
+    /// `fn PrimPartialCmp<T>(a: &T, b: &T) -> Option<Ordering>`: its `partial_cmp`.
+    PrimPartialCmp,
+    /// `fn FloatPartialCmp<T>(a: &T, b: &T) -> Option<Ordering>`.
+    FloatPartialCmp,
+    /// `fn StrCmp(a: &str, b: &str) -> Ordering`.
+    StrCmp,
+    /// `fn StrPartialCmp(a: &str, b: &str) -> Option<Ordering>`.
+    StrPartialCmp,
+    /// `fn SliceEq<A, B>(a: &[A], b: &[B]) -> bool`: `eq` of slices and arrays.
+    SliceEq,
+    /// `fn SlicePartialCmp<T>(a: &[T], b: &[T]) -> Option<Ordering>`.
+    SlicePartialCmp,
+    /// `fn SliceCmp<T>(a: &[T], b: &[T]) -> Ordering`.
+    SliceCmp,
 }
 
 impl CoreItem {
-    pub const ALL: [CoreItem; 3] = [Self::Option, Self::Result, Self::From];
+    pub const ALL: [CoreItem; 15] = [
+        Self::Option,
+        Self::Result,
+        Self::From,
+        Self::PartialEq,
+        Self::Eq,
+        Self::PartialOrd,
+        Self::Ord,
+        Self::PrimCmp,
+        Self::PrimPartialCmp,
+        Self::FloatPartialCmp,
+        Self::StrCmp,
+        Self::StrPartialCmp,
+        Self::SliceEq,
+        Self::SlicePartialCmp,
+        Self::SliceCmp,
+    ];
 
-    /// The type's name in the prelude.
+    /// The item's name in the prelude.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Option => "Option",
             Self::Result => "Result",
             Self::From => "From",
+            Self::PartialEq => "PartialEq",
+            Self::Eq => "Eq",
+            Self::PartialOrd => "PartialOrd",
+            Self::Ord => "Ord",
+            Self::PrimCmp => "PrimCmp",
+            Self::PrimPartialCmp => "PrimPartialCmp",
+            Self::FloatPartialCmp => "FloatPartialCmp",
+            Self::StrCmp => "StrCmp",
+            Self::StrPartialCmp => "StrPartialCmp",
+            Self::SliceEq => "SliceEq",
+            Self::SlicePartialCmp => "SlicePartialCmp",
+            Self::SliceCmp => "SliceCmp",
         }
     }
 
@@ -301,7 +354,7 @@ impl CoreItem {
         match self {
             Self::Option => Some(("Some", "None")),
             Self::Result => Some(("Ok", "Err")),
-            Self::From => None,
+            _ => None,
         }
     }
 }
@@ -547,8 +600,9 @@ pub struct ResolveResults {
     /// The index of the first item of the `core` prelude in the file's items (decision
     /// 90); the number of items when there is no prelude.
     prelude_start: usize,
-    /// The prelude's items that are not `pub`: the user's file cannot name them, and a
-    /// private trait of the prelude (`Debug`) is not in scope there.
+    /// The prelude's items that are not `pub`, or are `#[std_path]` with their name hidden
+    /// by an item of the user's: the user's file cannot name them, and such a trait
+    /// (`Debug`) is not in scope there.
     prelude_private: sabiko_span::fx::HashSet<DefId>,
     /// The prelude's types the user's file has an `impl` block for that the orphan rule
     /// rejects (E0211, E0214). The block is not used, so a call of its method or a bound
@@ -560,7 +614,7 @@ pub struct ResolveResults {
     /// The prelude's intrinsics (`#[intrinsic]`), whose calls code generation lowers
     /// itself; their bodies are never used.
     intrinsics: HashMap<DefId, Intrinsic>,
-    /// The prelude's types the compiler refers to (decision 93).
+    /// The prelude's items the compiler refers to (decision 93).
     core_items: HashMap<CoreItem, DefId>,
     /// The indices of each one's variants `e?` continues and returns early with.
     try_variants: HashMap<CoreItem, (usize, usize)>,
@@ -803,6 +857,22 @@ impl ResolveResults {
     #[must_use]
     pub fn is_required(&self, def: DefId) -> bool {
         self.required.contains(&def)
+    }
+
+    /// Whether the type parameter `param` may stand for an unsized type (`str`, a slice): a
+    /// trait's `Self`, and the `Rhs` of `PartialEq` and `PartialOrd`, which Rust declares
+    /// `Rhs: ?Sized`. Every other parameter is `Sized`.
+    #[must_use]
+    pub fn may_be_unsized(&self, param: DefId) -> bool {
+        self.def(param)
+            .parent
+            .filter(|&p| self.def(p).kind == DefKind::Trait)
+            .is_some_and(|tr| {
+                self.trait_self(tr) == param
+                    || [CoreItem::PartialEq, CoreItem::PartialOrd]
+                        .iter()
+                        .any(|&c| self.core_item(c) == Some(tr))
+            })
     }
 
     /// The `Self` type parameter of the trait `def`.
@@ -1181,6 +1251,11 @@ enum CtorKind {
     Tuple,
 }
 
+/// Whether `attr` is the prelude's `#[std_path]` ([`Resolver::export_prelude`]).
+fn is_std_path(attr: &sabiko_ast::Attribute) -> bool {
+    attr.path.is_single() && attr.path.segments[0].name == "std_path"
+}
+
 /// Where a pattern binds, for E0225's message: rustc's `PatternSource` (`if let`,
 /// `while let` and let-else are `let`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1325,6 +1400,9 @@ impl Resolver<'_> {
             if !matches!(item.kind, ItemKind::Fn(_)) {
                 self.misplaced_fn_attrs(&item.attrs, item_kind_plural(&item.kind));
             }
+            if !in_prelude {
+                self.reserved_std_path(&item.attrs);
+            }
             if let ItemKind::Enum(e) = &item.kind {
                 for v in &e.variants {
                     self.misplaced_fn_attrs(&v.attrs, "enum variants");
@@ -1346,6 +1424,19 @@ impl Resolver<'_> {
                     }
                 }
             }
+        }
+    }
+
+    /// E0107: `#[std_path]` on an item of the user's file (see [`Self::export_prelude`]).
+    fn reserved_std_path(&mut self, attrs: &[sabiko_ast::Attribute]) {
+        for attr in attrs.iter().filter(|a| is_std_path(a)) {
+            self.sink.emit(
+                Diagnostic::error(
+                    ErrorCode::UNSUPPORTED_SYNTAX,
+                    "the `#[std_path]` attribute is reserved for the `core` library",
+                )
+                .with_label(attr.span, "not an attribute of the language"),
+            );
         }
     }
 
@@ -1493,18 +1584,20 @@ impl Resolver<'_> {
                 builtin: None,
             });
             self.results.item_defs.insert(item.id, id);
+            let core = self
+                .in_prelude
+                .then(|| CoreItem::ALL.into_iter().find(|c| c.name() == name.name))
+                .flatten();
+            if let Some(core) = core {
+                self.results.core_items.insert(core, id);
+            }
             if self.in_prelude && item.vis != sabiko_ast::Visibility::Public {
                 self.results.prelude_private.insert(id);
             }
             if let ItemKind::Enum(e) = &item.kind {
                 self.collect_variants(id, index, e);
-                let core = CoreItem::ALL.into_iter().find(|c| c.name() == name.name);
                 let variants = core.and_then(CoreItem::try_variant_names);
-                if let (Some(core), Some((cont, brk))) = (
-                    core.filter(|_| index >= self.results.prelude_start),
-                    variants,
-                ) {
-                    self.results.core_items.insert(core, id);
+                if let (Some(core), Some((cont, brk))) = (core, variants) {
                     let at = |name: &str| {
                         e.variants
                             .iter()
@@ -1599,9 +1692,16 @@ impl Resolver<'_> {
     /// user's own items, namespace by namespace (decisions 90 and 100): rustc's `std`
     /// prelude is a glob import, which an item of the crate shadows in the namespaces the
     /// item is in, so a user `struct Ok { .. }` leaves the prelude's `Ok` a value.
+    ///
+    /// An item marked `#[std_path]` is outside Rust's prelude (`std::cmp::Ordering`), but a
+    /// program has no `use` yet to import it with. It behaves as if the program imported it
+    /// with a glob (`use std::cmp::*;`): a user item of the name hides it, and a trait
+    /// whose name is hidden is then not in scope for method calls either (rustc's E0599),
+    /// where a trait of Rust's prelude stays in scope ([`ResolveResults::trait_in_scope`]).
     fn export_prelude(&mut self, file: &SourceFile) {
         debug_assert!(!self.in_prelude);
         let mut exports: Vec<(String, DefId, Namespaces)> = Vec::new();
+        let mut std_paths: Vec<(String, DefId)> = Vec::new();
         for item in &file.items[self.results.prelude_start..] {
             if item.vis != sabiko_ast::Visibility::Public {
                 continue;
@@ -1625,6 +1725,9 @@ impl Resolver<'_> {
                 _ => {
                     if let Some(&def) = self.results.item_defs.get(&item.id) {
                         let name = item.name().expect("only `impl` and `use` have no name");
+                        if item.attrs.iter().any(is_std_path) {
+                            std_paths.push((name.name.clone(), def));
+                        }
                         exports.push((name.name.clone(), def, self.namespaces(def)));
                     }
                 }
@@ -1632,6 +1735,11 @@ impl Resolver<'_> {
         }
         for (name, def, ns) in exports {
             self.items.define_if_free(&name, def, ns);
+        }
+        for (name, def) in std_paths {
+            if self.items.type_or_value(&name) != Some(def) {
+                self.results.prelude_private.insert(def);
+            }
         }
     }
 
@@ -1769,10 +1877,6 @@ impl Resolver<'_> {
     /// in rustc, its signature and body are still checked, but the name is the first
     /// one's, and an `impl` block cannot define it (`report_missing_items`).
     fn collect_trait_members(&mut self, tr: DefId, index: usize, t: &sabiko_ast::TraitDecl) {
-        // The prelude's `From`, which `?` converts errors with (decision 95).
-        if t.name.name == CoreItem::From.name() && index >= self.results.prelude_start {
-            self.results.core_items.insert(CoreItem::From, tr);
-        }
         let mut members: Vec<DefId> = Vec::new();
         let mut duplicates: Vec<DefId> = Vec::new();
         for (member_index, member) in t.items.iter().enumerate() {

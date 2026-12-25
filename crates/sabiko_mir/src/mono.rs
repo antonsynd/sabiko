@@ -482,6 +482,8 @@ fn resolve_trait_calls(
             data.statements.push(copy.0);
             term.kind = TerminatorKind::Goto { target: copy.1 };
         }
+        let (statements, locals) = (&mut data.statements, &mut body.locals);
+        crate::comparison_calls::lower(term, statements, locals, resolve, typeck, sink);
     }
 }
 
@@ -803,7 +805,7 @@ fn rvalue_operands_mut(rvalue: &mut Rvalue, mut f: impl FnMut(&mut Operand)) {
 }
 
 /// The type of `place` given the body's locals.
-fn place_ty(place: &Place, locals: &[crate::LocalDecl]) -> Ty {
+pub(crate) fn place_ty(place: &Place, locals: &[crate::LocalDecl]) -> Ty {
     let mut ty = locals[place.local.index()].ty.clone();
     for elem in &place.projection {
         ty = match (elem, ty) {

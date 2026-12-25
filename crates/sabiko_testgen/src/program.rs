@@ -333,7 +333,8 @@ fn GenOr<T>(o: GenOpt<T>, d: T) -> T { match o { GenOpt::Yes(v) => v, GenOpt::No
 /// `(e).Sign()` and `GenSigns(a, b)` evaluate their values and return an `i32` in
 /// `-2..=2`; the generic trait `GenAs<T>` (#117, decision 95) has two impls for `bool`,
 /// picked by the trait's argument: `GenAs::<i32>::As(&b)` and `GenAsI32(&b)` are `0` or
-/// `1` (or `2`). One line each, at column 0, so no statement is ever inserted into them.
+/// `1` (or `2`); `GenCompare(op, a, b)` and `GenCmp(a, b)` compare two values with the
+/// methods of `PartialOrd` and `Ord` (decision 126). One line each, at column 0, so no statement is ever inserted into them.
 pub const TRAIT_HELPERS: &str = "trait GenKeep { fn Keep(self) -> Self; fn KeepRef(&self) -> &Self { self } }\n\
 impl<T> GenKeep for T { fn Keep(self) -> Self { self } }\n\
 fn GenKept<T: GenKeep>(x: T) -> T { x.Keep() }\n\
@@ -346,7 +347,9 @@ fn GenCloned<T: Clone>(x: &T) -> T { x.clone() }\n\
 trait GenAs<T> { fn As(&self) -> T; fn AsTwice(&self) -> (T, T) { (self.As(), self.As()) } }\n\
 impl GenAs<i32> for bool { fn As(&self) -> i32 { if *self { 1 } else { 0 } } }\n\
 impl GenAs<bool> for bool { fn As(&self) -> bool { !*self } }\n\
-fn GenAsI32<T: GenAs<i32>>(t: &T) -> i32 { t.As() + t.AsTwice().1 }\n";
+fn GenAsI32<T: GenAs<i32>>(t: &T) -> i32 { t.As() + t.AsTwice().1 }\n\
+fn GenCompare<T: PartialOrd<U>, U>(op: i32, a: T, b: U) -> bool { match op { 0 => a.eq(&b), 1 => a.ne(&b), 2 => a.lt(&b), 3 => a.le(&b), 4 => a.gt(&b), 5 => a.ge(&b), _ => a.partial_cmp(&b).is_some() } }\n\
+fn GenCmp<T: Ord>(a: T, b: T) -> i32 { a.cmp(&b) as i32 }\n";
 
 /// Generic functions using `?` (decision 93) that the bodies of a program with
 /// [`Program::prelude`] wrap expressions in, each transparent to the scope model (see

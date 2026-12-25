@@ -1,0 +1,14 @@
+// `i32` is not `PartialEq<S>`: a blanket block on that bound does not overlap one for `i32`.
+struct S;
+
+struct W<T> { V: T }
+
+trait Tr {}
+
+impl<T: PartialEq<S>> Tr for T {}
+
+impl Tr for i32 {}
+
+impl<U> Tr for W<U> {}
+
+impl<U> Tr for (U, i32) {}

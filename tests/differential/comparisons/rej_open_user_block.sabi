@@ -1,0 +1,7 @@
+//@ rustc: E0283
+//@ sabiko: E0313
+// A block for a tuple of the program's leaves an open operand ambiguous.
+struct S;
+fn Mk<T>() -> T { loop {} }
+impl PartialEq<S> for (i32, u8) { fn eq(&self, o: &S) -> bool { true } }
+fn F(a: (i32, u8)) -> bool { a.eq(&Mk()) }

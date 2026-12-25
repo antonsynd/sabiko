@@ -1,0 +1,80 @@
+// References compare what they refer to, with the referent's own method for each operator,
+// through any number of layers and with `&` against `&mut`.
+struct Loud {
+    V: i32,
+}
+
+impl PartialEq for Loud {
+    fn eq(&self, other: &Loud) -> bool {
+        Print("eq ");
+        self.V == other.V
+    }
+
+    fn ne(&self, other: &Loud) -> bool {
+        Print("ne ");
+        self.V != other.V
+    }
+}
+
+impl Eq for Loud {}
+
+impl PartialOrd for Loud {
+    fn partial_cmp(&self, other: &Loud) -> Option<Ordering> {
+        Print("partial_cmp ");
+        Some(self.cmp(other))
+    }
+
+    fn lt(&self, other: &Loud) -> bool {
+        Print("lt ");
+        self.V < other.V
+    }
+
+    fn ge(&self, other: &Loud) -> bool {
+        Print("ge ");
+        self.V >= other.V
+    }
+}
+
+impl Ord for Loud {
+    fn cmp(&self, other: &Loud) -> Ordering {
+        Print("cmp ");
+        self.V.cmp(&other.V)
+    }
+}
+
+fn Six<T: PartialOrd>(a: T, b: T) {
+    PrintLine(a.eq(&b));
+    PrintLine(a.ne(&b));
+    PrintLine(a.lt(&b));
+    PrintLine(a.le(&b));
+    PrintLine(a.gt(&b));
+    PrintLine(a.ge(&b));
+}
+
+fn Both<A: PartialEq<B>, B>(a: A, b: B) -> bool {
+    a.eq(&b)
+}
+
+fn Main() {
+    let p = Loud { V: 1 };
+    let q = Loud { V: 2 };
+    Six(&p, &q);
+    Six(&&p, &&q);
+    PrintLine(Ord::cmp(&&p, &&q) as i32);
+    let mut r = Loud { V: 3 };
+    let mut s = Loud { V: 3 };
+    Six(&mut r, &mut s);
+    PrintLine(Both(&p, &mut r));
+    PrintLine(Both(&mut r, &p));
+    PrintLine(Both(&&mut r, &mut &s));
+    let m = &mut r;
+    PrintLine(PartialEq::eq(&m, &&p));
+    m.V = 1;
+    PrintLine(PartialEq::eq(&m, &&p));
+    Six(&&1, &&2);
+    Six("a", "b");
+    Six(&"b", &"a");
+    Six(&f64::NAN, &1.0);
+    Six(&[1, 2], &[1, 3]);
+    Six(&[1, 2][..], &[1][..]);
+}

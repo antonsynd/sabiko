@@ -30,6 +30,7 @@
 //! - [`pretty`]: the `--emit=mir` printer.
 
 pub mod build;
+mod comparison_calls;
 pub mod elaborate;
 pub mod forward;
 pub mod lint;

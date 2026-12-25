@@ -1,0 +1,51 @@
+// The comparison traits as supertraits and bounds: `Ord` gives the methods of all four.
+trait Ranked: Ord {
+    fn Above(&self, other: &Self) -> bool {
+        match self.cmp(other) {
+            Ordering::Greater => true,
+            _ => false,
+        }
+    }
+
+    fn All(&self, other: &Self) -> bool {
+        self.eq(other) || self.lt(other) || PartialOrd::ge(self, other)
+    }
+}
+
+impl Ranked for i32 {}
+impl Ranked for char {}
+impl Ranked for [u8; 2] {}
+impl Ranked for bool {}
+
+fn Generic<T: Ord>(a: &T, b: &T) -> i32 {
+    if a.eq(b) {
+        0
+    } else if a.lt(b) {
+        1
+    } else if a.partial_cmp(b).is_some() {
+        2
+    } else {
+        3
+    }
+}
+
+// No sized type implements it yet: `impl PartialEq<str> for S` is not supported.
+fn Against<T: PartialEq<str>>(a: T) -> bool {
+    a.eq("x")
+}
+
+fn Slice<T: PartialEq<[i32]>>(a: T, b: &[i32]) -> bool {
+    a.eq(b)
+}
+
+fn Main() {
+    PrintLine(1.Above(&1));
+    PrintLine('b'.Above(&'a'));
+    PrintLine([1, 2].Above(&[1, 1]));
+    PrintLine(true.Above(&false));
+    PrintLine(1.All(&2));
+    PrintLine(Generic(&1, &1));
+    PrintLine(Generic(&"a", &"b"));
+    PrintLine(Generic(&[3], &[2]));
+    PrintLine(Slice([1, 2], &[1, 2]));
+}

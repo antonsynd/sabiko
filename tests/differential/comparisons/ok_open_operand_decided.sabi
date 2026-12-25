@@ -1,0 +1,10 @@
+// One impl decides an open operand: a primitive's and a tuple's, and `PartialOrd`'s for a
+// reference (of the same mutability), an array and `str`.
+fn Mk<T>() -> T { loop {} }
+
+fn A(a: i32) -> bool { a.eq(&Mk()) }
+fn B(a: &str) -> bool { a.lt(Mk()) }
+fn C(a: [i32; 2]) -> bool { a.lt(&Mk()) }
+fn D(a: &i32) -> bool { PartialOrd::lt(&a, &Mk()) }
+fn E(a: &mut i32) -> bool { PartialOrd::lt(&a, &Mk()) }
+fn F(a: &[i32]) -> bool { let r = Mk(); PartialOrd::lt(a, r) }
