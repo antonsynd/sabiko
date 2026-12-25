@@ -310,9 +310,9 @@ impl SigRegions {
 
 /// The origins of a function's own signature `sig`, whose type parameters (and associated
 /// types of them) hold no reference of its body: fresh ones for the parameters, and the
-/// return type elided by Rust's rules: a method taking `&self` or `&mut self` returns references with `self`'s origin,
-/// whatever its other parameters; otherwise the one origin of the parameters, if there is
-/// exactly one.
+/// return type elided by Rust's rules. A method taking `&self` or `&mut self` returns
+/// references with `self`'s origin, whatever its other parameters; otherwise with the one
+/// origin of the parameters, if there is exactly one.
 pub fn signature_regions(sig: &FnSig, items: &ItemTypes, supply: &mut OriginSupply) -> SigRegions {
     sig_regions(sig, Vec::new(), Projected::default(), items, supply)
 }
