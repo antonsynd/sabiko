@@ -1,0 +1,25 @@
+// A `&mut str` printed through references to it: it cannot be moved out of them, so the
+// string behind it is read (the property test found the copy of a `&mut` this used to be).
+// Nothing in the language makes a `&mut str`, so these functions are compiled, not run.
+fn Show(s: &&mut str) {
+    PrintLine(s);
+    PrintLine(&s);
+}
+
+fn ShowMut(s: &mut &mut str) {
+    Print(s);
+    PrintLine("!");
+}
+
+fn Pass(s: &mut str) {
+    Show(&s);
+    let mut r = s;
+    ShowMut(&mut r);
+    PrintLine(&mut r);
+    PrintLine(&&&r);
+    PrintLine(r);
+}
+
+fn Main() {
+    PrintLine("compiled");
+}

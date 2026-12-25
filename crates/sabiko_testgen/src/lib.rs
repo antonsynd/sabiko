@@ -10,7 +10,8 @@
 //!
 //! The subset: `fn` with parameters and return types (including a reference into the
 //! single reference parameter), `struct` with primitive, struct or tuple fields, optionally
-//! `#[derive(Copy, Clone)]`, tuples of primitives, structs and tuples (1 to 3 elements,
+//! `Copy`, every one `Clone` (derived, or with a `clone` that prints),
+//! tuples of primitives, structs and tuples (1 to 3 elements,
 //! occasionally 8 or 9) as locals, parameters, return values and fields, `const` items,
 //! `let`/`let mut` and destructuring `let (a, (b, _), mut c)` (also of a reference to a
 //! tuple, binding references), `if`/`else` as statement and expression, bounded `while`
@@ -30,7 +31,7 @@
 //! (`v.Add(v.Get())`) or a reborrowed `&mut` argument (`Use(m, m.X)`); `&self` methods
 //! return references into `self` whatever their other parameters. Enums (#8): unit, tuple
 //! and struct variants with payloads of primitives, tuples, structs and earlier enums
-//! (and structs, tuples and other enums holding enums), some `#[derive(Copy, Clone)]`,
+//! (and structs, tuples and other enums holding enums), all deriving `Clone`, some `Copy` too,
 //! some with an `impl Drop` that matches on `self`, fieldless ones with explicit
 //! discriminants cast with `as`, `impl` blocks of enums; `match` as a statement, as a
 //! `let` initialiser and inline in expressions, `if let` (statement and expression),

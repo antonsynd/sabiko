@@ -881,7 +881,8 @@ impl<'a> Builder<'a> {
     /// argument itself is passed by value, as to the harness's `PrintLine<T: Display>(x:
     /// T)`: a `&mut` is moved, not reborrowed (rustc reborrows at a coercion site only, and
     /// a generic parameter is none), so it is moved into a temporary before the reads
-    /// through it (#124).
+    /// through it (#124). A `&mut str` behind a reference cannot be moved out of it: the
+    /// string is reborrowed as shared.
     fn printed_value(&mut self, mut op: Operand, span: Span) -> Operand {
         let derefs = sabiko_types::print_derefs(&op.ty(&self.body)).unwrap_or(0);
         for _ in 0..derefs {
@@ -893,7 +894,17 @@ impl<'a> Builder<'a> {
                     Place::local(temp)
                 }
             };
-            op = Operand::Copy(place.deref());
+            let printed = place.deref();
+            let ty = printed.ty(&self.body);
+            op = if matches!(&ty, Ty::Ref(Mutability::Mut, inner) if **inner == Ty::Prim(PrimTy::Str))
+            {
+                let string = self.new_temp(Ty::shared_ref(Ty::Prim(PrimTy::Str)), span);
+                let reborrow = Rvalue::Ref(BorrowKind::Shared, printed.deref());
+                self.assign(Place::local(string), reborrow, span);
+                Operand::Copy(Place::local(string))
+            } else {
+                Operand::Copy(printed)
+            };
         }
         op
     }

@@ -275,7 +275,15 @@ pub enum FactsError {
 /// Generates the facts of `body`.
 pub fn generate(body: &Body, typeck: &TypeckResults) -> Result<Facts, FactsError> {
     let mut supply = OriginSupply::default();
-    let sig = signature_regions(typeck.items.fn_sig(body.def), &typeck.items, &mut supply);
+    let fn_sig = typeck.items.fn_sig(body.def);
+    let sig = if body.instance.is_empty() {
+        signature_regions(fn_sig, &typeck.items, &mut supply)
+    } else {
+        // Of the instances only a shim (decision 122) is checked, whose signature is that
+        // of a language trait's method.
+        call_regions(fn_sig, &body.instance, &typeck.items, &[], &mut supply)
+            .expect("a language trait's method names no associated type")
+    };
     let Some(output) = sig.output.clone() else {
         return Err(FactsError::MissingLifetime {
             input_origins: sig.input_origins,

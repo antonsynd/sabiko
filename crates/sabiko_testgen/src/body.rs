@@ -1069,20 +1069,22 @@ impl<'a> BodyGen<'a> {
                 return Expr { text, roots };
             }
         }
+        // A clone of a value left where it is (#117), whose loan ends with the call.
+        let copy = self.prog.is_copy(Ty::Val(ty));
+        if !copy && self.rng.chance(20) {
+            if let Some(r) = self.ref_expr(false, ty, depth) {
+                return Expr::value(format!("GenCloned({})", r.text));
+            }
+        }
         let e = self.val_expr(ty, depth);
-        // A `Copy` value also through a `T: Copy` or `T: Clone` bound, or `.clone()`
-        // (decision 86); cloning anything else needs derives (#117).
-        let copy = if self.prog.is_copy(Ty::Val(ty)) {
-            30
-        } else {
-            0
-        };
-        let text = match self.rng.weighted(&[40, 30, 30, copy, 30]) {
+        // A `Copy` value also through a `T: Copy` bound, and any value through a `T:
+        // Clone` one or `.clone()` (decision 86).
+        let text = match self.rng.weighted(&[40, 30, 30, 30, 30]) {
             0 => format!("({}).Keep()", e.text),
             1 => format!("GenKeep::Keep({})", e.text),
             2 => format!("GenKept({})", e.text),
             4 => self.taken(&e.text),
-            _ => match self.rng.weighted(&[1, 1, 1]) {
+            _ => match self.rng.weighted(&[u32::from(copy), 1, 1]) {
                 0 => format!("GenCopied({})", e.text),
                 1 => format!("({}).clone()", e.text),
                 _ => format!("GenCloned(&({}))", e.text),

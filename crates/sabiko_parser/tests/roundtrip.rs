@@ -669,6 +669,7 @@ fn attrs() -> impl Strategy<Value = Vec<Attribute>> {
         .prop_map(|args| Attribute {
             path: path("derive"),
             args,
+            args_span: SP,
             span: SP,
         }),
         0..2,
@@ -977,6 +978,7 @@ fn meta() -> impl Strategy<Value = (Vec<Attribute>, Vec<String>, Visibility)> {
             Just(Attribute {
                 path: path("inline"),
                 args: String::new(),
+                args_span: SP,
                 span: SP,
             }),
             0..2,

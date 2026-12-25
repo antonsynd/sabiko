@@ -20,7 +20,7 @@ use std::ops::Bound::{Excluded, Unbounded};
 use std::rc::Rc;
 
 use crate::assoc::{endless_error, named_assoc};
-use crate::collect::{self, FieldDef, ImplDef, ItemTypes, VariantKind};
+use crate::collect::{self, DeriveSet, FieldDef, ImplDef, ItemTypes, VariantKind};
 use crate::infer::{Change, InferCtxt, VarKind};
 use crate::traits::{
     instantiate_pred, overflow_error, trait_ref_str, unsatisfied_error, BuiltinImpl, Goal,
@@ -6543,8 +6543,7 @@ impl<'a> FnCtxt<'a> {
                 generics: e.generics.clone(),
                 fields: v.fields.clone(),
                 is_unit: false,
-                derives_copy: false,
-                derives_clone: false,
+                derives: DeriveSet::default(),
                 span: v.span,
                 variants: None,
             };
