@@ -2874,9 +2874,8 @@ rejects eleven valid ones that use forms not supported yet and differs on two ot
 neither new (#286, and a reference in a supertrait's arguments, which rustc reports as
 E0106), and 3700 random ones (600 over trait systems with generic functions, 950 over
 loans passed through associated types, 2150 over inference), of which six differ, all in
-one way: a block's value that
-borrows the block's local and is never read is accepted, as without traits. Tests: 104
-programs in `tests/differential/assoc_types`, `tests/ui/{parse,resolve,typeck}/assoc_types.sabi`,
+one way: a block's value that borrows the block's local and is never read is accepted, as
+without traits. Tests: 104 programs in `tests/differential/assoc_types`, `tests/ui/{parse,resolve,typeck}/assoc_types.sabi`,
 `typeck/assoc_type_paths.sabi`, the round-trip test and the generator's `GenIt` helpers.
 Not yet: `T: Trait<Item = U>` (part 5b), `<T as Trait>::Item`, bounds, `where` clauses,
 defaults and parameters on associated types, `where T::Item: Trait`, an associated type in
