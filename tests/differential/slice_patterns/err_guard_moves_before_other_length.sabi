@@ -1,0 +1,13 @@
+// A length test after a guard reads the length again.
+fn Take<T>(x: T) {}
+
+fn F(s: &mut [i32]) {
+    match *s {
+        [] if {
+            Take(s);
+            false
+        } => {},
+        [_] => {},
+        _ => {},
+    }
+}

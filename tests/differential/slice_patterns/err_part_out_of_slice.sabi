@@ -1,0 +1,11 @@
+// No part of an element is moved out of a slice.
+struct S {
+    V: i32,
+}
+
+fn F(a: &[[S; 2]]) {
+    match *a {
+        [[_, x], ..] => {},
+        _ => {},
+    }
+}

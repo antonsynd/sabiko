@@ -96,7 +96,10 @@ fn pat_pats(pat: &mut Pat, f: &mut impl FnMut(&mut Pat)) {
                 pat_pats(sub, f);
             }
         }
-        PatKind::Tuple(elems) | PatKind::TupleStruct(_, elems) | PatKind::Or(elems) => {
+        PatKind::Tuple(elems)
+        | PatKind::TupleStruct(_, elems)
+        | PatKind::Slice(elems)
+        | PatKind::Or(elems) => {
             for p in elems {
                 pat_pats(p, f);
             }

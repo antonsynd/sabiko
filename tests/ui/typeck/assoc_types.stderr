@@ -93,9 +93,9 @@
     │                  ╰───── not found in this scope
 ────╯
 [E0341] Error: the trait bound `W<u8>: Arg<(bool, i32)>` is not satisfied
-    ╭─[ tests/ui/typeck/assoc_types.sabi:52:1 ]
+    ╭─[ tests/ui/typeck/assoc_types.sabi:53:1 ]
     │
- 52 │ impl Needs for W<u8> {} //~ ERROR E0341 the trait bound `W<u8>: Arg<(bool, i32)>` is not satisfied
+ 53 │ impl Needs for W<u8> {} //~ ERROR E0341 the trait bound `W<u8>: Arg<(bool, i32)>` is not satisfied
     │ ──────────┬─────────  
     │           ╰─────────── the trait `Arg<(bool, i32)>` is not implemented for `W<u8>`
     │ 

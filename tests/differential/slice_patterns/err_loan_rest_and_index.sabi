@@ -1,0 +1,8 @@
+// `&mut s[0]` conflicts with a live `rest @ ..`, though `rest` begins at 1.
+fn F(s: &mut [i32]) {
+    if let [a, rest @ ..] = s {
+        let q = &mut s[0];
+        *q = 1;
+        rest[0] = 1;
+    }
+}

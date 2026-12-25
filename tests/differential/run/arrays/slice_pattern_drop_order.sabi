@@ -1,0 +1,192 @@
+// The elements after the `..` are bound from the last to the first (#45), so they are
+// dropped from the first to the last.
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print(self.V);
+        Print(" ");
+    }
+}
+
+fn New(v: i32) -> D {
+    D { V: v }
+}
+
+fn A() -> [D; 4] {
+    [New(1), New(2), New(3), New(4)]
+}
+
+fn C() -> bool {
+    true
+}
+
+fn L1() {
+    let [a, .., b, c] = A();
+    Print("| ");
+}
+
+fn L2() {
+    let [a, b, c, d] = A();
+    Print("| ");
+}
+
+fn L3() {
+    let [a, r @ .., b, c] = A();
+    Print("| ");
+}
+
+fn L4() {
+    let [r @ .., b, c] = A();
+    Print("| ");
+}
+
+fn L5() {
+    let [.., b, c] = A();
+    Print("| ");
+}
+
+fn L6() {
+    let x = A();
+    let ([.., b, c], q) = (x, New(9));
+    Print("| ");
+}
+
+fn M1() {
+    match A() {
+        [a, r @ .., b, c] => Print("| "),
+    }
+}
+
+fn M2() {
+    match A() {
+        [a, r @ .., b, c] if C() => Print("| "),
+        _ => {},
+    }
+}
+
+fn M3() {
+    match Some(A()) {
+        Some([a, r @ .., b, c]) => Print("| "),
+        None => {},
+    }
+}
+
+fn M4() {
+    match (Some(New(9)), A()) {
+        (Some(q), [.., b, c]) | (None, [b, c, q, ..]) => Print("| "),
+    }
+}
+
+fn E1() {
+    let Some([a, r @ .., b, c]) = Some(A()) else {
+        return;
+    };
+    Print("| ");
+}
+
+fn I1() {
+    if let Some([a, r @ .., b, c]) = Some(A()) {
+        Print("| ");
+    }
+}
+
+fn I2() {
+    if let [a, r @ .., b, c] = A() && C() {
+        Print("| ");
+    }
+}
+
+fn W1() {
+    let mut n = 0;
+    while let [a, r @ .., b, c] = A() {
+        Print("| ");
+        n += 1;
+        if n == 2 {
+            break;
+        }
+    }
+}
+
+fn P1([a, r @ .., b, c]: [D; 4]) {
+    Print("| ");
+}
+
+fn P2([.., b, c]: [D; 4], d: D, [e, f]: [D; 2]) {
+    Print("| ");
+}
+
+fn O1() {
+    let ([.., b, c] | [b, c, ..]) = A();
+    Print("| ");
+}
+
+fn G(k: i32) -> i32 {
+    Print(k);
+    Print("g ");
+    k
+}
+
+fn S1() {
+    let mut x = [New(0), New(0), New(0)];
+    let mut y = [0; 3];
+    [y[G(0) as usize], .., y[G(1) as usize], y[G(2) as usize]] = [1, 2, 3, 4];
+    Print(y[1]);
+    [x[0], .., x[1], x[2]] = A();
+    Print("| ");
+}
+
+fn N1() {
+    let [[a, .., b, c], .., [d, .., e, f], [g, .., h, i]] = [A(), A(), A(), A()];
+    Print("| ");
+}
+
+fn T1(t: &[i32]) -> i32 {
+    match t {
+        [.., 1, 2] => 1,
+        _ => 0,
+    }
+}
+
+fn Main() {
+    L1();
+    PrintLine("");
+    L2();
+    PrintLine("");
+    L3();
+    PrintLine("");
+    L4();
+    PrintLine("");
+    L5();
+    PrintLine("");
+    L6();
+    PrintLine("");
+    M1();
+    PrintLine("");
+    M2();
+    PrintLine("");
+    M3();
+    PrintLine("");
+    M4();
+    PrintLine("");
+    E1();
+    PrintLine("");
+    I1();
+    PrintLine("");
+    I2();
+    PrintLine("");
+    W1();
+    PrintLine("");
+    P1(A());
+    PrintLine("");
+    P2(A(), New(8), [New(6), New(7)]);
+    PrintLine("");
+    O1();
+    PrintLine("");
+    S1();
+    PrintLine("");
+    N1();
+    PrintLine("");
+}

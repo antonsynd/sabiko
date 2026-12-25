@@ -1,5 +1,5 @@
 // Sabiko codes for rustc's: E0100 for its uncoded "`..` patterns are not allowed here".
-// A rest pattern `..` is an element of a tuple or tuple-struct pattern only: not a whole
+// A rest pattern `..` is an element of a tuple, tuple-struct or slice pattern only: not a whole
 // pattern, not under `&` (#49), not an or-pattern's alternative.
 enum E { A(i32, i32) }
 

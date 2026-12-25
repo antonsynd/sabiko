@@ -48,10 +48,8 @@ pub fn place_mutability(place: &Place, body: &Body) -> PlaceMutability {
             PlaceElem::Field(_, field_ty) => ty = field_ty.clone(),
             PlaceElem::Downcast(_) => {}
             // An element is as mutable as its array (or the slice behind a reference).
-            PlaceElem::Index(_) => {
-                if let Ty::Array(elem, _) | Ty::Slice(elem) = ty {
-                    ty = *elem;
-                }
+            PlaceElem::Index(_) | PlaceElem::ConstantIndex { .. } | PlaceElem::Subslice { .. } => {
+                ty = elem.in_sequence(&ty).unwrap_or(ty);
             }
         }
     }

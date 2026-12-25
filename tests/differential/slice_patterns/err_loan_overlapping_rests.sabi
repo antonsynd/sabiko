@@ -1,0 +1,6 @@
+// Two overlapping rests of an array cannot both be borrowed mutably.
+fn F(mut a: [i32; 4]) {
+    let [_, ref mut r @ ..] = a;
+    let [ref mut q @ .., _] = a;
+    r[0] = 1;
+}

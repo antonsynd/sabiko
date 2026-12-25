@@ -1,0 +1,134 @@
+[E0355] Error: pattern requires 2 elements but array has 3
+   ╭─[ tests/ui/typeck/slice_patterns.sabi:4:9 ]
+   │
+ 4 │     let [x, y] = a; //~ ERROR E0355 pattern requires 2 elements but array has 3
+   │         ───┬──  
+   │            ╰──── expected 3 elements
+───╯
+[E0355] Error: pattern requires 4 elements but array has 3
+   ╭─[ tests/ui/typeck/slice_patterns.sabi:5:9 ]
+   │
+ 5 │     let [x, y, z, w] = a; //~ ERROR E0355 pattern requires 4 elements but array has 3
+   │         ──────┬─────  
+   │               ╰─────── expected 3 elements
+───╯
+[E0355] Error: pattern requires at least 4 elements but array has 3
+   ╭─[ tests/ui/typeck/slice_patterns.sabi:6:9 ]
+   │
+ 6 │     let [x, y, .., z, w] = a; //~ ERROR E0355 pattern requires at least 4 elements but array has 3
+   │         ────────┬───────  
+   │                 ╰───────── pattern cannot match array of 3 elements
+───╯
+[E0355] Error: pattern requires 1 element but array has 0
+   ╭─[ tests/ui/typeck/slice_patterns.sabi:7:9 ]
+   │
+ 7 │     let [x] = e; //~ ERROR E0355 pattern requires 1 element but array has 0
+   │         ─┬─  
+   │          ╰─── expected 0 elements
+───╯
+[E0356] Error: expected an array or slice, found `i32`
+    ╭─[ tests/ui/typeck/slice_patterns.sabi:16:9 ]
+    │
+ 16 │     let [x, y] = n; //~ ERROR E0356 expected an array or slice, found `i32`
+    │         ───┬──   ┬  
+    │            ╰──────── pattern cannot match with input type `i32`
+    │                  │  
+    │                  ╰── in the pattern of this value
+────╯
+[E0356] Error: expected an array or slice, found `str`
+    ╭─[ tests/ui/typeck/slice_patterns.sabi:17:9 ]
+    │
+ 17 │     let [x, ..] = s else { return }; //~ ERROR E0356 expected an array or slice, found `str`
+    │         ───┬───   ┬  
+    │            ╰───────── pattern cannot match with input type `str`
+    │                   │  
+    │                   ╰── in the pattern of this value
+────╯
+[E0356] Error: expected an array or slice, found `(i32, i32)`
+    ╭─[ tests/ui/typeck/slice_patterns.sabi:18:9 ]
+    │
+ 18 │     let [x, y] = t; //~ ERROR E0356 expected an array or slice, found `(i32, i32)`
+    │         ───┬──   ┬  
+    │            ╰──────── pattern cannot match with input type `(i32, i32)`
+    │                  │  
+    │                  ╰── in the pattern of this value
+────╯
+[E0355] Error: pattern requires 2 elements but array has 3
+    ╭─[ tests/ui/typeck/slice_patterns.sabi:24:5 ]
+    │
+ 24 │     [a, b] = [1, 2, 3]; //~ ERROR E0355 pattern requires 2 elements but array has 3
+    │     ───┬──  
+    │        ╰──── expected 3 elements
+────╯
+[E0356] Error: expected an array or slice, found `&[i32; 2]`
+    ╭─[ tests/ui/typeck/slice_patterns.sabi:25:5 ]
+    │
+ 25 │     [a, _] = r; //~ ERROR E0356 expected an array or slice, found `&[i32; 2]`
+    │     ───┬──   ┬  
+    │        ╰──────── pattern cannot match with input type `&[i32; 2]`
+    │              │  
+    │              ╰── in the pattern of this value
+────╯
+[E0208] Error: the size for values of type `[i32]` cannot be known at compilation time
+    ╭─[ tests/ui/typeck/slice_patterns.sabi:29:16 ]
+    │
+ 29 │     if let [a, rest @ ..] = *s {} //~ ERROR E0208 the size for values of type `[i32]` cannot be known at compilation time
+    │                ────┬────  
+    │                    ╰────── doesn't have a size known at compile-time
+    │ 
+    │ Note: slices are used behind a reference: `&[T]` or `&mut [T]`
+────╯
+[E0208] Error: the size for values of type `[i32]` cannot be known at compilation time
+    ╭─[ tests/ui/typeck/slice_patterns.sabi:30:17 ]
+    │
+ 30 │     if let &[a, rest @ ..] = s {} //~ ERROR E0208 the size for values of type `[i32]` cannot be known at compilation time
+    │                 ────┬────  
+    │                     ╰────── doesn't have a size known at compile-time
+    │ 
+    │ Note: slices are used behind a reference: `&[T]` or `&mut [T]`
+────╯
+[E0337] Error: cannot mutably bind by value within an implicitly-borrowing pattern
+    ╭─[ tests/ui/typeck/slice_patterns.sabi:36:10 ]
+    │
+ 36 │     let [mut x, ..] = a; //~ ERROR E0337 cannot mutably bind by value within an implicitly-borrowing pattern
+    │          ──┬──  
+    │            ╰──── `mut` binding modifier not allowed when implicitly borrowing
+    │ 
+    │ Note 1: `i32` is matched through a reference here, so the binding already borrows it (edition 2024)
+    │ 
+    │ Note 2: remove the modifier, or match on the value instead of the reference
+────╯
+[E0337] Error: cannot explicitly borrow within an implicitly-borrowing pattern
+    ╭─[ tests/ui/typeck/slice_patterns.sabi:40:10 ]
+    │
+ 40 │     let [ref x, ..] = a; //~ ERROR E0337 cannot explicitly borrow within an implicitly-borrowing pattern
+    │          ──┬──  
+    │            ╰──── explicit `ref` binding modifier not allowed when implicitly borrowing
+    │ 
+    │ Note 1: `i32` is matched through a reference here, so the binding already borrows it (edition 2024)
+    │ 
+    │ Note 2: remove the modifier, or match on the value instead of the reference
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/slice_patterns.sabi:46:27 ]
+    │
+ 46 │     let short: [i32; 2] = rest; //~ ERROR E0300 mismatched types
+    │                           ──┬─  
+    │                             ╰─── expected `[i32; 2]`, found `[i32; 3]`
+    │ 
+    │ Note: expected an array with a size of 2, found one with a size of 3
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/slice_patterns.sabi:50:36 ]
+    │
+ 50 │         let array: &mut [i32; 3] = rest; //~ ERROR E0300 mismatched types
+    │                                    ──┬─  
+    │                                      ╰─── expected `&mut [i32; 3]`, found `&mut [i32]`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/slice_patterns.sabi:54:16 ]
+    │
+ 54 │     if let [1, true] = [1, 2] {} //~ ERROR E0300 mismatched types
+    │                ──┬─  
+    │                  ╰─── expected `{integer}`, found `bool`
+────╯
