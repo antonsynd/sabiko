@@ -392,6 +392,7 @@ mod tests {
             arg_count: 1,
             blocks,
             cleanups: Vec::new(),
+            ascribed: sabiko_span::fx::HashMap::default(),
             span: Span::dummy(),
         }
     }

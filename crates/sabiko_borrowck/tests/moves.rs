@@ -180,6 +180,7 @@ impl BodyBuilder {
                 arg_count: 0,
                 blocks: Vec::new(),
                 cleanups: Vec::new(),
+                ascribed: sabiko_span::fx::HashMap::default(),
                 span: Span::new(FileId(0), 0, 1),
             },
             next_span: 1000,

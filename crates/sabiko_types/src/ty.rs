@@ -241,6 +241,20 @@ impl Ty {
         }
     }
 
+    /// Whether the type is well-formed only if one lifetime in it, or a type parameter,
+    /// outlives another lifetime in it: `&'a X` requires `X: 'a`, so it is when a
+    /// reference has a reference or a type parameter inside.
+    #[must_use]
+    pub fn implies_outlives(&self) -> bool {
+        match self {
+            Ty::Ref(_, inner) => inner.has_ref() || inner.has_param(),
+            Ty::Tuple(elems) => elems.iter().any(Ty::implies_outlives),
+            Ty::Adt(_, args) => args.iter().any(Ty::implies_outlives),
+            Ty::Array(elem, _) | Ty::Slice(elem) => elem.implies_outlives(),
+            _ => false,
+        }
+    }
+
     /// Renders the type with item names taken from `resolve`.
     #[must_use]
     pub fn display(&self, resolve: &ResolveResults) -> String {

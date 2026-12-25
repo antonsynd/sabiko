@@ -45,6 +45,7 @@ pub mod validate;
 
 pub use sabiko_ast::{BinOp, UnOp};
 use sabiko_resolve::{DefId, LocalId};
+use sabiko_span::fx::HashMap;
 use sabiko_span::Span;
 pub use sabiko_types::{ConstValue, Mutability, Ty};
 
@@ -140,6 +141,18 @@ pub struct LocalDecl {
     pub match_span: Option<Span>,
 }
 
+/// What the program says about the type of a local, by writing it: a type annotation (even
+/// `_`), or generic arguments on the path that builds or matches the value. rustc proves
+/// such a type well-formed, and not the types it only infers (decision 132).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ascribed {
+    /// The local's type is the written one, or a part of it.
+    Value,
+    /// The local is a reference that a pattern makes (`ref a`, a default binding mode) to a
+    /// part of the written type.
+    Referent,
+}
+
 /// Index into [`Body::cleanups`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CleanupScope(pub u32);
@@ -213,6 +226,9 @@ pub struct Body {
     pub blocks: Vec<BasicBlockData>,
     /// The cleanup scopes blocks refer to; a parent always precedes its children.
     pub cleanups: Vec<CleanupData>,
+    /// The locals with a type the program wrote, if its well-formedness relates lifetimes.
+    /// For the borrow checker; later passes neither use nor update it.
+    pub ascribed: HashMap<Local, Ascribed>,
     pub span: Span,
 }
 
@@ -444,6 +460,10 @@ pub enum FakeReadCause {
     /// (_, Some(x)) => x, (_, None) => 0 }` is E0382); it conflicts with no loan, and uses
     /// the place's local for liveness.
     ForMatchedPlace,
+    /// rustc's `AscribeUserType(place, +, ty)`, for the place a pattern with a type written
+    /// for it is matched against (`let (_, a): T = place;`, `W::<&T> { V: a }`): the value
+    /// flows into a type that is well-formed, and nothing is read. See [`Ascribed`].
+    ForAscription,
 }
 
 /// A memory location: a local with zero or more projections applied left to right.
@@ -1009,6 +1029,7 @@ mod tests {
                 block(TerminatorKind::Return),
             ],
             cleanups: Vec::new(),
+            ascribed: sabiko_span::fx::HashMap::default(),
             span: Span::dummy(),
         };
         // The `else` before the `then`, the loop's exit before its body, then the block

@@ -191,6 +191,7 @@ impl<'a> Builder<'a> {
             locals,
             blocks: vec![BasicBlockData::default()],
             cleanups: Vec::new(),
+            ascribed: sabiko_span::fx::HashMap::default(),
             span,
         };
         Self {

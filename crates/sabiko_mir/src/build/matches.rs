@@ -700,11 +700,13 @@ impl Builder<'_> {
                 }
             }
             PatKind::Assignee(_) => self.bind_local(pat, &place, mode),
-            PatKind::Wild
-            | PatKind::Rest
-            | PatKind::Path(_)
-            | PatKind::Lit(_)
-            | PatKind::Range(..) => {}
+            PatKind::Wild | PatKind::Rest | PatKind::Lit(_) | PatKind::Range(..) => {}
+            PatKind::Path(path) => {
+                let place = self.pat_place(pat, place);
+                if ascribes_type(path, &place.ty(&self.body)) {
+                    self.ascribe_place(&place, pat.span);
+                }
+            }
             PatKind::Or(alts) => {
                 let alt = &alts[choice.get(&pat.id).copied().unwrap_or(0)];
                 self.bind_pat(alt, place, choice, mode);
@@ -712,10 +714,18 @@ impl Builder<'_> {
             PatKind::Ref { pat: sub, .. } => self.bind_pat(sub, place.deref(), choice, mode),
             PatKind::Tuple(_) | PatKind::TupleStruct(..) | PatKind::Struct { .. } => {
                 let place = self.pat_place(pat, place);
+                let outer = self.binding_ascribed;
+                if let PatKind::TupleStruct(path, _) | PatKind::Struct { path, .. } = &pat.kind {
+                    if ascribes_type(path, &place.ty(&self.body)) {
+                        self.binding_ascribed = true;
+                        self.ascribe_place(&place, pat.span);
+                    }
+                }
                 let (_, subs) = self.subpatterns(pat, &place);
                 for (p, sub_place) in subs {
                     self.bind_pat(p, sub_place, choice, mode);
                 }
+                self.binding_ascribed = outer;
             }
         }
     }
@@ -727,6 +737,9 @@ impl Builder<'_> {
             .local_of_pat(pat.id)
             .expect("identifier patterns introduce locals");
         let by_value = !self.types.ref_bindings.contains_key(&pat.id);
+        // As in rustc, only the paths around the binding in the first alternative of an
+        // or-pattern say something about its type.
+        let ascribed = self.binding_ascribed && self.resolve.local(id).pat == pat.id;
         let rvalue = match self.types.ref_bindings.get(&pat.id) {
             Some(&m) => Rvalue::Ref(BorrowKind::new(m), place.clone()),
             None => Rvalue::Use(self.place_operand(place.clone())),
@@ -735,9 +748,15 @@ impl Builder<'_> {
             BindMode::Declare => {
                 let local = self.declare_user_local(id, pat.span);
                 self.assign(Place::local(local), rvalue, pat.span);
+                if ascribed {
+                    self.ascribe_local(local, by_value);
+                }
             }
             BindMode::Prepared => {
                 let local = self.mir_local(id);
+                if ascribed {
+                    self.ascribe_local(local, by_value);
+                }
                 if self.bound_for_guard.contains(&local) {
                     return;
                 }
@@ -1581,7 +1600,14 @@ impl Builder<'_> {
     /// temporaries are dropped before the `else` block runs, and when the pattern has a
     /// `ref`/`ref mut` binding the initialiser's own temporary lives to the end of the
     /// block on success (an extending pattern, as for a plain `let`).
-    pub(super) fn lower_let_else(&mut self, pat: &Pat, init: &Expr, els: Option<&Block>) {
+    /// `ascribed` when the `let` has a type annotation.
+    pub(super) fn lower_let_else(
+        &mut self,
+        pat: &Pat,
+        init: &Expr,
+        els: Option<&Block>,
+        ascribed: bool,
+    ) {
         let span = init.span;
         if self.diverges(init) {
             self.lower_diverging(init);
@@ -1602,6 +1628,9 @@ impl Builder<'_> {
         } else {
             (self.scrutinee_place(init, &[pat]), None)
         };
+        if ascribed {
+            self.ascribe_place(&place, init.span);
+        }
         let locals = self.prepare_locals(pat);
         let block_scope = self.scopes.len() - 2;
         for &local in &locals {
@@ -1712,10 +1741,11 @@ fn push_const_places(out: &mut Vec<Place>, place: &Place, ty: &Ty, value: &Const
 /// for the path): the path has generic arguments, not each of them `_`, that hold a `_`,
 /// a reference or a type parameter (`G::<&str>::L(_)`, `G2::<i32, _>::L(_)`,
 /// `G::<T>::L(_)`; not `G::<i32>::L(_)` or `G::<_>::L(_)`), or it names a generic type
-/// through `Self` (`Self::L(_)` in `impl<T> G<T>`). The ascription checks nothing here
-/// (Sabiko has no lifetime annotations), but an alternative of an or-pattern with one is
-/// not merged with the others ([`FlatPat::simple`]).
-fn ascribes_type(path: &Path, ty: &Ty) -> bool {
+/// through `Self` (`Self::L(_)` in `impl<T> G<T>`). The type is then proved
+/// well-formed (decision 132), as for a struct or variant built through such a path, and an
+/// alternative of an or-pattern with one is not merged with the others
+/// ([`FlatPat::simple`]).
+pub(super) fn ascribes_type(path: &Path, ty: &Ty) -> bool {
     fn has_infer(ty: &Type) -> bool {
         match &ty.kind {
             TypeKind::Infer => true,

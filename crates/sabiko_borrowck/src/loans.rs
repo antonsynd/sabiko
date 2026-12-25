@@ -60,7 +60,7 @@ pub fn check_signatures(
 /// Reports conflicting borrows and references that outlive their referents.
 pub fn check_loans(
     body: &Body,
-    _resolve: &ResolveResults,
+    resolve: &ResolveResults,
     typeck: &TypeckResults,
     sink: &mut DiagnosticSink,
 ) {
@@ -78,6 +78,24 @@ pub fn check_loans(
             .with_label(*span, "needed here")
             .with_note(why.clone())
             .with_note("this is a bug in the Sabiko compiler; please report it"),
+        );
+    }
+    for (location, param) in &facts.short_params {
+        let name = resolve.def(*param).name.as_str();
+        sink.emit(
+            Diagnostic::error(
+                ErrorCode::LIFETIME_TOO_SHORT,
+                format!("the parameter type `{name}` may not live long enough"),
+            )
+            .with_label(
+                location.span(body),
+                format!("so that the type `{name}` will meet its required lifetime bounds"),
+            )
+            .with_note(
+                "a value of this type may hold references, and the signature does not say that \
+                 they outlive the lifetime required here; explicit lifetimes are planned for \
+                 Phase 9",
+            ),
         );
     }
     let output = Output::compute(&facts.all, Algorithm::DatafrogOpt, true);
