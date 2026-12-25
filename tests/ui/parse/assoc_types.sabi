@@ -1,0 +1,15 @@
+// Associated types (#117, decision 125): the forms that are not supported yet, and the
+// syntax errors. rustc accepts the bounds, the `where` clause, the generic associated
+// type, `<T as Trait>::X` and `Trait<X = T>`; a default is unstable (E0658).
+trait Bounded { type X: Copy; } //~ ERROR E0107 not yet supported: bounds on associated types
+trait Where { type X where Self: Copy; } //~ ERROR E0107 not yet supported: `where` clauses on associated types
+trait Generic { type X<T>; } //~ ERROR E0107 not yet supported: generic associated types
+trait Default { type X = i32; } //~ ERROR E0107 not yet supported: associated type defaults
+
+trait Tr { type X; fn F(&self) -> Self::X; }
+struct S;
+
+impl Tr for S { type X; } //~ ERROR E0100 associated type in `impl` without body
+impl S { type X = i32; } //~ ERROR E0107 not yet supported: associated types in inherent `impl` blocks
+fn Qualified(x: <S as Tr>::X) {} //~ ERROR E0103
+fn Binding<T: Tr<X = i32>>(t: T) {} //~ ERROR E0100

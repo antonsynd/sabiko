@@ -1,0 +1,9 @@
+// Only written references count for elision, not a parameter's associated type.
+
+trait It {
+    type Item;
+}
+
+fn F<T: It>(a: &i32, b: T::Item) -> &i32 {
+    a
+}

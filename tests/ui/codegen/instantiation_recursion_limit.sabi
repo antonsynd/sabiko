@@ -33,3 +33,17 @@ fn Wrap<T>(x: T, n: i32) {
 fn Begin() {
     Wrap(1, 3);
 }
+
+// A type of the instance past the limit, through an associated type that doubles: the
+// arguments are nearly as long, so only the function is named.
+trait Twice { type X; fn Make(self) -> Self::X; }
+impl<T> Twice for T { type X = (T, T); fn Make(self) -> (T, T) { loop {} } }
+fn Again<T: Twice>(x: T, n: i32) {
+    if n > 0 {
+        Again(x.Make(), n - 1); //~ ERROR E0502 reached the type-length limit while instantiating `Again`
+    }
+}
+
+fn Continue() {
+    Again(1, 3);
+}

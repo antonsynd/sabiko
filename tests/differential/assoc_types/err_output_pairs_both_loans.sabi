@@ -1,0 +1,27 @@
+// The output holds both operands' loans.
+
+trait Ad<R> {
+    type Output;
+    fn Ad(self, r: R) -> Self::Output;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T, U> Ad<W<U>> for W<T> {
+    type Output = (T, U);
+    fn Ad(self, r: W<U>) -> (T, U) {
+        (self.V, r.V)
+    }
+}
+
+fn F() {
+    let x = 1;
+    let r;
+    {
+        let y = 2;
+        r = W { V: &x }.Ad(W { V: &y });
+    }
+    r.0;
+}

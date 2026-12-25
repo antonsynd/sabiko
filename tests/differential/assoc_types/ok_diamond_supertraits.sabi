@@ -1,0 +1,11 @@
+// Both bounds imply the one trait that has the type.
+
+trait A {
+    type X;
+}
+
+trait B: A {}
+
+trait C: A {}
+
+fn F<T: B + C>(t: T::X) {}

@@ -1,0 +1,16 @@
+// `T::X` may have values, so `[T::X; 2]` may too.
+//@ rustc: E0004
+//@ sabiko: E0328
+
+enum Void {}
+
+trait It {
+    type X;
+    fn Two(self) -> [Self::X; 2];
+}
+
+fn Rigid<T: It>(t: T) -> i32 {
+    match t.Two() {}
+}
+
+fn Main() {}

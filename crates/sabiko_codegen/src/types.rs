@@ -286,7 +286,9 @@ pub(crate) fn cil_type(cx: &mut Cx<'_>, ty: &Ty, span: Span) -> String {
             Some(name) => format!("valuetype {}", quote(&name)),
             None => "int32".to_owned(),
         },
-        Ty::Param(_) => unreachable!("monomorphisation substitutes every type parameter"),
+        Ty::Param(_) | Ty::Assoc(_) => {
+            unreachable!("monomorphisation leaves no type parameter or associated type")
+        }
         Ty::Slice(_) | Ty::FnDef(_) | Ty::Infer(_) | Ty::Error => {
             cx.unsupported("this type", span);
             "int32".to_owned()

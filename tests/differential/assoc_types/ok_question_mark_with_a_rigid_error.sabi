@@ -1,0 +1,11 @@
+// `?` where the error type is an associated type.
+
+trait A {
+    type X;
+    fn G(&self) -> Result<i32, Self::X>;
+}
+
+fn F<T: A>(t: T) -> Result<i32, T::X> {
+    let x = t.G()?;
+    Ok(x)
+}

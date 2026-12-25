@@ -1,0 +1,21 @@
+// A variant with fields is one too, and a type in a body is no different.
+//@ rustc: "ambiguous associated item"
+//@ sabiko: E0342
+
+trait It {
+    type Item;
+    fn Get(self) -> i32;
+}
+
+enum E<T> {
+    Item(T),
+    B,
+}
+
+impl<T> It for E<T> {
+    type Item = i32;
+    fn Get(self) -> i32 {
+        let x: Self::Item = 3;
+        x
+    }
+}

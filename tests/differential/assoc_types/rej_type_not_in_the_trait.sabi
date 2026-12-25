@@ -1,0 +1,10 @@
+//@ rustc: E0437
+//@ sabiko: E0217
+
+trait T {}
+
+struct S;
+
+impl T for S {
+    type X = i32;
+}

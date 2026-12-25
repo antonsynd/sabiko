@@ -1,0 +1,24 @@
+// The output does not hold the trait's argument.
+
+trait Cv<P> {
+    type Out;
+    fn C(&self, p: P) -> Self::Out;
+}
+
+struct S;
+
+impl<P> Cv<P> for S {
+    type Out = i32;
+    fn C(&self, p: P) -> i32 {
+        1
+    }
+}
+
+fn F() {
+    let r;
+    {
+        let y = 1;
+        r = S.C(&y);
+    }
+    r;
+}
