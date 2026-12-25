@@ -345,7 +345,7 @@ impl<'a> Builder<'a> {
             arg_count: f.params.len() + usize::from(f.self_param.is_some()),
             blocks: vec![BasicBlockData::default()],
             cleanups: Vec::new(),
-            ascribed: sabiko_span::fx::HashMap::default(),
+            ascribed: HashMap::default(),
             span: item.span,
         };
         Self {

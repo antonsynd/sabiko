@@ -1037,29 +1037,29 @@ impl Generator<'_> {
             .flat_map(|(ty, region)| wf_param_outlives(ty, region))
             .collect();
         // `T: 'b` and `'b: 'a` give `T: 'a`; the second kind is closed already.
-        let nested: Vec<_> = self.all.known_placeholder_subset.iter().collect();
         for (param, longer) in implied.clone() {
-            let shorter = nested.iter().filter(|(l, _)| *l == longer);
+            let nested = self.all.known_placeholder_subset.iter();
+            let shorter = nested.filter(|(l, _)| *l == longer);
             implied.extend(shorter.map(|(_, s)| (param, *s)));
         }
-        let mut outlived: HashMap<Origin, Vec<Origin>> = HashMap::default();
+        let mut longer_than: HashMap<Origin, Vec<Origin>> = HashMap::default();
         for &(longer, shorter, _) in &self.all.subset_base {
-            outlived.entry(longer).or_default().push(shorter);
+            longer_than.entry(shorter).or_default().push(longer);
         }
-        let universal: HashSet<Origin> = universal.iter().map(|u| u.origin).collect();
         let mut out = Vec::new();
-        for &(param, origin, location) in &self.param_outlives {
-            let mut seen = HashSet::default();
-            let mut stack = vec![origin];
-            while let Some(o) = stack.pop() {
-                if !seen.insert(o) {
-                    continue;
+        for lifetime in universal.iter().map(|u| u.origin) {
+            // The origins that outlive the signature's `lifetime` somewhere.
+            let mut outliving = HashSet::default();
+            let mut stack = vec![lifetime];
+            while let Some(origin) = stack.pop() {
+                if outliving.insert(origin) {
+                    stack.extend(longer_than.get(&origin).into_iter().flatten());
                 }
-                if universal.contains(&o) && !implied.contains(&(param, o)) {
+            }
+            for &(param, origin, location) in &self.param_outlives {
+                if outliving.contains(&origin) && !implied.contains(&(param, lifetime)) {
                     out.push((location, param));
-                    break;
                 }
-                stack.extend(outlived.get(&o).into_iter().flatten());
             }
         }
         out.sort_unstable_by_key(|(location, param)| (*location, *param));
