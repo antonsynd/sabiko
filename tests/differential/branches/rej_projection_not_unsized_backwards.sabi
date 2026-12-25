@@ -1,0 +1,8 @@
+// The projection is decided by the first argument: a slice is no array.
+//@ rustc: E0308
+//@ sabiko: E0300
+trait Tr { type X; }
+struct G<T> { I: T }
+impl<T> Tr for G<T> { type X = T; }
+fn In<T: Tr>(t: T, x: (T::X, i32)) {}
+fn F(q: &[i32; 2], s: &[i32]) { In(G { I: q }, (s, 1)); }

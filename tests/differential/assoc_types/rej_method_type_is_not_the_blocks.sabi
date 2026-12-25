@@ -1,0 +1,17 @@
+// The method returns another type than `Self::X` is in this block.
+//@ rustc: E0053
+//@ sabiko: E0321
+
+trait T {
+    type X;
+    fn G(&self) -> Self::X;
+}
+
+struct S;
+
+impl T for S {
+    type X = i32;
+    fn G(&self) -> u8 {
+        1
+    }
+}

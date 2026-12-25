@@ -1,0 +1,45 @@
+// `S: Sink<I::Item>` ties the sink's parameter to the item's loan.
+
+trait It {
+    type Item;
+    fn G(&self) -> Self::Item;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: Copy> It for W<T> {
+    type Item = T;
+    fn G(&self) -> T {
+        self.V
+    }
+}
+
+trait Sink<P> {
+    fn Put(&mut self, p: P);
+}
+
+struct K<T> {
+    V: T,
+}
+
+impl<T> Sink<T> for K<T> {
+    fn Put(&mut self, p: T) {
+        self.V = p;
+    }
+}
+
+fn Q<I: It, S: Sink<I::Item>>(i: I, s: &mut S) {
+    s.Put(i.G());
+}
+
+fn F() {
+    let z = 0;
+    let mut k = K { V: &z };
+    {
+        let x = 1;
+        Q(W { V: &x }, &mut k);
+    }
+    PrintLine(*k.V);
+}

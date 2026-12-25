@@ -1,0 +1,25 @@
+// The type is of a supertrait, in the argument of a bound.
+//@ rustc: "ambiguous associated item"
+//@ sabiko: E0342
+
+trait P<T> {}
+
+trait B {
+    type A;
+}
+
+trait It: B {
+    fn G<U: P<Self::A>>(u: U);
+}
+
+enum E {
+    A,
+}
+
+impl B for E {
+    type A = i32;
+}
+
+impl It for E {
+    fn G<U: P<Self::A>>(u: U) {}
+}

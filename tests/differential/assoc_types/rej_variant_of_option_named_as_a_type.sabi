@@ -1,0 +1,15 @@
+// The prelude's variants count.
+//@ rustc: "ambiguous associated item"
+//@ sabiko: E0342
+
+trait It {
+    type Some;
+    fn G(self, x: Self::Some) -> i32;
+}
+
+impl<T> It for Option<T> {
+    type Some = i32;
+    fn G(self, x: Self::Some) -> i32 {
+        1
+    }
+}

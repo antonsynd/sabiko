@@ -1,0 +1,27 @@
+// The argument selects the block, and the block gives the output.
+
+trait Cv<A> {
+    type Out;
+    fn C(&self, a: A) -> Self::Out;
+}
+
+struct S;
+
+impl Cv<i32> for S {
+    type Out = bool;
+    fn C(&self, a: i32) -> bool {
+        true
+    }
+}
+
+impl Cv<u8> for S {
+    type Out = char;
+    fn C(&self, a: u8) -> char {
+        'a'
+    }
+}
+
+fn F() {
+    let a: bool = S.C(1i32);
+    let b: char = S.C(1u8);
+}

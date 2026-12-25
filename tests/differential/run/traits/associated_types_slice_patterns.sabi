@@ -1,0 +1,96 @@
+// Slice patterns over arrays and slices of `T::X`: which elements move, and what drops when.
+
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print("drop ");
+        PrintLine(self.V);
+    }
+}
+
+trait It {
+    type X;
+    fn Three(self) -> [Self::X; 3];
+    fn See(&self) -> &[Self::X];
+}
+
+struct Id<T> {
+    V: [T; 3],
+}
+
+impl<T> It for Id<T> {
+    type X = T;
+    fn Three(self) -> [T; 3] {
+        self.V
+    }
+    fn See(&self) -> &[T] {
+        &self.V
+    }
+}
+
+fn First<T: It>(t: T) -> T::X {
+    let [x, ..] = t.Three();
+    PrintLine("first taken");
+    x
+}
+
+fn Ends<T: It>(t: T) -> (T::X, T::X) {
+    let a = t.Three();
+    let [x, .., z] = a;
+    PrintLine("ends taken");
+    (z, x)
+}
+
+fn Tail<T: It>(t: T) -> [T::X; 2] {
+    let [_, r @ ..] = t.Three();
+    r
+}
+
+fn Maybe<T: It>(t: T, c: bool) -> Option<T::X> {
+    let a = t.Three();
+    if c {
+        let [_, y, _] = a;
+        return Some(y);
+    }
+    PrintLine("none taken");
+    None
+}
+
+fn Last<T: It>(t: &T) -> &T::X {
+    match t.See() {
+        [.., z] => z,
+        [] => Panic("empty"),
+    }
+}
+
+fn Make(n: i32) -> Id<D> {
+    Id {
+        V: [D { V: n }, D { V: n + 1 }, D { V: n + 2 }],
+    }
+}
+
+fn Main() {
+    let x = First(Make(10));
+    PrintLine(x.V);
+    let (z, y) = Ends(Make(20));
+    PrintLine(z.V - y.V);
+    let [p, q] = Tail(Make(30));
+    PrintLine(p.V + q.V);
+    if let Some(m) = Maybe(Make(40), true) {
+        PrintLine(m.V);
+    }
+    if let Some(m) = Maybe(Make(50), false) {
+        PrintLine(m.V);
+    }
+    let t = Make(60);
+    PrintLine(Last(&t).V);
+    PrintLine(First(Id { V: ["a", "b", "c"] }));
+    match Tail(Id { V: [1, 2, 3] }) {
+        [2, n] => PrintLine(n),
+        [_, _] => PrintLine("other"),
+    }
+    PrintLine("end");
+}

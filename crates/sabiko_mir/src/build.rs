@@ -1534,11 +1534,14 @@ impl<'a> Builder<'a> {
                     | DefKind::Enum
                     | DefKind::TyParam
                     | DefKind::Trait
-                    | DefKind::Impl => {
+                    | DefKind::Impl
+                    | DefKind::AssocType => {
                         unreachable!("functions, enums and type parameters as values are rejected")
                     }
                 },
-                Res::Prim(_) | Res::Err => unreachable!("unresolved path in a checked body"),
+                Res::Prim(_) | Res::AssocTy | Res::Err => {
+                    unreachable!("unresolved path in a checked body")
+                }
             },
             ExprKind::Unary(UnOp::Neg, _) if self.negated_literal(expr).is_some() => {
                 let c = self.negated_literal(expr).expect("checked above");

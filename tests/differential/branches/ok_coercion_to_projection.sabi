@@ -1,0 +1,45 @@
+// A coercion whose target is an associated type (#117) waits for the argument that decides
+// it, also inside a tuple, an array or a repeat expression.
+trait Tr { type X; fn Get(&self) -> Self::X; fn Opt(&self) -> Option<Self::X>; }
+#[derive(Clone, Copy)]
+struct G<T> { I: T }
+impl<T: Copy> Tr for G<T> {
+    type X = T;
+    fn Get(&self) -> T { self.I }
+    fn Opt(&self) -> Option<T> { None }
+}
+trait Con<Z> { fn Zz(&self, z: Z); }
+impl<T> Con<T> for G<T> { fn Zz(&self, z: T) {} }
+fn Out<T: Tr>(t: T) -> T::X { t.Get() }
+fn Maybe<T: Tr>(t: T) -> Option<T::X> { t.Opt() }
+fn In<T: Tr>(t: T, x: T::X) {}
+fn Tuple<T: Tr>(t: T, x: ((i32, T::X), i32)) {}
+fn Array<T: Tr>(t: T, x: [T::X; 2]) {}
+fn Slice<T: Tr>(t: T, x: &[T::X]) {}
+fn OptionOf<T: Tr>(t: T, x: Option<T::X>) {}
+fn Bound<T: Con<Z>, Z>(t: T, x: (Z, i32)) {}
+fn Known(s: G<&[i32]>, r: G<&i32>, q: &[i32; 2], ii: &&i32, m: &mut [i32; 2], c: bool) {
+    In(s, q);
+    In(r, ii);
+    In(s, m);
+    Tuple(s, ((1, q), 1));
+    Array(s, [q, m]);
+    Array(s, [q; 2]);
+    Array(r, [ii, ii]);
+    Slice(s, &[q, m]);
+    OptionOf(s, Some(q));
+    Bound(s, (q, 1));
+    let a = if c { Out(s) } else { q };
+    let b = if c { q } else { Out(s) };
+    let d = [Out(r), ii];
+    let _: &[i32] = Out(G { I: q });
+    let e: &i32 = Out(G { I: ii });
+}
+fn Open<T: Tr>(c: bool, t: T, x: T::X, y: &T::X, m: &mut T::X, r: &[T::X; 2]) -> T::X {
+    let a = if c { &*m } else { y };
+    let b = if c { m } else { y };
+    let d: &T::X = &&x;
+    let e = if c { r } else { &r[..] };
+    let f = if c { None } else { t.Opt() };
+    if c { x } else { t.Get() }
+}

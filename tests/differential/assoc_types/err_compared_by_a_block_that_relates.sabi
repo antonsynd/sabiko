@@ -1,0 +1,35 @@
+// The block's header gives both types one parameter, so their loans are related.
+
+trait It {
+    type X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> It for W<T> {
+    type X = W<T>;
+}
+
+struct P<T> {
+    V: T,
+}
+
+impl<T> PartialEq<W<T>> for P<T> {
+    fn eq(&self, o: &W<T>) -> bool {
+        true
+    }
+}
+
+fn F<T: PartialEq<U::X>, U: It>(t: T, u: U) -> T {
+    t
+}
+
+fn Main() {
+    let mut a = 1;
+    let b = 2;
+    let r = F(P { V: &b }, W { V: &a });
+    a = 3;
+    PrintLine(*r.V);
+}

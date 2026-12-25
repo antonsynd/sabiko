@@ -209,8 +209,8 @@ fn programs_use_128_bit_integers() {
     coverage(
         "128_bit_integers",
         &[
-            ("i128", signed, 265),
-            ("u128", unsigned, 265),
+            ("i128", signed, 263),
+            ("u128", unsigned, 263),
             ("the `i128::MIN` literal", min_literal, 6),
         ],
     );
@@ -310,7 +310,7 @@ fn programs_have_unreachable_patterns() {
     }
     coverage(
         "unreachable_patterns",
-        &[("unreachable pattern (default and borrow-clean)", found, 81)],
+        &[("unreachable pattern (default and borrow-clean)", found, 74)],
     );
 }
 
@@ -355,7 +355,7 @@ fn programs_use_enums_and_match() {
                 s.lines()
                     .any(|l| l.trim_start().starts_with("match ") && l.ends_with('{'))
             },
-            197,
+            189,
         ),
         (
             "`let` = `match`",
@@ -363,10 +363,10 @@ fn programs_use_enums_and_match() {
                 s.lines()
                     .any(|l| l.contains(" = match ") && l.ends_with('{'))
             },
-            14,
+            11,
         ),
-        ("inline `match`", |s| s.contains("(match "), 196),
-        ("`if let`", |s| s.contains("if let "), 126),
+        ("inline `match`", |s| s.contains("(match "), 198),
+        ("`if let`", |s| s.contains("if let "), 127),
         ("`while let`", |s| s.contains("while let "), 4),
         (
             "`let`-`else`",
@@ -374,7 +374,7 @@ fn programs_use_enums_and_match() {
                 s.lines()
                     .any(|l| l.trim_start().starts_with("let ") && l.ends_with(" else {"))
             },
-            89,
+            84,
         ),
         (
             "guard",
@@ -382,18 +382,18 @@ fn programs_use_enums_and_match() {
                 s.lines()
                     .any(|l| l.contains(" if ") && l.contains(" => ") && !l.contains("(if "))
             },
-            96,
+            93,
         ),
-        ("`ref` binding", |s| s.contains("ref "), 117),
+        ("`ref` binding", |s| s.contains("ref "), 115),
         ("`ref mut` binding", |s| s.contains("ref mut "), 57),
-        ("`@` binding", |s| s.contains(" @ "), 80),
-        ("range pattern", |s| s.contains("..="), 239),
+        ("`@` binding", |s| s.contains(" @ "), 75),
+        ("range pattern", |s| s.contains("..="), 242),
         (
             "or-pattern",
             |s| s.lines().any(|l| l.contains(" | ") && l.contains("=>")),
-            108,
+            100,
         ),
-        ("match on a reference", |s| s.contains("match &"), 161),
+        ("match on a reference", |s| s.contains("match &"), 159),
         (
             "`impl` block of an enum",
             |s| {
@@ -494,11 +494,11 @@ fn programs_use_arrays() {
         (
             "array type",
             |s| s.contains(": [") || s.contains("-> ["),
-            311,
+            305,
         ),
-        ("nested array type", |s| s.contains("[["), 16),
-        ("zero-length array", |s| s.contains("; 0]"), 39),
-        ("one-element array", |s| s.contains("; 1]"), 86),
+        ("nested array type", |s| s.contains("[["), 18),
+        ("zero-length array", |s| s.contains("; 0]"), 41),
+        ("one-element array", |s| s.contains("; 1]"), 82),
         (
             "length from a constant",
             |s| {
@@ -506,9 +506,9 @@ fn programs_use_arrays() {
                     .iter()
                     .any(|n| s.contains(&format!("; {n}]")) || s.contains(&format!("; {n} + ")))
             },
-            65,
+            63,
         ),
-        ("slice type", has_slice_type, 112),
+        ("slice type", has_slice_type, 110),
         (
             "array field",
             |s| {
@@ -517,24 +517,24 @@ fn programs_use_arrays() {
             },
             117,
         ),
-        ("array in a tuple", has_array_in_tuple, 36),
+        ("array in a tuple", has_array_in_tuple, 35),
         ("array in an enum payload", has_array_payload, 111),
-        ("array of an `impl Drop` type", has_drop_array, 34),
-        ("`.len()`", |s| s.contains(".len()"), 255),
+        ("array of an `impl Drop` type", has_drop_array, 36),
+        ("`.len()`", |s| s.contains(".len()"), 254),
         (
             "`while i < s.len()`",
             |s| {
                 s.lines()
                     .any(|l| l.trim_start().starts_with("while ") && l.ends_with(".len() {"))
             },
-            26,
+            27,
         ),
         (
             "computed index",
             |s| s.contains("[(") && s.contains(" % "),
-            269,
+            272,
         ),
-        ("element write", |s| writes_element(s, "="), 262),
+        ("element write", |s| writes_element(s, "="), 257),
         (
             "element compound assignment",
             |s| {
@@ -542,18 +542,18 @@ fn programs_use_arrays() {
                     .iter()
                     .any(|op| writes_element(s, op))
             },
-            8,
+            7,
         ),
-        ("borrow of an element", borrows_element, 135),
+        ("borrow of an element", borrows_element, 133),
         (
             "repeat expression",
             |s| s.contains("; ") && s.contains("= ["),
-            240,
+            238,
         ),
         (
             "out-of-bounds-prone index",
             |s| s.contains(" + 1usize)]") || s.contains(" - 1usize)]"),
-            117,
+            118,
         ),
     ];
     count_checks("arrays", &knobs, &checks);
@@ -605,20 +605,20 @@ fn programs_use_slice_patterns() {
         slice_patterns(src).iter().any(|p| holds(p))
     }
     let checks: [Check; 8] = [
-        ("slice pattern", |s| any(s, |_| true), 120),
-        ("every element", |s| any(s, |p| !p.contains("..")), 44),
-        ("`..` at the end", |s| any(s, |p| p.ends_with(", ..")), 9),
+        ("slice pattern", |s| any(s, |_| true), 118),
+        ("every element", |s| any(s, |p| !p.contains("..")), 39),
+        ("`..` at the end", |s| any(s, |p| p.ends_with(", ..")), 10),
         (
             "`..` at the start",
             |s| any(s, |p| p.starts_with(".., ")),
-            7,
+            6,
         ),
         (
             "`..` in the middle",
             |s| any(s, |p| p.contains(", .., ")),
-            7,
+            6,
         ),
-        ("bound rest", |s| any(s, |p| p.contains(" @ ..")), 33),
+        ("bound rest", |s| any(s, |p| p.contains(" @ ..")), 31),
         (
             "`ref mut` rest",
             |s| {
@@ -742,7 +742,7 @@ fn programs_use_strings_and_ranges() {
             59,
         ),
         ("`-> &str`", |s| s.contains("-> &str {"), 18),
-        ("`&str` local", |s| s.contains(": &str = "), 166),
+        ("`&str` local", |s| s.contains(": &str = "), 159),
         (
             "escape in a string",
             |s| {
@@ -752,28 +752,28 @@ fn programs_use_strings_and_ranges() {
                 .iter()
                 .any(|e| s.contains(e))
             },
-            135,
+            138,
         ),
-        ("`a..b`", |s| any_range(s, |_, _, _, f| f == "a..b"), 190),
-        ("`a..`", |s| any_range(s, |_, _, _, f| f == "a.."), 185),
-        ("`..b`", |s| any_range(s, |_, _, _, f| f == "..b"), 129),
-        ("`..`", |s| any_range(s, |_, _, _, f| f == ".."), 123),
-        ("`a..=b`", |s| any_range(s, |_, _, _, f| f == "a..=b"), 136),
-        ("`..=b`", |s| any_range(s, |_, _, _, f| f == "..=b"), 119),
+        ("`a..b`", |s| any_range(s, |_, _, _, f| f == "a..b"), 192),
+        ("`a..`", |s| any_range(s, |_, _, _, f| f == "a.."), 191),
+        ("`..b`", |s| any_range(s, |_, _, _, f| f == "..b"), 139),
+        ("`..`", |s| any_range(s, |_, _, _, f| f == ".."), 116),
+        ("`a..=b`", |s| any_range(s, |_, _, _, f| f == "a..=b"), 138),
+        ("`..=b`", |s| any_range(s, |_, _, _, f| f == "..=b"), 116),
         (
             "computed bound",
             |s| any_range(s, |l, open, close, _| l[open..close].contains(" % ")),
-            162,
+            153,
         ),
         (
             "bound measuring the base",
             |s| any_range(s, |l, open, close, _| l[open..close].contains(".len()")),
-            141,
+            147,
         ),
         (
             "slice of a string literal",
             |s| any_range(s, |l, open, _, _| l[..open].ends_with('"')),
-            287,
+            283,
         ),
         (
             "range of a range",
@@ -785,12 +785,12 @@ fn programs_use_strings_and_ranges() {
                         .any(|&(_, close, _)| groups.iter().any(|&(open, _, _)| open == close + 1))
                 })
             },
-            138,
+            141,
         ),
         (
             "`.len()` of a range place",
             |s| any_range(s, |l, _, close, _| l[close + 1..].starts_with(".len()")),
-            171,
+            180,
         ),
         (
             "`&mut` of a range place",
@@ -802,14 +802,14 @@ fn programs_use_strings_and_ranges() {
                         .is_some_and(|at| !before[at + 5..].contains([' ', '(', '[']))
                 })
             },
-            8,
+            9,
         ),
         (
             "element of a range place",
             |s| any_range(s, |l, _, close, _| l[close + 1..].starts_with('[')),
             186,
         ),
-        ("write through a range place", writes_through_range, 7),
+        ("write through a range place", writes_through_range, 6),
         (
             "`while i < x[..].len()`",
             |s| {
@@ -836,7 +836,7 @@ fn programs_use_strings_and_ranges() {
                 s.lines()
                     .any(|l| l.trim_start().starts_with('"') && l.contains(" => "))
             },
-            13,
+            15,
         ),
         (
             "string or-pattern",
@@ -844,7 +844,7 @@ fn programs_use_strings_and_ranges() {
                 s.lines()
                     .any(|l| l.contains("\" | \"") && l.contains(" => "))
             },
-            57,
+            50,
         ),
         // One string binding arm in ten is unguarded since #47 (it was 26 before).
         (
@@ -859,9 +859,9 @@ fn programs_use_strings_and_ranges() {
                             || t.contains(&format!(" if {name} ")))
                 })
             },
-            3,
+            2,
         ),
-        ("`if let` on a string", |s| s.contains("if let \""), 29),
+        ("`if let` on a string", |s| s.contains("if let \""), 27),
         (
             "`let`-`else` on a string",
             |s| {
@@ -870,7 +870,7 @@ fn programs_use_strings_and_ranges() {
                     (t.starts_with("let \"") || t.starts_with("let (\"")) && t.ends_with(" else {")
                 })
             },
-            26,
+            25,
         ),
         ("`while let` on a string", |s| s.contains("while let \""), 1),
         (
@@ -938,12 +938,12 @@ fn programs_use_references_to_references() {
                     t.starts_with("let ") && (t.contains(": &&") || t.contains(": &mut &"))
                 })
             },
-            69,
+            70,
         ),
         (
             "`&mut` of a reference local",
             |s| line_with_name(s, "let ", ": &mut &"),
-            29,
+            33,
         ),
         (
             "write through `&mut &mut`",
@@ -953,22 +953,22 @@ fn programs_use_references_to_references() {
         (
             "retarget through `&mut &T`",
             |s| line_with_name(s, "*", " = &") || line_with_name(s, "*", " = \""),
-            46,
+            48,
         ),
         (
             "`&&x` argument",
             |s| s.contains("(&&") || s.contains(", &&") || s.contains("(& &mut "),
-            6,
+            7,
         ),
         (
             "explicit dereferences of a double reference",
             |s| s.lines().any(|l| l.contains("(**")),
-            48,
+            46,
         ),
         (
             "`let` of a borrowed borrow",
             |s| line_with_name(s, "let ", " = &&") || line_with_name(s, "let ", " = &mut &"),
-            11,
+            10,
         ),
     ];
     count_checks("references_to_references", &knobs, &checks);
@@ -997,8 +997,8 @@ fn programs_use_arrays_of_references() {
     coverage(
         "arrays_of_references",
         &[
-            ("index an array of references", any, 64),
-            ("a range of one", ranged, 7),
+            ("index an array of references", any, 60),
+            ("a range of one", ranged, 6),
         ],
     );
 }
@@ -1039,9 +1039,9 @@ fn programs_extend_temporaries_through_blocks_and_branches() {
     coverage(
         "extended_temporaries",
         &[
-            ("extend through a block", block, 69),
-            ("through an `if`", branch, 68),
-            ("through a `match`", arm, 32),
+            ("extend through a block", block, 66),
+            ("through an `if`", branch, 66),
+            ("through a `match`", arm, 36),
         ],
     );
 }
@@ -1084,10 +1084,10 @@ fn programs_use_let_chains() {
     coverage(
         "let_chains",
         &[
-            ("let chain", any, 13),
+            ("let chain", any, 12),
             ("led by a `bool`", leading, 2),
-            ("two `let`s", two_lets, 6),
-            ("a `bool` after a `let`", after, 8),
+            ("two `let`s", two_lets, 5),
+            ("a `bool` after a `let`", after, 7),
         ],
     );
 }
@@ -1112,7 +1112,7 @@ fn programs_use_if_let_guards() {
     }
     coverage(
         "if_let_guards",
-        &[("`if let` guard", any, 17), ("one with `&&`", chained, 6)],
+        &[("`if let` guard", any, 16), ("one with `&&`", chained, 6)],
     );
 }
 
@@ -1131,9 +1131,9 @@ fn programs_use_aggregates_of_references() {
         "aggregates_of_references",
         &[
             ("`[&T; N]` local", arrays, 41),
-            ("`&[&T]` local", slices, 21),
-            ("`(&T, U)` local", tuples, 48),
-            ("`[&mut T; 2]` local", muts, 81),
+            ("`&[&T]` local", slices, 23),
+            ("`(&T, U)` local", tuples, 49),
+            ("`[&mut T; 2]` local", muts, 76),
         ],
     );
 }
@@ -1145,13 +1145,14 @@ fn programs_use_trait_helpers() {
     let knobs = Knobs::default();
     let (mut keeps, mut paths, mut kept, mut refs, mut signs, mut sums) = (0, 0, 0, 0, 0, 0);
     let (mut consts, mut copies, mut as_paths, mut as_bounds) = (0, 0, 0, 0);
+    let (mut assocs, mut chained, mut assoc_refs) = (0, 0, 0);
     let mut printing_clones = 0;
     let (mut compares, mut orders) = (0, 0);
     for seed in coverage_seeds() {
         let src = generate(seed, &knobs);
         // After the helpers' last line.
         let body = src
-            .split("fn GenSigns")
+            .split("fn GenTaken")
             .nth(1)
             .and_then(|rest| rest.split_once('\n'))
             .map_or("", |(_, rest)| rest);
@@ -1162,14 +1163,11 @@ fn programs_use_trait_helpers() {
         signs += usize::from(body.contains(").Sign()"));
         sums += usize::from(body.contains("GenSigns("));
         consts += usize::from(body.contains("::UNIT") || body.contains("::BIAS"));
-        // After the generic trait's helpers (decision 95).
-        let after_as = src
-            .split("fn GenAsI32")
-            .nth(1)
-            .and_then(|rest| rest.split_once('\n'))
-            .map_or("", |(_, rest)| rest);
-        as_paths += usize::from(after_as.contains("GenAs::<i32>::As("));
-        as_bounds += usize::from(after_as.contains("GenAsI32(&"));
+        as_paths += usize::from(body.contains("GenAs::<i32>::As("));
+        as_bounds += usize::from(body.contains("GenAsI32(&"));
+        assocs += usize::from(body.contains("GenOnce {"));
+        chained += usize::from(body.contains("GenVia {"));
+        assoc_refs += usize::from(body.contains("GenOnce { V: &*"));
         // The comparison traits' (decision 126), whose definitions have type parameters.
         compares += usize::from(src.contains("GenCompare("));
         orders += usize::from(src.contains("GenCmp("));
@@ -1180,19 +1178,22 @@ fn programs_use_trait_helpers() {
     coverage(
         "trait_helpers",
         &[
-            ("`.Keep()`", keeps, 40),
-            ("`GenKeep::Keep`", paths, 31),
-            ("`GenKept`", kept, 32),
-            ("`.KeepRef()`", refs, 15),
-            ("`.Sign()`", signs, 27),
-            ("`GenSigns`", sums, 29),
+            ("`.Keep()`", keeps, 35),
+            ("`GenKeep::Keep`", paths, 25),
+            ("`GenKept`", kept, 21),
+            ("`.KeepRef()`", refs, 6),
+            ("`.Sign()`", signs, 26),
+            ("`GenSigns`", sums, 30),
             ("a trait constant", consts, 12),
-            ("`Copy`/`Clone` through a bound", copies, 32),
-            ("a clone, and a `clone` that prints", printing_clones, 9),
+            ("`Copy`/`Clone` through a bound", copies, 30),
+            ("a clone, and a `clone` that prints", printing_clones, 8),
             ("`GenAs::<i32>::As`", as_paths, 6),
-            ("`GenAsI32`", as_bounds, 4),
-            ("`GenCompare`", compares, 57),
-            ("`GenCmp`", orders, 13),
+            ("`GenAsI32`", as_bounds, 3),
+            ("`GenCompare`", compares, 53),
+            ("`GenCmp`", orders, 10),
+            ("an associated type", assocs, 34),
+            ("an associated type of another", chained, 11),
+            ("a reference as an associated type", assoc_refs, 2),
         ],
     );
 }
@@ -1203,16 +1204,16 @@ fn programs_use_trait_helpers() {
 fn programs_use_the_prelude() {
     let knobs = Knobs::default();
     let patterns = [
-        (").unwrap()", 71),
-        (").expect(\"generated\")", 6),
-        (").unwrap_or(", 30),
-        ("None::<", 30),
-        ("Ok::<", 12),
-        ("Err::<", 18),
+        (").unwrap()", 73),
+        (").expect(\"generated\")", 7),
+        (").unwrap_or(", 36),
+        ("None::<", 35),
+        ("Ok::<", 13),
+        ("Err::<", 22),
         ("Some(&", 8),
         // A type written as a generic argument in an annotation (#137).
-        ("> = Some(", 4),
-        ("> = Ok(", 1),
+        ("> = Some(", 3),
+        ("> = Ok(", 2),
     ];
     let mut counts = [0usize; 9];
     for seed in coverage_seeds() {
@@ -1235,21 +1236,21 @@ fn programs_use_the_prelude() {
 fn programs_use_try_and_slice_methods() {
     let knobs = Knobs::default();
     let patterns = [
-        ("GenTry(Some(", 4),
-        ("GenTry(None::<", 4),
-        ("GenTryOk(Ok::<", 3),
-        ("GenTryOk(Err::<", 5),
-        ("GenTryErr(Err::<", 4),
-        ("GenTryKeep(Some(", 5),
-        ("GenTryKeep(None::<", 1),
-        (".or(Some(", 6),
+        ("GenTry(Some(", 6),
+        ("GenTry(None::<", 3),
+        ("GenTryOk(Ok::<", 1),
+        ("GenTryOk(Err::<", 6),
+        ("GenTryErr(Err::<", 3),
+        ("GenTryKeep(Some(", 3),
+        ("GenTryKeep(None::<", 2),
+        (".or(Some(", 9),
         (".and(Some(", 5),
-        (".xor(", 8),
+        (".xor(", 7),
         (".ok_or(", 2),
-        (".get(", 9),
-        (".is_empty()", 2),
-        (".first()", 1),
-        (".last()", 2),
+        (".get(", 12),
+        (".is_empty()", 3),
+        (".first()", 2),
+        (".last()", 4),
         ("GenTryFrom(Ok::<", 1),
         ("GenTryWiden(Ok::<", 3),
         ("GenTryWiden(Err::<", 4),
@@ -1288,13 +1289,13 @@ fn programs_use_generic_helpers() {
     coverage(
         "generic_helpers",
         &[
-            ("`GenId`", ids, 77),
+            ("`GenId`", ids, 76),
             ("`GenId::<T>`", turbofish, 36),
-            ("`GenPick`", picks, 75),
+            ("`GenPick`", picks, 76),
             ("`GenFirst`", firsts, 17),
-            ("`GenOr(GenOpt::Yes(..), ..)`", ors, 50),
-            ("`GenOr(GenOpt::No, ..)`", nones, 34),
-            ("`GenBox`", boxes, 59),
+            ("`GenOr(GenOpt::Yes(..), ..)`", ors, 48),
+            ("`GenOr(GenOpt::No, ..)`", nones, 31),
+            ("`GenBox`", boxes, 60),
         ],
     );
 }
@@ -1421,12 +1422,12 @@ fn programs_use_reference_open_range_and_float_patterns() {
     coverage(
         "patterns",
         &[
-            ("`&` pattern", deref, 15),
-            ("`&mut` pattern", deref_mut, 4),
-            ("half-open range pattern", open, 22),
+            ("`&` pattern", deref, 12),
+            ("`&mut` pattern", deref_mut, 5),
+            ("half-open range pattern", open, 24),
             ("float pattern", float, 12),
             ("annotated tuple pattern on a reference", annotated, 1),
-            ("annotated `_`", ignored, 5),
+            ("annotated `_`", ignored, 6),
         ],
     );
 }

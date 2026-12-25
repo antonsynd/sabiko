@@ -1,0 +1,23 @@
+// The output of the only block is known in time for a field access.
+
+trait Cv<A> {
+    type Out;
+    fn C(&self, a: A) -> Self::Out;
+}
+
+struct P {
+    V: i32,
+}
+
+struct S;
+
+impl Cv<i32> for S {
+    type Out = P;
+    fn C(&self, a: i32) -> P {
+        P { V: 1 }
+    }
+}
+
+fn F() {
+    S.C(1).V;
+}

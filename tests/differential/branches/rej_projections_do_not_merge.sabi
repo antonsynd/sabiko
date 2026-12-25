@@ -1,0 +1,6 @@
+// Two associated types, or one and a type it may stand for, have no upper bound while
+// their traits' implementers are not known.
+//@ rustc: E0308
+//@ sabiko: E0300
+trait Tr { type X; }
+fn F<T: Tr, U: Tr>(c: bool, x: T::X, u: U::X) { let a = if c { x } else { u }; }

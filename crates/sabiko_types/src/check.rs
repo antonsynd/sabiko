@@ -19,11 +19,12 @@ use std::collections::BTreeSet;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::rc::Rc;
 
-use crate::collect::{self, DeriveSet, FieldDef, ItemTypes, VariantKind};
+use crate::assoc::{endless_error, named_assoc};
+use crate::collect::{self, DeriveSet, FieldDef, ImplDef, ItemTypes, VariantKind};
 use crate::infer::{Change, InferCtxt, VarKind};
 use crate::traits::{
     instantiate_pred, overflow_error, trait_ref_str, unsatisfied_error, BuiltinImpl, BuiltinTrait,
-    Goal, Predicate, Solution, DEPTH_LIMIT,
+    Goal, Predicate, Solution, Stuck, DEPTH_LIMIT,
 };
 use crate::ty::{Mutability, Ty, TyVid};
 
@@ -49,7 +50,8 @@ pub struct MethodCallee {
 }
 
 /// A bound a use requires: `ty` (with inference variables until the body is done) must
-/// implement `trait_<args>`. Judged in `finish`.
+/// implement `trait_<args>`. Judged in `finish`. With `projection`, also what an associated
+/// type of that trait reference stands for, which inference has not decided yet (#117).
 #[derive(Clone)]
 struct Obligation {
     ty: Ty,
@@ -76,6 +78,10 @@ struct Obligation {
     /// The `seq` of the bound a use required that it was confirmed from; its own for that
     /// bound itself.
     root: u64,
+    /// An associated type of the trait and the variable standing for its type, unified
+    /// with that type once selection knows it ([`FnCtxt::select_projection`]). The bound
+    /// itself is an obligation of its own.
+    projection: Option<(DefId, Ty)>,
 }
 
 impl Obligation {
@@ -92,6 +98,7 @@ impl Obligation {
             depth: 0,
             seq: 0,
             root: 0,
+            projection: None,
         }
     }
 }
@@ -1162,6 +1169,17 @@ impl<'a> FnCtxt<'a> {
             // A struct or enum's generic arguments are types in the body too: `_` is an
             // inference variable and an array length is evaluated here (#137), as at the
             // top level.
+            TypeKind::Path(path) if self.resolve.res(ty.id) == Res::AssocTy => {
+                match named_assoc(self.resolve, self.items, &self.env, ty.id, path) {
+                    Ok(named) => self.normalize(&named, path.span),
+                    Err(d) => {
+                        if let Some(d) = d {
+                            self.error(d);
+                        }
+                        Ty::Error
+                    }
+                }
+            }
             TypeKind::Path(path) => {
                 let (resolve, items) = (self.resolve, self.items);
                 collect::lower_path_type(ty, path, resolve, &items.sig_cx, &mut |t| {
@@ -1409,6 +1427,15 @@ impl<'a> FnCtxt<'a> {
     fn select_for(&mut self, ty: &Ty) {
         if self.has_infer_vars(ty) {
             self.select_pending();
+        }
+    }
+
+    /// [`Self::select_for`] before the elements of a tuple or an array are checked against
+    /// those of `expected`: one that an earlier argument decided, such as an associated type
+    /// (`F(s, (a, 1))` with `x: (T::X, i32)`), is what the element is coerced to.
+    fn select_for_elements(&mut self, expected: Option<&Ty>) {
+        if let Some(expected) = expected {
+            self.select_for(expected);
         }
     }
 
@@ -1671,6 +1698,7 @@ impl<'a> FnCtxt<'a> {
             ExprKind::Lit(lit) => self.check_lit(lit, expr.span, expected),
             ExprKind::Unit => Ty::Unit,
             ExprKind::Tuple(elems) => {
+                self.select_for_elements(expected);
                 let ty = self.check_tuple(elems, expected);
                 if self.unsized_self.is_some() {
                     self.sized_values.push((expr.span, ty.clone()));
@@ -1678,10 +1706,14 @@ impl<'a> FnCtxt<'a> {
                 ty
             }
             ExprKind::Array(elems) => {
+                self.select_for_elements(expected);
                 let hint = self.slice_hints.remove(&expr.id);
                 self.check_array(elems, expected.or(hint.as_ref()))
             }
-            ExprKind::Repeat(value, count) => self.check_repeat(expr, value, count, expected),
+            ExprKind::Repeat(value, count) => {
+                self.select_for_elements(expected);
+                self.check_repeat(expr, value, count, expected)
+            }
             ExprKind::Path(_) => self.check_path(expr, false),
             ExprKind::Paren(inner) => {
                 self.unsized_place = unsized_place;
@@ -3540,8 +3572,8 @@ impl<'a> FnCtxt<'a> {
                 let info = self.resolve.def(d);
                 match info.kind {
                     DefKind::Fn => self.check_fn_path(expr, path, d, callee, None),
-                    DefKind::TyParam | DefKind::Trait => {
-                        unreachable!("the resolver rejects a type parameter or a trait as a value")
+                    DefKind::TyParam | DefKind::Trait | DefKind::AssocType => {
+                        unreachable!("the resolver rejects a type or a trait as a value")
                     }
                     DefKind::Impl => {
                         self.error(
@@ -3603,31 +3635,35 @@ impl<'a> FnCtxt<'a> {
                         );
                         Ty::Error
                     }
-                    DefKind::Struct => {
-                        let adt = self.items.adt(d);
-                        if adt.is_unit {
-                            let args = self.adt_args(d, path);
-                            Ty::Adt(d, args.into())
-                        } else {
-                            let name = adt.name.clone();
-                            self.error(
-                                Diagnostic::error(
-                                    ErrorCode::WRONG_NAMESPACE,
-                                    format!("expected value, found struct `{name}`"),
-                                )
-                                .with_label(path.span, "not a value")
-                                .with_note(format!(
-                                    "use struct literal syntax instead: `{name} {{ .. }}`"
-                                )),
-                            );
-                            Ty::Error
-                        }
-                    }
+                    DefKind::Struct => self.check_struct_path(path, d),
                 }
             }
-            Res::Prim(_) => unreachable!("the resolver rejects primitive names in value position"),
+            Res::Prim(_) | Res::AssocTy => {
+                unreachable!("the resolver rejects types in value position")
+            }
             Res::Err => Ty::Error,
         }
+    }
+
+    /// A path naming the struct `def` as a value: a unit struct only.
+    fn check_struct_path(&mut self, path: &sabiko_ast::Path, def: DefId) -> Ty {
+        let adt = self.items.adt(def);
+        if adt.is_unit {
+            let args = self.adt_args(def, path);
+            return Ty::Adt(def, args.into());
+        }
+        let name = adt.name.clone();
+        self.error(
+            Diagnostic::error(
+                ErrorCode::WRONG_NAMESPACE,
+                format!("expected value, found struct `{name}`"),
+            )
+            .with_label(path.span, "not a value")
+            .with_note(format!(
+                "use struct literal syntax instead: `{name} {{ .. }}`"
+            )),
+        );
+        Ty::Error
     }
 
     /// A path naming the function `def`: callable only (E0317). `trait_args` are its
@@ -3728,6 +3764,7 @@ impl<'a> FnCtxt<'a> {
             .items
             .const_ty(def)
             .subst(self.resolve.generics(tr), &args);
+        let ty = self.normalize(&ty, span);
         self.generic_args.insert(node, (args, def, span));
         ty
     }
@@ -3758,11 +3795,12 @@ impl<'a> FnCtxt<'a> {
         let items = self.items;
         for pred in items.param_env(def) {
             let (ty, pred_args) = instantiate_pred(pred, &generics, &args);
+            let pred_args = self.normalize_all(&pred_args, span);
             let bound = Obligation::new(ty, pred.trait_, pred_args, span, Cause::Bound);
             self.push_obligation(bound);
         }
         self.generic_args.insert(node, (args.clone(), def, span));
-        self.items.const_ty(def).subst(&generics, &args)
+        self.normalize(&items.const_ty(def).subst(&generics, &args), span)
     }
 
     /// `e?` (decision 93): `e` is an `Option<T>` or a `Result<T, E>` of the prelude and
@@ -4317,7 +4355,13 @@ impl<'a> FnCtxt<'a> {
         }
         matches!(
             base,
-            Ty::Adt(..) | Ty::Unit | Ty::Tuple(_) | Ty::Array(..) | Ty::Slice(_) | Ty::Param(_)
+            Ty::Adt(..)
+                | Ty::Unit
+                | Ty::Tuple(_)
+                | Ty::Array(..)
+                | Ty::Slice(_)
+                | Ty::Param(_)
+                | Ty::Assoc(_)
         )
     }
 
@@ -4846,6 +4890,7 @@ impl<'a> FnCtxt<'a> {
         let generics = &items.fn_sig(def).generics;
         for pred in items.param_env(def) {
             let (ty, pred_args) = instantiate_pred(pred, generics, args);
+            let pred_args = self.normalize_all(&pred_args, span);
             let bound = Obligation::new(ty, pred.trait_, pred_args, span, Cause::Bound);
             self.push_obligation(bound);
         }
@@ -5215,7 +5260,10 @@ impl<'a> FnCtxt<'a> {
         let pending: Vec<Ty> = self
             .obligations
             .iter()
-            .flat_map(|o| std::iter::once(&o.ty).chain(&o.args))
+            .flat_map(|o| {
+                let out = o.projection.as_ref().map(|(_, out)| out);
+                std::iter::once(&o.ty).chain(&o.args).chain(out)
+            })
             .chain(
                 self.open_operations
                     .iter()
@@ -5380,6 +5428,9 @@ impl<'a> FnCtxt<'a> {
             // An overflow, reported when the obligation is judged.
             return Some(Vec::new());
         }
+        if let Some((item, out)) = ob.projection.clone() {
+            return self.select_projection(index, &ob, item, &out);
+        }
         let Goal { ty, args, .. } = self.resolved_goal(&ob);
         let has_infer = ty.has_infer() || args.iter().any(Ty::has_infer);
         if has_infer && !matches!(ty, Ty::Infer(v) if self.infer.kind(v) == VarKind::General) {
@@ -5400,7 +5451,12 @@ impl<'a> FnCtxt<'a> {
                 }
             }
         }
-        // Selecting again before one of its variables changes would decide the same.
+        Some(self.waits_on(&ob))
+    }
+
+    /// The variables of the trait reference of `ob`: selecting it again before one of them
+    /// changes would decide the same.
+    fn waits_on(&mut self, ob: &Obligation) -> Vec<TyVid> {
         let mut vars = Vec::new();
         for t in std::iter::once(&ob.ty).chain(&ob.args) {
             let t = self.infer.resolve(t);
@@ -5408,7 +5464,175 @@ impl<'a> FnCtxt<'a> {
         }
         vars.sort_unstable();
         vars.dedup();
-        Some(vars)
+        vars
+    }
+
+    /// `ty`, which a use at `span` instantiates, with its associated types normalised
+    /// (#117) as inference has decided their arguments so far: one whose arguments still
+    /// have variables becomes a variable, which selection unifies with its type (rustc's
+    /// `normalize`).
+    fn normalize(&mut self, ty: &Ty, span: Span) -> Ty {
+        self.normalize_at(ty, span, 0)
+    }
+
+    fn normalize_all(&mut self, tys: &[Ty], span: Span) -> Vec<Ty> {
+        tys.iter().map(|t| self.normalize(t, span)).collect()
+    }
+
+    /// [`Self::normalize`] `depth` confirmations below the use.
+    fn normalize_at(&mut self, ty: &Ty, span: Span, depth: usize) -> Ty {
+        if !ty.has_assoc() {
+            return ty.clone();
+        }
+        let mapped: Result<Ty, std::convert::Infallible> =
+            ty.try_map_parts(|t| Ok(self.normalize_at(t, span, depth)));
+        match mapped {
+            Ok(Ty::Assoc(p)) => self.project(p.0, &p.1, span, depth),
+            Ok(ty) => ty,
+            Err(never) => match never {},
+        }
+    }
+
+    /// The type the associated type `item` of the trait reference `args` (`Self` first,
+    /// normalised) stands for. A trait reference that does not hold is the error of the
+    /// bound that requires it, reported once at `span`.
+    fn project(&mut self, item: DefId, args: &[Ty], span: Span, depth: usize) -> Ty {
+        let args: Vec<Ty> = args.iter().map(|a| self.infer.resolve(a)).collect();
+        let Some(tr) = self.items.trait_of_member(item) else {
+            return Ty::Error;
+        };
+        let open = args.iter().any(Ty::has_infer);
+        if !open {
+            let whole = Ty::Assoc(Box::new((item, args.clone())));
+            if let Ok(ty) = self.items.normalize_at(&whole, &self.env, depth) {
+                return ty;
+            }
+        }
+        // The same one again, waiting already.
+        for i in 0..self.obligations.len() {
+            let ob = &self.obligations[i];
+            let (Some((other, out)), true) = (&ob.projection, ob.span == span) else {
+                continue;
+            };
+            if *other != item {
+                continue;
+            }
+            let (ob, out) = (ob.clone(), out.clone());
+            let goal = self.resolved_goal(&ob);
+            if goal.ty == args[0] && goal.args == args[1..] {
+                return out;
+            }
+        }
+        let out = if open {
+            self.infer.new_var(VarKind::General)
+        } else {
+            Ty::Error
+        };
+        let mut ob = Obligation::new(args[0].clone(), tr, args[1..].to_vec(), span, Cause::Bound);
+        ob.depth = depth;
+        ob.projection = Some((item, out.clone()));
+        self.push_obligation(ob);
+        // rustc projects at once where one candidate is left.
+        let index = self.obligations.len() - 1;
+        let seq = self.obligations[index].seq;
+        self.live.remove(&seq);
+        let floor = self.infer.var_count();
+        let waits_on = self.select_one(index);
+        self.wake_changed(Some(floor));
+        if let Some(vars) = waits_on {
+            self.stall(seq, vars);
+        }
+        self.infer.resolve(&out)
+    }
+
+    /// Selects the obligation `ob` at `index` whose associated type `item` the variable
+    /// `out` stands for: as [`Self::select_one`] selects the trait reference, by the one
+    /// bound in scope that applies, which leaves the type rigid, else by the one block,
+    /// whose type it is.
+    fn select_projection(
+        &mut self,
+        index: usize,
+        ob: &Obligation,
+        item: DefId,
+        out: &Ty,
+    ) -> Option<Vec<TyVid>> {
+        let items = self.items;
+        let Goal { ty, trait_, args } = self.resolved_goal(ob);
+        let mut all = vec![ty.clone()];
+        all.extend(args.iter().cloned());
+        let found = if !all.iter().any(Ty::has_infer) {
+            let whole = Ty::Assoc(Box::new((item, all)));
+            items.normalize_at(&whole, &self.env, ob.depth).ok()
+        } else if matches!(ty, Ty::Infer(v) if self.infer.kind(v) == VarKind::General) {
+            None
+        } else {
+            match self.env_candidates(&ty, trait_, &args).as_slice() {
+                [] => self.project_by_only_impl(ob, item, &all),
+                [only] => {
+                    for (a, b) in only.iter().zip(&all) {
+                        // The candidate was checked to fit.
+                        let _ = self.infer.unify(a, b);
+                    }
+                    Some(Ty::Assoc(Box::new((item, only.clone()))))
+                }
+                _ => None,
+            }
+        };
+        let Some(found) = found else {
+            return Some(self.waits_on(ob));
+        };
+        // The type may have led to obligations of its own, registered after this one.
+        self.obligations.remove(index);
+        if self.infer.unify_or_rollback(out, &found).is_err() {
+            let (want, have) = (self.infer.resolve(out), self.infer.resolve(&found));
+            let args = all_resolved(&mut self.infer, &ob.ty, &ob.args);
+            let shown = Ty::Assoc(Box::new((item, args)));
+            let (want, have) = (self.ty_str(&want), self.ty_str(&have));
+            let shown = self.ty_str(&shown);
+            self.error(
+                Diagnostic::error(
+                    ErrorCode::TYPE_MISMATCH,
+                    format!("type mismatch resolving `{shown} == {want}`"),
+                )
+                .with_label(ob.span, format!("expected `{want}`, found `{have}`")),
+            );
+            self.infer.bind_error(out);
+        }
+        None
+    }
+
+    /// The type the only block that could prove the trait reference `args` of `ob` gives
+    /// the associated type `item`, once the reference is unified with its header.
+    fn project_by_only_impl(&mut self, ob: &Obligation, item: DefId, args: &[Ty]) -> Option<Ty> {
+        let (imp, fresh) = self.only_block(&args[0], ob.trait_, &args[1..])?;
+        for (pat, t) in std::iter::once(&imp.self_ty)
+            .chain(&imp.trait_args)
+            .zip(args)
+        {
+            self.infer
+                .unify(&pat.subst(&imp.generics, &fresh), t)
+                .ok()?;
+        }
+        let ty = imp.assoc_ty(item).subst(&imp.generics, &fresh);
+        Some(self.normalize_at(&ty, ob.span, ob.depth + 1))
+    }
+
+    /// The one block whose header unifies with `ty: tr<args>`, with fresh variables for its
+    /// parameters.
+    fn only_block(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> Option<(&'a ImplDef, Vec<Ty>)> {
+        let items = self.items;
+        let [only] = self.impl_candidate_list(ty, tr, args)[..] else {
+            return None;
+        };
+        let imp = items.impls_of(tr).nth(only).expect("a candidate");
+        if items.is_reported_impl(imp.def) {
+            // Its bounds may never end (E0353, reported at the block), and nothing the
+            // body leaves open is reported because of it.
+            return None;
+        }
+        let params = imp.generics.iter();
+        let fresh = params.map(|_| self.infer.new_var(VarKind::General));
+        Some((imp, fresh.collect()))
     }
 
     /// The only impl that could prove `ty: tr<args>` (resolved, with inference variables),
@@ -5418,8 +5642,7 @@ impl<'a> FnCtxt<'a> {
     /// (`impl PartialEq<Meters> for i32`) and a built-in impl leave the choice open between
     /// them, as in rustc.
     fn only_impl(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> Option<(Vec<Ty>, Vec<Goal>)> {
-        let items = self.items;
-        let blocks = match self.builtin_candidate(ty, tr, args) {
+        match self.builtin_candidate(ty, tr, args) {
             Some(BuiltinImpl::Never | BuiltinImpl::Several { .. }) => return None,
             Some(BuiltinImpl::When {
                 ty: self_ty,
@@ -5432,22 +5655,9 @@ impl<'a> FnCtxt<'a> {
                 let header = std::iter::once(self_ty).chain(own).collect();
                 return Some((header, nested));
             }
-            None => self.impl_candidate_list(ty, tr, args),
-        };
-        let [only] = blocks[..] else {
-            return None;
-        };
-        let imp = items.impls_of(tr).nth(only).expect("a candidate");
-        if items.is_reported_impl(imp.def) {
-            // Its bounds may never end (E0353, reported at the block), and nothing the
-            // body leaves open is reported because of it.
-            return None;
+            None => {}
         }
-        let fresh: Vec<Ty> = imp
-            .generics
-            .iter()
-            .map(|_| self.infer.new_var(VarKind::General))
-            .collect();
+        let (imp, fresh) = self.only_block(ty, tr, args)?;
         let header = std::iter::once(&imp.self_ty)
             .chain(&imp.trait_args)
             .map(|pat| pat.subst(&imp.generics, &fresh))
@@ -5465,7 +5675,12 @@ impl<'a> FnCtxt<'a> {
         let ob = self.obligations.remove(index);
         let required_for = Rc::new(self.resolved_goal(&ob));
         for goal in nested {
-            let goal = self.resolve_goal(&goal.ty, goal.trait_, &goal.args);
+            let args: Vec<Ty> = goal
+                .args
+                .iter()
+                .map(|a| self.normalize_at(a, ob.span, ob.depth + 1))
+                .collect();
+            let goal = self.resolve_goal(&goal.ty, goal.trait_, &args);
             if !self.nested.insert((ob.root, goal.clone())) {
                 continue;
             }
@@ -5716,8 +5931,13 @@ impl<'a> FnCtxt<'a> {
         }
         let mut sig = self.items.fn_sig(def).clone();
         let generic_args = self.args_of_use(target.id);
-        sig.inputs = sig.inputs_with(&generic_args);
-        sig.output = sig.output_with(&generic_args);
+        // Where the use's bounds are reported.
+        let at = self
+            .generic_args
+            .get(&target.id)
+            .map_or(callee.span, |(_, _, at)| *at);
+        sig.inputs = self.normalize_all(&sig.inputs_with(&generic_args), at);
+        sig.output = self.normalize(&sig.output_with(&generic_args), at);
         if sig.inputs.len() != args.len() {
             let d = Self::wrong_arg_count("function", sig.inputs.len(), args.len(), span);
             let name = self.resolve.def(def).name.clone();
@@ -5938,8 +6158,8 @@ impl<'a> FnCtxt<'a> {
             self.require_bounds(callee.def, &generic_args, method.span);
             self.generic_args
                 .insert(expr.id, (generic_args.clone(), callee.def, method.span));
-            sig.inputs = sig.inputs_with(&generic_args);
-            sig.output = sig.output_with(&generic_args);
+            sig.inputs = self.normalize_all(&sig.inputs_with(&generic_args), method.span);
+            sig.output = self.normalize(&sig.output_with(&generic_args), method.span);
         }
         let params = &sig.inputs[1..];
         if params.len() != args.len() {
@@ -6974,6 +7194,8 @@ impl<'a> FnCtxt<'a> {
         for ob in std::mem::take(&mut self.obligations) {
             let goal = self.resolved_goal(&ob);
             match self.judge(&goal, ob.depth) {
+                Solution::Yes if ob.projection.is_none() => {}
+                Solution::Yes if !self.report_endless(&ob, &goal) => open.push(ob),
                 Solution::Yes => {}
                 Solution::Ambiguous => open.push(ob),
                 failed => self.report_failed(ob, goal, failed),
@@ -6989,8 +7211,10 @@ impl<'a> FnCtxt<'a> {
         for ob in std::mem::take(&mut self.obligations) {
             let goal = self.resolved_goal(&ob);
             match self.judge(&goal, ob.depth) {
-                Solution::Yes => {}
-                Solution::Ambiguous => self.ambiguous_obligation(&ob, goal),
+                Solution::Yes if ob.projection.is_none() => {}
+                Solution::Yes if self.report_endless(&ob, &goal) => {}
+                // An associated type nothing decided is as open as its trait reference.
+                Solution::Yes | Solution::Ambiguous => self.ambiguous_obligation(&ob, goal),
                 failed => self.report_failed(ob, goal, failed),
             }
         }
@@ -6999,6 +7223,27 @@ impl<'a> FnCtxt<'a> {
         self.stalled.clear();
         self.stall_cursor = self.infer.changes_len();
         self.check_confirmed();
+    }
+
+    /// Reports the associated type of `ob`, whose trait reference `goal` holds, when the
+    /// type it stands for is never reached or too large (E0353, rustc's E0275); `false`
+    /// for one inference has not decided.
+    fn report_endless(&mut self, ob: &Obligation, goal: &Goal) -> bool {
+        let Some((item, out)) = &ob.projection else {
+            return false;
+        };
+        let mut args = vec![goal.ty.clone()];
+        args.extend(goal.args.iter().cloned());
+        let whole = Ty::Assoc(Box::new((*item, args.clone())));
+        if self.items.normalize_at(&whole, &self.env, ob.depth) != Err(Stuck::Overflow) {
+            return false;
+        }
+        self.infer.bind_error(out);
+        if self.judged.insert((goal.clone(), ob.span)) {
+            let d = endless_error(self.resolve, *item, args, ob.span);
+            self.error(d);
+        }
+        true
     }
 
     /// Judges once more the uses' bounds that selection confirmed ([`Self::confirm`]) and
@@ -7048,6 +7293,9 @@ impl<'a> FnCtxt<'a> {
     /// Records the obligation `ob`, `goal` as inference left it, as an ambiguity.
     fn ambiguous_obligation(&mut self, ob: &Obligation, goal: Goal) {
         self.unproved_roots.insert(ob.root);
+        if let Some((_, out)) = &ob.projection {
+            self.infer.bind_error(out);
+        }
         if !self.judged.insert((goal.clone(), ob.span)) {
             return;
         }
@@ -7087,6 +7335,9 @@ impl<'a> FnCtxt<'a> {
     /// stays.
     fn report_failed(&mut self, mut ob: Obligation, goal: Goal, solution: Solution) {
         self.unproved_roots.insert(ob.root);
+        if let Some((_, out)) = ob.projection.take() {
+            self.infer.bind_error(&out);
+        }
         if !self.judged.insert((goal.clone(), ob.span)) {
             return;
         }
@@ -7111,7 +7362,7 @@ impl<'a> FnCtxt<'a> {
         let mut failed = Vec::new();
         for goal in self
             .items
-            .nested_goals(ty, *trait_, args)
+            .nested_goals(ty, *trait_, args, &self.env)
             .unwrap_or_default()
         {
             match self.judge(&goal, ob.depth + 1) {
@@ -7899,6 +8150,14 @@ fn infer_vars(ty: &Ty, out: &mut Vec<TyVid>) {
         Ty::Adt(_, args) => args.iter().for_each(|a| infer_vars(a, out)),
         _ => {}
     }
+}
+
+/// `ty` and `args`, as inference has decided them.
+fn all_resolved(infer: &mut InferCtxt, ty: &Ty, args: &[Ty]) -> Vec<Ty> {
+    std::iter::once(ty)
+        .chain(args)
+        .map(|t| infer.resolve(t))
+        .collect()
 }
 
 /// Whether `needle` occurs in `ty`.

@@ -1,0 +1,12 @@
+//@ rustc: E0221
+//@ sabiko: E0342
+
+trait A {
+    type X;
+}
+
+trait B {
+    type X;
+}
+
+fn F<T: A + B>(t: T::X) {}
