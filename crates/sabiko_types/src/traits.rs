@@ -766,11 +766,12 @@ impl ItemTypes {
         })
     }
 
-    /// Whether `ty` is a struct or enum for some instance of which a block implements `tr`.
+    /// Whether `ty` is a struct or enum for some instance of which a block implements `tr`,
+    /// other than one reported already, as in conflict with the derive (E0215).
     fn has_block_for(&self, tr: DefId, ty: &Ty) -> bool {
-        matches!(ty, Ty::Adt(def, _) if self
-            .impls_of(tr)
-            .any(|imp| matches!(&imp.self_ty, Ty::Adt(d, _) if d == def)))
+        matches!(ty, Ty::Adt(def, _) if self.impls_of(tr).any(|imp| {
+            matches!(&imp.self_ty, Ty::Adt(d, _) if d == def) && !self.is_reported_impl(imp.def)
+        }))
     }
 
     /// The impl of the trait `tr` that `ty` has by a rule of the language or by its derive

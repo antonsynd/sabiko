@@ -303,13 +303,14 @@ impl that could convert it, as rustc's selection does: `Err(5)?` in a function r
   may be unsized (`T: PartialEq<str>`, `PartialEq::<str>::eq(a, b)`). An operand still
   unknown is decided by the only impl that could apply (`1.eq(&x)`), or is E0313 where
   there are several (`s.eq(Mk())` for a `str`), as in rustc. A program implements the traits for its own types, or for others
-  with one of its own as `Rhs` (`impl PartialEq<Meters> for f64`). Not yet: `Ord::max`, `min` and `clamp` (they need `where
+  with one of its own as `Rhs` (`impl PartialEq<Meters> for f64`). Not yet:
+  `Ord::max`, `min` and `clamp` (they need `where
   Self: Sized`), `Ordering`'s own methods, `impl PartialEq<str> for S` (E0107), and the
   operators, which do not use the traits: `a == b` on a program's type stays E0306.
 - `#[derive(PartialEq, Eq, PartialOrd, Ord)]` (decision 131) implements each trait for the
   type with itself, where its type parameters implement it. `eq` compares the fields
-  written as a scalar type (`i32`, `f64`, `bool`, `char`, `()`, a reference to one; not
-  `usize` or `isize`) first and then the others, each in declaration order; `partial_cmp`
+  written as a scalar type (`i32`, `f64`, `bool`, `char`, `()`; not `usize` or
+  `isize`) first and then the others, each in declaration order; `partial_cmp`
   and `cmp` are lexicographic. All stop at the first field that decides. Two enum values of
   different variants compare by their discriminants. `partial_cmp` is `Some(self.cmp(other))`
   when the type has no type parameters and derives `Ord` in the same attribute or an earlier

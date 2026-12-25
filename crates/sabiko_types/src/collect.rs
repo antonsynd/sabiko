@@ -698,7 +698,7 @@ fn field_def(
 
 /// Whether `ty` is written as the name of a scalar type, without parentheses, that rustc's
 /// derives take for one: all but `isize` and `usize`. (`()` is another, which never
-/// differs.)
+/// differs, and so is a reference to one, for when fields may hold references, Phase 9.)
 fn is_scalar_name(ty: &Type) -> bool {
     match &ty.kind {
         TypeKind::Path(path) if path.is_single() && path.span == ty.span => {

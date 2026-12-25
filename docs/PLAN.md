@@ -2847,8 +2847,8 @@ mostly where rustc reports a method call once (E0599) and Sabiko each bound that
 Update (2026-12-24), the comparison traits in method form (#117, decision 126):
 `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Ordering` in `library/core/cmp.sabi`, their
 impls for the language's types as rules of the solver, and their calls lowered at
-monomorphisation. The operators keep their own path until a later part. Gaps (those of tuples, derives,
-`Option` and `Result` are closed by decision 131 below): `Ord::max`, `min` and `clamp`
+monomorphisation. The operators keep their own path until a later part. Gaps (those of
+tuples, derives, `Option` and `Result` are closed by decision 131 below): `Ord::max`, `min` and `clamp`
 need `where Self: Sized`; a block for `PartialEq<str>` is E0107. Compared with rustc 1.99.1 (verdict, and output and
 exit code of the programs that run): 207 hand-written programs, where eight differ, each a
 gap above or an older one (an argument `&&T` is not coerced to `&T`; a `where` clause on a
@@ -2945,7 +2945,8 @@ derived types, tuples and arrays stay E0306 or E0107 until the operators go thro
 traits; `Ord::max`, `min` and `clamp`, and `#[derive]` of `Debug`, `Default` and `Hash`
 (E0107), are missing; with a derive that conflicts with a block, a missing supertrait is
 reported too, where rustc stops at the conflict. An argument `&&&T` for an operand `&&T`
-whose type is still open is not coerced, as before.
+whose type is still open is not coerced, as before. When fields may hold references (Phase
+9), `eq` has to compare a `&i32` field with the scalars, first (`is_scalar_name`).
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 
