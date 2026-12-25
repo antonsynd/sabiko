@@ -1,0 +1,187 @@
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:20:16 ]
+    │
+ 20 │     Tr::Go(&a, &b); //~ ERROR E0300 mismatched types
+    │                ─┬  
+    │                 ╰── expected `&&[i32]`, found `&&[i32; 2]`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:21:12 ]
+    │
+ 21 │     Tie(a, &b); //~ ERROR E0300 mismatched types
+    │            ─┬  
+    │             ╰── expected `&&[i32]`, found `&&[i32; 2]`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:22:17 ]
+    │
+ 22 │     Tr::Go(&k, &[]); //~ ERROR E0300 mismatched types
+    │                 ─┬  
+    │                  ╰── expected `[&[i32]; 2]`, found `[&[i32]; 0]`
+    │ 
+    │ Note: expected an array with a size of 2, found one with a size of 0
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:23:13 ]
+    │
+ 23 │     Tie(k, &[]); //~ ERROR E0300 mismatched types
+    │             ─┬  
+    │              ╰── expected `[&[i32]; 2]`, found `[&[i32]; 0]`
+    │ 
+    │ Note: expected an array with a size of 2, found one with a size of 0
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:24:26 ]
+    │
+ 24 │     Tr::Go(&&[u, u][..], &&[1, 2]); //~ ERROR E0300 mismatched types
+    │                          ────┬───  
+    │                              ╰───── expected `&&[u8]`, found `&&[u8; 2]`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:25:22 ]
+    │
+ 25 │     Tie(&[u, u][..], &&[1, 2]); //~ ERROR E0300 mismatched types
+    │                      ────┬───  
+    │                          ╰───── expected `&&[u8]`, found `&&[u8; 2]`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:26:18 ]
+    │
+ 26 │     Tr::Go(&*b, &*a); //~ ERROR E0300 mismatched types
+    │                  ─┬  
+    │                   ╰── expected `[i32; 2]`, found `[i32]`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:27:14 ]
+    │
+ 27 │     Tie(*b, &*a); //~ ERROR E0300 mismatched types
+    │              ─┬  
+    │               ╰── expected `[i32; 2]`, found `[i32]`
+────╯
+[E0341] Error: the trait bound `[i32]: Tr<[i32]>` is not satisfied
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:28:5 ]
+    │
+ 28 │     Tr::Go(&b[..], &a[..]); //~ ERROR E0341 the trait bound `[i32]: Tr<[i32]>` is not satisfied
+    │     ───┬──  
+    │        ╰──── the trait `Tr<[i32]>` is not implemented for `[i32]`
+────╯
+[E0208] Error: the size for values of type `[i32]` cannot be known at compilation time
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:28:5 ]
+    │
+ 28 │     Tr::Go(&b[..], &a[..]); //~ ERROR E0341 the trait bound `[i32]: Tr<[i32]>` is not satisfied
+    │     ───┬──  
+    │        ╰──── doesn't have a size known at compile-time
+    │ 
+    │ Note: the type parameter `T` stands for sized types only; pass a reference instead
+────╯
+[E0208] Error: the size for values of type `[i32]` cannot be known at compilation time
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:30:9 ]
+    │
+ 30 │     Tie(b[..], &a[..]); //~ ERROR E0208 the size for values of type `[i32]` cannot be known at compilation time
+    │         ──┬──  
+    │           ╰──── doesn't have a size known at compile-time
+    │ 
+    │ Note: slices are used behind a reference: `&[T]` or `&mut [T]`
+────╯
+[E0307] Error: cannot apply unary operator `-` to type `u8`
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:34:18 ]
+    │
+ 34 │     Tr::Go(&u, &-1); //~ ERROR E0307 cannot apply unary operator `-` to type `u8`
+    │                  ┬  
+    │                  ╰── cannot apply unary operator `-`
+────╯
+[E0307] Error: cannot apply unary operator `-` to type `u8`
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:35:14 ]
+    │
+ 35 │     Tie(u, &-1); //~ ERROR E0307 cannot apply unary operator `-` to type `u8`
+    │              ┬  
+    │              ╰── cannot apply unary operator `-`
+────╯
+[E0314] Error: literal out of range for `u8`
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:36:17 ]
+    │
+ 36 │     Tr::Go(&u, &300); //~ ERROR E0314 literal out of range for `u8`
+    │                 ─┬─  
+    │                  ╰─── does not fit in `u8`
+    │ 
+    │ Note: the literal `300` does not fit into the type `u8` whose range is `0..=255`
+────╯
+[E0314] Error: literal out of range for `u8`
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:37:13 ]
+    │
+ 37 │     Tie(u, &300); //~ ERROR E0314 literal out of range for `u8`
+    │             ─┬─  
+    │              ╰─── does not fit in `u8`
+    │ 
+    │ Note: the literal `300` does not fit into the type `u8` whose range is `0..=255`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:38:17 ]
+    │
+ 38 │     Tr::Go(&u, &true); //~ ERROR E0300 mismatched types
+    │                 ──┬─  
+    │                   ╰─── expected `u8`, found `bool`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:39:13 ]
+    │
+ 39 │     Tie(u, &true); //~ ERROR E0300 mismatched types
+    │             ──┬─  
+    │               ╰─── expected `u8`, found `bool`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:40:17 ]
+    │
+ 40 │     Tr::Go(&1, &1.0); //~ ERROR E0300 mismatched types
+    │                 ─┬─  
+    │                  ╰─── expected `{integer}`, found `{float}`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:41:13 ]
+    │
+ 41 │     Tie(1, &1.0); //~ ERROR E0300 mismatched types
+    │             ─┬─  
+    │              ╰─── expected `{integer}`, found `{float}`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:42:19 ]
+    │
+ 42 │     Tr::Go(&1.0, &1); //~ ERROR E0300 mismatched types
+    │                   ┬  
+    │                   ╰── expected `{float}`, found `{integer}`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:43:15 ]
+    │
+ 43 │     Tie(1.0, &1); //~ ERROR E0300 mismatched types
+    │               ┬  
+    │               ╰── expected `{float}`, found `{integer}`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:47:16 ]
+    │
+ 47 │     Tr::Go(&u, &Panic("x")); //~ ERROR E0300 mismatched types
+    │                ─────┬─────  
+    │                     ╰─────── expected `&u8`, found `&!`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:48:12 ]
+    │
+ 48 │     Tie(u, &Panic("x")); //~ ERROR E0300 mismatched types
+    │            ─────┬─────  
+    │                 ╰─────── expected `&u8`, found `&!`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:49:16 ]
+    │
+ 49 │     Tr::Go(&u, &return); //~ ERROR E0300 mismatched types
+    │                ───┬───  
+    │                   ╰───── expected `&u8`, found `&!`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/reference_operand_forms.sabi:50:12 ]
+    │
+ 50 │     Tie(u, &return); //~ ERROR E0300 mismatched types
+    │            ───┬───  
+    │               ╰───── expected `&u8`, found `&!`
+────╯

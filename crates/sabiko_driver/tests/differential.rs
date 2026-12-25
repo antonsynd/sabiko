@@ -20,14 +20,16 @@ use sabiko_driver::{compile_str, Options};
 /// Prepended to every program before handing it to `rustc`: Sabiko uses .NET casing, the
 /// corpus consists of library functions nothing calls, and Sabiko's builtin functions
 /// (`Print`, `PrintLine`, `Panic`) must exist for rustc too. Five lines, so rustc line
-/// numbers are shifted by five (the harness never compares positions). A corpus program
+/// numbers are shifted by five (the harness never compares positions). The items of
+/// `std` that Sabiko's `#[std_path]` makes visible without a `use` (decision 126) come from
+/// a glob import, which the program's own items hide, as they do in Sabiko. A corpus program
 /// may not define its own `Print`/`PrintLine`/`Panic`: Sabiko would shadow the builtin
 /// silently while rustc reports a duplicate definition.
 const RUSTC_PRELUDE: &str = "#![allow(nonstandard_style, unused, dead_code)]\n\
     fn Print<T: std::fmt::Display>(x: T) { print!(\"{x}\") }\n\
     fn PrintLine<T: std::fmt::Display>(x: T) { println!(\"{x}\") }\n\
     fn Panic(msg: &str) -> ! { panic!(\"{msg}\") }\n\
-    \n";
+    mod SabikoStd { pub use std::cmp::Ordering; } use SabikoStd::*;\n";
 
 /// rustc error codes that belong to borrow checking (moves, loans, mutability,
 /// initialisation, lifetimes and elision). Anything else means the program is not the

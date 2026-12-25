@@ -160,8 +160,9 @@ impl TypeckResults {
 /// (decision 98): those are checked only where monomorphisation reaches them
 /// ([`TypeckResults::check_deferred_body`]), so what a compilation costs does not grow
 /// with the prelude. The prelude's signatures, and every `impl` block's header and
-/// coherence, are checked as any other item's. [`typeck_with_prelude_bodies`] checks the
-/// prelude's bodies as well.
+/// coherence, are checked as any other item's, except that two blocks of the prelude are
+/// not compared with each other (decision 126), which no program changes the answer of.
+/// [`typeck_with_prelude_bodies`] checks both.
 #[must_use]
 pub fn typeck(
     file: &SourceFile,
@@ -171,7 +172,8 @@ pub fn typeck(
     typeck_bodies(file, resolve, false, sink)
 }
 
-/// [`typeck`], checking the bodies of the `core` prelude's functions as well: what
+/// [`typeck`], checking the bodies of the `core` prelude's functions, and that its `impl`
+/// blocks do not overlap, as well: what
 /// `sabiko_driver::check_core_prelude` runs to check the prelude once, in a test.
 #[must_use]
 pub fn typeck_with_prelude_bodies(
@@ -182,8 +184,8 @@ pub fn typeck_with_prelude_bodies(
     typeck_bodies(file, resolve, true, sink)
 }
 
-/// Type-checks every item in `file`, the bodies of the `core` prelude's functions only
-/// with `prelude_bodies`.
+/// Type-checks every item in `file`, the bodies of the `core` prelude's functions and the
+/// overlap of its own `impl` blocks with each other only with `check_prelude`.
 ///
 /// Array lengths in item signatures are constants, so constants come first: the
 /// signatures are collected once with every array type unknown (diagnostics discarded),
@@ -194,11 +196,17 @@ pub fn typeck_with_prelude_bodies(
 fn typeck_bodies(
     file: &SourceFile,
     resolve: &ResolveResults,
-    prelude_bodies: bool,
+    check_prelude: bool,
     sink: &mut DiagnosticSink,
 ) -> TypeckResults {
     let no_lens = collect::ArrayLens::new();
-    let items0 = collect::collect(file, resolve, &no_lens, &mut DiagnosticSink::new());
+    let items0 = collect::collect(
+        file,
+        resolve,
+        &no_lens,
+        check_prelude,
+        &mut DiagnosticSink::new(),
+    );
     // The bodies of the constants, kept apart from the functions' while the constants of
     // traits and trait `impl` blocks are evaluated from them (#116).
     let const_types = check_const_bodies(file, resolve, &items0, sink);
@@ -247,7 +255,7 @@ fn typeck_bodies(
         },
         sink,
     );
-    let mut items = collect::collect(file, resolve, &lens, sink);
+    let mut items = collect::collect(file, resolve, &lens, check_prelude, sink);
     let mut bodies = HashMap::default();
     {
         let cx = consts::ConstCx {
@@ -259,7 +267,7 @@ fn typeck_bodies(
         for item in file.all_items() {
             if let ItemKind::Fn(f) = &item.kind {
                 let def = resolve.def_of_item(item.id);
-                if !prelude_bodies && resolve.is_prelude(def) {
+                if !check_prelude && resolve.is_prelude(def) {
                     continue;
                 }
                 let ret = items.fn_sig(def).output.clone();

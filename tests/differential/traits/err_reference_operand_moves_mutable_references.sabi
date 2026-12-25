@@ -1,0 +1,17 @@
+// Each branch is a coercion site for the referent the bound decides (`&mut i32`): `m` is
+// reborrowed there while the call borrows it already.
+trait Tr<T> {
+    fn Go(&self, o: &T) -> i32;
+}
+
+impl<T> Tr<T> for T {
+    fn Go(&self, o: &T) -> i32 {
+        3
+    }
+}
+
+fn F(c: bool, m: &mut i32, n: &mut i32) -> i32 {
+    Tr::Go(&m, &if c { m } else { n })
+}
+
+fn Main() {}

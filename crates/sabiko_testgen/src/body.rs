@@ -1308,7 +1308,28 @@ impl<'a> BodyGen<'a> {
         }
         let a = self.prim_expr(p, d);
         let b = self.prim_expr(p, d);
+        if self.prog.traits && self.rng.chance(20) {
+            return Expr::value(self.trait_compare(p, &a.text, &b.text));
+        }
         Expr::value(format!("({} {op} {})", a.text, b.text))
+    }
+
+    /// A comparison of `a` and `b` of type `p` through the comparison traits (decision
+    /// 126): of the values, or of arrays, slices or references to arrays made of them.
+    /// Each operand is a value or a temporary, so nothing of the program stays borrowed.
+    fn trait_compare(&mut self, p: Prim, a: &str, b: &str) -> String {
+        let (a, b) = match self.rng.weighted(&[40, 20, 15, 15, 10]) {
+            0 => (a.to_owned(), b.to_owned()),
+            1 => (format!("[{a}]"), format!("[{b}]")),
+            2 => (format!("&[{a}]"), format!("&[{b}]")),
+            3 => (format!("&[{a}][..]"), format!("&[{b}, {b}][..]")),
+            _ => (format!("[&[{a}]]"), format!("[&[{b}]]")),
+        };
+        if !matches!(p, Prim::F32 | Prim::F64) && self.rng.chance(30) {
+            let op = *self.rng.pick(&["==", "<", ">="]);
+            return format!("(GenCmp({a}, {b}) {op} 0)");
+        }
+        format!("GenCompare({}, {a}, {b})", self.rng.range(0, 6))
     }
 
     /// `(a op b)` between two `&p` operands, which compares the referents: borrows of

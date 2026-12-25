@@ -1,0 +1,340 @@
+// The operand of a reference whose referent only a pending bound decides: `Tr<?T>` for the
+// type of the first argument has one impl, `Tr<T> for T`, so `?T` is that type before the
+// operand is checked, and every coercion site inside it (a branch, a block, an element, a
+// field, a constructor's argument) coerces to it. One function per form of operand; each has
+// the bound from the trait's own method and from a function's `where` clause.
+trait Tr<T> {
+    fn Go(&self, o: &T) -> i32;
+}
+
+impl<T> Tr<T> for T {
+    fn Go(&self, o: &T) -> i32 {
+        3
+    }
+}
+
+struct W<T> {
+    V: T,
+}
+
+fn Mk<T>() -> T {
+    Panic("never called")
+}
+
+fn Tie<T, U: Tr<T>>(a: U, b: &T) -> i32 {
+    3
+}
+
+fn Method1(a: &[i32], b: &[i32; 2], c: bool) -> i32 {
+    Tr::Go(&a, &if c { &b[..] } else { b })
+}
+
+fn Bound1(a: &[i32], b: &[i32; 2], c: bool) -> i32 {
+    Tie(a, &if c { &b[..] } else { b })
+}
+
+fn Method2(a: &[i32], b: &[i32; 2], c: bool) -> i32 {
+    Tr::Go(&a, &if c { b } else { &b[..] })
+}
+
+fn Bound2(a: &[i32], b: &[i32; 2], c: bool) -> i32 {
+    Tie(a, &if c { b } else { &b[..] })
+}
+
+fn Method3(a: &[i32], b: &[i32; 2], c: bool) -> i32 {
+    Tr::Go(&a, &if c { b } else { a })
+}
+
+fn Bound3(a: &[i32], b: &[i32; 2], c: bool) -> i32 {
+    Tie(a, &if c { b } else { a })
+}
+
+fn Method4(a: &[i32], b: &[i32; 2], c: bool) -> i32 {
+    Tr::Go(&a, &if c { b } else { b })
+}
+
+fn Bound4(a: &[i32], b: &[i32; 2], c: bool) -> i32 {
+    Tie(a, &if c { b } else { b })
+}
+
+fn Method5(a: &[i32], b: &[i32; 2], u: u8) -> i32 {
+    Tr::Go(&a, &match u { 0 => &b[..], _ => b })
+}
+
+fn Bound5(a: &[i32], b: &[i32; 2], u: u8) -> i32 {
+    Tie(a, &match u { 0 => &b[..], _ => b })
+}
+
+fn Method6(a: &[i32], b: &[i32; 2], u: u8) -> i32 {
+    Tr::Go(&a, &match u { 0 => b, _ => &b[..] })
+}
+
+fn Bound6(a: &[i32], b: &[i32; 2], u: u8) -> i32 {
+    Tie(a, &match u { 0 => b, _ => &b[..] })
+}
+
+fn Method7(c: bool, m: &mut i32, n: &mut i32) -> i32 {
+    Tr::Go(&&*m, &if c { &*m } else { n })
+}
+
+fn Bound7(c: bool, m: &mut i32, n: &mut i32) -> i32 {
+    Tie(&*m, &if c { &*m } else { n })
+}
+
+fn Method8(m: &mut i32, n: &mut i32) -> i32 {
+    Tr::Go(&n, &{ m })
+}
+
+fn Bound8(m: &mut i32, n: &mut i32) -> i32 {
+    Tie(n, &{ m })
+}
+
+fn Method9(a: &[i32], b: &[i32; 2]) -> i32 {
+    Tr::Go(&a, &{ b })
+}
+
+fn Bound9(a: &[i32], b: &[i32; 2]) -> i32 {
+    Tie(a, &{ b })
+}
+
+fn Method10(a: &[i32], b: &[i32; 2]) -> i32 {
+    Tr::Go(&a, &{ &b[..] })
+}
+
+fn Bound10(a: &[i32], b: &[i32; 2]) -> i32 {
+    Tie(a, &{ &b[..] })
+}
+
+fn Method11(a: &[i32], b: &[i32; 2], c: bool) -> i32 {
+    Tr::Go(&a, &{ if c { return 1 } b })
+}
+
+fn Bound11(a: &[i32], b: &[i32; 2], c: bool) -> i32 {
+    Tie(a, &{ if c { return 1 } b })
+}
+
+fn Method12(a: &[i32], b: &[i32; 2]) -> i32 {
+    Tr::Go(&a, &loop { break b })
+}
+
+fn Bound12(a: &[i32], b: &[i32; 2]) -> i32 {
+    Tie(a, &loop { break b })
+}
+
+fn Method13(b: &[i32; 2], o: Option<&[i32]>) -> i32 {
+    Tr::Go(&o, &Some(b))
+}
+
+fn Bound13(b: &[i32; 2], o: Option<&[i32]>) -> i32 {
+    Tie(o, &Some(b))
+}
+
+fn Method14(b: &[i32; 2], c: bool, o: Option<&[i32]>) -> i32 {
+    Tr::Go(&o, &if c { None } else { Some(b) })
+}
+
+fn Bound14(b: &[i32; 2], c: bool, o: Option<&[i32]>) -> i32 {
+    Tie(o, &if c { None } else { Some(b) })
+}
+
+fn Method15(o: Option<&[i32]>) -> i32 {
+    Tr::Go(&o, &None)
+}
+
+fn Bound15(o: Option<&[i32]>) -> i32 {
+    Tie(o, &None)
+}
+
+fn Method16(b: &[i32; 2], o: Option<&[i32]>) -> i32 {
+    Tr::Go(&o, &Some(&b[..]))
+}
+
+fn Bound16(b: &[i32; 2], o: Option<&[i32]>) -> i32 {
+    Tie(o, &Some(&b[..]))
+}
+
+fn Method17(b: &[i32; 2], k: [&[i32]; 2]) -> i32 {
+    Tr::Go(&k, &[b, b])
+}
+
+fn Bound17(b: &[i32; 2], k: [&[i32]; 2]) -> i32 {
+    Tie(k, &[b, b])
+}
+
+fn Method18(b: &[i32; 2], k: [&[i32]; 2]) -> i32 {
+    Tr::Go(&k, &[&b[..], b])
+}
+
+fn Bound18(b: &[i32; 2], k: [&[i32]; 2]) -> i32 {
+    Tie(k, &[&b[..], b])
+}
+
+fn Method19(b: &[i32; 2], t: (&[i32], u8)) -> i32 {
+    Tr::Go(&t, &(b, 1))
+}
+
+fn Bound19(b: &[i32; 2], t: (&[i32], u8)) -> i32 {
+    Tie(t, &(b, 1))
+}
+
+fn Method20(b: &[i32; 2], t: (&[i32], u8)) -> i32 {
+    Tr::Go(&t, &(&b[..], 1))
+}
+
+fn Bound20(b: &[i32; 2], t: (&[i32], u8)) -> i32 {
+    Tie(t, &(&b[..], 1))
+}
+
+fn Method21(b: &[i32; 2], w: W<&[i32]>) -> i32 {
+    Tr::Go(&w, &W { V: b })
+}
+
+fn Bound21(b: &[i32; 2], w: W<&[i32]>) -> i32 {
+    Tie(w, &W { V: b })
+}
+
+fn Method22(b: &[i32; 2], w: W<&[i32]>) -> i32 {
+    Tr::Go(&w, &W { V: &b[..] })
+}
+
+fn Bound22(b: &[i32; 2], w: W<&[i32]>) -> i32 {
+    Tie(w, &W { V: &b[..] })
+}
+
+fn Method23(c: bool, u: u8) -> i32 {
+    Tr::Go(&u, &if c { 1 } else { 2 })
+}
+
+fn Bound23(c: bool, u: u8) -> i32 {
+    Tie(u, &if c { 1 } else { 2 })
+}
+
+fn Method24(u: u8) -> i32 {
+    Tr::Go(&u, &{ 1 })
+}
+
+fn Bound24(u: u8) -> i32 {
+    Tie(u, &{ 1 })
+}
+
+fn Method25(u: u8) -> i32 {
+    Tr::Go(&u, &1)
+}
+
+fn Bound25(u: u8) -> i32 {
+    Tie(u, &1)
+}
+
+fn Method26(u: u8) -> i32 {
+    Tr::Go(&u, &(1 + 1))
+}
+
+fn Bound26(u: u8) -> i32 {
+    Tie(u, &(1 + 1))
+}
+
+fn Method27(u: u8) -> i32 {
+    Tr::Go(&u, &Mk())
+}
+
+fn Bound27(u: u8) -> i32 {
+    Tie(u, &Mk())
+}
+
+fn Method28(a: &[i32]) -> i32 {
+    Tr::Go(&a, &Mk())
+}
+
+fn Bound28(a: &[i32]) -> i32 {
+    Tie(a, &Mk())
+}
+
+fn Method29(a: &[i32], b: &[i32; 2], c: bool) -> i32 {
+    Tr::Go(&a, &if c { Mk() } else { b })
+}
+
+fn Bound29(a: &[i32], b: &[i32; 2], c: bool) -> i32 {
+    Tie(a, &if c { Mk() } else { b })
+}
+
+fn Method30(b: &[i32; 2], k: [&[i32]; 2]) -> i32 {
+    Tr::Go(&k, &[Mk(), b])
+}
+
+fn Bound30(b: &[i32; 2], k: [&[i32]; 2]) -> i32 {
+    Tie(k, &[Mk(), b])
+}
+
+fn Method31(u: u8) -> i32 {
+    Tr::Go(&[u, u], &[1, 2])
+}
+
+fn Bound31(u: u8) -> i32 {
+    Tie([u, u], &[1, 2])
+}
+
+fn Method32(u: u8) -> i32 {
+    Tr::Go(&[[u, u]], &[[1, 2]])
+}
+
+fn Bound32(u: u8) -> i32 {
+    Tie([[u, u]], &[[1, 2]])
+}
+
+fn Method33(c: bool, u: u8) -> i32 {
+    Tr::Go(&u, &if c { return 1 } else { 1 })
+}
+
+fn Bound33(c: bool, u: u8) -> i32 {
+    Tie(u, &if c { return 1 } else { 1 })
+}
+
+fn Method34(u: u8) -> i32 {
+    Tr::Go(&&u, &&1)
+}
+
+fn Bound34(u: u8) -> i32 {
+    Tie(&u, &&1)
+}
+
+fn Method35(u: u8) -> i32 {
+    Tr::Go(&&&u, &&&1)
+}
+
+fn Bound35(u: u8) -> i32 {
+    Tie(&&u, &&&1)
+}
+
+fn Method36(u: u8) -> i32 {
+    Tr::Go(&&[u, u], &&[1, 2])
+}
+
+fn Bound36(u: u8) -> i32 {
+    Tie(&[u, u], &&[1, 2])
+}
+
+fn Method37(a: &[i32], b: &[i32; 2]) -> i32 {
+    Tr::Go(&&b[..], &a)
+}
+
+fn Bound37(a: &[i32], b: &[i32; 2]) -> i32 {
+    Tie(&b[..], &a)
+}
+
+fn Method38() -> i32 {
+    Tr::Go(&"y", &"x")
+}
+
+fn Bound38() -> i32 {
+    Tie("y", &"x")
+}
+
+fn Method39() -> i32 {
+    Tr::Go(&(), &())
+}
+
+fn Bound39() -> i32 {
+    Tie((), &())
+}
+
+fn Main() {}

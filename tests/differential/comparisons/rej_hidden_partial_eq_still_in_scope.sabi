@@ -1,0 +1,6 @@
+//@ rustc: E0034
+//@ sabiko: E0342
+// Hiding the name `PartialEq` does not hide `std`'s trait from method calls.
+trait PartialEq { fn eq(&self, o: &Self) -> bool; }
+impl PartialEq for i32 { fn eq(&self, o: &i32) -> bool { *self == *o } }
+fn Main() { PrintLine(1.eq(&1)); }

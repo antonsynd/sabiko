@@ -1,0 +1,9 @@
+//@ rustc: E0034
+//@ sabiko: E0342
+// A trait of the program with a method of the same name for `i32` is ambiguous with `Ord`,
+// which is in the prelude, and so are two bounds with one.
+trait Cmp { fn cmp(&self, o: &Self) -> i32; }
+impl Cmp for i32 { fn cmp(&self, o: &i32) -> i32 { *self - *o } }
+fn Main() { PrintLine(3.cmp(&1)); }
+trait L { fn lt(&self, o: &Self) -> bool; }
+fn F<T: L + PartialOrd>(a: T, b: T) -> bool { a.lt(&b) }

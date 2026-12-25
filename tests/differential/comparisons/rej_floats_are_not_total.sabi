@@ -1,0 +1,16 @@
+//@ rustc: E0277
+//@ sabiko: E0341
+// The floats and what holds one are neither `Eq` nor `Ord`.
+fn E<T: Eq>(a: T) {}
+
+fn O<T: Ord>(a: T) {}
+
+fn F(x: f64) {
+    E(1.0);
+    E(x);
+    E([x]);
+    E(&x);
+    E((1, x));
+    O(x);
+    O([x]);
+}

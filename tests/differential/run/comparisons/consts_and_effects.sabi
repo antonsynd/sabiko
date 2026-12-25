@@ -1,0 +1,49 @@
+//@ release
+// Comparisons in conditions, loops and arguments, in a release build: each operand is
+// evaluated once and in order, and a comparison is a value like any other.
+fn Say(x: i32) -> i32 {
+    Print("[");
+    Print(x);
+    Print("]");
+    x
+}
+
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print("drop ");
+        PrintLine(self.V);
+    }
+}
+
+impl PartialEq for D {
+    fn eq(&self, other: &D) -> bool {
+        self.V.eq(&other.V)
+    }
+}
+
+fn Mk(v: i32) -> D {
+    D { V: v }
+}
+
+fn Main() {
+    PrintLine(Say(1).lt(&Say(2)));
+    PrintLine([Say(1), Say(2)].eq(&[Say(1), Say(3)]));
+    PrintLine(Say(i32::MAX).cmp(&Say(i32::MIN)) as i32);
+    if Mk(1).eq(&Mk(2)) {
+        PrintLine("same");
+    } else {
+        PrintLine("different");
+    }
+    PrintLine([Mk(3), Mk(4)].ne(&[Mk(3), Mk(5)]));
+    let mut i = 0;
+    while i.lt(&3) && i.ne(&2) {
+        i += 1;
+    }
+    PrintLine(i);
+    let c = 1.cmp(&2).eq(&Ordering::Less) as i32 + 1.eq(&1) as i32;
+    PrintLine(c);
+}

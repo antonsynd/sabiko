@@ -1,0 +1,9 @@
+//@ rustc: E0117
+//@ sabiko: E0214
+// The built-in impls are `core`'s: a program implements the traits for its own types.
+impl PartialEq for i32 { fn eq(&self, o: &i32) -> bool { true } }
+impl PartialEq<i32> for u8 { fn eq(&self, o: &i32) -> bool { true } }
+struct S;
+impl PartialEq for (S, i32) { fn eq(&self, o: &(S, i32)) -> bool { true } }
+impl PartialEq for [S; 2] { fn eq(&self, o: &[S; 2]) -> bool { true } }
+impl PartialEq for Ordering { fn eq(&self, o: &Ordering) -> bool { true } }

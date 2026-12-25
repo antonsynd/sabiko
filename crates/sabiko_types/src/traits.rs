@@ -118,17 +118,46 @@ pub struct Goal {
     pub args: Vec<Ty>,
 }
 
-/// The impl of a language trait that a type has without an `impl` block: rustc's built-in
-/// and `core`'s impls for the types of the language, and a struct's or enum's derive
-/// ([`ItemTypes::builtin_impl`]). Where there is one it is the only candidate, and it is
-/// confirmed like a block: the trait's arguments become its own, and what it needs
-/// becomes new goals.
+/// A trait whose impls for the types of the language are rules of the solver
+/// ([`ItemTypes::builtin_impl`]), not `impl` blocks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BuiltinTrait {
+    Copy,
+    Clone,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+}
+
+impl BuiltinTrait {
+    /// Whether it is one of the comparison traits of `library/core/cmp.sabi`.
+    #[must_use]
+    pub fn is_comparison(self) -> bool {
+        !matches!(self, Self::Copy | Self::Clone)
+    }
+}
+
+/// The impl of a [`BuiltinTrait`] that a type has without an `impl` block: rustc's
+/// built-in and `core`'s impls for the types of the language, and a struct's or enum's
+/// derive ([`ItemTypes::builtin_impl`]). It is a candidate like a block, and confirmed like
+/// one: the type and the trait's arguments become its own, and what it needs becomes new
+/// goals.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BuiltinImpl {
     /// Nothing implements the trait for the type, nor may an `impl` block.
     Never,
-    /// `impl Trait<args> for ty` where the goals `nested` hold.
-    When { args: Vec<Ty>, nested: Vec<Goal> },
+    /// The only built-in impl that could apply: `impl Trait<args> for ty` where the goals
+    /// `nested` hold. Where the trait reference asked for is known only in part, `ty` and
+    /// `args` may say more than it, and where it differs from them no impl applies.
+    When {
+        ty: Ty,
+        args: Vec<Ty>,
+        nested: Vec<Goal>,
+    },
+    /// Several could apply, until the trait's arguments are known: `&i32: PartialEq<_>`
+    /// may be for an `&i32` or an `&mut i32`. Each asks for the goals `nested`.
+    Several { nested: Vec<Goal> },
 }
 
 /// What a language trait's built-in impl for a type asks for.
@@ -158,6 +187,129 @@ fn copy_clone_rule(ty: &Ty, derived: bool) -> Option<BuiltinRule> {
         Ty::Adt(..) => derived.then_some(BuiltinRule::Parts),
         // A rigid associated type is like a type parameter; any other one was normalised.
         Ty::Param(_) | Ty::Assoc(_) | Ty::Infer(_) => None,
+    }
+}
+
+/// The rule of `Eq` and `Ord`: every primitive but the floats, `()` and `!` have them; a
+/// reference, a tuple of up to 12 elements, an array or a slice when its parts do. `None`
+/// for a type whose `impl` blocks (or bounds) decide.
+fn total_comparison_rule(ty: &Ty) -> Option<BuiltinRule> {
+    match ty {
+        Ty::Prim(p) if p.is_float() => None,
+        Ty::Prim(_) | Ty::Unit | Ty::Never | Ty::Error => Some(BuiltinRule::Always),
+        Ty::Tuple(elems) if elems.len() > MAX_COMPARED_TUPLE => None,
+        Ty::Tuple(_) | Ty::Ref(..) | Ty::Array(..) | Ty::Slice(_) => Some(BuiltinRule::Parts),
+        Ty::Adt(..) | Ty::FnDef(_) | Ty::Param(_) | Ty::Assoc(_) | Ty::Infer(_) => None,
+    }
+}
+
+/// The longest tuple that implements the comparison traits, as in Rust.
+const MAX_COMPARED_TUPLE: usize = 12;
+
+/// The built-in impls of the trait `tr`, `PartialEq` or (`ordered`) `PartialOrd`, that
+/// could prove `ty: tr<rhs>`: `core`'s for the types Sabiko has. `fresh` makes an
+/// inference variable for what neither type says yet.
+///
+/// - A primitive, `()`, `!` or a tuple of up to 12 elements compares with its own type.
+/// - A reference compares with a reference when the referents do: `==` of any
+///   mutabilities, `<` of the same.
+/// - An array or a slice compares by `==` with an array of the same length or a slice whose
+///   elements its own compare with; an array also with a reference to a slice, and a
+///   reference to a slice with an array. By `<`, only with its own type.
+///
+/// With `rhs` open, the ones left are counted as rustc counts them: `str` also compares
+/// with types Sabiko does not have (`String`, `OsStr`).
+fn comparison_impl(
+    ty: &Ty,
+    rhs: &Ty,
+    tr: DefId,
+    ordered: bool,
+    fresh: &mut dyn FnMut() -> Ty,
+) -> Option<BuiltinImpl> {
+    let goal = |ty: &Ty, rhs: Ty| Goal {
+        ty: ty.clone(),
+        trait_: tr,
+        args: vec![rhs],
+    };
+    let when = |ty: &Ty, rhs: &Ty, nested: Vec<Goal>| {
+        Some(BuiltinImpl::When {
+            ty: ty.clone(),
+            args: vec![rhs.clone()],
+            nested,
+        })
+    };
+    let open = matches!(rhs, Ty::Infer(_));
+    match ty {
+        // A literal's type: the primitive it is compared with.
+        Ty::Infer(_) => match rhs {
+            Ty::Prim(_) => when(rhs, rhs, Vec::new()),
+            Ty::Infer(_) => Some(BuiltinImpl::Several { nested: Vec::new() }),
+            _ => None,
+        },
+        Ty::Prim(PrimTy::Str) if open && !ordered => {
+            Some(BuiltinImpl::Several { nested: Vec::new() })
+        }
+        Ty::Prim(_) | Ty::Unit | Ty::Never | Ty::Error => when(ty, ty, Vec::new()),
+        Ty::Tuple(elems) => {
+            if elems.len() > MAX_COMPARED_TUPLE {
+                return None;
+            }
+            let nested = elems.iter().map(|e| goal(e, e.clone())).collect();
+            when(ty, ty, nested)
+        }
+        Ty::Array(elem, _) | Ty::Slice(elem) if ordered => {
+            when(ty, ty, vec![goal(elem, (**elem).clone())])
+        }
+        Ty::Ref(m, inner) => match rhs {
+            Ty::Infer(_) => {
+                let referent = fresh();
+                let nested = vec![goal(inner, referent.clone())];
+                if ordered {
+                    when(ty, &Ty::Ref(*m, Box::new(referent)), nested)
+                } else {
+                    Some(BuiltinImpl::Several { nested })
+                }
+            }
+            Ty::Ref(n, referent) if !ordered || m == n => {
+                when(ty, rhs, vec![goal(inner, (**referent).clone())])
+            }
+            Ty::Array(rhs_elem, _) if !ordered => {
+                let elem = slice_elem(inner, fresh)?;
+                let nested = vec![goal(&elem, (**rhs_elem).clone())];
+                when(
+                    &Ty::Ref(*m, Box::new(Ty::Slice(Box::new(elem)))),
+                    rhs,
+                    nested,
+                )
+            }
+            _ => None,
+        },
+        Ty::Array(elem, _) | Ty::Slice(elem) => match (ty, rhs) {
+            (_, Ty::Infer(_)) => Some(BuiltinImpl::Several {
+                nested: vec![goal(elem, fresh())],
+            }),
+            (Ty::Array(_, n), Ty::Array(_, m)) if n != m => None,
+            (_, Ty::Array(rhs_elem, _) | Ty::Slice(rhs_elem)) => {
+                when(ty, rhs, vec![goal(elem, (**rhs_elem).clone())])
+            }
+            (Ty::Array(..), Ty::Ref(m, inner)) => {
+                let rhs_elem = slice_elem(inner, fresh)?;
+                let slice = Ty::Slice(Box::new(rhs_elem.clone()));
+                let rhs = Ty::Ref(*m, Box::new(slice));
+                when(ty, &rhs, vec![goal(elem, rhs_elem)])
+            }
+            _ => None,
+        },
+        Ty::Adt(..) | Ty::FnDef(_) | Ty::Param(_) | Ty::Assoc(_) => None,
+    }
+}
+
+/// The element type of `ty`, a slice or a type still unknown that can only be one.
+fn slice_elem(ty: &Ty, fresh: &mut dyn FnMut() -> Ty) -> Option<Ty> {
+    match ty {
+        Ty::Slice(elem) => Some((**elem).clone()),
+        Ty::Infer(_) => Some(fresh()),
+        _ => None,
     }
 }
 
@@ -206,14 +358,11 @@ impl Proof<'_> {
         if items.holds_in_env(ty, tr, args, self.env) {
             return Solution::Yes;
         }
-        let nested = match items.builtin_impl(ty, tr) {
-            Some(BuiltinImpl::Never) => return Solution::No,
-            Some(BuiltinImpl::When {
-                args: header,
-                nested,
-            }) if header == args => Some(nested),
-            _ => None,
-        };
+        let builtin = items.known_builtin_impl(ty, tr, args);
+        if builtin == Some(BuiltinImpl::Never) {
+            return Solution::No;
+        }
+        let nested = builtin.and_then(|b| b.goals_at(ty, args));
         if nested.as_ref().is_some_and(Vec::is_empty) {
             return Solution::Yes;
         }
@@ -340,6 +489,21 @@ impl Proof<'_> {
             }
         }
         result
+    }
+}
+
+impl BuiltinImpl {
+    /// What the impl asks for, if it is for the type `ty` and the trait's arguments `args`
+    /// as they are.
+    fn goals_at(self, ty: &Ty, args: &[Ty]) -> Option<Vec<Goal>> {
+        match self {
+            Self::When {
+                ty: self_ty,
+                args: own,
+                nested,
+            } if self_ty == *ty && own == args => Some(nested),
+            _ => None,
+        }
     }
 }
 
@@ -531,26 +695,27 @@ impl ItemTypes {
     }
 
     /// Whether `ty: tr<args>`, whose type parameters `vars` (coherence's) stand for any
-    /// type, could hold at some instance: through a block whose header unifies with it, or,
-    /// for a struct or enum, through the built-in `Copy`/`Clone`, which it has only by its
-    /// derive or its own block (so `W<U>: Clone` cannot hold for a `W` without either:
-    /// built-in impls go through the same negative reasoning as written ones). Every
-    /// other type could have the built-in `Copy`/`Clone`: only a struct or enum of the
-    /// file makes a `Copy` or `Clone` bound knowable (`knowable` in `collect.rs`), so
-    /// coherence never relies on the answer for a tuple, an array or a reference, and
-    /// rustc reports `impl<T: Copy> Tr for T` against `impl<U> Tr for (U, W<U>)` as
-    /// overlapping too, whatever `W` is.
+    /// type, could hold at some instance: through a block whose header unifies with it, or
+    /// through a built-in impl. A struct or enum has one only by its derive (so `W<U>:
+    /// Clone` cannot hold for a `W` without a derive or a block: built-in impls go through
+    /// the same negative reasoning as written ones), and nothing compares with one by a
+    /// built-in impl. Every other type could have a built-in impl: only a struct or enum
+    /// of the file makes a bound of a language trait knowable (`knowable` in
+    /// `collect.rs`), so coherence never relies on the answer for a tuple, an array or a
+    /// reference, and rustc reports `impl<T: Copy> Tr for T` against `impl<U> Tr for (U,
+    /// W<U>)` as overlapping too, whatever `W` is.
     #[must_use]
     pub fn could_hold(&self, tr: DefId, ty: &Ty, args: &[Ty], vars: &[DefId]) -> bool {
-        let Some(lang @ (LangItem::Copy | LangItem::Clone)) = self.lang_of(tr) else {
+        if self.builtin_trait(tr).is_none() {
             return self.could_have_impl(tr, ty, args, vars);
-        };
-        let Ty::Adt(def, _) = ty else {
+        }
+        if !std::iter::once(ty)
+            .chain(args)
+            .any(|t| matches!(t, Ty::Adt(..)))
+        {
             return true;
-        };
-        self.adt_def(*def)
-            .is_some_and(|adt| adt.derives.contains(lang))
-            || self.could_have_impl(tr, ty, args, vars)
+        }
+        self.derived(ty, tr) || self.could_have_impl(tr, ty, args, vars)
     }
 
     /// Whether some block of `tr` has a header that unifies with `ty: tr<args>`, whose
@@ -699,22 +864,22 @@ impl ItemTypes {
     ) -> Option<Vec<Goal>> {
         match (
             self.matching_impls(tr, ty, args).as_slice(),
-            self.builtin_impl(ty, tr),
+            self.builtin_goals(ty, tr, args),
         ) {
             ([(imp, impl_args)], _) => Some(self.normalize_goals(imp.goals(impl_args), env)),
-            ([], Some(BuiltinImpl::When { nested, .. })) => Some(nested),
+            ([], nested) => nested,
             _ => None,
         }
     }
 
-    /// Whether `ty: tr<args>` holds without an `impl` block: through a bound in `env`, the
-    /// built-in `Copy`/`Clone`, or because a type holds an error (reported).
+    /// Whether `ty: tr<args>` holds without an `impl` block: through a bound in `env`,
+    /// a built-in or derived impl, or because a type holds an error (reported).
     #[must_use]
     pub fn proved_without_impl(&self, ty: &Ty, tr: DefId, args: &[Ty], env: &[Predicate]) -> bool {
         ty.references_error()
             || args.iter().any(Ty::references_error)
             || self.holds_in_env(ty, tr, args, env)
-            || matches!(self.builtin_impl(ty, tr), Some(BuiltinImpl::When { .. }))
+            || self.builtin_goals(ty, tr, args).is_some()
                 && self.implements(ty, tr, args, env) == Solution::Yes
     }
 
@@ -732,21 +897,44 @@ impl ItemTypes {
                 .any(|(t, a)| *t == tr && a.as_slice() == args)
     }
 
-    /// The impl of the language trait `tr` that `ty` has by a rule of the language or by
-    /// its derive (see [`BuiltinImpl`]); `None` for any other trait, and for a type the
-    /// `impl` blocks or the bounds decide (a struct's or enum's own `impl Copy`).
-    ///
-    /// Each trait is an arm giving its [`BuiltinRule`] for a type; the trait's own
-    /// arguments are `Self` (`(A, B): PartialEq<(A, B)>`), for the parts as for the type.
-    #[must_use]
-    pub fn builtin_impl(&self, ty: &Ty, tr: DefId) -> Option<BuiltinImpl> {
-        let lang = self.lang_of(tr)?;
-        let derived = matches!(ty, Ty::Adt(def, _) if self.adt_def(*def).is_some_and(|a| a.derives.contains(lang)));
-        let rule = match lang {
-            LangItem::Copy | LangItem::Clone => copy_clone_rule(ty, derived)?,
-            LangItem::Drop => return None,
+    /// Whether `ty` is a struct or enum that derives the language trait `tr`.
+    fn derived(&self, ty: &Ty, tr: DefId) -> bool {
+        let Ty::Adt(def, _) = ty else {
+            return false;
         };
-        let args_of = |ty: &Ty| vec![ty.clone(); self.trait_param_count(tr)];
+        self.lang_of(tr).is_some_and(|lang| {
+            self.adt_def(*def)
+                .is_some_and(|adt| adt.derives.contains(lang))
+        })
+    }
+
+    /// The impl of the trait `tr` that `ty` has by a rule of the language or by its derive
+    /// at the trait's arguments `args` (see [`BuiltinImpl`]); `None` for a trait without
+    /// such rules, and where only the `impl` blocks or the bounds could prove it (a
+    /// struct's or enum's own `impl Copy`, `i32: PartialEq<S>`). `ty` and `args` may have
+    /// inference variables; a type that is one itself is a literal's. `fresh` makes a new
+    /// variable, for a part of the impl the types do not decide.
+    #[must_use]
+    pub fn builtin_impl(
+        &self,
+        ty: &Ty,
+        tr: DefId,
+        args: &[Ty],
+        fresh: &mut dyn FnMut() -> Ty,
+    ) -> Option<BuiltinImpl> {
+        let rule = match self.builtin_trait(tr)? {
+            BuiltinTrait::Copy | BuiltinTrait::Clone => copy_clone_rule(ty, self.derived(ty, tr))?,
+            BuiltinTrait::Eq | BuiltinTrait::Ord => {
+                if matches!(ty, Ty::Infer(_)) {
+                    return Some(BuiltinImpl::Several { nested: Vec::new() });
+                }
+                total_comparison_rule(ty)?
+            }
+            own @ (BuiltinTrait::PartialEq | BuiltinTrait::PartialOrd) => {
+                let ordered = own == BuiltinTrait::PartialOrd;
+                return comparison_impl(ty, args.first()?, tr, ordered, fresh);
+            }
+        };
         let nested = match rule {
             BuiltinRule::Never => return Some(BuiltinImpl::Never),
             BuiltinRule::Always => Vec::new(),
@@ -756,14 +944,43 @@ impl ItemTypes {
                 .map(|part| Goal {
                     ty: part.clone(),
                     trait_: tr,
-                    args: args_of(part),
+                    args: Vec::new(),
                 })
                 .collect(),
         };
         Some(BuiltinImpl::When {
-            args: args_of(ty),
+            ty: ty.clone(),
+            args: Vec::new(),
             nested,
         })
+    }
+
+    /// [`ItemTypes::builtin_impl`] where nothing can be inferred: a part of the impl that
+    /// `ty` and `args` leave open is an error type, so an impl that has one is never for
+    /// them as they are.
+    fn known_builtin_impl(&self, ty: &Ty, tr: DefId, args: &[Ty]) -> Option<BuiltinImpl> {
+        self.builtin_impl(ty, tr, args, &mut || Ty::Error)
+    }
+
+    /// What the built-in or derived impl for exactly `ty: tr<args>` asks for, if there is
+    /// one.
+    #[must_use]
+    pub fn builtin_goals(&self, ty: &Ty, tr: DefId, args: &[Ty]) -> Option<Vec<Goal>> {
+        self.known_builtin_impl(ty, tr, args)?.goals_at(ty, args)
+    }
+
+    /// Whether the built-in impl of `tr` for `ty` is for two types, `impl<A, B>
+    /// PartialEq<&B> for &A`, whose lifetimes are independent, rather than for `ty` alone
+    /// (`impl<A> PartialEq for (A,)`, whose argument is `Self`).
+    #[must_use]
+    pub fn builtin_impl_is_heterogeneous(&self, ty: &Ty, tr: DefId) -> bool {
+        match self.builtin_trait(tr) {
+            Some(BuiltinTrait::PartialEq) => {
+                matches!(ty, Ty::Ref(..) | Ty::Array(..) | Ty::Slice(_))
+            }
+            Some(BuiltinTrait::PartialOrd) => matches!(ty, Ty::Ref(..)),
+            _ => false,
+        }
     }
 
     /// Whether values of `ty` are copied rather than moved where the bounds `env` hold
@@ -845,6 +1062,35 @@ pub fn unsatisfied_error(
         span,
         format!("the trait `{trait_name}` is not implemented for `{shown}`"),
     )
+}
+
+impl ItemTypes {
+    /// [`trait_ref_str`] for a bound on `ty`, leaving out the arguments at the end that are
+    /// the trait's defaults, as rustc does: `S: PartialEq`, not `S: PartialEq<S>`.
+    #[must_use]
+    pub fn trait_ref_for(
+        &self,
+        resolve: &ResolveResults,
+        ty: &Ty,
+        tr: DefId,
+        args: &[Ty],
+    ) -> String {
+        let mut shown = args;
+        if let Some(t) = self.trait_def(tr) {
+            let params: Vec<DefId> = std::iter::once(t.self_param)
+                .chain(t.params.iter().copied())
+                .collect();
+            let all: Vec<Ty> = std::iter::once(ty).chain(args).cloned().collect();
+            while let Some((last, before)) = shown.split_last() {
+                let default = t.defaults.get(before.len()).and_then(Option::as_ref);
+                if default.is_none_or(|d| d.subst(&params, &all) != *last) {
+                    break;
+                }
+                shown = before;
+            }
+        }
+        trait_ref_str(resolve, tr, shown)
+    }
 }
 
 /// The trait `tr` at the arguments `args` (after `Self`), as diagnostics show it:
@@ -1016,7 +1262,9 @@ fn unify(left: &Ty, right: &Ty, vars: &[DefId], subst: &mut HashMap<DefId, Ty>) 
 #[allow(clippy::many_single_char_names)]
 mod tests {
     use sabiko_diagnostics::DiagnosticSink;
-    use sabiko_resolve::{DefKind, ResolveResults};
+    use std::fmt::Write as _;
+
+    use sabiko_resolve::{CoreItem, DefKind, ResolveResults};
     use sabiko_span::FileId;
 
     use super::*;
@@ -1445,34 +1693,260 @@ impl<T: Tr + Copy> Clone for W<T> { fn clone(&self) -> W<T> { loop {} } }
             trait_,
             args: Vec::new(),
         };
-        let when = |nested| {
+        let builtin = |ty: &Ty, tr| {
+            let mut fresh = || unreachable!("a trait without arguments");
+            items.builtin_impl(ty, tr, &[], &mut fresh)
+        };
+        let when = |ty: &Ty, nested| {
             Some(BuiltinImpl::When {
+                ty: ty.clone(),
                 args: Vec::new(),
                 nested,
             })
         };
         let pair = Ty::Tuple(vec![Ty::BOOL, var.clone()].into());
         assert_eq!(
-            items.builtin_impl(&pair, clone),
-            when(vec![goal(&Ty::BOOL, clone), goal(&var, clone)])
+            builtin(&pair, clone),
+            when(&pair, vec![goal(&Ty::BOOL, clone), goal(&var, clone)])
         );
         let derived = generic(&resolve, "D", var.clone());
         assert_eq!(
-            items.builtin_impl(&derived, clone),
-            when(vec![goal(&var, clone)])
+            builtin(&derived, clone),
+            when(&derived, vec![goal(&var, clone)])
         );
         // `D` derives `Clone` alone, `W` has a block, a variable may be anything.
-        assert_eq!(items.builtin_impl(&derived, copy), None);
+        assert_eq!(builtin(&derived, copy), None);
         let block = generic(&resolve, "W", var.clone());
-        assert_eq!(items.builtin_impl(&block, clone), None);
-        assert_eq!(items.builtin_impl(&var, clone), None);
-        assert_eq!(items.builtin_impl(&Ty::BOOL, copy), when(Vec::new()));
+        assert_eq!(builtin(&block, clone), None);
+        assert_eq!(builtin(&var, clone), None);
+        assert_eq!(builtin(&Ty::BOOL, copy), when(&Ty::BOOL, Vec::new()));
         let shared = Ty::Ref(Mutability::Not, var.clone().into());
-        assert_eq!(items.builtin_impl(&shared, copy), when(Vec::new()));
+        assert_eq!(builtin(&shared, copy), when(&shared, Vec::new()));
         let unique = Ty::Ref(Mutability::Mut, var.into());
-        assert_eq!(items.builtin_impl(&unique, copy), Some(BuiltinImpl::Never));
+        assert_eq!(builtin(&unique, copy), Some(BuiltinImpl::Never));
         let tr = named(&resolve, DefKind::Trait, "Tr");
-        assert_eq!(items.builtin_impl(&pair, tr), None);
+        assert_eq!(builtin(&pair, tr), None);
+    }
+
+    /// `Self`, `Rhs`, and the built-in impl of `PartialEq` and of `PartialOrd`.
+    const COMPARISON_IMPLS: &[(&str, &str, &str, &str)] = &[
+        ("i32", "_", "i32: i32", "i32: i32"),
+        ("f64", "_", "f64: f64", "f64: f64"),
+        ("()", "_", "(): ()", "(): ()"),
+        ("i32", "u8", "i32: i32", "i32: i32"),
+        ("str", "_", "several", "str: str"),
+        ("str", "str", "str: str", "str: str"),
+        // A literal: the primitive it is compared with.
+        ("_", "_", "several", "several"),
+        ("_", "u8", "u8: u8", "u8: u8"),
+        ("_", "&u8", "none", "none"),
+        ("&i32", "_", "several if i32: _", "&i32: &_ if i32: _"),
+        (
+            "&mut i32",
+            "_",
+            "several if i32: _",
+            "&mut i32: &mut _ if i32: _",
+        ),
+        ("&i32", "&_", "&i32: &_ if i32: _", "&i32: &_ if i32: _"),
+        ("&i32", "&mut _", "&i32: &mut _ if i32: _", "none"),
+        ("&i32", "[i32; 2]", "none", "none"),
+        ("&_", "[u8; 2]", "&[_]: [u8; 2] if _: u8", "none"),
+        ("&[_]", "[u8; 2]", "&[_]: [u8; 2] if _: u8", "none"),
+        ("&mut [_]", "[u8; 2]", "&mut [_]: [u8; 2] if _: u8", "none"),
+        (
+            "[i8; 2]",
+            "_",
+            "several if i8: _",
+            "[i8; 2]: [i8; 2] if i8: i8",
+        ),
+        (
+            "[i8; 2]",
+            "[_; 2]",
+            "[i8; 2]: [_; 2] if i8: _",
+            "[i8; 2]: [i8; 2] if i8: i8",
+        ),
+        ("[i8; 2]", "[_; 3]", "none", "[i8; 2]: [i8; 2] if i8: i8"),
+        (
+            "[i8; 2]",
+            "[u8]",
+            "[i8; 2]: [u8] if i8: u8",
+            "[i8; 2]: [i8; 2] if i8: i8",
+        ),
+        (
+            "[i8; 2]",
+            "&[u8]",
+            "[i8; 2]: &[u8] if i8: u8",
+            "[i8; 2]: [i8; 2] if i8: i8",
+        ),
+        (
+            "[i8; 2]",
+            "&mut _",
+            "[i8; 2]: &mut [_] if i8: _",
+            "[i8; 2]: [i8; 2] if i8: i8",
+        ),
+        ("[i8; 2]", "&i8", "none", "[i8; 2]: [i8; 2] if i8: i8"),
+        ("[i8]", "_", "several if i8: _", "[i8]: [i8] if i8: i8"),
+        (
+            "[i8]",
+            "[u8; 2]",
+            "[i8]: [u8; 2] if i8: u8",
+            "[i8]: [i8] if i8: i8",
+        ),
+        ("[i8]", "&[i8]", "none", "[i8]: [i8] if i8: i8"),
+        (
+            "(i8, &_)",
+            "_",
+            "(i8, &_): (i8, &_) if i8: i8, &_: &_",
+            "(i8, &_): (i8, &_) if i8: i8, &_: &_",
+        ),
+        ("S", "_", "none", "none"),
+        ("i32", "S", "i32: i32", "i32: i32"),
+    ];
+
+    /// The built-in comparison impls, with `_` for what is not known yet, as rustc 1.99.1
+    /// infers them: the one that could apply, with what it asks for, or that there are
+    /// several.
+    #[test]
+    fn builtin_comparison_impls() {
+        let rows = COMPARISON_IMPLS;
+        let mut src = "struct S;".to_owned();
+        for (ty, rhs, _, _) in rows {
+            let known = |t: &str| t.replace('_', "S2");
+            let (ty, rhs) = (known(ty), known(rhs));
+            let _ = write!(src, "fn F(a: &{ty}, b: &{rhs}) {{}}");
+        }
+        src.push_str("struct S2;");
+        let (items, resolve) = with_prelude(&src);
+        // `S2` stands for `_` in the source: a signature cannot have one.
+        let hole = adt(&resolve, "S2");
+        let sigs = resolve
+            .defs_of_kind(DefKind::Fn)
+            .filter(|&d| !resolve.is_prelude(d) && resolve.def(d).name == "F")
+            .map(|d| items.fn_sig(d).inputs.clone());
+        let mut checked = 0;
+        for (row, inputs) in rows.iter().zip(sigs) {
+            checked += 1;
+            let open = |t: &Ty| match t {
+                Ty::Ref(_, t) => replace(t, &hole, &Ty::Infer(crate::ty::TyVid(0))),
+                other => panic!("{other:?}"),
+            };
+            let (ty, rhs) = (open(&inputs[0]), open(&inputs[1]));
+            for (item, expected) in [(CoreItem::PartialEq, row.2), (CoreItem::PartialOrd, row.3)] {
+                let tr = resolve.core_item(item).unwrap();
+                let mut fresh = || Ty::Infer(crate::ty::TyVid(1));
+                let found = items.builtin_impl(&ty, tr, std::slice::from_ref(&rhs), &mut fresh);
+                let pair = |ty: &Ty, args: &[Ty]| {
+                    format!("{}: {}", ty.display(&resolve), args[0].display(&resolve))
+                };
+                let (head, nested) = match found {
+                    None => ("none".to_owned(), Vec::new()),
+                    Some(BuiltinImpl::Never) => ("never".to_owned(), Vec::new()),
+                    Some(BuiltinImpl::Several { nested }) => ("several".to_owned(), nested),
+                    Some(BuiltinImpl::When { ty, args, nested }) => (pair(&ty, &args), nested),
+                };
+                assert!(nested.iter().all(|g| g.trait_ == tr));
+                let nested: Vec<String> = nested.iter().map(|g| pair(&g.ty, &g.args)).collect();
+                let shown = if nested.is_empty() {
+                    head
+                } else {
+                    format!("{head} if {}", nested.join(", "))
+                };
+                assert_eq!(shown, expected, "{}: {item:?}<{}>", row.0, row.1);
+            }
+        }
+        assert_eq!(checked, rows.len());
+    }
+
+    /// `ty` with every `from` in it replaced by `to`.
+    fn replace(ty: &Ty, from: &Ty, to: &Ty) -> Ty {
+        let inner = |t: &Ty| Box::new(replace(t, from, to));
+        match ty {
+            t if t == from => to.clone(),
+            Ty::Ref(m, t) => Ty::Ref(*m, inner(t)),
+            Ty::Slice(t) => Ty::Slice(inner(t)),
+            Ty::Array(t, n) => Ty::Array(inner(t), *n),
+            Ty::Tuple(ts) => Ty::Tuple(Box::new(ts.iter().map(|t| *inner(t)).collect())),
+            t => t.clone(),
+        }
+    }
+
+    /// The type tables of `src` with the `core` prelude, which must have no errors.
+    fn with_prelude(src: &str) -> (ItemTypes, ResolveResults) {
+        let mut sink = DiagnosticSink::new();
+        let mut map = sabiko_diagnostics::SourceMap::new();
+        let file = map.add("main.sabi", src);
+        let options = sabiko_parser::ParseOptions::default();
+        let (mut ast, next) = sabiko_parser::parse_file_with(file, src, options, &mut sink);
+        let start = sabiko_parser::prelude::add_core_prelude(&mut ast, next, &mut map, &mut sink);
+        let resolve = sabiko_resolve::resolve_program(&mut ast, start, &mut sink);
+        let results = crate::typeck(&ast, &resolve, &mut sink);
+        let errors: Vec<_> = sink
+            .into_vec()
+            .into_iter()
+            .filter(|d| d.code != sabiko_diagnostics::ErrorCode::DUPLICATE_DEFINITION)
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}");
+        (results.items, resolve)
+    }
+
+    /// Two blocks of the prelude are compared with each other only where the prelude itself
+    /// is checked; a program's blocks always.
+    #[test]
+    fn overlapping_prelude_blocks_are_the_preludes_own_check() {
+        let src = "struct U; trait Tr {} struct S; impl Tr for S {} impl Tr for S {}";
+        // With the prelude starting after `U`, and after everything.
+        for (start, lazily) in [(1, 0), (5, 1)] {
+            let errors = |check_prelude: bool| {
+                let mut sink = DiagnosticSink::new();
+                let mut ast = sabiko_parser::parse_file(FileId(0), src, &mut sink);
+                let resolve = sabiko_resolve::resolve_program(&mut ast, start, &mut sink);
+                let before = sink.error_count();
+                let _ = if check_prelude {
+                    crate::typeck_with_prelude_bodies(&ast, &resolve, &mut sink)
+                } else {
+                    crate::typeck(&ast, &resolve, &mut sink)
+                };
+                sink.error_count() - before
+            };
+            assert_eq!((errors(false), errors(true)), (lazily, 1), "{start}");
+        }
+    }
+
+    /// `Eq` and `Ord`: every primitive but the floats, and what is made of them.
+    #[test]
+    fn total_comparisons() {
+        let (items, resolve) = with_prelude("");
+        let array = |t: Ty| Ty::Array(Box::new(t), 2);
+        let tuple = |n| Ty::Tuple(Box::new(vec![Ty::I32; n]));
+        let str_ = Ty::Prim(PrimTy::Str);
+        let yes = [
+            Ty::I32,
+            Ty::BOOL,
+            Ty::Unit,
+            Ty::Never,
+            str_.clone(),
+            Ty::shared_ref(str_),
+            Ty::mut_ref(Ty::I32),
+            array(array(Ty::I32)),
+            Ty::shared_ref(Ty::Slice(Box::new(Ty::BOOL))),
+            tuple(12),
+        ];
+        let no = [
+            Ty::F64,
+            array(Ty::F64),
+            Ty::shared_ref(Ty::F64),
+            Ty::Tuple(Box::new(vec![Ty::I32, Ty::F64])),
+            tuple(13),
+        ];
+        for item in [CoreItem::Eq, CoreItem::Ord] {
+            let tr = resolve.core_item(item).unwrap();
+            for ty in &yes {
+                assert_eq!(items.implements(ty, tr, &[], &[]), Solution::Yes, "{ty:?}");
+            }
+            for ty in &no {
+                assert_eq!(items.implements(ty, tr, &[], &[]), Solution::No, "{ty:?}");
+            }
+        }
     }
 
     /// The goals an unproved bound is reported for: those of its one block, or of the

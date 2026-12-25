@@ -38,7 +38,7 @@ names which phase owns which section.
   (#117, decision 125), `type Item;`, which each `impl` block gives, `type Item = T;`
   (§11); a bound, a `where` clause, generic parameters or a default on one are E0107
   `Clone`, `Copy` and `Drop` are traits the compiler defines (§11.2), `From` and `Into`
-  the `core` prelude (§3)
+  the `core` prelude, and so are the comparison traits (§3)
 - Bounds: `T: A + B` on the type parameters of functions and `impl` blocks, and `where
   T: A` clauses on functions and `impl` blocks whose types are type parameters (any
   other type is E0107), with a generic trait's arguments (`T: From<U>`; the parameters
@@ -290,6 +290,27 @@ impl that could convert it, as rustc's selection does: `Err(5)?` in a function r
   fundamental); a block overlapping the prelude's (`impl From<S> for S`) is E0215
   (rustc's E0119). A reference in a program's `impl` header or in a bound's trait
   arguments is E0107 until lifetimes.
+- `PartialEq<Rhs = Self>` (`eq`, `ne`), `Eq`, `PartialOrd<Rhs = Self>` (`partial_cmp`,
+  `lt`, `le`, `gt`, `ge`), `Ord` (`cmp`) and the enum `Ordering` (`library/core/cmp.sabi`,
+  decision 126), with Rust's supertraits and provided methods. `a.eq(&b)`, `a.cmp(&b)`,
+  `Ord::cmp(&a, &b)` and calls under a bound (`T: Ord`) work for a program's own impls and
+  for the built-in ones: each primitive and `()` with itself; `&A` and `&mut A` with a
+  reference to what `A` compares with, by the referents' method, of either mutability for
+  `PartialEq` and the same one for `PartialOrd`; arrays and slices, of different lengths
+  too for slices, element by element and then by length (`eq` compares the lengths first),
+  an array with a slice only for `PartialEq`; `Ordering`. The floats are not `Eq` or `Ord`,
+  and NaN has no order (`partial_cmp` is `None`). `str` compares by code unit (§6). `Rhs`
+  may be unsized (`T: PartialEq<str>`, `PartialEq::<str>::eq(a, b)`). An operand still
+  unknown is decided by the only impl that could apply (`1.eq(&x)`), or is E0313 where
+  there are several (`s.eq(Mk())` for a `str`), as in rustc. A program implements the traits for its own types, or for others
+  with one of its own as `Rhs` (`impl PartialEq<Meters> for f64`). Not yet: comparing two
+  tuples (E0500, though the bound holds for up to 12 elements), `#[derive(..)]` of the four
+  (E0107), impls for `Option` and `Result`, `Ord::max`, `min` and `clamp` (they need `where
+  Self: Sized`), `Ordering`'s own methods, `impl PartialEq<str> for S` (E0107), and the
+  operators, which do not use the traits: `a == b` on a program's type stays E0306.
+- `Ordering` is `std::cmp::Ordering` in Rust, outside its prelude. Until a program can
+  write `use` (Phase 9) its name is visible as if imported with a glob: a program's own
+  item of the name hides it.
 
 ## 4. Types (Phase 2, 5, 6)
 - Primitive mapping to the .NET Common Type System
