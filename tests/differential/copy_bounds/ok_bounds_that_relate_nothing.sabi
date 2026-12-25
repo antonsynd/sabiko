@@ -1,0 +1,27 @@
+// A `Copy` whose bounds name one parameter each keeps the origins apart, and so does a value
+// that is not `Copy` and moves.
+struct K<A, B> { X: A, Y: B }
+impl<A: Copy, B: Copy> Clone for K<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Copy, B: Copy> Copy for K<A, B> {}
+struct M<A, B> { X: A, Y: B }
+impl<A: Into<B>, B> Clone for M<A, B> { fn clone(&self) -> Self { loop {} } }
+fn Copied() {
+    let mut a = 1;
+    let b = 2;
+    let r = [(K { X: &a, Y: &b }, 1); 2];
+    let s = r;
+    let t = r[1];
+    let q = t.0.Y;
+    a = 3;
+    PrintLine(*q);
+}
+
+fn Moved() {
+    let mut a = 1;
+    let b = 2;
+    let r = M { X: &a, Y: &b };
+    let s = r;
+    let q = s.Y;
+    a = 3;
+    PrintLine(*q);
+}

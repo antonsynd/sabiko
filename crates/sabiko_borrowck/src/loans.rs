@@ -75,7 +75,7 @@ pub fn check_loans(
                 ErrorCode::INTERNAL_ERROR,
                 "internal compiler error: the borrow checker could not relate the regions of a bound the type checker proved",
             )
-            .with_label(*span, "at this call")
+            .with_label(*span, "needed here")
             .with_note(why.clone())
             .with_note("this is a bug in the Sabiko compiler; please report it"),
         );
@@ -616,10 +616,7 @@ impl Reporter<'_> {
     }
 
     fn span_at(&self, location: Location) -> Span {
-        let data = self.body.block(location.block);
-        data.statements
-            .get(location.statement_index)
-            .map_or_else(|| data.terminator().span, |statement| statement.span)
+        location.span(self.body)
     }
 
     /// The span of the function's `return`, if it has one.

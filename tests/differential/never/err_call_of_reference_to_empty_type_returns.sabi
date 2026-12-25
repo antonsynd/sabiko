@@ -1,0 +1,6 @@
+// A reference to an empty enum counts as having values, as in exhaustiveness.
+struct N { V: i32 }
+fn Take(n: N) {}
+enum Void {}
+fn Fail(z: &i32) -> &Void { loop {} }
+fn F(n: N) { Take(n); Fail(&1); Take(n); }

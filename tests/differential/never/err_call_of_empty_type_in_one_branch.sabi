@@ -1,0 +1,6 @@
+// The other branch reaches the second move.
+struct N { V: i32 }
+fn Take(n: N) {}
+enum Void {}
+fn Fail() -> Void { loop {} }
+fn F(n: N, c: bool) { Take(n); if c { Fail(); } Take(n); }

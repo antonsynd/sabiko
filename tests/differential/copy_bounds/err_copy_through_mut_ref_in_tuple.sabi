@@ -1,0 +1,15 @@
+// rustc's MIR gives a field's type regions of its own at each use, but below a `&mut` they are
+// equal to the field's: the copy relates the origins of `r` through it.
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+fn F() {
+    let mut a = 1;
+    let b = 2;
+    let mut r = R { X: &a, Y: &b };
+    let z = (&mut r, 1);
+    let s = *z.0;
+    let q = r.Y;
+    a = 3;
+    PrintLine(*q);
+}

@@ -1,0 +1,50 @@
+// Reading the references out of the value, or borrowing it, does not copy it.
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+fn Fields() {
+    let mut a = 1;
+    let b = 2;
+    let p = [(R { X: &a, Y: &b }, 1)];
+    let x = p[0].0.X;
+    let q = p[0].0.Y;
+    a = 3;
+    PrintLine(*q);
+}
+
+fn Pattern() {
+    let mut a = 1;
+    let b = 2;
+    let r = R { X: &a, Y: &b };
+    let R { X: x, Y: q } = r;
+    a = 3;
+    PrintLine(*q);
+}
+
+fn RefBinding() {
+    let mut a = 1;
+    let b = 2;
+    let o = Some(R { X: &a, Y: &b });
+    let q = match o {
+        Some(ref s) => s.Y,
+        None => &b,
+    };
+    a = 3;
+    PrintLine(*q);
+}
+
+fn Mention() {
+    let mut a = 1;
+    let b = 2;
+    let r = R { X: &a, Y: &b };
+    let _ = r;
+    let z = &r;
+    let w = z;
+    let q = w.Y;
+    a = 3;
+    PrintLine(*q);
+}
+
+fn Parameter(r: R<&i32, &i32>) -> i32 {
+    *r.X + *r.Y
+}
