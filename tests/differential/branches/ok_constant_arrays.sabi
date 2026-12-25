@@ -1,0 +1,28 @@
+// Constants of array type (#45, decision 124) are unsized and merged like other arrays, and
+// so are the halves of `split_at`.
+const C: [i32; 2] = [1, 2];
+const D: [i32; 3] = [3, 4, 5];
+fn Sl(s: &[i32]) {}
+fn Initialisers() {
+    let s: &[i32] = &C;
+    let [x, ..]: &[i32] = &D else { return; };
+    let (p, _): (&[i32], &[i32]) = (&C, &D);
+    let _: &[i32] = &C;
+    let ref r: [i32; 2] = C;
+    let n: [[i32; 2]; 2] = [C, [6, 7]];
+    let e: [&[i32]; 2] = [&C, &D];
+    Sl(&C);
+    Sl({ s });
+}
+fn Merged(c: bool, s: &[i32], m: &mut [i32]) {
+    let (k, d) = (&C, &D);
+    let a = if c { k } else { s };
+    let b = match c { true => s, _ => k };
+    let e = [s, k, d];
+    let f: &[i32] = if c { k } else { d };
+    let g = if c { m.split_at(1).0 } else { k };
+    let (l, r) = s.split_at(1);
+    let h = [l, r, k];
+    let i = loop { if c { break l; } break k; };
+    if c { m.fill(1) } else { m.reverse() }
+}

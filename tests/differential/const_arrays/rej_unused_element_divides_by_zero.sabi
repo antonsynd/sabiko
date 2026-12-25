@@ -1,0 +1,6 @@
+// Every element is evaluated, also one that is not read.
+//@ rustc: E0080
+//@ sabiko: E0316
+const E: i32 = [1, 1 / 0][0];
+
+fn Main() {}

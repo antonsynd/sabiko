@@ -1,0 +1,146 @@
+// Slice patterns (decision 123) on constants of array type, on the parts of a slice, and
+// on what `fill`, `swap` and `reverse` wrote (decision 124).
+const T: [i32; 5] = [1, 2, 3, 4, 5];
+
+const G: [[i32; 2]; 3] = [[1, 2], [3, 4], [5, 6]];
+
+const P: [(i32, bool); 2] = [(1, true), (2, false)];
+
+const S: [&str; 3] = ["a", "b", "c"];
+
+const E: [i32; 0] = [];
+
+const N: usize = T.len();
+
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print("d");
+        Print(self.V);
+        Print(" ");
+    }
+}
+
+impl Clone for D {
+    fn clone(&self) -> D {
+        Print("c");
+        Print(self.V);
+        Print(" ");
+        D { V: self.V + 10 }
+    }
+}
+
+trait Row {
+    const R: [i32; 3];
+    fn Mid() -> i32 {
+        let [_, m, _] = Self::R;
+        m
+    }
+}
+
+impl Row for D {
+    const R: [i32; 3] = [T[4], T[3], N as i32];
+}
+
+fn Kind(s: &[i32]) -> i32 {
+    match s {
+        [] => 0,
+        [x] => *x,
+        [1, .., 5] => 15,
+        [a, rest @ .., b] => *a * 100 + *b + rest.len() as i32,
+    }
+}
+
+fn Refill(n: i32) {
+    let mut a = [D { V: 1 }, D { V: 2 }, D { V: 3 }];
+    a.fill(D { V: n });
+    let [x, .., z] = &a;
+    PrintLine(x.V + z.V);
+    let [p, rest @ ..] = a;
+    PrintLine(p.V);
+    let [q, r] = rest;
+    PrintLine(q.V + r.V);
+}
+
+fn Main() {
+    let [a, .., z] = T;
+    PrintLine(a + z);
+    let [f, r @ ..] = &T;
+    PrintLine(*f + r[3]);
+    PrintLine(r.len());
+    let [[_, x], [y, _], _] = G;
+    PrintLine(x + y);
+    if let [_, .., [5, last]] = G {
+        PrintLine(last);
+    }
+    let [(n, t), (m, u)] = P;
+    PrintLine(n + m);
+    PrintLine(t || u);
+    match P {
+        [(1, false), _] => PrintLine("no"),
+        [_, (k, false)] => PrintLine(k),
+        _ => PrintLine("else"),
+    }
+    let [s0, _, s2] = S;
+    Print(s0);
+    PrintLine(s2);
+    match S {
+        ["a", mid, "c"] => PrintLine(mid),
+        _ => PrintLine("none"),
+    }
+    match E {
+        [] => PrintLine("empty"),
+    }
+    PrintLine(Kind(&T));
+    PrintLine(Kind(&E));
+    PrintLine(Kind(&G[1]));
+    PrintLine(Kind(&[9]));
+    PrintLine(Kind(&T[1..]));
+    PrintLine(D::Mid());
+    let own = T;
+    let (l, h) = own.split_at(2);
+    match (l, h) {
+        ([a, b], [c, .., d]) => PrintLine(*a * 1000 + *b * 100 + *c * 10 + *d),
+        _ => PrintLine("none"),
+    }
+    if let Some((first, [second, ..])) = T.split_first() {
+        PrintLine(*first * 10 + *second);
+    }
+    if let Some((last, [init @ .., before])) = T.split_last() {
+        PrintLine(*last * 10 + *before);
+        PrintLine(init.len());
+    }
+    let mut m = T;
+    if let [a, _, b, ..] = &mut m {
+        *a = 9;
+        *b += 5;
+    }
+    PrintLine(m[0] + m[2] + T[0]);
+    let [mut q, ..] = T;
+    q += 1;
+    PrintLine(q);
+    let mut v = [0; N];
+    [v[0], .., v[1]] = T;
+    PrintLine(v[0] + v[1]);
+    v.swap(0, 1);
+    let [i, j, ..] = v;
+    PrintLine(i * 10 + j);
+    v.reverse();
+    if let [.., c, d] = v[..] {
+        PrintLine(c * 10 + d);
+    }
+    let mut w = [[1, 2]; 2];
+    w.fill(G[2]);
+    let [[_, k], ..] = w;
+    PrintLine(k);
+    if let [head @ .., _] = &mut v[..] {
+        head.fill(7);
+    }
+    PrintLine(v[0] + v[3] + v[4]);
+    Refill(5);
+    let i = N - 1;
+    PrintLine(T[i]);
+}

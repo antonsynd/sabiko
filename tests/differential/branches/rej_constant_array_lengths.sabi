@@ -1,0 +1,6 @@
+// Two constants of different lengths have no upper bound without a slice.
+//@ rustc: E0308
+//@ sabiko: E0300
+const C: [i32; 2] = [1, 2];
+const D: [i32; 3] = [3, 4, 5];
+fn F(c: bool) { let a = if c { &C } else { &D }; }

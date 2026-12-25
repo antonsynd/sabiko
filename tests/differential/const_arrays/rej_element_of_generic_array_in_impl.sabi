@@ -1,0 +1,16 @@
+//@ sabiko: E0315
+//@ rustc: E0493
+trait Tr: Clone {
+    const X: Self;
+    const B: [(Self, i32); 1];
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: Tr> W<T> {
+    const N: i32 = T::B[0].1;
+}
+
+fn Main() {}

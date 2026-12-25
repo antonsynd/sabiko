@@ -1,0 +1,26 @@
+// `From` and `Into` are `Sized` in Rust's `core`, as `Clone` is, so the `Self` of a trait
+// below them has a size.
+trait Made: From<i32> {
+    const P: Option<Self>;
+    fn Twice(n: i32) -> (Self, Self) {
+        (Self::from(n), Self::from(n))
+    }
+    fn Same(self) -> Self {
+        self
+    }
+}
+
+trait Gone: Into<i32> {
+    const Q: [Self; 0];
+    fn Out(self) -> i32 {
+        self.into()
+    }
+}
+
+trait Below: Made {
+    fn Pass(self) -> Self {
+        self.Same()
+    }
+}
+
+fn Main() {}

@@ -48,7 +48,19 @@ fn Copied(m: &mut (i32, i32)) {
     PrintLine(w.0.I * 10 + i);
 }
 
+const Fixed: [i32; 2] = [8, 5];
+
+fn Halves(c: bool, m: &mut [i32]) -> i32 {
+    let k = &Fixed;
+    if c { m.fill(4) } else { m.reverse() }
+    let s = if c { k } else { m.split_at(1).1 };
+    let [x, ..]: &[i32] = k else { return 0; };
+    s[0] * 10 + *x
+}
+
 fn Main() {
+    PrintLine(Halves(true, &mut [1, 2, 3]));
+    PrintLine(Halves(false, &mut [1, 2, 3]));
     let mut pair = (1, 2);
     Copied(&mut pair);
     PrintLine(pair.0 * 10 + pair.1);

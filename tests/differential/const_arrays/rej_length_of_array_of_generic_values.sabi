@@ -1,0 +1,9 @@
+//@ sabiko: E0315
+//@ rustc: E0493
+// The array is a temporary whose elements may have a destructor: `Self` is not `Copy`.
+trait Tr: Clone {
+    const X: Self;
+    const N: usize = [Self::X, Self::X].len();
+}
+
+fn Main() {}

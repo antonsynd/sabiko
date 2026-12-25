@@ -1,0 +1,6 @@
+// Bounds are checked for elements that take no space (#45).
+fn Main() {
+    let mut a = [(), ()];
+    let n = a.len();
+    a.swap(0, n);
+}

@@ -1,0 +1,103 @@
+// `fill` assigns with `Clone::clone_from`, whose order shows for an element that is not
+// `Copy`: an array is cloned element by element into place, an `Option` or a `Result` that
+// already holds the variant clones the payload into it, and any other value is cloned
+// whole before the old one is dropped. The value itself moves into the last element.
+struct D {
+    N: i32,
+}
+
+impl Clone for D {
+    fn clone(&self) -> D {
+        Print(" c");
+        Print(self.N);
+        D { N: self.N + 100 }
+    }
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print(" d");
+        Print(self.N);
+    }
+}
+
+#[derive(Clone)]
+struct P {
+    A: [D; 2],
+    B: D,
+}
+
+fn D2(n: i32) -> [D; 2] {
+    [D { N: n }, D { N: n + 1 }]
+}
+
+fn Scalars() {
+    let mut a = [D { N: 1 }, D { N: 2 }, D { N: 3 }];
+    a.fill(D { N: 9 });
+    PrintLine(" scalars");
+}
+
+fn Nested() {
+    let mut a = [D2(1), D2(3), D2(5)];
+    a.fill(D2(20));
+    PrintLine(" nested");
+    let mut b = [[D2(1), D2(3)], [D2(5), D2(7)]];
+    b.fill([D2(30), D2(40)]);
+    PrintLine(" nested twice");
+}
+
+fn Tuples() {
+    let mut a = [(D { N: 1 }, D2(2)), (D { N: 4 }, D2(5))];
+    a.fill((D { N: 20 }, D2(21)));
+    PrintLine(" tuples");
+}
+
+fn Structs() {
+    let mut a = [P { A: D2(1), B: D { N: 3 } }, P { A: D2(4), B: D { N: 6 } }];
+    a.fill(P { A: D2(20), B: D { N: 22 } });
+    PrintLine(" structs");
+}
+
+fn Options() {
+    let mut a = [Some(D2(1)), None, Some(D2(5)), Some(D2(7))];
+    a.fill(Some(D2(20)));
+    PrintLine(" options");
+    a.fill(None);
+    PrintLine(" none");
+    let mut b = [Some(Some(D2(1))), Some(None), None, None];
+    b.fill(Some(Some(D2(20))));
+    PrintLine(" options of options");
+}
+
+fn Results() {
+    let mut a: [Result<[D; 2], D>; 4] = [Ok(D2(1)), Err(D { N: 3 }), Err(D { N: 4 }), Ok(D2(5))];
+    a[..2].fill(Err(D { N: 20 }));
+    PrintLine(" errors");
+    a.fill(Ok(D2(30)));
+    PrintLine(" oks");
+}
+
+fn Ends() {
+    let mut none: [D; 0] = [];
+    none.fill(D { N: 1 });
+    PrintLine(" empty");
+    let mut one = [D2(1)];
+    one.fill(D2(5));
+    PrintLine(" one");
+    let mut empties: [[D; 0]; 2] = [[], []];
+    empties.fill([]);
+    let mut copies = [[1, 2], [3, 4], [5, 6]];
+    copies[1..].fill([7, 8]);
+    PrintLine(copies[0][1] * 100 + copies[1][0] * 10 + copies[2][1]);
+}
+
+fn Main() {
+    Scalars();
+    Nested();
+    Tuples();
+    Structs();
+    Options();
+    Results();
+    Ends();
+    PrintLine("");
+}

@@ -1,0 +1,6 @@
+// An element of another type.
+//@ rustc: E0308
+//@ sabiko: E0300
+const T: [i32; 2] = [1, true];
+
+fn Main() {}

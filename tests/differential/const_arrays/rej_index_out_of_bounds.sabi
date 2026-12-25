@@ -1,0 +1,7 @@
+// A constant index out of range of a constant array is an error in a constant.
+//@ rustc: E0080
+//@ sabiko: E0316
+const T: [i32; 3] = [1, 2, 3];
+const X: i32 = T[3];
+
+fn Main() {}

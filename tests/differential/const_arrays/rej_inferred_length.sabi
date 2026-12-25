@@ -1,0 +1,6 @@
+// The length of a constant array is not inferred.
+//@ rustc: E0121
+//@ sabiko: E0111
+const T: [i32; _] = [1, 2];
+
+fn Main() {}

@@ -33,61 +33,47 @@
     │                    ────────┬───────  
     │                            ╰───────── in this array length
 ────╯
-[E0315] Error: array values cannot be used in constants yet
-    ╭─[ tests/ui/typeck/array_length_bindings.sabi:30:40 ]
-    │
- 30 │     const K: [i32; { let x = 3; x }] = [1, 2, 3]; //~ ERROR E0315 blocks cannot be used in constants yet
-    │                                        ────┬────  
-    │                                            ╰────── in this constant
-────╯
 [E0315] Error: blocks cannot be used in constants yet
-    ╭─[ tests/ui/typeck/array_length_bindings.sabi:34:16 ]
+    ╭─[ tests/ui/typeck/array_length_bindings.sabi:33:16 ]
     │
- 34 │ const K: [i32; { let x = 3; x }] = [1, 2, 3]; //~ ERROR E0315 blocks cannot be used in constants yet
+ 33 │ const K: [i32; { let x = 3; x }] = [1, 2, 3]; //~ ERROR E0315 blocks cannot be used in constants yet
     │                ────────┬───────  
     │                        ╰───────── in this array length
 ────╯
-[E0315] Error: array values cannot be used in constants yet
-    ╭─[ tests/ui/typeck/array_length_bindings.sabi:34:36 ]
-    │
- 34 │ const K: [i32; { let x = 3; x }] = [1, 2, 3]; //~ ERROR E0315 blocks cannot be used in constants yet
-    │                                    ────┬────  
-    │                                        ╰────── in this constant
-────╯
 [E0315] Error: blocks cannot be used in constants yet
-    ╭─[ tests/ui/typeck/array_length_bindings.sabi:37:19 ]
+    ╭─[ tests/ui/typeck/array_length_bindings.sabi:35:19 ]
     │
- 37 │ impl Tr for [i32; { let x = 3; x }] {} //~ ERROR E0315 blocks cannot be used in constants yet
+ 35 │ impl Tr for [i32; { let x = 3; x }] {} //~ ERROR E0315 blocks cannot be used in constants yet
     │                   ────────┬───────  
     │                           ╰───────── in this array length
 ────╯
 [E0315] Error: blocks cannot be used in constants yet
-    ╭─[ tests/ui/typeck/array_length_bindings.sabi:39:21 ]
+    ╭─[ tests/ui/typeck/array_length_bindings.sabi:37:21 ]
     │
- 39 │ impl Tr for W<[i32; { let x = 3; x }]> {} //~ ERROR E0315 blocks cannot be used in constants yet
+ 37 │ impl Tr for W<[i32; { let x = 3; x }]> {} //~ ERROR E0315 blocks cannot be used in constants yet
     │                     ────────┬───────  
     │                             ╰───────── in this array length
 ────╯
 [E0315] Error: blocks cannot be used in constants yet
-    ╭─[ tests/ui/typeck/array_length_bindings.sabi:41:25 ]
+    ╭─[ tests/ui/typeck/array_length_bindings.sabi:39:25 ]
     │
- 41 │ trait Default<T = [i32; { let x = 3; x }]> {} //~ ERROR E0315 blocks cannot be used in constants yet
+ 39 │ trait Default<T = [i32; { let x = 3; x }]> {} //~ ERROR E0315 blocks cannot be used in constants yet
     │                         ────────┬───────  
     │                                 ╰───────── in this array length
 ────╯
 [E0352] Error: the type parameter `T` is not constrained by the impl trait, self type, or predicates
-    ╭─[ tests/ui/typeck/array_length_bindings.sabi:43:6 ]
+    ╭─[ tests/ui/typeck/array_length_bindings.sabi:41:6 ]
     │
- 43 │ impl<T> Tr for W<[i64; { let x: T; 3 }]> {} //~ ERROR E0352 type parameter
+ 41 │ impl<T> Tr for W<[i64; { let x: T; 3 }]> {} //~ ERROR E0352 type parameter
     │      ┬  
     │      ╰── unconstrained type parameter
     │ 
     │ Note: remove the unused type parameter `T`, or use it in the type or the trait's arguments
 ────╯
 [E0315] Error: blocks cannot be used in constants yet
-    ╭─[ tests/ui/typeck/array_length_bindings.sabi:43:24 ]
+    ╭─[ tests/ui/typeck/array_length_bindings.sabi:41:24 ]
     │
- 43 │ impl<T> Tr for W<[i64; { let x: T; 3 }]> {} //~ ERROR E0352 type parameter
+ 41 │ impl<T> Tr for W<[i64; { let x: T; 3 }]> {} //~ ERROR E0352 type parameter
     │                        ───────┬───────  
     │                               ╰───────── in this array length
 ────╯
