@@ -2005,7 +2005,8 @@ E0308. The prelude's `Some(r)` moves `r` and `let o: Option<&mut u8> = Some(r);`
 reborrows it (`differential/moves/reborrow/*prelude*`). Gaps, all older than #132 and
 filed: least-upper-bound coercion goes one way only, so `match c { true => r, false => &a
 }`, `if c { r } else { &a }` and `[r, &a]` with `r: &mut u8` are E0300 where rustc
-accepts them (#144); a variant constructor's `&mut` argument is not two-phase, so `let e:
+accepts them (#144, since fixed, decision 128); a variant constructor's `&mut` argument is
+not two-phase, so `let e:
 E<&mut P> = E::V(m, m.X);` is E0411 where rustc accepts it (#145, since fixed, decision
 101); `_` in a generic
 argument of a type written in a body (`let x: Opt<_> = Wrap(300);`) lowers to `Error`
@@ -2883,16 +2884,14 @@ tuples is E0500 and deriving the traits E0107 until their bodies are generated; 
 `Option<T>` where rustc reports the two candidates (E0034); `Ord::max`, `min` and `clamp`
 need `where Self: Sized`; a block for `PartialEq<str>` is E0107. Compared with rustc 1.99.1 (verdict, and output and
 exit code of the programs that run): 207 hand-written programs, where eight differ, each a
-gap above or an older one (an argument `&&T` is not coerced to `&T`; a `where` clause on a
+gap above or an older one (an argument `&&T` was not coerced to `&T`, since fixed, decision
+128; a `where` clause on a
 type other than a parameter; #285), and the bounds and the methods `eq`, `lt` and `cmp` for
 every pair of 49 types, 12103 cases, where 74 differ, all by that missing coercion. The
 operand of a reference is checked after selection, against what a pending bound decides of
 its type (54 forms of operand, each through a method and a bound, agree with rustc:
 `traits/ok_reference_operand_forms`, `run/traits/reference_operand_after_selection`,
-`ui/typeck/reference_operand_forms`). An `if` whose branches are `&[T]` and `&[T; N]` with
-nothing to decide its type (`PartialEq::eq(&a, &if c { &b[..] } else { b })`, where several
-impls fit) still panics the MIR validator, as `let r = if c { &b[..] } else { b };` did
-before. Tests:
+`ui/typeck/reference_operand_forms`). Tests:
 `tests/differential/comparisons`, `tests/differential/run/comparisons`,
 `tests/ui/typeck/comparison_traits.sabi`, `tests/ui/codegen/compare_tuples.sabi`, a table of
 the built-in impls in `sabiko_types::traits`, MIR and IL snapshots, and comparisons through
@@ -3011,6 +3010,29 @@ array or struct (#281, older than this change). A panic in a field's `#[track_ca
 (`run/clone/location_*`). Fixed on the way: `PrintLine(s)` for an `s: &&mut str` copied
 the `&mut str`, which the MIR validator rejects with a panic
 (`run/strings/print_mut_str_through_references.sabi`).
+
+Update (2026-12-24), least upper bounds and deref coercion (#302, #144, #293, decision 128).
+`if c { &b[..] } else { b }` without an expected type was accepted without recording the
+unsizing, which the MIR validator answered with a panic; the reverse order, and a `&mut T`
+before a `&T`, were E0300, as was `&&T` for `&T`. The type checker now merges branches, arms,
+elements and `break` values as rustc's `CoerceMany` does and records a reborrow with its
+number of dereferences. Also fixed: `let x: _ = { return; };` (E0313), and an array behind
+`&` and a block, `if` or `match` where a `&[T]` is expected; an annotated `let` that coerces
+its initialiser and destructures or ignores it (`let _: &[i32] = &[1];` panicked), or binds
+it by `ref` (accepted; rustc's E0308); and the temporary of `let _ = &F();`, which was
+dropped at the end of the statement instead of the block. A by-move binding with a reference
+into the same value after the `@` was accepted when the value was a temporary (#312: two live
+`&mut`), as the move checker skipped temporaries. Pending obligations are selected
+before the elements of a tuple, array or repeat expression meet an expected type that is
+still open (`F(s, (a, 1))` with `x: (T::X, i32)`). Checked with a table of rustc
+1.99.1 verdicts and random programs; tests in `tests/differential/branches/`,
+`run/refs/branch_least_upper_bound`, `run/refs/deref_coercion` and UI
+`typeck/branch_lub_twice_adjusted`. Gaps: a `&'static` constant initialised with a `&&T`
+(E0315, references in constants), the right operand of an ordering operator (`p < q` with
+`p: &T`, `q: &&T` is E0306; the method form is accepted), and invariant lifetimes of a merged
+value that is never read (accepted; rustc reports a lifetime error); an annotated `_` does not
+read an uninitialised `&T` place; and the temporaries of a `let .. else`, or of a `let` with
+an or-pattern, are not extended (E0413, with or without an annotation).
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

@@ -1,0 +1,4 @@
+// A `ref` binding inside a slice pattern keeps the initialiser from a deref coercion too.
+//@ rustc: E0308
+//@ sabiko: E0300
+fn F(a: &&[i32; 2]) { let &[ref x, _]: &[i32; 2] = a; }

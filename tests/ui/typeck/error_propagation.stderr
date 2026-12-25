@@ -89,11 +89,11 @@
     │                 ╰────── no implementation for `bool << {integer}`
 ────╯
 [E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/error_propagation.sabi:39:19 ]
+    ╭─[ tests/ui/typeck/error_propagation.sabi:39:18 ]
     │
  39 │     let r: &u8 = &true; //~ ERROR E0300 mismatched types
-    │                   ──┬─  
-    │                     ╰─── expected `u8`, found `bool`
+    │                  ──┬──  
+    │                    ╰──── expected `&u8`, found `&bool`
 ────╯
 [E0300] Error: mismatched types
     ╭─[ tests/ui/typeck/error_propagation.sabi:44:19 ]

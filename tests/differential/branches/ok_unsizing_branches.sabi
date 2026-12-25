@@ -1,0 +1,18 @@
+// Branches without an expected type take their least upper bound: `&[T; N]` is unsized to a
+// `&[T]` branch before or after it (#302).
+fn If(b: &[i32; 2], c: bool) -> usize { let r = if c { &b[..] } else { b }; r.len() }
+fn IfFirst(b: &[i32; 2], c: bool) -> usize { let r = if c { b } else { &b[..] }; r.len() }
+fn Chain(b: &[i32; 2], s: &[i32], c: i32) -> usize {
+    let r = if c == 0 { b } else if c == 1 { b } else { s };
+    r.len()
+}
+fn Match(b: &[i32; 2], d: &[i32; 3], s: &[i32], c: i32) -> usize {
+    let r = match c { 0 => b, 1 => { b } 2 => s, _ => d };
+    r.len()
+}
+fn Break(b: &[i32; 2], s: &[i32], c: bool) -> usize {
+    let r = loop { if c { break s; } break b; };
+    r.len()
+}
+fn Array(b: &mut [i32; 2], d: &[i32; 2], s: &[i32]) -> usize { let r = [b, d, s]; r[0].len() }
+fn Discarded(b: &[i32; 2], s: &[i32], c: bool) { if c { b } else { s }; [b, s]; }

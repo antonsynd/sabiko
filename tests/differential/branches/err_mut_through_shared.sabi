@@ -1,0 +1,2 @@
+// `&mut &T` to `&mut T` passes the type checker and is no mutable place.
+fn F(x: &mut &u8) { let r: &mut u8 = x; }

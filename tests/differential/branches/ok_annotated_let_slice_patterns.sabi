@@ -1,0 +1,59 @@
+// Array and slice patterns of an annotated `let` match the coerced value too: unsized,
+// reborrowed or looked through. (A temporary of a `let .. else` is not extended yet,
+// whatever the annotation: those take no literal here, and copy.)
+fn Sl(m: &mut [i32; 2]) -> &mut [i32; 2] { m }
+fn F1(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, y]: &[i32; 2] = &mut *m; *x + *y }
+fn F2(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, y]: &[i32; 2] = m; *x + *y }
+fn F3(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, y]: &[i32; 2] = { m }; *x + *y }
+fn F4(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, y]: &[i32; 2] = Sl(m); *x + *y }
+fn F5(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, y]: &[i32; 2] = &mut [1, 2]; *x + *y }
+fn F6(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, y]: &[i32; 2] = &[1, 2]; *x + *y }
+fn F7(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, y]: &[i32; 2] = a; *x + *y }
+fn F8(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, y]: &[i32; 2] = &&[1, 2]; *x + *y }
+fn F9(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, y]: &[i32; 2] = if c { m } else { a }; *x + *y }
+fn F10(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, y]: &[i32; 2] = match c { true => a, _ => &[1, 2] }; *x + *y }
+fn F11(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, y]: &[i32; 2] = loop { break m; }; *x + *y }
+fn F12(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, y]: &[i32; 2] = mm; *x + *y }
+fn F13(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32; 2] = &mut *m; *x }
+fn F14(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32; 2] = m; *x }
+fn F15(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32; 2] = { m }; *x }
+fn F16(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32; 2] = Sl(m); *x }
+fn F17(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32; 2] = &mut [1, 2]; *x }
+fn F18(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32; 2] = &[1, 2]; *x }
+fn F19(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32; 2] = a; *x }
+fn F20(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32; 2] = &&[1, 2]; *x }
+fn F21(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32; 2] = if c { m } else { a }; *x }
+fn F22(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32; 2] = match c { true => a, _ => &[1, 2] }; *x }
+fn F23(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32; 2] = loop { break m; }; *x }
+fn F24(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32; 2] = mm; *x }
+fn F25(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, rest @ ..]: &[i32] = &mut *m else { return 0; }; *x + rest[0] }
+fn F26(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, rest @ ..]: &[i32] = m else { return 0; }; *x + rest[0] }
+fn F27(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, rest @ ..]: &[i32] = ({ m }) else { return 0; }; *x + rest[0] }
+fn F28(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, rest @ ..]: &[i32] = Sl(m) else { return 0; }; *x + rest[0] }
+fn F29(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, rest @ ..]: &[i32] = (if c { m } else { b }) else { return 0; }; *x + rest[0] }
+fn F30(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, rest @ ..]: &[i32] = (loop { break m; }) else { return 0; }; *x + rest[0] }
+fn F31(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [.., y]: &[i32] = &mut *m else { return 0; }; *y }
+fn F32(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [.., y]: &[i32] = m else { return 0; }; *y }
+fn F33(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [.., y]: &[i32] = ({ m }) else { return 0; }; *y }
+fn F34(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [.., y]: &[i32] = Sl(m) else { return 0; }; *y }
+fn F35(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [.., y]: &[i32] = (if c { m } else { b }) else { return 0; }; *y }
+fn F36(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [.., y]: &[i32] = (loop { break m; }) else { return 0; }; *y }
+fn F37(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let &[x, _]: &[i32] = &mut *m else { return 0; }; x }
+fn F38(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let &[x, _]: &[i32] = m else { return 0; }; x }
+fn F39(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let &[x, _]: &[i32] = ({ m }) else { return 0; }; x }
+fn F40(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let &[x, _]: &[i32] = Sl(m) else { return 0; }; x }
+fn F41(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let &[x, _]: &[i32] = (if c { m } else { b }) else { return 0; }; x }
+fn F42(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let &[x, _]: &[i32] = (loop { break m; }) else { return 0; }; x }
+fn F43(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32] = &mut *m else { return 0; }; *x }
+fn F44(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32] = m else { return 0; }; *x }
+fn F45(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32] = ({ m }) else { return 0; }; *x }
+fn F46(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32] = Sl(m) else { return 0; }; *x }
+fn F47(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32] = (if c { m } else { b }) else { return 0; }; *x }
+fn F48(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let [x, ..]: &[i32] = (loop { break m; }) else { return 0; }; *x }
+fn F49(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let ([1, x] | [x, ..]): &[i32] = &mut *m else { return 0; }; *x }
+fn F50(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let ([1, x] | [x, ..]): &[i32] = m else { return 0; }; *x }
+fn F51(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let ([1, x] | [x, ..]): &[i32] = ({ m }) else { return 0; }; *x }
+fn F52(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let ([1, x] | [x, ..]): &[i32] = Sl(m) else { return 0; }; *x }
+fn F53(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let ([1, x] | [x, ..]): &[i32] = (if c { m } else { b }) else { return 0; }; *x }
+fn F54(c: bool, a: &&[i32; 2], b: &[i32; 2], m: &mut [i32; 2], mm: &mut &mut [i32; 2]) -> i32 { let ([1, x] | [x, ..]): &[i32] = (loop { break m; }) else { return 0; }; *x }
+fn Whole(m: &mut [i32]) -> usize { let [all @ ..]: &[i32] = &[1, 2]; let [rest @ ..]: &[i32] = &mut *m; all.len() + rest.len() }

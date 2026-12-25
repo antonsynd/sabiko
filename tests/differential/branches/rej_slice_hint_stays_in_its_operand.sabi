@@ -1,0 +1,7 @@
+// Nor does it make a later array's elements coercion sites.
+//@ rustc: E0308
+//@ sabiko: E0300
+fn F(d: bool, b: &[i64; 2]) {
+    let p: &[&[i64]] = &if d { [b, &[1]] } else { return; };
+    [b, &[1]];
+}

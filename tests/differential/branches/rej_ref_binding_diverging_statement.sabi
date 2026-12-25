@@ -1,0 +1,4 @@
+// A block that ends in a diverging statement has the type `!`, not an open one.
+//@ rustc: E0308
+//@ sabiko: E0300
+fn F() { let ref z: i32 = { return; }; }

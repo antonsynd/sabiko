@@ -1241,8 +1241,9 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   `match` whose tail is coerced has the coerced type wherever it stands (`({ &a }, 1)` as
   `(&[i32], i32)`, `F({ &a })`, `[{ &a }]`), and an array literal borrowed where a `&[T]`
   is expected has `T` elements, each a coercion site (`let c: &[&[i32]] = &[&[1, 2],
-  &[3]];`, rustc's rvalue hint; #94). Arrays of `Copy`
-  elements are `Copy`. Arrays are not printable, have no arithmetic and do not cast;
+  &[3]];`, rustc's rvalue hint; #94), also as the value of a block, `if` or `match`
+  (`&{ [x, &[1]] }`), but not a repeat expression or a `loop`'s value, as in rustc.
+  Arrays of `Copy` elements are `Copy`. Arrays are not printable, have no arithmetic and do not cast;
   comparing arrays or slices (`==`, `<`, ...) is valid Rust but E0107 until the comparison
   traits (Phase 6). A struct containing itself through an array is E0206.
 - Strings and range slicing (#10, decision 62). `str` is a sequence of UTF-16 code units
@@ -1676,11 +1677,32 @@ Moves (E0406, E0407):
   `match` arm is coerced to the type the first one decided and is reborrowed, unless the
   arm is a block or an `if`, whose tail has no expected type and moves it (`false => { s
   }`, as in rustc). Parentheses change nothing: `(r)` is reborrowed or moved as `r` is.
-  A `&mut` arm or element followed by a `&` one is still E0300 (#144). The
-  branches of an `if` or `match` whose expected type is still undecided are checked
+  The branches of an `if` or `match` whose expected type is still undecided are checked
   without it, so in `Id(if c { r } else { s })` the `else` block's tail `s` is moved.
   Using a moved `&mut` is E0406; when it was moved into a call's argument the error
   suggests `&mut *r`, as rustc does.
+- Coercions of references (decision 128). A `&mut T` is accepted where a `&T` is expected,
+  an array reference where a slice one is, and a reference to a reference where one to its
+  referent is (`&&T` as `&T`, `&mut &mut T` as `&mut T`; #293). Not both of the last two
+  (`&&[T; N]` is no `&[T]`), and never `& &mut T` as `&mut T` (E0300); `&mut &T` as `&mut T`
+  is E0404. The operand of `&` is not a coercion site: `&r` for `r: &mut u8` is no `&&u8`.
+  The pattern of an annotated `let` matches the coerced value (`let (x, y): &(i32, i32) =
+  m;` reborrows a `m: &mut (i32, i32)`), but with an explicit `ref` binding the initialiser
+  is not coerced and must have the annotated type (`let ref x: &i32 = &&5;` is E0300).
+- Bindings after an `@` (#312): what is copied is copied before the whole is bound, so
+  `let z @ (N { I: x }, _) = t;` is accepted. When the whole is moved to `z`, a part bound by
+  move or by reference is E0406 (`let z @ (x, y) = &mut *m;`), used later or not.
+- Where nothing gives the type of the branches of an `if` or `match`, of an array's elements
+  or of a `loop`'s `break` values, it is their least upper bound (#144, #302): each value is
+  coerced to the type merged so far or, failing that, all earlier ones are coerced to the
+  new value's type. So `if c { b } else { &b[..] }` is a slice in either order, and
+  `match c { true => r, _ => a }` with `r: &mut u8`, `a: &u8` is a `&u8` that reborrows `r`,
+  while `if c { r } else { a }` moves `r` (the site is the block). Two arrays of different
+  lengths have no bound (E0300). As in rustc, the first `break` value decides the type of a
+  `loop` that initialises a `let` without an annotation, is a scrutinee, or is an element of
+  a tuple. When an earlier value was already looked through twice or unsized and would have
+  to be coerced again (`&&&u8`, `&&u8`, `&u8` in this order), rustc 1.99.1 ends in an
+  internal error; Sabiko reports E0300.
 - A method call evaluates its receiver before its arguments: a by-value receiver is moved
   (or copied) first, so `p.Merge(p.X)` for a non-`Copy` `p` is E0406 at `p.X`, while
   `P::Merge(p, x)` after `let x = p.X` is fine; a receiver reached by a `&mut` (`m.Inc()`)
