@@ -7157,10 +7157,11 @@ impl<'a> FnCtxt<'a> {
                 spans.push(info.span);
             }
         }
+        let mut values: Vec<Span> = Vec::new();
         for (span, ty) in std::mem::take(&mut self.sized_values) {
             let ty = self.infer.resolve(&ty);
             if is_unsized_self(&ty, self_param) || needs_sized_arg(&ty, self_param) {
-                spans.push(span);
+                values.push(span);
             }
         }
         // A call's `Self` result (rustc's sized return value): the obligation `Self:
@@ -7210,6 +7211,14 @@ impl<'a> FnCtxt<'a> {
                 }
             }
         }
+        // Of a tuple or an array and what it is made of, the innermost is reported, as in rustc.
+        let encloses = |a: Span, b: Span| a != b && a.start <= b.start && b.end <= a.end;
+        let inner = [spans.as_slice(), values.as_slice()].concat();
+        spans.extend(
+            values
+                .iter()
+                .filter(|&&v| !inner.iter().any(|&s| encloses(v, s))),
+        );
         if spans.is_empty() {
             // Reported by `finish`, once no other error can come.
             self.unsized_moves = moves;

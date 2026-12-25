@@ -54,7 +54,7 @@ fn Kind(s: &[i32]) -> i32 {
     }
 }
 
-fn Fill(n: i32) {
+fn Refill(n: i32) {
     let mut a = [D { V: 1 }, D { V: 2 }, D { V: 3 }];
     a.fill(D { V: n });
     let [x, .., z] = &a;
@@ -140,7 +140,7 @@ fn Main() {
         head.fill(7);
     }
     PrintLine(v[0] + v[3] + v[4]);
-    Fill(5);
+    Refill(5);
     let i = N - 1;
     PrintLine(T[i]);
 }

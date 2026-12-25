@@ -1,6 +1,6 @@
 ---
 source: crates/sabiko_mir/tests/snapshots.rs
-expression: "sabiko_mir::pretty::print_bodies(&bodies, &resolve, &typeck)"
+expression: "sabiko_mir::pretty::print_user_bodies(&bodies, &resolve, &typeck)"
 input_file: crates/sabiko_mir/tests/fixtures/arrays.sabi
 ---
 fn <D as Drop>::drop(_1: &mut D) {
@@ -153,12 +153,9 @@ fn Literals() -> i32 {
         _6 = Add(copy _7, copy _14);
         StorageLive(_17);
         StorageLive(_18);
-        StorageLive(_19);
-        _19 = &_3;
-        _18 = Len((*_19));
+        _18 = const 0_usize;
         _17 = copy _18 as i32;
         _0 = Add(copy _6, copy _17);
-        StorageDead(_19);
         StorageDead(_18);
         StorageDead(_17);
         StorageDead(_16);

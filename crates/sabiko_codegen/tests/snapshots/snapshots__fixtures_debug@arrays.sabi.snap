@@ -132,43 +132,42 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays.sabi
       [6] int32 '_14',
       [7] native uint '_16',
       [8] int32 '_17',
-      [9] valuetype '[i32; 0]'& '_19',
-      [10] valuetype '[i32; 3]' '$tmp0',
-      [11] valuetype [System.Runtime]System.Span`1<int32> '$tmp1',
-      [12] valuetype '[u8; 4]' '$tmp2',
-      [13] valuetype '[i32; 0]' '$tmp3',
-      [14] valuetype [System.Runtime]System.Span`1<uint8> '$tmp4'
+      [9] valuetype '[i32; 3]' '$tmp0',
+      [10] valuetype [System.Runtime]System.Span`1<int32> '$tmp1',
+      [11] valuetype '[u8; 4]' '$tmp2',
+      [12] valuetype '[i32; 0]' '$tmp3',
+      [13] valuetype [System.Runtime]System.Span`1<uint8> '$tmp4'
     )
   BB0:
-    ldloca.s 10
+    ldloca.s 9
     ldflda int32 '[i32; 3]'::'Element'
     ldc.i4.3
     call valuetype [System.Runtime]System.Span`1<!!0> [System.Runtime]System.Runtime.InteropServices.MemoryMarshal::CreateSpan<int32>(!!0&, int32)
-    stloc.s 11
-    ldloca.s 11
+    stloc.s 10
+    ldloca.s 10
     ldc.i4.0
     call instance !0& valuetype [System.Runtime]System.Span`1<int32>::get_Item(int32)
     ldc.i4.1
     stind.i4
-    ldloca.s 11
+    ldloca.s 10
     ldc.i4.1
     call instance !0& valuetype [System.Runtime]System.Span`1<int32>::get_Item(int32)
     ldc.i4.2
     stind.i4
-    ldloca.s 11
+    ldloca.s 10
     ldc.i4.2
     call instance !0& valuetype [System.Runtime]System.Span`1<int32>::get_Item(int32)
     ldc.i4.3
     stind.i4
-    ldloc.s 10
+    ldloc.s 9
     stloc.0
-    ldloca.s 12
+    ldloca.s 11
     initobj '[u8; 4]'
-    ldloc.s 12
+    ldloc.s 11
     stloc.1
-    ldloca.s 13
+    ldloca.s 12
     initobj '[i32; 0]'
-    ldloc.s 13
+    ldloc.s 12
     stloc.2
     ldloca.s 0
     ldflda int32 '[i32; 3]'::'Element'
@@ -210,7 +209,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays.sabi
     ldflda uint8 '[u8; 4]'::'Element'
     ldc.i4.4
     call valuetype [System.Runtime]System.Span`1<!!0> [System.Runtime]System.Runtime.InteropServices.MemoryMarshal::CreateSpan<uint8>(!!0&, int32)
-    stloc.s 14
+    stloc.s 13
     ldloc.s 7
     ldc.i4.4
     conv.i
@@ -223,7 +222,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays.sabi
     ldnull
     throw
   L2:
-    ldloca.s 14
+    ldloca.s 13
     ldloc.s 7
     conv.i4
     call instance !0& valuetype [System.Runtime]System.Span`1<uint8>::get_Item(int32)
@@ -245,10 +244,6 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays.sabi
     throw
   L3:
     conv.i4
-    ldloca.s 2
-    stloc.s 9
-    ldloc.s 9
-    pop
     ldc.i4.0
     conv.u
     conv.i4

@@ -942,10 +942,14 @@ const M: i32 = { 1 };
         assert_eq!(msgs.len(), 1, "{msgs:?}");
         assert!(msgs[0].starts_with(&error), "{msgs:?}");
 
-        let huge = format!("{}", 1u64 << 40);
-        let (values, msgs) = run(vec![(format!("[u8; {huge}]"), format!("[7; {huge}]"))]);
-        assert!(msgs.is_empty(), "{msgs:?}");
-        assert_eq!(values, [Some(format!("[7; {huge}]"))]);
+        // A repeat holds one value, whatever its count, but takes the bytes of all of them.
+        let (values, msgs) = run(vec![
+            ("[u8; 134217720]".to_owned(), "[7; 134217720]".to_owned()),
+            ("[u8; 134217721]".to_owned(), "[7; 134217721]".to_owned()),
+        ]);
+        assert_eq!(values, [Some("[7; 134217720]".to_owned()), None]);
+        assert_eq!(msgs.len(), 1, "{msgs:?}");
+        assert!(msgs[0].starts_with("E0315 constants of more than 134217720 bytes"));
     }
 
     /// `2^127` is a valid `i128` literal only under a negation, which gives `i128::MIN`

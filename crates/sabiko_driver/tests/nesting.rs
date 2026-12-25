@@ -341,9 +341,11 @@ fn deep_calls_in_constants_are_an_error() {
             let mut src = DEFS.to_owned();
             for i in 0..links {
                 let c = i + 1;
-                src += &format!("const C{i}: usize = {open}[0u8; C{c}].len(){close};\n");
+                let link = format!("const C{i}: usize = {open}[0u8; C{c}].len(){close};\n");
+                src.push_str(&link);
             }
-            src += &format!("const C{links}: usize = 1;\nfn Main() {{}}\n");
+            let end = format!("const C{links}: usize = 1;\nfn Main() {{}}\n");
+            src.push_str(&end);
             let codes = codes(&src);
             let deep = codes.iter().filter(|&&c| c == ErrorCode::CONST_EVAL_FAILED);
             assert_eq!(deep.count(), 1, "{links} of {n} {open}: {codes:?}");

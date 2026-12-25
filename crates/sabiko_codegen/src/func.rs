@@ -82,6 +82,12 @@ pub(crate) fn emit_const_array(cx: &mut Cx<'_>, constant: &ConstArray, out: &mut
     cx.at_site(*site, |cx| {
         let cil = types::cil_type(cx, ty, *span);
         let in_place = !ty.has_ref() && is_large(ty);
+        if ty.has_ref() && sabiko_types::byte_size(ty) > MAX_BUILT_BYTES {
+            // It cannot be a field, and may not fit on the stack.
+            let what = format!("a constant of more than {MAX_BUILT_BYTES} bytes that holds strings");
+            cx.unsupported(&what, *span);
+            return;
+        }
         if !ty.has_ref() {
             let _ = writeln!(out, "  .field assembly static {cil} 'Value'");
             if is_zero(value) {
@@ -123,7 +129,7 @@ pub(crate) fn emit_const_array(cx: &mut Cx<'_>, constant: &ConstArray, out: &mut
         let mut f = FnCx::new(cx, &body);
         f.in_constant = true;
         if in_place {
-            f.fill_field(ty, value, &class, *span);
+            f.fill_field(ty, value, class, *span);
             f.op("ret", 0, 0);
         } else {
             f.build_array(ty, value, *span);
@@ -133,6 +139,9 @@ pub(crate) fn emit_const_array(cx: &mut Cx<'_>, constant: &ConstArray, out: &mut
     });
     out.push_str("}\n");
 }
+
+/// The most bytes a constant array may take that is built on the stack at each use.
+const MAX_BUILT_BYTES: u128 = 1 << 18;
 
 /// Whether a constant of type `ty` is too large to be moved over the stack, which is 1 MiB
 /// on some platforms, while it is built.

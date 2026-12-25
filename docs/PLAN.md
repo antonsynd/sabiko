@@ -2924,9 +2924,11 @@ evaluated on demand, with E0316 for a cycle; before, every length came first. Th
 they are evaluated in rounds, and everything is checked again on the final signatures
 (`signature_lens` in `sabiko_types`). `[i32; Self::N]` in an `impl` for an array was E0900 in
 a method, and a length through a bound on another array type was accepted in a field. A chain
-of constants too deep for the stack is E0316, not an abort. Each constant
+of constants too deep for the stack is E0316, not an abort. An inherent constant may be
+declared after an `impl` header whose length names it (#308; E0212 before). Each constant
 array is a static field, which `T[i]` reads in place; one holding strings is rebuilt at each
-use. A constant is limited to 65536 values (E0315; a repeated element counts once). The
+use. A constant is limited to 65536 values (E0315; a repeated element counts once) and to
+128 MiB, the most a .NET field holds; a large one is filled in place. The
 prelude has `swap`, `reverse`, `fill`, `split_at`, `split_first` and `split_last`. A trait's
 constant whose type needs a sized `Self` (`[Self; 2]`, `(Self, i32)`) is E0208, as rustc's
 E0277; the tuple was accepted before, and `fn F() -> [Self; 2]` still is. Range

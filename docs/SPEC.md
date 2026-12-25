@@ -1515,8 +1515,10 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   out of range is E0316 (rustc's E0080), also in an array length; every element is
   evaluated, read or not. Each use of an array constant is a fresh value, as in rustc:
   `T[0] = 5;` changes a temporary. A constant of more than 65536 values (a repeated
-  element counts once, a tuple's elements count too) is E0315, and a chain of constants
-  whose evaluation nests more than 24000 expressions E0316. Not supported yet: array
+  element counts once, a tuple's elements count too) is E0315, as is one of more
+  than 134217720 bytes, and a chain of constants whose evaluation nests more than 14000
+  expressions is E0316. A temporary with a destructor, or of a type that may have one
+  (`[Self::X].len()` without `Self: Copy`), is E0315 (rustc's E0493). Not supported yet: array
   constants in patterns (E0107), ranges of arrays and `is_empty` in constants (E0315). A tuple
   constant is built where it is used; in a pattern it matches like the tuple pattern of its
   elements (`P => ..` tests `p.0 == 1`, then `p.1 == 2`, and counts as `(1, 2)` for
