@@ -1,0 +1,30 @@
+// `PartialEq` blocks of a program told apart by their bounds: `f64` is not `Ord`, so the
+// second block decides that the operand is an `i64`; `(i64, f64)` is not either, below the
+// built-in impl for tuples (#285).
+struct W<T> {
+    V: T,
+}
+
+impl<T: Ord> PartialEq<u8> for W<T> {
+    fn eq(&self, other: &u8) -> bool {
+        true
+    }
+}
+
+impl PartialEq<i64> for W<f64> {
+    fn eq(&self, other: &i64) -> bool {
+        *other == 5000000000
+    }
+}
+
+impl PartialEq<i64> for W<(i64, f64)> {
+    fn eq(&self, other: &i64) -> bool {
+        *other == 3
+    }
+}
+
+fn Main() {
+    PrintLine(W { V: 1.5 }.eq(&5000000000));
+    PrintLine(W { V: (1, 2.5) }.eq(&3));
+    PrintLine(W { V: 1 }.eq(&3u8));
+}

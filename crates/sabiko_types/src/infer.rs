@@ -10,7 +10,7 @@ use sabiko_span::fx::HashSet;
 
 use crate::ty::{Ty, TyVid};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VarKind {
     General,
     Int,
@@ -372,7 +372,7 @@ impl InferCtxt {
         }
     }
 
-    fn prim_fits(kind: VarKind, p: PrimTy) -> bool {
+    pub(crate) fn prim_fits(kind: VarKind, p: PrimTy) -> bool {
         match kind {
             VarKind::General => true,
             VarKind::Int => p.is_integer(),

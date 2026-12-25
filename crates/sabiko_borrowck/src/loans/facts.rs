@@ -579,12 +579,14 @@ impl Generator<'_> {
                     generic_args,
                     &callee.generic,
                     caller_env,
-                    &mut self.supply,
                 );
                 match links {
                     Ok(links) => {
-                        for (a, b) in callee.links.iter().chain(&links) {
+                        for (a, b) in &callee.links {
                             self.relate(a, b, mid, true);
+                        }
+                        for (a, b) in links {
+                            self.all.subset_base.extend([(a, b, mid), (b, a, mid)]);
                         }
                     }
                     Err(why) => {

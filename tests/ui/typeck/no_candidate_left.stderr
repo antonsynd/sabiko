@@ -1,0 +1,28 @@
+[E0341] Error: the trait bound `W<{integer}>: Out` is not satisfied
+    ╭─[ tests/ui/typeck/no_candidate_left.sabi:56:5 ]
+    │
+ 56 │     Both(W { V: 1 }); //~ ERROR E0341 the trait bound `W<{integer}>: Out` is not satisfied
+    │     ──┬─  
+    │       ╰─── the trait `Out` is not implemented for `W<{integer}>`
+────╯
+[E0341] Error: the trait bound `S: G<_>` is not satisfied
+    ╭─[ tests/ui/typeck/no_candidate_left.sabi:57:15 ]
+    │
+ 57 │     PrintLine(Ask(&S, 1)); //~ ERROR E0341 the trait bound `S: G<_>` is not satisfied
+    │               ─┬─  
+    │                ╰─── the trait `G<_>` is not implemented for `S`
+────╯
+[E0341] Error: the trait bound `S: G<_>` is not satisfied
+    ╭─[ tests/ui/typeck/no_candidate_left.sabi:58:13 ]
+    │
+ 58 │     let r = Ask(&S, 1); //~ ERROR E0341 the trait bound `S: G<_>` is not satisfied
+    │             ─┬─  
+    │              ╰─── the trait `G<_>` is not implemented for `S`
+────╯
+[E0202] Error: cannot find value `undefined` in this scope
+    ╭─[ tests/ui/typeck/no_candidate_left.sabi:60:20 ]
+    │
+ 60 │     let w = W { V: undefined }; //~ ERROR E0202 cannot find
+    │                    ────┬────  
+    │                        ╰────── not found in this scope
+────╯
