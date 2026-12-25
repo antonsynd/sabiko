@@ -2957,7 +2957,7 @@ same change fixes `&x as &i32`, which lost the loan. About 240 small programs an
 random functions agree with rustc 1.99.1 up to the differences already recorded (#106,
 #300, decision 23). The comparison operators are calls in rustc too but relate nothing
 here; that shows only for `&mut` operands to a tuple holding references, whose `==` is not
-supported yet (E0107). Tests: 57 programs in `tests/differential/well_formed`.
+supported yet (E0107). Tests: 59 programs in `tests/differential/well_formed`.
 
 Status (2026-12-24): bodies for the built-in and derived `Clone` (#117, second part,
 decision 122). `sabiko_mir::shims` builds the `clone` of a struct, an enum, a tuple or an
