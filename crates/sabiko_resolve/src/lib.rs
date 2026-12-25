@@ -1045,12 +1045,13 @@ impl ResolveResults {
     }
 
     /// The name of `def` in the names of generated code: its name, qualified as
-    /// `core::Name` for an item of the prelude (decision 90), so a user item of the same
-    /// name never collides with it.
+    /// `core::Name` for an item of the prelude (decision 90) or a language trait (a program
+    /// may both derive `Clone` and have a trait `Clone`, decision 122), so a user item of
+    /// the same name never collides with it.
     #[must_use]
     pub fn symbol_name(&self, def: DefId) -> String {
         let name = &self.def(def).name;
-        if self.is_prelude(def) {
+        if self.is_prelude(def) || self.lang_of(def).is_some() {
             format!("core::{name}")
         } else {
             name.clone()

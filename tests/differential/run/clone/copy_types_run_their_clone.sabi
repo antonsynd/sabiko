@@ -1,0 +1,88 @@
+// A hand-written `clone` of a `Copy` type runs wherever a derived or built-in `clone`
+// clones a value of the type: in a tuple, an array, and a derive that is generic or whose
+// `Copy` is written by hand or derived in a later attribute. A derive with `Copy` beside or
+// before it copies the value instead (decision 122; Sabiko used to copy all of them).
+struct Loud {
+    Id: i32,
+}
+
+impl Clone for Loud {
+    fn clone(&self) -> Loud {
+        Print("clone ");
+        PrintLine(self.Id);
+        Loud { Id: self.Id + 100 }
+    }
+}
+
+impl Copy for Loud {}
+
+fn New(id: i32) -> Loud {
+    Loud { Id: id }
+}
+
+#[derive(Clone, Copy)]
+struct Plain {
+    A: Loud,
+}
+
+#[derive(Copy)]
+#[derive(Clone)]
+struct CopyFirst {
+    A: Loud,
+}
+
+#[derive(Clone)]
+#[derive(Copy)]
+struct CloneFirst {
+    A: Loud,
+}
+
+#[derive(Clone)]
+struct ByHand {
+    A: Loud,
+}
+
+impl Copy for ByHand {}
+
+#[derive(Copy, Clone)]
+struct Generic<T> {
+    A: T,
+    B: Loud,
+}
+
+#[derive(Copy, Clone)]
+enum Either<A, B> {
+    Left(A),
+    Right { Value: B },
+}
+
+fn Dup<T: Clone>(x: &T) -> T {
+    x.clone()
+}
+
+fn Main() {
+    PrintLine(New(1).clone().Id);
+    PrintLine(Plain { A: New(2) }.clone().A.Id);
+    PrintLine(CopyFirst { A: New(3) }.clone().A.Id);
+    PrintLine(CloneFirst { A: New(4) }.clone().A.Id);
+    PrintLine(ByHand { A: New(5) }.clone().A.Id);
+    let g = Generic { A: 6, B: New(7) }.clone();
+    PrintLine(g.B.Id);
+    PrintLine(Dup(&Generic { A: g, B: New(8) }).A.B.Id);
+    match (Either::<i32, Loud>::Right { Value: New(9) }).clone() {
+        Either::Left(n) => PrintLine(n),
+        Either::Right { Value } => PrintLine(Value.Id),
+    }
+    match Dup(&Either::<i32, Loud>::Left(10)) {
+        Either::Left(n) => PrintLine(n),
+        Either::Right { Value } => PrintLine(Value.Id),
+    }
+    PrintLine(Some(New(11)).clone().unwrap().Id);
+    PrintLine((New(12), 0).clone().0.Id);
+    PrintLine(Dup(&[New(13), New(14)])[1].Id);
+    let nested = [(Plain { A: New(15) }, [New(16)])].clone();
+    PrintLine((nested[0].0).A.Id + (nested[0].1)[0].Id);
+    let borrowed = &New(17);
+    PrintLine((&borrowed).clone().Id);
+    PrintLine((borrowed, New(18)).clone().0.Id);
+}

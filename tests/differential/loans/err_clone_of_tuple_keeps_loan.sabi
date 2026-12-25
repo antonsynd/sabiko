@@ -1,0 +1,11 @@
+// The clone of a tuple holding a reference holds the reference's loan (decision 122).
+#[derive(Clone)]
+struct Token { Id: i32 }
+
+fn F() {
+    let mut x = 1;
+    let t = (&x, Token { Id: 2 });
+    let u = t.clone();
+    x = 3;
+    PrintLine(*u.0 + u.1.Id);
+}

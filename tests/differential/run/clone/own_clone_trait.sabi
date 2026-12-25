@@ -1,0 +1,28 @@
+// A program's own trait `Clone` hides the language's in its code, but `#[derive(Clone)]`
+// still derives the language's: the two `clone`s of one type stay apart (decision 122).
+trait Clone {
+    fn clone(&self) -> Self;
+}
+
+#[derive(Clone)]
+struct Item {
+    Id: i32,
+}
+
+impl Clone for Item {
+    fn clone(&self) -> Item {
+        PrintLine("own clone");
+        Item { Id: self.Id + 1 }
+    }
+}
+
+fn Dup<T: Clone>(x: &T) -> T {
+    Clone::clone(x)
+}
+
+fn Main() {
+    let item = Item { Id: 1 };
+    PrintLine(Dup(&item).Id);
+    let some = Some(item);
+    PrintLine(some.clone().unwrap().Id);
+}

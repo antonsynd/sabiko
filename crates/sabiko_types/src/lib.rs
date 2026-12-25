@@ -19,8 +19,8 @@ use std::cell::RefCell;
 
 pub use check::{rest_positions, BodyTypes, FieldAccess, MethodCallee, PatConst};
 pub use collect::{
-    is_printable, print_derefs, AdtDef, FieldDef, FnSig, ImplDef, ItemTypes, TraitDef, VariantDef,
-    VariantKind,
+    is_printable, print_derefs, AdtDef, DeriveSet, FieldDef, FnSig, ImplDef, ItemTypes, TraitDef,
+    VariantDef, VariantKind,
 };
 pub use consts::ConstValue;
 pub use sabiko_ast::SelfKind;

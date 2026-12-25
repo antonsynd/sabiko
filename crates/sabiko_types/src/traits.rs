@@ -726,8 +726,10 @@ impl ItemTypes {
         let Ty::Adt(def, _) = ty else {
             return false;
         };
-        self.lang_of(tr)
-            .is_some_and(|lang| self.adt_def(*def).is_some_and(|adt| adt.derives(lang)))
+        self.lang_of(tr).is_some_and(|lang| {
+            self.adt_def(*def)
+                .is_some_and(|adt| adt.derives.contains(lang))
+        })
     }
 
     /// The impl of the trait `tr` that `ty` has by a rule of the language or by its derive

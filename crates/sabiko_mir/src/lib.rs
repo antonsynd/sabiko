@@ -24,6 +24,9 @@
 //! Module map:
 //! - [`build`]: AST to MIR lowering (`build::build_bodies`).
 //! - [`validate`]: structural and type well-formedness checks, run after every pass.
+//! - [`mono`]: monomorphisation (decision 82), after borrow checking.
+//! - [`shims`]: the bodies of built-in and derived trait methods, made on demand by [`mono`]
+//!   (decision 122).
 //! - [`simplify`]: removes unreachable blocks and merges trivial gotos.
 //! - [`elaborate`]: drop elaboration, after borrow checking (decision 55).
 //! - [`forward`]: copy forwarding, after drop elaboration (decision 51).
@@ -36,6 +39,7 @@ pub mod forward;
 pub mod lint;
 pub mod mono;
 pub mod pretty;
+pub mod shims;
 pub mod simplify;
 pub mod validate;
 

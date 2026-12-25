@@ -119,6 +119,10 @@ pub struct StructDef {
     /// prints the struct's name and the primitive leaf `self{path}`, so the output shows
     /// which value was dropped when.
     pub drop: Option<String>,
+    /// Whether its `Clone` is an `impl` that prints the struct's name and clones each field
+    /// (#117) rather than derived: every struct with an `impl Drop`, and a third of the
+    /// `Copy` ones, so that the output shows each `clone` a derived or built-in one calls.
+    pub prints_clone: bool,
 }
 
 /// The payload of an enum variant.
@@ -646,14 +650,30 @@ impl Program {
     pub fn render_items(&self) -> String {
         let mut out = String::new();
         for s in &self.structs {
-            if s.copy {
-                out.push_str("#[derive(Copy, Clone)]\n");
+            match (s.copy, s.prints_clone) {
+                (true, false) => out.push_str("#[derive(Copy, Clone)]\n"),
+                (true, true) => out.push_str("#[derive(Copy)]\n"),
+                (false, false) => out.push_str("#[derive(Clone)]\n"),
+                (false, true) => {}
             }
             let _ = writeln!(out, "struct {} {{", s.name);
             for f in &s.fields {
                 let _ = writeln!(out, "    {}: {},", f.name, self.val_name(f.ty));
             }
             out.push_str("}\n\n");
+            if s.prints_clone {
+                let fields: Vec<String> = s
+                    .fields
+                    .iter()
+                    .map(|f| format!("{0}: self.{0}.clone()", f.name))
+                    .collect();
+                let _ = writeln!(
+                    out,
+                    "impl Clone for {0} {{\n    fn clone(&self) -> {0} {{\n        PrintLine(\"clone {0}\");\n        {0} {{ {1} }}\n    }}\n}}\n",
+                    s.name,
+                    fields.join(", ")
+                );
+            }
             if let Some(leaf) = &s.drop {
                 let _ = writeln!(
                     out,
@@ -689,9 +709,11 @@ impl Program {
     /// An enum on one line per variant (no line ends in `{` or `;`, so no statement is
     /// ever inserted there), then its `impl Drop`, which matches on `self`.
     fn render_enum(&self, e: &EnumDef, out: &mut String) {
-        if e.copy {
-            out.push_str("#[derive(Copy, Clone)]\n");
-        }
+        out.push_str(if e.copy {
+            "#[derive(Copy, Clone)]\n"
+        } else {
+            "#[derive(Clone)]\n"
+        });
         let _ = writeln!(out, "enum {} {{", e.name);
         for v in &e.variants {
             let payload = match &v.kind {
@@ -977,6 +999,8 @@ fn gen_struct(rng: &mut Rng, program: &mut Program, used: &mut Vec<String>) {
         copy,
         fields,
         drop: None,
+        // Without a draw, so that every other choice stays as it was.
+        prints_clone: copy && program.structs.len() % 3 == 2,
     });
     if !copy && rng.chance(50) {
         let index = program.structs.len() - 1;
@@ -984,6 +1008,7 @@ fn gen_struct(rng: &mut Rng, program: &mut Program, used: &mut Vec<String>) {
         if !leaves.is_empty() {
             let (path, _) = rng.pick(&leaves).clone();
             program.structs[index].drop = Some(path);
+            program.structs[index].prints_clone = true;
         }
     }
 }
