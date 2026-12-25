@@ -2933,7 +2933,10 @@ Status (2026-12-24): derived comparisons and comparisons of tuples (#117, decisi
 `#[derive(PartialEq, Eq, PartialOrd, Ord)]` on structs and enums implements the traits,
 `Option`, `Result` and `Ordering` derive them, and the methods of tuples run; their bodies
 are shims like `clone`'s, built when used. A derive beside a block of the same trait that no
-type shares was E0215 for `Clone` and is accepted. @@COMPARED@@ Tests:
+type shares was E0215 for `Clone` and is accepted. Compared with rustc
+1.99.1: the verdicts of 747 hand-written cases and 2500 random programs, and the output and
+exit code in debug and release of 1482 random programs whose methods print, ILVerify clean,
+without a difference. Tests:
 `tests/differential/comparisons` (14 programs), `tests/differential/run/comparisons` (7
 programs, whose types print each call), `tests/ui/typeck/derived_comparisons.sabi`, a table
 of types in `sabiko_driver`'s `shims`, MIR and IL snapshots, and the generator, whose types

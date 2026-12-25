@@ -6,7 +6,8 @@
 //! found the implementation (`ItemTypes::implements`), so none is made for a type that
 //! rustc has no implementation for.
 //!
-//! `Clone`: a struct, enum, tuple or array is cloned field by field (element by element) in declaration order, each through its own `clone`. A clone
+//! `Clone`: a struct, enum, tuple or array is cloned field by field (element by element) in
+//! declaration order, each through its own `clone`. A clone
 //! made before one that panics is dropped, as in rustc: a struct's, variant's and tuple's
 //! last first (they are temporaries of one expression), an array's first to last (the
 //! part made so far is dropped as a slice). A `clone` that runs no code of the program
@@ -549,6 +550,10 @@ impl Builder<'_> {
         ret: BasicBlock,
     ) {
         let adt: &AdtDef = self.shims.typeck.items.adt(def);
+        if cmp == Comparison::PartialCmp && adt.derives.partial_cmp_is_cmp() {
+            self.partial_cmp_by_cmp(def, args, ret);
+            return;
+        }
         // The fields in the order they are compared in: `eq` takes those written as scalars
         // first.
         let ordered = |values: &[Place; 2], fields: &[FieldDef]| {
@@ -561,10 +566,6 @@ impl Builder<'_> {
             pairs.sort_by_key(|(later, _)| *later);
             pairs.into_iter().map(|(_, pair)| pair).collect::<Vec<_>>()
         };
-        if cmp == Comparison::PartialCmp && adt.derives.partial_cmp_is_cmp() {
-            self.partial_cmp_by_cmp(def, args, ret);
-            return;
-        }
         let variant = |v: usize| {
             let places = values.clone().map(|value| value.downcast(v));
             ordered(&places, &adt.variant(v).fields)
@@ -675,11 +676,8 @@ impl Builder<'_> {
                     self.current = next;
                 }
                 Comparison::Order(op) => {
-                    let (answer, decided) = match order {
-                        Some(known) => known,
-                        None => self.decide_by_order(op, ret),
-                    };
-                    order = Some((answer, decided));
+                    let (answer, decided) =
+                        *order.get_or_insert_with(|| self.decide_by_order(op, ret));
                     let partial_cmp = self.sibling("partial_cmp");
                     self.compare_by(partial_cmp, field, answer);
                     self.go_on_if_some_equal(answer, decided);

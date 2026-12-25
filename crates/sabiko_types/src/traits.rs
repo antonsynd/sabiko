@@ -611,10 +611,10 @@ impl ItemTypes {
     /// type, could hold at some instance: through a block whose header unifies with it, or
     /// through a built-in impl. A struct or enum has one only by its derive (so `W<U>:
     /// Clone` cannot hold for a `W` without a derive or a block: built-in impls go through
-    /// the same negative reasoning as written ones), and compares only with itself by that. Every other type could have a built-in impl: only a struct or enum
-    /// of the file makes a bound of a language trait knowable (`knowable` in
-    /// `collect.rs`), so coherence never relies on the answer for a tuple, an array or a
-    /// reference, and rustc reports `impl<T: Copy> Tr for T` against `impl<U> Tr for (U,
+    /// the same negative reasoning as written ones), and compares only with itself by that.
+    /// Every other type could have a built-in impl: only a struct or enum of the file makes a
+    /// bound of a language trait knowable (`knowable` in `collect.rs`), so coherence never
+    /// relies on the answer for a tuple, an array or a reference, and rustc reports `impl<T: Copy> Tr for T` against `impl<U> Tr for (U,
     /// W<U>)` as overlapping too, whatever `W` is.
     #[must_use]
     pub fn could_hold(&self, tr: DefId, ty: &Ty, args: &[Ty], vars: &[DefId]) -> bool {
