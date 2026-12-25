@@ -2931,7 +2931,10 @@ neither new (#286, and a reference in a supertrait's arguments, which rustc repo
 E0106), and 4200 random ones (750 over trait systems with generic functions, 1150 over
 loans passed through associated types, 2300 over inference), of which six differ, all in
 one way: a block's value that borrows the block's local and is never read is accepted, as
-without traits. 1050 more compare associated types with `PartialEq` and `PartialOrd`
+without traits. Those over inference did not cover a known gap, where Sabiko accepts what
+rustc rejects: the occurrences of one `T::X` in a signature share a variable while `T` is
+open, so an argument's type is known earlier. With `fn F<T: It>(a: T::X, t: T) -> T::X` and
+two integer types that implement `It`, `let v: u32 = F(54, 8);` is E0271 in rustc. 1050 more compare associated types with `PartialEq` and `PartialOrd`
 (decision 126); six differ, as `&&T` is not coerced to `&T`, with or without traits. 2000
 more copy values under `Copy` impls that relate their parameters or not, many through an
 associated type (decision 127), and 2000 more do so with slice patterns (decision 123);
@@ -2943,6 +2946,7 @@ defaults and parameters on associated types, `where T::Item: Trait`, an associat
 an `impl` header or as a path in an expression or pattern. A nested type whose associated
 type doubles at every level takes time and memory in proportion to that type, as 20 nested
 `let a = (b, b);` do.
+
 Update (2026-12-24), loans through a type's `Copy` impl (#284, decision 127). Using a value
 by copy proves its type `Copy`, and an `impl` block whose bounds or header relate the type's
 parameters then relates their loans; Sabiko did so for calls only, and accepted a write to

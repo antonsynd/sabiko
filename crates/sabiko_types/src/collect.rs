@@ -2538,7 +2538,9 @@ fn check_impl_types(
                     .iter()
                     .any(|(t, a)| {
                         let same = |(x, y): (&Ty, &Ty)| at_block(items, x, env) == *y;
-                        *t == pred.trait_ && a.iter().zip(&pred.args).all(same)
+                        *t == pred.trait_
+                            && (a.iter().any(Ty::references_error)
+                                || a.iter().zip(&pred.args).all(same))
                     })
         });
         if !implied {
