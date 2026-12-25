@@ -1,0 +1,40 @@
+// A `clone` that panics in a field of an enum's variant drops the fields of that variant
+// cloned before it, last first (decision 122).
+struct Noisy {
+    Id: i32,
+}
+
+impl Clone for Noisy {
+    fn clone(&self) -> Noisy {
+        Print("clone ");
+        PrintLine(self.Id);
+        if self.Id == 9 {
+            Panic("cannot clone 9");
+        }
+        Noisy { Id: self.Id + 100 }
+    }
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        Print("drop ");
+        PrintLine(self.Id);
+    }
+}
+
+fn New(id: i32) -> Noisy {
+    Noisy { Id: id }
+}
+
+#[derive(Clone)]
+enum Shape {
+    One(Noisy),
+    Three(Noisy, i32, Noisy, Noisy),
+}
+
+fn Main() {
+    let one = Shape::One(New(4)).clone();
+    let shape = Shape::Three(New(1), 0, New(2), New(9));
+    let copy = shape.clone();
+    PrintLine("unreachable");
+}

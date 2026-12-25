@@ -1,0 +1,494 @@
+// Arms rustc's decision tree has no way to (#45, decision 123): what they move out of an
+// array is not in its MIR when drops are elaborated, so the array is dropped whole, from its
+// first element. An arm the tree does reach counts, even if no value gets there (`_` after
+// `[_, ..]` and `[]`, or after ranges that cover the type): the array is then dropped part
+// by part, from the last.
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print(self.V);
+        Print(" ");
+    }
+}
+
+fn A() -> [D; 3] {
+    [D { V: 1 }, D { V: 2 }, D { V: 3 }]
+}
+
+fn Bool(s: bool, a: [D; 3]) {
+    match s {
+        true => Print(10),
+        false => Print(20),
+        _ => {
+            let [x, ..] = a;
+            Print(30);
+        }
+    }
+    Print(0);
+}
+
+fn Chr(s: char, a: [D; 3]) {
+    match s {
+        'a' => Print(1),
+        'b' => Print(2),
+        'a' => {
+            let [x, ..] = a;
+            Print(30);
+        }
+        _ => Print(3),
+    }
+    Print(0);
+}
+
+fn Enum(s: Option<i32>, a: [D; 3]) {
+    match s {
+        Some(_) => Print(10),
+        None => Print(11),
+        _ => {
+            let [x, ..] = a;
+            Print(30);
+        }
+    }
+    Print(0);
+}
+
+fn Flt(s: f64, a: [D; 3]) {
+    match s {
+        1.5 => Print(1),
+        1.5 => {
+            let [x, ..] = a;
+            Print(30);
+        }
+        _ => Print(3),
+    }
+    Print(0);
+}
+
+fn Gmove(s: i32, a: [D; 3]) {
+    match s {
+        1 if {
+            let [x, ..] = a;
+            false
+        } =>
+        {
+            Print(10)
+        }
+        1 => Print(11),
+        2 => Print(12),
+        _ => Print(20),
+    }
+    Print(0);
+}
+
+fn Guard(s: i32, c: bool, a: [D; 3]) {
+    match s {
+        1 if c => Print(10),
+        1 => Print(11),
+        1 => {
+            let [x, ..] = a;
+            Print(30);
+        }
+        _ => Print(20),
+    }
+    Print(0);
+}
+
+fn Guard2(s: bool, c: bool, a: [D; 3]) {
+    match s {
+        true if c => Print(10),
+        false => Print(11),
+        true => {
+            let [x, ..] = a;
+            Print(30);
+        }
+        _ => {
+            let [_, x, _] = a;
+            Print(31);
+        }
+    }
+    Print(0);
+}
+
+fn Len(s: &[i32], a: [D; 3]) {
+    match s {
+        [1] => Print(10),
+        [_, _] => Print(20),
+        [1] => {
+            let [x, ..] = a;
+            Print(30);
+        }
+        _ => Print(40),
+    }
+    Print(0);
+}
+
+fn Len2(s: &[i32], a: [D; 3]) {
+    match s {
+        [_, ..] => Print(10),
+        [] => Print(20),
+        _ => {
+            let [x, ..] = a;
+            Print(30);
+        }
+    }
+    Print(0);
+}
+
+fn Len3(s: &[i32], a: [D; 3]) {
+    match s {
+        [] => Print(10),
+        [_, ..] => Print(20),
+        _ => {
+            let [x, ..] = a;
+            Print(30);
+        }
+    }
+    Print(0);
+}
+
+fn Len4(s: &[i32], a: [D; 3]) {
+    match s {
+        [_, _, ..] => Print(10),
+        [_, ..] => Print(20),
+        [] => Print(20),
+        [_] => {
+            let [x, ..] = a;
+            Print(30);
+        }
+        _ => {
+            let [_, x, _] = a;
+            Print(31);
+        }
+    }
+    Print(0);
+}
+
+fn Opt(s: Option<i32>, a: [D; 3]) {
+    match s {
+        Some(1) => Print(10),
+        None => Print(20),
+        Some(1) => {
+            let [x, ..] = a;
+            Print(30);
+        }
+        _ => Print(40),
+    }
+    Print(0);
+}
+
+fn Or(s: i32, a: [D; 3]) {
+    match s {
+        1 | 1 | 2 => Print(10),
+        2 => {
+            let [x, ..] = a;
+            Print(30);
+        }
+        _ => Print(20),
+    }
+    Print(0);
+}
+
+fn Orirr(s: bool, a: [D; 3]) {
+    let ((true, [x, _, _]) | (false, [_, _, x]) | (_, [_, x, _])) = (s, a);
+    Print(x.V + 100);
+    Print(0);
+}
+
+fn Orl(s: i32, a: [D; 3]) {
+    if let (1, [x, _, _]) | (1, [_, _, x]) = (s, a) {
+        Print(x.V + 100);
+    }
+    Print(0);
+}
+
+fn Orl2(s: i32, a: [D; 3]) {
+    if let (1, [x, _, _]) | (2, [_, _, x]) | (1, [_, x, _]) = (s, a) {
+        Print(x.V + 100);
+    }
+    Print(0);
+}
+
+fn Orle(s: i32, a: [D; 3]) {
+    let ((1, [x, _, _]) | (2, [_, _, x]) | (1, [_, x, _])) = (s, a) else {
+        return;
+    };
+    Print(x.V + 100);
+    Print(0);
+}
+
+fn Orm(s: i32, a: [D; 3]) {
+    match (s, a) {
+        (1, [x, _, _]) | (2, [_, _, x]) | (1, [_, x, _]) => Print(x.V + 100),
+        _ => Print(5),
+    }
+    Print(0);
+}
+
+fn Pair(s: (i32, i32), a: [D; 3]) {
+    match s {
+        (1, 2) => Print(10),
+        (1, 3) => Print(20),
+        (1, 2) => {
+            let [x, ..] = a;
+            Print(30);
+        }
+        _ => Print(40),
+    }
+    Print(0);
+}
+
+fn Rng(s: u8, a: [D; 3]) {
+    match s {
+        0..=5 => Print(10),
+        6..=255 => Print(20),
+        _ => {
+            let [x, ..] = a;
+            Print(30);
+        }
+    }
+    Print(0);
+}
+
+fn Rng2(s: u8, a: [D; 3]) {
+    match s {
+        0..=5 => Print(10),
+        3 => {
+            let [x, ..] = a;
+            Print(30);
+        }
+        _ => Print(20),
+    }
+    Print(0);
+}
+
+fn Rng3(s: u8, a: [D; 3]) {
+    match s {
+        3 => Print(10),
+        0..=5 => Print(11),
+        3 => {
+            let [x, ..] = a;
+            Print(30);
+        }
+        _ => Print(20),
+    }
+    Print(0);
+}
+
+fn Str(s: &str, a: [D; 3]) {
+    match s {
+        "a" => Print(10),
+        "b" => Print(20),
+        "a" => {
+            let [x, ..] = a;
+            Print(30);
+        }
+        _ => Print(40),
+    }
+    Print(0);
+}
+
+fn Sub(s: Option<i32>, a: [D; 3]) {
+    match s {
+        Some(_) => Print(10),
+        Some(3) => {
+            let [x, ..] = a;
+            Print(30);
+        }
+        None => Print(11),
+    }
+    Print(0);
+}
+
+fn Tupb(s: (bool, bool), a: [D; 3]) {
+    match s {
+        (true, _) => Print(1),
+        (_, true) => Print(2),
+        (false, false) => Print(3),
+        (true, true) => {
+            let [x, ..] = a;
+            Print(30);
+        }
+    }
+    Print(0);
+}
+
+fn Wild(s: i32, a: [D; 3]) {
+    match s {
+        x => Print(x),
+        3 => {
+            let [x, ..] = a;
+            Print(30);
+        }
+    }
+    Print(0);
+}
+
+fn Else(s: bool, a: [D; 3]) {
+    if let (true | false) = s {
+        let [x, ..] = a;
+        Print(30);
+    } else {
+        let [.., x] = a;
+        Print(31);
+    }
+    Print(0);
+}
+
+fn LetElse(s: bool, a: [D; 3]) {
+    let (true | false) = s else {
+        let [.., x] = a;
+        return;
+    };
+    let [x, ..] = a;
+    Print(0);
+}
+
+fn AfterWhile(s: bool, a: [D; 3]) {
+    while let (true | false) = s {
+        let [x, ..] = a;
+        Print(30);
+        return;
+    }
+    let [.., x] = a;
+    Print(0);
+}
+
+fn Main() {
+    Else(true, A());
+    PrintLine("");
+    LetElse(false, A());
+    PrintLine("");
+    AfterWhile(true, A());
+    PrintLine("");
+    Bool(true, A());
+    PrintLine("");
+    Bool(false, A());
+    PrintLine("");
+    Chr('a', A());
+    PrintLine("");
+    Chr('c', A());
+    PrintLine("");
+    Enum(Some(1), A());
+    PrintLine("");
+    Enum(None, A());
+    PrintLine("");
+    Flt(1.5, A());
+    PrintLine("");
+    Flt(2.5, A());
+    PrintLine("");
+    Gmove(1, A());
+    PrintLine("");
+    Gmove(2, A());
+    PrintLine("");
+    Gmove(3, A());
+    PrintLine("");
+    Guard(1, true, A());
+    PrintLine("");
+    Guard(1, false, A());
+    PrintLine("");
+    Guard(2, true, A());
+    PrintLine("");
+    Guard2(true, true, A());
+    PrintLine("");
+    Guard2(true, false, A());
+    PrintLine("");
+    Guard2(false, true, A());
+    PrintLine("");
+    Len(&[1], A());
+    PrintLine("");
+    Len(&[1, 2], A());
+    PrintLine("");
+    Len(&[2], A());
+    PrintLine("");
+    Len2(&[1], A());
+    PrintLine("");
+    Len2(&[], A());
+    PrintLine("");
+    Len3(&[1], A());
+    PrintLine("");
+    Len3(&[], A());
+    PrintLine("");
+    Len4(&[1], A());
+    PrintLine("");
+    Len4(&[], A());
+    PrintLine("");
+    Opt(Some(1), A());
+    PrintLine("");
+    Opt(None, A());
+    PrintLine("");
+    Opt(Some(2), A());
+    PrintLine("");
+    Or(1, A());
+    PrintLine("");
+    Or(2, A());
+    PrintLine("");
+    Or(3, A());
+    PrintLine("");
+    Orirr(true, A());
+    PrintLine("");
+    Orirr(false, A());
+    PrintLine("");
+    Orl(1, A());
+    PrintLine("");
+    Orl(2, A());
+    PrintLine("");
+    Orl2(1, A());
+    PrintLine("");
+    Orl2(2, A());
+    PrintLine("");
+    Orl2(3, A());
+    PrintLine("");
+    Orle(1, A());
+    PrintLine("");
+    Orle(2, A());
+    PrintLine("");
+    Orle(3, A());
+    PrintLine("");
+    Orm(1, A());
+    PrintLine("");
+    Orm(2, A());
+    PrintLine("");
+    Orm(3, A());
+    PrintLine("");
+    Pair((1, 2), A());
+    PrintLine("");
+    Pair((1, 3), A());
+    PrintLine("");
+    Pair((2, 2), A());
+    PrintLine("");
+    Rng(1, A());
+    PrintLine("");
+    Rng(9, A());
+    PrintLine("");
+    Rng2(1, A());
+    PrintLine("");
+    Rng2(9, A());
+    PrintLine("");
+    Rng3(1, A());
+    PrintLine("");
+    Rng3(9, A());
+    PrintLine("");
+    Str("a", A());
+    PrintLine("");
+    Str("b", A());
+    PrintLine("");
+    Str("c", A());
+    PrintLine("");
+    Sub(Some(1), A());
+    PrintLine("");
+    Sub(None, A());
+    PrintLine("");
+    Tupb((true, true), A());
+    PrintLine("");
+    Tupb((false, true), A());
+    PrintLine("");
+    Tupb((false, false), A());
+    PrintLine("");
+    Wild(1, A());
+    PrintLine("");
+    Wild(3, A());
+    PrintLine("");
+}

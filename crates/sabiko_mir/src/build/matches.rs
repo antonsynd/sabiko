@@ -95,9 +95,6 @@ pub(super) struct UnmatchedReads {
 /// Which alternative each or-pattern (by node) takes in one candidate.
 pub(super) type Choice = HashMap<NodeId, usize>;
 
-/// See [`TestCache::known`].
-type KnownValues = HashMap<(Place, bool), Known>;
-
 /// What the candidates of one match have tested so far (see the module docs).
 #[derive(Debug, Default)]
 pub(super) struct TestCache {
@@ -106,12 +103,10 @@ pub(super) struct TestCache {
     shared: HashSet<Place>,
     /// The temporary holding the discriminant or a slice's length (`true`) or the value
     /// (`false`) of each tested place, assigned on every path to the point being lowered.
-    known: KnownValues,
+    known: HashMap<(Place, bool), Local>,
     /// What is known on every jump to the current candidate's failure block lowered so
-    /// far, and whether each of them is dead; `None` before the first.
-    at_fail: Option<(KnownValues, bool)>,
-    /// Whether only imaginary edges reach the point being lowered.
-    dead: bool,
+    /// far; `None` before the first.
+    at_fail: Option<HashMap<(Place, bool), Local>>,
     /// Where a discriminant read is located: the scrutinee, as rustc reports a use of it
     /// (an uninitialised, moved or mutably borrowed scrutinee, #138), at any depth.
     discr_span: Option<Span>,
@@ -121,60 +116,6 @@ pub(super) struct TestCache {
     /// top-level pattern (#150), however deep the compared sub-pattern. Range, float and
     /// string tests read at their own sub-pattern everywhere. `None` for a fresh cache.
     value_span: Option<Span>,
-}
-
-/// A tested discriminant, length or value (its bits), and what the tests before the point
-/// being lowered tell about it. A test they settle is a false edge: the borrow checker
-/// sees both outcomes, but an arm only the other one reaches does not exist for drop
-/// elaboration, as in rustc, whose decision tree has no node for it.
-#[derive(Clone, Debug)]
-struct Known {
-    temp: Local,
-    /// The bounds, inclusive; the lower one is the upper one once the value is known.
-    min: u128,
-    max: u128,
-    /// Values within the bounds it is not.
-    not: Vec<u128>,
-}
-
-impl Known {
-    fn new(temp: Local) -> Self {
-        Known {
-            temp,
-            min: 0,
-            max: u128::MAX,
-            not: Vec::new(),
-        }
-    }
-
-    /// Whether the value is `value`, or with `or_more` at least that, if it is known.
-    fn outcome(&self, value: u128, or_more: bool) -> Option<bool> {
-        if self.max < value || !or_more && (value < self.min || self.not.contains(&value)) {
-            Some(false)
-        } else if self.min >= value && (or_more || self.max == value) {
-            Some(true)
-        } else {
-            None
-        }
-    }
-
-    /// Takes in that the test of [`Self::outcome`] succeeded or failed.
-    fn learn(&mut self, value: u128, or_more: bool, holds: bool) {
-        match (holds, or_more) {
-            (true, true) => self.min = self.min.max(value),
-            (true, false) => (self.min, self.max) = (value, value),
-            (false, true) => self.max = self.max.min(value.saturating_sub(1)),
-            (false, false) => self.not.push(value),
-        }
-    }
-
-    /// Forgets what `other`, the same value on another path, does not tell too.
-    fn join(&mut self, other: &Known) {
-        self.min = self.min.min(other.min);
-        self.max = self.max.max(other.max);
-        self.not
-            .retain(|&value| other.outcome(value, false) == Some(false));
-    }
 }
 
 /// How a candidate's bindings are made.
@@ -397,8 +338,8 @@ impl Builder<'_> {
         #[allow(clippy::cast_sign_loss)]
         let discr = def.variant(index).discr as u128;
         let key = (place.clone(), true);
-        let temp = if let Some(known) = self.tests.known.get(&key) {
-            known.temp
+        let temp = if let Some(&temp) = self.tests.known.get(&key) {
+            temp
         } else {
             let read = self.tests.discr_span.unwrap_or(span);
             let temp = self.new_temp(Ty::Prim(PrimTy::Isize), read);
@@ -407,61 +348,18 @@ impl Builder<'_> {
                 Rvalue::Discriminant(place.clone()),
                 read,
             );
-            self.tests.known.insert(key.clone(), Known::new(temp));
+            self.tests.known.insert(key, temp);
             temp
         };
         let ok = self.new_block();
-        if !self.settled(&key, discr, false, ok, fail, span) {
-            self.switch_int(
-                Operand::Copy(Place::local(temp)),
-                vec![(discr, ok)],
-                fail,
-                span,
-            );
-        }
-        self.enter(ok);
-    }
-
-    /// Notes the jump to `fail` of the test whether the value cached as `key` is `value`,
-    /// or with `or_more` at least that, and what the test tells on both paths. When the
-    /// tests before it tell the outcome, ends the block in a false edge instead of a test.
-    fn settled(
-        &mut self,
-        key: &(Place, bool),
-        value: u128,
-        or_more: bool,
-        ok: BasicBlock,
-        fail: BasicBlock,
-        span: Span,
-    ) -> bool {
-        let Some(known) = self.tests.known.get_mut(key) else {
-            self.note_fail(false);
-            return false;
-        };
-        let outcome = known.outcome(value, or_more);
-        let before = known.clone();
-        if outcome != Some(true) {
-            known.learn(value, or_more, false);
-        }
-        self.note_fail(outcome == Some(true));
-        let mut passed = before;
-        if outcome != Some(false) {
-            passed.learn(value, or_more, true);
-        }
-        self.tests.known.insert(key.clone(), passed);
-        let Some(holds) = outcome else {
-            return false;
-        };
-        self.tests.dead |= !holds;
-        let (real_target, imaginary_target) = if holds { (ok, fail) } else { (fail, ok) };
-        self.terminate(
-            TerminatorKind::FalseEdge {
-                real_target,
-                imaginary_target,
-            },
+        self.note_fail();
+        self.switch_int(
+            Operand::Copy(Place::local(temp)),
+            vec![(discr, ok)],
+            fail,
             span,
         );
-        true
+        self.enter(ok);
     }
 
     /// The test that the slice at `place` has `len` elements, or with `or_more` at least
@@ -476,19 +374,16 @@ impl Builder<'_> {
         span: Span,
     ) {
         let key = (place.clone(), true);
-        let actual = if let Some(known) = self.tests.known.get(&key) {
-            known.temp
+        let actual = if let Some(&temp) = self.tests.known.get(&key) {
+            temp
         } else {
             let temp = self.new_temp(Ty::Prim(PrimTy::Usize), span);
             self.assign(Place::local(temp), Rvalue::Len(place.clone()), span);
-            self.tests.known.insert(key.clone(), Known::new(temp));
+            self.tests.known.insert(key, temp);
             temp
         };
         let ok = self.new_block();
-        if self.settled(&key, len.into(), or_more, ok, fail, span) {
-            self.enter(ok);
-            return;
-        }
+        self.note_fail();
         let op = if or_more { BinOp::Ge } else { BinOp::Eq };
         let holds = self.new_temp(Ty::BOOL, span);
         let expected = Operand::Constant(Constant {
@@ -568,10 +463,7 @@ impl Builder<'_> {
                 let span = switch_span;
                 let value = self.tested_value(place, span);
                 let ok = self.new_block();
-                if self.settled(&(place.clone(), false), b.into(), false, ok, fail, span) {
-                    self.enter(ok);
-                    return;
-                }
+                self.note_fail();
                 // rustc switches on the value with `0` first: for `false` the failure is
                 // its `otherwise` (the order matters to the constant-propagation lints).
                 let (targets, otherwise) = if b {
@@ -614,23 +506,6 @@ impl Builder<'_> {
         span: Span,
     ) {
         let lhs = self.tested_value(place, span);
-        let bits = match &value {
-            _ if op != BinOp::Eq => None,
-            #[allow(clippy::cast_sign_loss)]
-            ConstValue::Int(value) => Some(*value as u128),
-            ConstValue::Uint(value) => Some(*value),
-            ConstValue::Char(value) => Some(u128::from(*value)),
-            _ => None,
-        };
-        let ok = self.new_block();
-        if let Some(bits) = bits {
-            if self.settled(&(place.clone(), false), bits, false, ok, fail, span) {
-                self.enter(ok);
-                return;
-            }
-        } else {
-            self.note_fail(false);
-        }
         let temp = self.new_temp(Ty::BOOL, span);
         let constant = Operand::Constant(Constant {
             ty: ty.clone(),
@@ -642,6 +517,8 @@ impl Builder<'_> {
             Rvalue::BinaryOp(op, lhs, constant),
             span,
         );
+        let ok = self.new_block();
+        self.note_fail();
         // rustc switches on an integer or `char` itself, the failure its `otherwise`, and
         // branches on the comparison otherwise (a range, a float, a string), the failure
         // first; the order matters to the constant-propagation lints (decision 73).
@@ -662,7 +539,7 @@ impl Builder<'_> {
     /// this test's span.
     fn tested_value(&mut self, place: &Place, span: Span) -> Operand {
         let key = (place.clone(), false);
-        if let Some(temp) = self.tests.known.get(&key).map(|known| known.temp) {
+        if let Some(&temp) = self.tests.known.get(&key) {
             self.push_stmt(
                 StatementKind::FakeRead(FakeReadCause::ForMatchTest, place.clone()),
                 span,
@@ -678,31 +555,19 @@ impl Builder<'_> {
             Rvalue::Use(Operand::Copy(place.clone())),
             span,
         );
-        self.tests.known.insert(key, Known::new(temp));
+        self.tests.known.insert(key, temp);
         Operand::Copy(Place::local(temp))
     }
 
     /// Records a jump from the point being lowered to the current candidate's failure
-    /// block: the next candidate knows only what every such jump knows, though what a
-    /// `dead` one, an imaginary edge, knows of the values does not count.
-    fn note_fail(&mut self, dead: bool) {
+    /// block: the next candidate knows only what every such jump knows.
+    fn note_fail(&mut self) {
         let known = &self.tests.known;
-        let dead = dead || self.tests.dead;
         let at_fail = match self.tests.at_fail.take() {
-            None => (known.clone(), dead),
-            Some((mut at, at_dead)) => {
-                at.retain(|key, at| {
-                    let Some(known) = known.get(key).filter(|known| known.temp == at.temp) else {
-                        return false;
-                    };
-                    if at_dead {
-                        *at = known.clone();
-                    } else if !dead {
-                        at.join(known);
-                    }
-                    true
-                });
-                (at, at_dead && dead)
+            None => known.clone(),
+            Some(mut at) => {
+                at.retain(|key, temp| known.get(key) == Some(temp));
+                at
             }
         };
         self.tests.at_fail = Some(at_fail);
@@ -1106,6 +971,10 @@ impl Builder<'_> {
     /// and the last one's to where the builder continues when `edge_after_last`. In a
     /// `match`, `unmatched` says, with the arm's index, which of the candidates go on by a
     /// false edge to the block that reads the matched place ([`Self::unmatched_reads`]).
+    /// A candidate that rustc's decision tree has no way to ([`Leaf::live`]) is only
+    /// reached by a false edge itself: it is borrow-checked, and then gone. So is what
+    /// follows the last one (an `else` block) when an or-pattern's alternatives leave no
+    /// way there.
     #[allow(clippy::too_many_arguments)]
     fn lower_candidates(
         &mut self,
@@ -1119,20 +988,41 @@ impl Builder<'_> {
     ) {
         let choices = choices(pat);
         let last = choices.len() - 1;
+        // Without other arms, only an or-pattern's alternative can be ruled out.
+        let alone = (unmatched.is_none() && last > 0)
+            .then(|| match_tree::reads(vec![(self.flat_pat(pat, place), false)]));
         for (index, choice) in choices.into_iter().enumerate() {
             let fail = self.new_block();
             self.tests.at_fail = None;
             self.test_pat(pat, place, &choice, fail);
-            let (read, entries) = match unmatched {
-                Some((reads, arm)) => (reads.read, reads.entries[arm][index]),
-                None => (None, Leaf::default()),
+            let (read, entries, live) = match (unmatched, &alone) {
+                (Some((reads, arm)), _) => {
+                    let entries = reads.entries[arm][index];
+                    (reads.read, entries, entries.live)
+                }
+                (None, Some(reads)) => {
+                    let live = reads.arms[0].leaf(|id| choice[&id]).live;
+                    (None, Leaf::default(), live)
+                }
+                (None, None) => (None, Leaf::default(), true),
             };
             let retests = match (unmatched, entries.retests) {
                 (Some((reads, _)), Some(at)) => &reads.retests[at][..],
                 _ => &[],
             };
-            if index < last || edge_after_last {
-                self.note_fail(true);
+            if !live {
+                self.note_fail();
+                let imaginary_target = self.new_block();
+                self.terminate(
+                    TerminatorKind::FalseEdge {
+                        real_target: fail,
+                        imaginary_target,
+                    },
+                    pat.span,
+                );
+                self.enter(imaginary_target);
+            } else if index < last || edge_after_last {
+                self.note_fail();
                 self.false_edge(fail, pat.span);
             }
             if let Some(read) = read.filter(|_| entries.pre_binding) {
@@ -1149,7 +1039,21 @@ impl Builder<'_> {
             let span = pat.span;
             self.terminate(TerminatorKind::Goto { target: success }, span);
             self.enter(fail);
-            (self.tests.known, self.tests.dead) = self.tests.at_fail.take().unwrap_or_default();
+            self.tests.known = self.tests.at_fail.take().unwrap_or_default();
+        }
+        if edge_after_last && alone.is_some_and(|reads| !reads.otherwise_live) {
+            let real_target = self.new_block();
+            let imaginary_target = self.new_block();
+            self.terminate(
+                TerminatorKind::FalseEdge {
+                    real_target,
+                    imaginary_target,
+                },
+                pat.span,
+            );
+            self.enter(real_target);
+            self.terminate(TerminatorKind::Unreachable, pat.span);
+            self.enter(imaginary_target);
         }
     }
 
@@ -1216,7 +1120,7 @@ impl Builder<'_> {
         let bound = self.bound_for_guard.clone();
         self.storage_dead(&bound, span);
         self.read_retested(retests);
-        self.note_fail(false);
+        self.note_fail();
         let failed = match unmatched {
             Some(read) => TerminatorKind::FalseEdge {
                 real_target: fail,
@@ -1499,6 +1403,7 @@ impl Builder<'_> {
                 }
                 guards_before += usize::from(has_guard);
                 edges |= entry.pre_binding || entry.guard_fails;
+                entry.live = leaf.live;
                 entry.retests = leaf.retests;
                 candidates.push(entry);
             }

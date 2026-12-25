@@ -1,0 +1,64 @@
+// Clones of fields, of a value behind a reference, moved out of and overwritten: only the
+// clone made is dropped, once, and the original stays (decision 122).
+struct Noisy {
+    Id: i32,
+}
+
+impl Clone for Noisy {
+    fn clone(&self) -> Noisy {
+        Print("clone ");
+        PrintLine(self.Id);
+        if self.Id == 9 {
+            Panic("cannot clone 9");
+        }
+        Noisy { Id: self.Id + 100 }
+    }
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        Print("drop ");
+        PrintLine(self.Id);
+    }
+}
+
+fn New(id: i32) -> Noisy {
+    Noisy { Id: id }
+}
+
+#[derive(Clone)]
+struct Pair {
+    Left: Noisy,
+    Right: Noisy,
+}
+
+fn Take(n: Noisy) {
+    Print("take ");
+    PrintLine(n.Id);
+}
+
+fn Dup<T: Clone>(x: &T) -> (T, T) {
+    (x.clone(), Clone::clone(x))
+}
+
+fn Main() {
+    let mut pair = Pair { Left: New(1), Right: New(2) };
+    Take(pair.clone().Left);
+    let Pair { Left, Right } = Pair::clone(&pair);
+    PrintLine("moved");
+    Take(pair.Left);
+    pair.Left = Left.clone();
+    PrintLine("assigned");
+    let r = &pair;
+    let (first, _) = Dup(r);
+    PrintLine(first.Left.Id);
+    let mut i = 0;
+    while i < 3 {
+        let both = [New(i + 20), New(i + 30)].clone();
+        i += 1;
+        if i == 2 {
+            continue;
+        }
+        PrintLine(both[1].Id);
+    }
+}

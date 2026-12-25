@@ -1,0 +1,10 @@
+// A derived `Clone` needs every field to be `Clone` where the type parameters are, whether
+// or not anything is cloned (decision 122).
+//@ rustc: E0277
+//@ sabiko: E0341
+trait Show {}
+struct Wrap<T> { X: T }
+impl<T: Show> Clone for Wrap<T> { fn clone(&self) -> Wrap<T> { Panic("never") } }
+
+#[derive(Clone)]
+struct S<T> { A: T, B: Wrap<T> }

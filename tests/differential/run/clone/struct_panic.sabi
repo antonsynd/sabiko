@@ -1,0 +1,54 @@
+// A `clone` that panics part of the way drops the fields cloned before it, last first, and
+// then the original (decision 122).
+struct Noisy {
+    Id: i32,
+}
+
+impl Clone for Noisy {
+    fn clone(&self) -> Noisy {
+        Print("clone ");
+        PrintLine(self.Id);
+        if self.Id == 9 {
+            Panic("cannot clone 9");
+        }
+        Noisy { Id: self.Id + 100 }
+    }
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        Print("drop ");
+        PrintLine(self.Id);
+    }
+}
+
+fn New(id: i32) -> Noisy {
+    Noisy { Id: id }
+}
+
+#[derive(Clone)]
+struct Inner {
+    X: Noisy,
+    Y: Noisy,
+}
+
+#[derive(Clone)]
+struct Outer<T> {
+    A: Noisy,
+    B: Inner,
+    N: i32,
+    C: T,
+    D: Noisy,
+}
+
+fn Main() {
+    let outer = Outer {
+        A: New(1),
+        B: Inner { X: New(2), Y: New(3) },
+        N: 4,
+        C: Some(New(9)),
+        D: New(5),
+    };
+    let copy = outer.clone();
+    PrintLine(copy.N);
+}

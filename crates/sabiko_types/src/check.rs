@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::rc::Rc;
 
-use crate::collect::{self, FieldDef, ItemTypes, VariantKind};
+use crate::collect::{self, DeriveSet, FieldDef, ItemTypes, VariantKind};
 use crate::infer::{Change, InferCtxt, VarKind};
 use crate::traits::{
     instantiate_pred, overflow_error, trait_ref_str, unsatisfied_error, BuiltinImpl, Goal,
@@ -456,7 +456,9 @@ pub(crate) struct FnCtxt<'a> {
     /// binding modes (rustc: `(a, b) = &t` is a mismatch, not a look through `&`).
     in_assignee: bool,
     /// Whether a slice pattern without `..` makes a value of unknown type an array of its
-    /// length: everywhere but in a `match` and a `let`-`else`, as in rustc.
+    /// length: only where the pattern must be irrefutable (a plain `let`, a parameter, a
+    /// destructuring assignment), as in rustc, not in a `match`, a `let`-`else` or a
+    /// condition's `let`.
     pat_decides_array: bool,
     ret_ty: Ty,
     loops: Vec<LoopCtxt>,
@@ -1748,7 +1750,9 @@ impl<'a> FnCtxt<'a> {
                 self.unsized_place = true;
                 let ty = self.check_expr(scrutinee, None);
                 let ty = self.scrutinee_ty(ty, [&**pat]);
+                self.pat_decides_array = false;
                 self.check_pat(pat, &ty, Some(scrutinee.span));
+                self.pat_decides_array = true;
                 self.check_sized_bindings(pat);
                 Ty::BOOL
             }
@@ -6447,8 +6451,7 @@ impl<'a> FnCtxt<'a> {
                 generics: e.generics.clone(),
                 fields: v.fields.clone(),
                 is_unit: false,
-                derives_copy: false,
-                derives_clone: false,
+                derives: DeriveSet::default(),
                 span: v.span,
                 variants: None,
             };

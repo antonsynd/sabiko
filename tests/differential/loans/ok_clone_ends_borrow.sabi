@@ -1,0 +1,11 @@
+// The clone of a value holds no loan of it: the original may be written and moved.
+#[derive(Clone)]
+struct Token { Id: i32 }
+
+fn F() {
+    let mut t = (Token { Id: 1 }, [Token { Id: 2 }]);
+    let u = t.clone();
+    t.0 = Token { Id: 3 };
+    let v = t;
+    PrintLine(u.1[0].Id + v.0.Id);
+}

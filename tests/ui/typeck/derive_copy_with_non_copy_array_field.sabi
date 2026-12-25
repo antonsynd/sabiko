@@ -1,4 +1,4 @@
-// Sabiko codes for rustc's: E0417 for E0204.
+// Sabiko codes for rustc's: E0417 for E0204, E0341 for E0277.
 // `#[derive(Copy, Clone)]` on a struct with an array field needs a Copy element type:
 // `[Token; 2]` is not Copy (E0204, Sabiko's E0417) and not Clone either (E0277 from the
 // `Clone` derive), both reported at the struct, so this is not a differential program.
@@ -7,3 +7,4 @@ struct Token { Id: i32 }
 
 #[derive(Copy, Clone)]
 struct Hand { Cards: [Token; 2] } //~ ERROR E0417 the trait `Copy` cannot be implemented for type `Hand`
+//~^ ERROR E0341 the trait bound `[Token; 2]: Clone` is not satisfied

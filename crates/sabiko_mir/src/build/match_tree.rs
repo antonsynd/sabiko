@@ -106,6 +106,11 @@ pub(super) struct Leaf {
     pub(super) pre_binding: bool,
     /// From the guard's failure.
     pub(super) guard_fails: bool,
+    /// Whether rustc's tree has a way from the start of the match to this leaf. Without
+    /// one (`_` after `true` and `false`, or a pattern an earlier arm's test sorted under
+    /// itself), the arm is there for the borrow checker alone: rustc drops its blocks
+    /// with the false edges, before drop elaboration and the constant-propagation lints.
+    pub(super) live: bool,
     /// The slice tests rustc makes again where the guard failed, as an index into
     /// [`Reads::retests`]; `None` when there are none.
     pub(super) retests: Option<usize>,
@@ -142,6 +147,9 @@ pub(super) struct Reads {
     pub(super) start: bool,
     /// Per arm, from its leaf candidates.
     pub(super) arms: Vec<Leaves>,
+    /// Whether the tree has a way from the start of the match to the `otherwise` block, as
+    /// [`Leaf::live`] for an arm: not after `true | false`.
+    pub(super) otherwise_live: bool,
     /// For each guard failure that has any: the places in slice patterns that tests read
     /// again on the way on from it, with the pattern that asks (#45). A slice stands for
     /// its length.
@@ -159,6 +167,7 @@ pub(super) fn reads(arms: Vec<(FlatPat, bool)>) -> Reads {
     let start = tree.block();
     let otherwise = tree.match_candidates(start, candidates.iter_mut().collect());
     let reaches = tree.reaching(otherwise);
+    let live = tree.reached_from(start, &candidates);
     // The false edges: each leaf's pre-binding block and guard failure go on,
     // imaginarily, to the start of the next leaf. A match's last leaf has none.
     let mut next_start = None;
@@ -166,12 +175,15 @@ pub(super) fn reads(arms: Vec<(FlatPat, bool)>) -> Reads {
     let mut arms: Vec<Leaves> = candidates
         .iter()
         .rev()
-        .map(|candidate| candidate.leaves(&mut tree, &reaches, &mut retests, &mut next_start))
+        .map(|candidate| {
+            candidate.leaves(&mut tree, &reaches, &live, &mut retests, &mut next_start)
+        })
         .collect();
     arms.reverse();
     Reads {
         start: reaches[start],
         arms,
+        otherwise_live: live[otherwise],
         retests: retests.0,
     }
 }
@@ -238,15 +250,31 @@ impl Candidate {
         }
     }
 
+    /// Adds to `out` the ways a failed guard goes on by, one per guarded leaf.
+    fn guard_failures(&self, out: &mut Vec<(usize, usize)>) {
+        if let (true, Some(from), Some(to)) = (
+            self.has_guard && self.subcandidates.is_empty(),
+            self.pre_binding,
+            self.otherwise,
+        ) {
+            out.push((from, to));
+        }
+        for sub in &self.subcandidates {
+            sub.guard_failures(out);
+        }
+    }
+
     /// The leaves of this candidate, visited last to first as rustc sets up its false
     /// edges: `next_start` is the start of the leaf after the one visited, where its
-    /// false edges go, and `reaches` says which blocks reach the `otherwise` block. The
+    /// false edges go, `reaches` says which blocks reach the `otherwise` block, and
+    /// `live` which are reached from the start ([`Tree::reached_from`]). The
     /// false edges are added to `tree` on the way: a guard's failure is followed by the
     /// leaves after it, whose edges are there by then.
     fn leaves(
         &self,
         tree: &mut Tree,
         reaches: &[bool],
+        live: &[bool],
         retests: &mut Retests,
         next_start: &mut Option<usize>,
     ) -> Leaves {
@@ -255,7 +283,7 @@ impl Candidate {
                 .subcandidates
                 .iter()
                 .rev()
-                .map(|sub| sub.leaves(tree, reaches, retests, next_start))
+                .map(|sub| sub.leaves(tree, reaches, live, retests, next_start))
                 .collect();
             alts.reverse();
             return Leaves::Or(id, alts);
@@ -265,6 +293,7 @@ impl Candidate {
         let mut leaf = Leaf {
             pre_binding: through_false_edge,
             guard_fails: self.has_guard && (after_guard || through_false_edge),
+            live: self.pre_binding.is_some_and(|block| live[block]),
             retests: None,
         };
         if !tree.slice_tests.is_empty() {
@@ -361,6 +390,27 @@ impl Tree {
             work.extend(&self.successors[block]);
         }
         out
+    }
+
+    /// Which blocks are reached from `start` in the tree, or through the failure of a
+    /// guard of `candidates`.
+    fn reached_from(&self, start: usize, candidates: &[Candidate]) -> Vec<bool> {
+        let mut failures = Vec::new();
+        for candidate in candidates {
+            candidate.guard_failures(&mut failures);
+        }
+        let failures: HashMap<usize, usize> = failures.into_iter().collect();
+        let mut reached = vec![false; self.successors.len()];
+        reached[start] = true;
+        let mut work = vec![start];
+        while let Some(block) = work.pop() {
+            for &to in self.successors[block].iter().chain(failures.get(&block)) {
+                if !std::mem::replace(&mut reached[to], true) {
+                    work.push(to);
+                }
+            }
+        }
+        reached
     }
 
     /// Which blocks `target` is reachable from.
@@ -840,9 +890,23 @@ mod tests {
 
     const SPAN: Span = Span::point(sabiko_span::FileId(0), 0);
 
+    /// [`super::reads`] without [`Leaf::live`], which the tests of it alone look at.
+    fn reads(arms: Vec<(FlatPat, bool)>) -> Reads {
+        fn forget(leaves: &mut Leaves) {
+            match leaves {
+                Leaves::Leaf(leaf) => leaf.live = false,
+                Leaves::Or(_, alts) => alts.iter_mut().for_each(forget),
+            }
+        }
+        let mut reads = super::reads(arms);
+        reads.arms.iter_mut().for_each(forget);
+        reads
+    }
+
     const NO: Leaf = Leaf {
         pre_binding: false,
         guard_fails: false,
+        live: false,
         retests: None,
     };
 
@@ -934,6 +998,7 @@ mod tests {
         Leaves::Leaf(Leaf {
             pre_binding,
             guard_fails,
+            live: false,
             retests: None,
         })
     }
@@ -953,7 +1018,7 @@ mod tests {
         assert!(!reads.start);
         assert_eq!(reads.arms, [Leaves::Leaf(NO)]);
         // match t { (_, x) => 1, _ => 2 }: the second arm is unreachable, not unmatched.
-        let reads = super::reads(vec![(binding(Vec::new()), false), arm(Vec::new())]);
+        let reads = self::reads(vec![(binding(Vec::new()), false), arm(Vec::new())]);
         assert!(!reads.start);
         assert_eq!(reads.arms, [Leaves::Leaf(NO), Leaves::Leaf(NO)]);
     }
@@ -1001,14 +1066,14 @@ mod tests {
         assert_eq!(reads.arms, [leaf(false, true)]);
         // match t { (_, true) if c => 1, (_, false) => 2 }: nothing matches `true` after
         // the guard failed, though the match is exhaustive only with a later arm.
-        let reads = super::reads(vec![
+        let reads = self::reads(vec![
             guarded(vec![boolean(1, true)]),
             arm(vec![boolean(1, false)]),
         ]);
         assert!(!reads.start);
         assert_eq!(reads.arms, [leaf(false, true), Leaves::Leaf(NO)]);
         // match t { (_, true) if c => 1, (_, true) => 2, (_, false) => 3 }
-        let reads = super::reads(vec![
+        let reads = self::reads(vec![
             guarded(vec![boolean(1, true)]),
             arm(vec![boolean(1, true)]),
             arm(vec![boolean(1, false)]),
@@ -1047,7 +1112,7 @@ mod tests {
         ]);
         assert!(reads.start);
         // match t { (_, 0..=9) if c => 1, (_, 0..=9) => 2, (_, 10..=255) => 3 }
-        let reads = super::reads(vec![
+        let reads = self::reads(vec![
             guarded(vec![range(1, Some(0), Some(9), true)]),
             arm(vec![range(1, Some(0), Some(9), true)]),
             arm(vec![range(1, Some(10), Some(255), true)]),
@@ -1183,7 +1248,7 @@ mod tests {
         );
         // match t { (_, 0) => 1, (_, 1..=9) => 2, (_, 0) => 3, (_, 10..) => 4 }: 0 is
         // outside the range, so the third arm is sorted under the first one's outcome.
-        let reads = super::reads(vec![
+        let reads = self::reads(vec![
             arm(vec![int(1, 0)]),
             arm(vec![range(1, Some(1), Some(9), true)]),
             arm(vec![int(1, 0)]),
@@ -1216,7 +1281,7 @@ mod tests {
         );
         // match t { (_, "a") if c => 1, _ => 2, (_, "a") => 3 }: the unreachable third
         // arm compares again, and nothing takes the failure.
-        let reads = super::reads(vec![
+        let reads = self::reads(vec![
             guarded(vec![string(1, "a")]),
             arm(Vec::new()),
             arm(vec![string(1, "a")]),
@@ -1302,6 +1367,7 @@ mod tests {
             Leaf {
                 pre_binding: false,
                 guard_fails: true,
+                live: false,
                 retests: None,
             }
         );
@@ -1394,6 +1460,42 @@ mod tests {
             arm(Vec::new()),
         ];
         assert_eq!(retested(longer), [None, Some(2)]);
+    }
+
+    /// Whether rustc's tree has a way to each arm, none of which has an or-pattern.
+    fn live(arms: Vec<(FlatPat, bool)>) -> Vec<bool> {
+        let leaves = super::reads(arms).arms;
+        leaves.iter().map(|arm| arm.leaf(|_| 0).live).collect()
+    }
+
+    #[test]
+    fn an_arm_is_live_where_a_test_or_a_guard_leads_to_it() {
+        let any = || arm(Vec::new());
+        // match t { (_, true) => 1, (_, false) => 2, _ => 3 }: no outcome is left.
+        let bools = vec![
+            arm(vec![boolean(1, true)]),
+            arm(vec![boolean(1, false)]),
+            any(),
+        ];
+        assert_eq!(live(bools), [true, true, false]);
+        // match t { (_, 1) => 1, (_, 1) => 2, _ => 3 } and with a guard on the first arm.
+        let same = |first: (FlatPat, bool)| vec![first, arm(vec![int(1, 1)]), any()];
+        assert_eq!(live(same(arm(vec![int(1, 1)]))), [true, false, true]);
+        assert_eq!(live(same(guarded(vec![int(1, 1)]))), [true, true, true]);
+        // match t { (_, 0..=5) => 1, (_, 6..=255) => 2, _ => 3 }: two tests, which rustc
+        // does not add up; nor these of a slice's length: { [_, ..] => 1, [] => 2, _ => 3 }.
+        let ranges = vec![
+            arm(vec![range(1, Some(0), Some(5), true)]),
+            arm(vec![range(1, Some(6), Some(255), true)]),
+            any(),
+        ];
+        assert_eq!(live(ranges), [true, true, true]);
+        let lengths = vec![
+            arm(vec![slice(1, true, None)]),
+            arm(vec![slice(0, false, None)]),
+            any(),
+        ];
+        assert_eq!(live(lengths), [true, true, true]);
     }
 
     #[test]
