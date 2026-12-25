@@ -14,8 +14,8 @@ names which phase owns which section.
 - Items: `fn`, `struct`, `enum`, `trait`, `impl`, `const`, `mod`, `use`, `extern "dotnet"`
 - Outer attributes as in Rust: `#[path]`, `#[path(tokens)]` (or `[...]`, `{...}`) and
   `#[path = tokens]`, with delimiters that nest and match (E0100 otherwise); only
-  `derive(Copy, Clone)` is interpreted so far (as `Copy` and `Clone` for the type,
-  decision 86)
+  `derive` of `Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd` and `Ord` is interpreted so
+  far (decisions 86, 122 and 131; another trait is E0107)
 - Inherent `impl` blocks (Phase 5, #7): `impl Type { fn ... }`, any number per type,
   before or after the struct. The members are functions and constants (`const N: i32 =
   4;`, #48), with attributes, doc comments and `pub` as on items; a function member may
@@ -194,7 +194,9 @@ Methods, with Rust's names and panic messages (a panic reports the caller's loca
   on an `Err` value: {e:?}") and `expect(self, msg)` ("{msg}: {e:?}") where `E: Debug`,
   `unwrap_err(self)` ("called `Result::unwrap_err()` on an `Ok` value: {t:?}") and
   `expect_err(self, msg)` where `T: Debug`.
-- Both are `#[derive(Copy, Clone)]`, so `Option<i32>` copies and `Option<Token>` moves.
+- Both derive `Copy`, `Clone` and the four comparison traits, so `Option<i32>` copies,
+  `Option<Token>` moves, and `Some(1).lt(&None)` is `false` (the operators do not use the
+  traits yet).
   `Debug` is implemented only for the integer types, `bool` and `()`, whose `{:?}` output is
   what `Print` writes; `unwrap` on a `Result<T, f64>`, `Result<T, &i32>` or a struct error
   is E0341 with a note (rustc accepts the first two; the others need `#[derive(Debug)]`,
@@ -295,16 +297,31 @@ impl that could convert it, as rustc's selection does: `Err(5)?` in a function r
   reference to what `A` compares with, by the referents' method, of either mutability for
   `PartialEq` and the same one for `PartialOrd`; arrays and slices, of different lengths
   too for slices, element by element and then by length (`eq` compares the lengths first),
-  an array with a slice only for `PartialEq`; `Ordering`. The floats are not `Eq` or `Ord`,
+  an array with a slice only for `PartialEq`; tuples of up to 12 elements with the same
+  type (decision 131). The floats are not `Eq` or `Ord`,
   and NaN has no order (`partial_cmp` is `None`). `str` compares by code unit (§6). `Rhs`
   may be unsized (`T: PartialEq<str>`, `PartialEq::<str>::eq(a, b)`). An operand still
   unknown is decided by the only impl that could apply (`1.eq(&x)`), or is E0313 where
   there are several (`s.eq(Mk())` for a `str`), as in rustc. A program implements the traits for its own types, or for others
-  with one of its own as `Rhs` (`impl PartialEq<Meters> for f64`). Not yet: comparing two
-  tuples (E0500, though the bound holds for up to 12 elements), `#[derive(..)]` of the four
-  (E0107), impls for `Option` and `Result`, `Ord::max`, `min` and `clamp` (they need `where
+  with one of its own as `Rhs` (`impl PartialEq<Meters> for f64`). Not yet: `Ord::max`, `min` and `clamp` (they need `where
   Self: Sized`), `Ordering`'s own methods, `impl PartialEq<str> for S` (E0107), and the
   operators, which do not use the traits: `a == b` on a program's type stays E0306.
+- `#[derive(PartialEq, Eq, PartialOrd, Ord)]` (decision 131) implements each trait for the
+  type with itself, where its type parameters implement it. `eq` compares the fields
+  written as a scalar type (`i32`, `f64`, `bool`, `char`, `()`, a reference to one; not
+  `usize` or `isize`) first and then the others, each in declaration order; `partial_cmp`
+  and `cmp` are lexicographic. All stop at the first field that decides. Two enum values of
+  different variants compare by their discriminants. `partial_cmp` is `Some(self.cmp(other))`
+  when the type has no type parameters and derives `Ord` in the same attribute or an earlier
+  one, which a field whose `partial_cmp` and `cmp` differ shows. `ne`, `lt`, `le`, `gt` and
+  `ge` are the traits' provided methods. A tuple compares element by element: `eq` and `ne`
+  by the same method of each, the order by `partial_cmp` up to the last element, whose own
+  `lt`, `le`, `gt` or `ge` decides. Each field's type must implement the trait where the type
+  parameters do (E0306 for `PartialEq`, rustc's E0369; E0341, E0277, for the others), and
+  the type the supertrait (E0341). A block of the same trait is allowed beside a derive for
+  the types the derive does not cover, and E0215 (E0119) otherwise. A panic in a field's
+  `#[track_caller]` method is located at the trait's name in the derive; in the `eq` of an
+  enum or of a tuple, at a place in the prelude, as in rustc.
 - `Ordering` is `std::cmp::Ordering` in Rust, outside its prelude. Until a program can
   write `use` (Phase 9) its name is visible as if imported with a glob: a program's own
   item of the name hides it.

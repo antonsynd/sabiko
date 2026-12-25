@@ -425,7 +425,7 @@ impl Program {
     }
 
     /// The comparison traits of a struct with [`StructDef::prints_compare`].
-    fn render_comparisons(&self, s: &StructDef, total: bool, out: &mut String) {
+    fn render_comparisons(s: &StructDef, total: bool, out: &mut String) {
         let name = &s.name;
         let last = s.fields.len() - 1;
         let eq: Vec<String> = s
@@ -439,10 +439,12 @@ impl Program {
             for (i, f) in s.fields.iter().enumerate() {
                 let call = format!("self.{0}.{method}(&other.{0})", f.name);
                 if i == last {
-                    text += &format!("        {call}\n");
+                    let _ = writeln!(text, "        {call}");
                 } else {
-                    text +=
-                        &format!("        match {call} {{ {equal} => {{}}, o => return o, }}\n");
+                    let _ = writeln!(
+                        text,
+                        "        match {call} {{ {equal} => {{}}, o => return o, }}"
+                    );
                 }
             }
             text
@@ -743,7 +745,7 @@ impl Program {
             }
             out.push_str("}\n\n");
             if s.prints_compare {
-                self.render_comparisons(s, total, &mut out);
+                Self::render_comparisons(s, total, &mut out);
             }
             if s.prints_clone {
                 let fields: Vec<String> = s

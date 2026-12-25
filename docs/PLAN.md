@@ -1482,7 +1482,8 @@ Tracking issue #118. Order (decision 82 for the design):
 5. Operator traits, comparisons and derives (#117): `Add`, `Sub`, ..., their `*Assign`
    forms, `PartialEq`/`Eq`/`PartialOrd`/`Ord` on user types and in generic code,
    arithmetic on references, `#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]`.
-   `Clone` done (decision 122).
+   `Clone` done (decision 122), the comparison traits and their derives in method form
+   (decisions 126 and 131).
 
 Moved out: `dyn Trait` goes to Phase 7, with `Gc`; the C# test that implements a Sabiko
 trait goes to Phase 8, which may add opt-in reified exports (decision 82).
@@ -2846,10 +2847,8 @@ mostly where rustc reports a method call once (E0599) and Sabiko each bound that
 Update (2026-12-24), the comparison traits in method form (#117, decision 126):
 `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Ordering` in `library/core/cmp.sabi`, their
 impls for the language's types as rules of the solver, and their calls lowered at
-monomorphisation. The operators keep their own path until a later part. Gaps: comparing
-tuples is E0500 and deriving the traits E0107 until their bodies are generated; `Option` and
-`Result` do not implement them, so `Some(1).lt(&2)` calls a program's own `lt` for
-`Option<T>` where rustc reports the two candidates (E0034); `Ord::max`, `min` and `clamp`
+monomorphisation. The operators keep their own path until a later part. Gaps (those of tuples, derives,
+`Option` and `Result` are closed by decision 131 below): `Ord::max`, `min` and `clamp`
 need `where Self: Sized`; a block for `PartialEq<str>` is E0107. Compared with rustc 1.99.1 (verdict, and output and
 exit code of the programs that run): 207 hand-written programs, where eight differ, each a
 gap above or an older one (an argument `&&T` is not coerced to `&T`; a `where` clause on a
@@ -2863,7 +2862,7 @@ nothing to decide its type (`PartialEq::eq(&a, &if c { &b[..] } else { b })`, wh
 impls fit) still panics the MIR validator, as `let r = if c { &b[..] } else { b };` did
 before. Tests:
 `tests/differential/comparisons`, `tests/differential/run/comparisons`,
-`tests/ui/typeck/comparison_traits.sabi`, `tests/ui/codegen/compare_tuples.sabi`, a table of
+`tests/ui/typeck/comparison_traits.sabi`, a table of
 the built-in impls in `sabiko_types::traits`, MIR and IL snapshots, and comparisons through
 the traits in generated programs.
 
@@ -2919,7 +2918,7 @@ accepted and are errors now. Every rule was checked against rustc 1.99.1 with pr
 that print each clone, drop and panic. Tests: `tests/differential/run/clone/`, four
 programs in `differential/traits` and two in `differential/loans`, UI tests
 `typeck/derived_clone_fields` and `codegen/clone_large_array`, `sabiko_driver`'s
-`clone_shims` (the validator and the borrow checker over the shims of a table of types),
+`shims` (the validator and the borrow checker over the shims of a table of types),
 MIR and IL snapshots, and the generator, whose types now all have `Clone`, some with a
 `clone` that prints. Gaps: the `clone` of an array of more than 32 elements that does more
 than copy (E0500, #288; a loop needs a cleanup that drops the first `n` elements); a
@@ -2929,6 +2928,21 @@ array or struct (#281, older than this change). A panic in a field's `#[track_ca
 (`run/clone/location_*`). Fixed on the way: `PrintLine(s)` for an `s: &&mut str` copied
 the `&mut str`, which the MIR validator rejects with a panic
 (`run/strings/print_mut_str_through_references.sabi`).
+
+Status (2026-12-24): derived comparisons and comparisons of tuples (#117, decision 131).
+`#[derive(PartialEq, Eq, PartialOrd, Ord)]` on structs and enums implements the traits,
+`Option`, `Result` and `Ordering` derive them, and the methods of tuples run; their bodies
+are shims like `clone`'s, built when used. A derive beside a block of the same trait that no
+type shares was E0215 for `Clone` and is accepted. @@COMPARED@@ Tests:
+`tests/differential/comparisons` (14 programs), `tests/differential/run/comparisons` (7
+programs, whose types print each call), `tests/ui/typeck/derived_comparisons.sabi`, a table
+of types in `sabiko_driver`'s `shims`, MIR and IL snapshots, and the generator, whose types
+all derive the traits or implement them with methods that print. Gaps: `==` and `<` on
+derived types, tuples and arrays stay E0306 or E0107 until the operators go through the
+traits; `Ord::max`, `min` and `clamp`, and `#[derive]` of `Debug`, `Default` and `Hash`
+(E0107), are missing; with a derive that conflicts with a block, a missing supertrait is
+reported too, where rustc stops at the conflict. An argument `&&&T` for an operand `&&T`
+whose type is still open is not coerced, as before.
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

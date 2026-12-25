@@ -1289,7 +1289,7 @@ impl<'a> BodyGen<'a> {
                 return e;
             }
         }
-        if self.prog.traits && self.rng.chance(15) {
+        if self.prog.traits && self.rng.chance(30) {
             if let Some(e) = self.aggregate_compare(d) {
                 return e;
             }
@@ -1323,12 +1323,20 @@ impl<'a> BodyGen<'a> {
     /// A comparison of two structs, enums, tuples or arrays through the methods of the
     /// comparison traits (decision 131), as a method call or through a bound: the left
     /// operand a borrow, whose loans are held while the right one, a borrow or a
-    /// temporary, is generated. `None` when no reference to the type drawn is in reach.
+    /// temporary, is generated. `None` when no such value is in reach.
     fn aggregate_compare(&mut self, depth: u32) -> Option<Expr> {
-        let ty = self.random_val_ty();
-        if matches!(ty, ValTy::Prim(_)) {
+        let prog = self.prog;
+        // Of the types something in scope has.
+        let types: Vec<ValTy> = self
+            .candidates()
+            .into_iter()
+            .map(|p| p.ty)
+            .filter(|&t| prog.is_sized(t) && !matches!(t, ValTy::Prim(_)))
+            .collect();
+        if types.is_empty() {
             return None;
         }
+        let ty = *self.rng.pick(&types);
         let a = self.ref_expr(false, ty, depth)?;
         self.lock(&a.roots);
         let b = if self.rng.chance(70) {
