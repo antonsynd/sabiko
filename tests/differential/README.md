@@ -46,7 +46,9 @@ programs for a second member of one name in a trait or a trait `impl` block, a m
 call naming a trait's constant, `Self` as a value in a trait, a function and a constant
 of one name in two traits named through a type (#205, decision 118), and generic
 arguments after such a name that fit another trait's member (#225) or after a trait's
-`Self` or type parameter in a type. `moves/` also pins
+`Self` or type parameter in a type. `comparisons/` pins the comparison traits' built-in
+impls: which exist, which leave an operand open and which relate lifetimes (decision 126).
+`moves/` also pins
 the read of a match's or `let`'s scrutinee where no pattern matched, which a partly moved
 scrutinee fails: the `*_unmatched_read_*` programs are the shapes of rustc's decision
 tree that decide whether that read is reached (a switch's `otherwise` edge, a test made
@@ -59,9 +61,13 @@ The harness prepends this prelude, which defines Sabiko's builtin functions for 
 fn Print<T: std::fmt::Display>(x: T) { print!("{x}") }
 fn PrintLine<T: std::fmt::Display>(x: T) { println!("{x}") }
 fn Panic(msg: &str) -> ! { panic!("{msg}") }
+mod SabikoStd { pub use std::cmp::Ordering; } use SabikoStd::*;
 ```
 
-and a blank line, then runs `rustc --edition 2024 --crate-type lib --emit=metadata
+The last line imports the items Sabiko's `core` marks `#[std_path]` (decision 126), which
+are outside Rust's prelude, through a glob, so that a program's own item hides one in both
+compilers. A new `#[std_path]` item goes there and into the preludes of
+`crates/sabikoc/tests/{differential_run,interop,common/mod}.rs`. The harness then runs `rustc --edition 2024 --crate-type lib --emit=metadata
 -A warnings` in a scratch directory under the system temp dir, which it removes
 afterwards. It uses `$RUSTC` if set, else `rustc` on `PATH`; when neither runs, the test
 prints a notice and is skipped.

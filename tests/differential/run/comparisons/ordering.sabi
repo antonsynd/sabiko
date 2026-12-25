@@ -1,0 +1,48 @@
+// `Ordering` implements the comparison traits, is `Copy`, and orders `Less`, `Equal`,
+// `Greater`.
+fn Same<T: Ord + Copy + Clone>(a: T, b: T) -> bool {
+    let c = a;
+    a.clone().eq(&b) && c.cmp(&b).eq(&Ordering::Equal)
+}
+
+fn Reverse(o: Ordering) -> Ordering {
+    match o {
+        Ordering::Less => Ordering::Greater,
+        Ordering::Equal => Ordering::Equal,
+        Ordering::Greater => Ordering::Less,
+    }
+}
+
+struct Holder {
+    O: Ordering,
+}
+
+fn Main() {
+    let all = [Ordering::Less, Ordering::Equal, Ordering::Greater];
+    let mut i = 0;
+    while i < 3 {
+        let mut j = 0;
+        while j < 3 {
+            Print(all[i].cmp(&all[j]) as i32);
+            Print(all[i].lt(&all[j]));
+            Print(all[i].eq(&all[j]));
+            Print(" ");
+            j += 1;
+        }
+        PrintLine(Reverse(all[i]) as i32);
+        i += 1;
+    }
+    PrintLine(Same(Ordering::Less, Ordering::Less));
+    PrintLine(Same(Ordering::Less, Ordering::Greater));
+    let h = Holder { O: 2.cmp(&1) };
+    PrintLine(h.O as i32);
+    if let Ordering::Greater = h.O {
+        PrintLine("greater");
+    }
+    let r = &h.O;
+    PrintLine(*r as i32);
+    PrintLine(match (1.cmp(&2), "a".cmp("a")) {
+        (Ordering::Less, Ordering::Equal) => "both",
+        _ => "other",
+    });
+}

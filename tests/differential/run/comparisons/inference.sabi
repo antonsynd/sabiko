@@ -1,0 +1,39 @@
+// The one impl that could apply decides an open operand: a primitive is only compared
+// with itself, and only `PartialOrd` has one impl for an array or a slice.
+fn Pick<T>(xs: &[T]) -> &T {
+    &xs[0]
+}
+
+fn Default<T>() -> T {
+    Panic("never called")
+}
+
+// Type-checked, never run.
+fn Unrun(s: &str, xs: [u8; 2], r: &i64) -> bool {
+    s.lt(Default()) || xs.lt(&Default()) || PartialOrd::lt(&r, &Default())
+}
+
+struct Tag;
+
+impl PartialEq<Tag> for i32 {
+    fn eq(&self, other: &Tag) -> bool {
+        true
+    }
+}
+
+fn Main() {
+    let a = 1;
+    let b: i64 = 2;
+    PrintLine(a.eq(&b));
+    PrintLine(1.lt(&b));
+    let x = 250;
+    let y: u8 = 5;
+    PrintLine(y.lt(&x));
+    let xs = [1, 2];
+    let ys: [u8; 2] = [1, 3];
+    PrintLine(xs.lt(&ys));
+    PrintLine(Pick(&[1.5, 2.5]).lt(&2.0));
+    PrintLine(1.eq(&Tag));
+    PrintLine(1.ne(&Tag));
+    PrintLine(a.eq(&1));
+}

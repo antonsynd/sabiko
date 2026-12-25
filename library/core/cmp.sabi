@@ -1,0 +1,201 @@
+//! `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Ordering`, Rust's `core::cmp` (#117,
+//! decision 126).
+//!
+//! The four traits are in the prelude, as in Rust. `Ordering` is `std::cmp::Ordering`
+//! there, outside the prelude; until Sabiko has `use` for a program (Phase 9),
+//! `#[std_path]` makes its name visible everywhere instead.
+//!
+//! The language's own types have no `impl` blocks here: the implementations of the
+//! primitives, references, arrays, slices and tuples are rules of the trait solver
+//! (`ItemTypes::builtin_impl`), and monomorphisation lowers their methods
+//! (`sabiko_mir::comparison_calls`): `==` and the other comparisons of two primitives to the
+//! operator, the rest to the private functions at the end of this file.
+//!
+//! `Ord::max`, `min` and `clamp` take `self` by value, which a provided method may only
+//! with `where Self: Sized`, not supported yet.
+
+/// What comparing two values with [`Ord::cmp`] says.
+#[derive(Copy, Clone)]
+#[std_path]
+pub enum Ordering {
+    /// The first value is less than the second.
+    Less = -1,
+    /// The two values are equal.
+    Equal = 0,
+    /// The first value is greater than the second.
+    Greater = 1,
+}
+
+/// Equality, `==` and `!=`, which need not be reflexive (`f64::NAN` is not equal to
+/// itself). `Rhs` may be unsized, as `Self` may: `str` and slices are compared too.
+pub trait PartialEq<Rhs = Self> {
+    /// Whether `self` and `other` are equal.
+    fn eq(&self, other: &Rhs) -> bool;
+
+    /// Whether `self` and `other` are not equal.
+    fn ne(&self, other: &Rhs) -> bool {
+        !self.eq(other)
+    }
+}
+
+/// An equality that is reflexive: `a == a` for every value.
+pub trait Eq: PartialEq {}
+
+/// The order `<`, `<=`, `>` and `>=` compare by, in which two values may have none.
+/// `Rhs` may be unsized, as in [`PartialEq`].
+pub trait PartialOrd<Rhs = Self>: PartialEq<Rhs> {
+    /// How `self` compares with `other`, or `None` when neither is less and they are not
+    /// equal.
+    fn partial_cmp(&self, other: &Rhs) -> Option<Ordering>;
+
+    /// Whether `self` is less than `other`.
+    fn lt(&self, other: &Rhs) -> bool {
+        match self.partial_cmp(other) {
+            Some(Ordering::Less) => true,
+            _ => false,
+        }
+    }
+
+    /// Whether `self` is less than or equal to `other`.
+    fn le(&self, other: &Rhs) -> bool {
+        match self.partial_cmp(other) {
+            Some(Ordering::Less | Ordering::Equal) => true,
+            _ => false,
+        }
+    }
+
+    /// Whether `self` is greater than `other`.
+    fn gt(&self, other: &Rhs) -> bool {
+        match self.partial_cmp(other) {
+            Some(Ordering::Greater) => true,
+            _ => false,
+        }
+    }
+
+    /// Whether `self` is greater than or equal to `other`.
+    fn ge(&self, other: &Rhs) -> bool {
+        match self.partial_cmp(other) {
+            Some(Ordering::Greater | Ordering::Equal) => true,
+            _ => false,
+        }
+    }
+}
+
+/// A total order: any two values are one less than the other, or equal.
+pub trait Ord: Eq + PartialOrd {
+    /// How `self` compares with `other`.
+    fn cmp(&self, other: &Self) -> Ordering;
+}
+
+// Rust derives these four; deriving them arrives with a later part of #117.
+
+impl PartialEq for Ordering {
+    fn eq(&self, other: &Ordering) -> bool {
+        (*self as i32) == (*other as i32)
+    }
+}
+
+impl Eq for Ordering {}
+
+impl PartialOrd for Ordering {
+    fn partial_cmp(&self, other: &Ordering) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Ordering {
+    fn cmp(&self, other: &Ordering) -> Ordering {
+        PrimCmp(&(*self as i32), &(*other as i32))
+    }
+}
+
+// What monomorphisation calls for the methods of the built-in implementations that are
+// not one operator. The bounds are those of the implementation each is the body of.
+
+/// `cmp` of an integer, `bool`, `char` or `()`.
+fn PrimCmp<T: PartialOrd>(a: &T, b: &T) -> Ordering {
+    if a.lt(b) {
+        Ordering::Less
+    } else if a.eq(b) {
+        Ordering::Equal
+    } else {
+        Ordering::Greater
+    }
+}
+
+/// `partial_cmp` of an integer, `bool`, `char` or `()`.
+fn PrimPartialCmp<T: PartialOrd>(a: &T, b: &T) -> Option<Ordering> {
+    Some(PrimCmp(a, b))
+}
+
+/// `partial_cmp` of `f32` or `f64`: `None` when either is NaN.
+fn FloatPartialCmp<T: PartialOrd>(a: &T, b: &T) -> Option<Ordering> {
+    if a.lt(b) {
+        Some(Ordering::Less)
+    } else if a.eq(b) {
+        Some(Ordering::Equal)
+    } else if a.gt(b) {
+        Some(Ordering::Greater)
+    } else {
+        None
+    }
+}
+
+/// `cmp` of `str`, by its code units, as `<` compares it.
+fn StrCmp(a: &str, b: &str) -> Ordering {
+    if a < b {
+        Ordering::Less
+    } else if a == b {
+        Ordering::Equal
+    } else {
+        Ordering::Greater
+    }
+}
+
+/// `partial_cmp` of `str`.
+fn StrPartialCmp(a: &str, b: &str) -> Option<Ordering> {
+    Some(StrCmp(a, b))
+}
+
+/// `eq` of slices, and of arrays as slices: the lengths first, then the elements in
+/// order, each with `!=`, up to the first that differs.
+fn SliceEq<A: PartialEq<B>, B>(a: &[A], b: &[B]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i].ne(&b[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// `partial_cmp` of slices and arrays: by the first elements that are not equal, else the
+/// shorter is less.
+fn SlicePartialCmp<T: PartialOrd>(a: &[T], b: &[T]) -> Option<Ordering> {
+    let mut i = 0;
+    while i < a.len() && i < b.len() {
+        match a[i].partial_cmp(&b[i]) {
+            Some(Ordering::Equal) => {}
+            other => return other,
+        }
+        i += 1;
+    }
+    Some(PrimCmp(&a.len(), &b.len()))
+}
+
+/// `cmp` of slices and arrays, as [`SlicePartialCmp`] compares them.
+fn SliceCmp<T: Ord>(a: &[T], b: &[T]) -> Ordering {
+    let mut i = 0;
+    while i < a.len() && i < b.len() {
+        match a[i].cmp(&b[i]) {
+            Ordering::Equal => {}
+            other => return other,
+        }
+        i += 1;
+    }
+    PrimCmp(&a.len(), &b.len())
+}

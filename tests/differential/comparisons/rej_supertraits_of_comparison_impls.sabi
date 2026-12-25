@@ -1,0 +1,19 @@
+//@ rustc: E0277
+//@ sabiko: E0341
+// `Eq` needs `PartialEq`, `PartialOrd` needs `PartialEq` at the same type, and `Ord` needs
+// `Eq` and `PartialOrd`.
+struct A;
+
+impl Eq for A {}
+
+struct B;
+
+impl PartialOrd for B {
+    fn partial_cmp(&self, other: &B) -> Option<Ordering> { None }
+}
+
+struct C;
+
+impl Ord for C {
+    fn cmp(&self, other: &C) -> Ordering { Ordering::Equal }
+}

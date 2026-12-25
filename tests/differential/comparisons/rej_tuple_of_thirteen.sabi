@@ -1,0 +1,5 @@
+//@ rustc: E0277
+//@ sabiko: E0341
+// A tuple of at most 12 elements is compared.
+fn E<T: Ord>(a: T) {}
+fn F() { E((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)); }

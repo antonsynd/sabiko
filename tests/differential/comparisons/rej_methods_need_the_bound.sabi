@@ -1,0 +1,7 @@
+//@ rustc: E0599
+//@ sabiko: E0319
+// A parameter compares only as its bounds say.
+fn F<T>(a: T, b: T) -> bool { a.eq(&b) }
+fn G<T: Eq>(a: T, b: T) -> bool { a.lt(&b) }
+fn H<T: PartialOrd>(a: T, b: T) -> Ordering { a.cmp(&b) }
+fn I<T>(a: [T; 2], b: [T; 2]) -> bool { a.eq(&b) }

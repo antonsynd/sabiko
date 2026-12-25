@@ -1,0 +1,2 @@
+// Comparing two `&mut` borrows them.
+fn F(a: &mut i32, b: &mut i32) -> bool { let x = PartialEq::eq(&a, &b); *a = 1; *b = 2; x }

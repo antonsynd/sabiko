@@ -1,0 +1,23 @@
+// `Rhs` of a comparison is the one parameter an unsized type may be written for
+// (`PartialEq::<str>`), in a call by the trait's path as in a bound. No type satisfies the
+// bound of `Holds` yet.
+fn Holds<T: PartialEq<str>>(t: &T, s: &str) -> bool {
+    PartialEq::<str>::eq(t, s)
+}
+
+fn Main() {
+    PrintLine(PartialEq::<str>::eq("a", "b"));
+    PrintLine(PartialEq::<str>::ne("a", "b"));
+    PrintLine(match PartialOrd::<str>::partial_cmp("a", "b") {
+        Some(Ordering::Less) => 1,
+        _ => 2,
+    });
+    let a: &[u8] = &[1, 2];
+    PrintLine(PartialOrd::<[u8]>::lt(a, &[1, 3]));
+    PrintLine(PartialEq::<[u8]>::eq(a, &[1, 2]));
+    // An array compares with a slice for equality.
+    PrintLine(PartialEq::<[u8]>::eq(&[1, 2], a));
+    PrintLine(PartialEq::<[_]>::eq(a, &a[1..]));
+    PrintLine(PartialEq::<[u8; 2]>::eq(a, &[1, 2]));
+    PrintLine(PartialEq::<&str>::eq(&"a", &"a"));
+}

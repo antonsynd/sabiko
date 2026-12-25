@@ -1,0 +1,5 @@
+//@ rustc: E0599
+//@ sabiko: E0319
+// `cmp` is `Ord`'s.
+fn F(x: f64) -> Ordering { x.cmp(&x) }
+fn G(x: [f64; 2]) -> Ordering { x.cmp(&x) }
