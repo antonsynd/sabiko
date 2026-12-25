@@ -278,3 +278,109 @@ fn Main() { F(4i32); }
         &["E0341", "E0341"],
     );
 }
+
+/// Several blocks may match while an operand is open, and their bounds name an associated
+/// type of it (the shape of the operators, #117): the choice for an open trait reference is
+/// made once, not several times per block at every level (4^n, 55 s at ten levels).
+#[test]
+fn associated_types_of_open_operands_are_decided_once() {
+    let src = operators(
+        "impl<R, T: Add<R> + Is<T::O>> Add<W<R>> for W<T> \
+         { type O = W<T::O>; fn Plus(self, r: W<R>) -> Option<Self::O> { None } }
+impl<R, T: Is<T::O> + Add<R>> Add<(R, R)> for W<T> \
+         { type O = W<T::O>; fn Plus(self, r: (R, R)) -> Option<Self::O> { None } }",
+        40,
+    );
+    compile_within_bound("two open blocks", src, Stage::Full, &[]);
+}
+
+/// What a repeated `T::O` stands for is found once per type, by the solver (the first) and by
+/// the type checker (the second), though the type itself doubles at every level.
+#[test]
+fn a_repeated_associated_type_is_normalised_once() {
+    let solver = operators(
+        "impl<R, T: Add<R>> Add<W<W<R>>> for W<T> \
+         { type O = u8; fn Plus(self, r: W<W<R>>) -> Option<u8> { None } }
+impl<R, T: Is<W<T::O>> + Add<(R, R)>> Add<(R, R)> for W<T> \
+         { type O = (T::O, T::O); fn Plus(self, r: (R, R)) -> Option<Self::O> { None } }",
+        24,
+    );
+    compile_within_bound("doubled in the solver", solver, Stage::Full, &["E0341"]);
+    let checker = operators(
+        "impl Add<u8> for i64 { type O = u8; fn Plus(self, r: u8) -> Option<u8> { None } }
+impl<R, T: Add<W<R>> + Same<T::O>> Add<[R; 2]> for W<T> \
+         { type O = W<T::O>; fn Plus(self, r: [R; 2]) -> Option<Self::O> { None } }
+impl<R, T: Add<R>> Add<(R, R)> for W<T> \
+         { type O = (T::O, T::O); fn Plus(self, r: (R, R)) -> Option<Self::O> { None } }",
+        13,
+    );
+    compile_within_bound("doubled in the checker", checker, Stage::Full, &["E0300"]);
+}
+
+/// `w.Plus(v)` for a `w` and a `v` of `n` nested structs, with the blocks of `Add` for them.
+fn operators(blocks: &str, n: usize) -> String {
+    let nested = |inner: &str| format!("{}{inner}{}", "W { V: ".repeat(n), " }".repeat(n));
+    format!(
+        "struct W<T> {{ V: T }}
+trait Add<R> {{ type O; fn Plus(self, r: R) -> Option<Self::O>; }}
+trait Show {{}}
+impl Show for i64 {{}}
+impl<T> Show for W<T> {{}}
+trait Is<X> {{}}
+impl<X: Show, T> Is<X> for T {{}}
+trait Same<X> {{}}
+impl<T> Same<T> for T {{}}
+impl Add<i64> for i64 {{ type O = i64; fn Plus(self, r: i64) -> Option<i64> {{ None }} }}
+{blocks}
+fn Main() {{ let r = {}.Plus({}); }}
+",
+        nested("1i64"),
+        nested("2")
+    )
+}
+
+/// An associated type that is met again while the block that gives it is being chosen stays
+/// open, as in rustc's projection cache: this was looked for down to the recursion limit,
+/// twice at every level (30 s).
+#[test]
+fn an_associated_type_that_needs_itself_is_left_open() {
+    let src = "struct S;
+struct W<T> { X: T }
+trait A { fn Go(&self) -> i64; type O; }
+trait K<P> {}
+trait M {}
+impl M for i32 {}
+impl<T: A + K<T::O>> A for T { fn Go(&self) -> i64 { 11 } type O = [T; 3]; }
+impl<T: M> A for W<T> { fn Go(&self) -> i64 { 13 } type O = S; }
+fn Main() { let w = W { X: 1 }; PrintLine(w.Go()); }
+";
+    compile_within_bound("two blocks", src.to_owned(), Stage::Full, &["E0215"]);
+}
+
+/// More bounds than the type checker confirms for one use (1200), the last of which fails:
+/// the solver decides the rest, and the failure is one error.
+#[test]
+fn a_failure_past_the_confirmed_bounds_is_one_error() {
+    let bounds: Vec<String> = (0..12).map(|i| format!("B{i}<R>")).collect();
+    let bounds = bounds.join(" + ");
+    let mut items = String::new();
+    for i in 0..12 {
+        writeln!(items, "trait B{i}<R> {{}}").unwrap();
+        writeln!(items, "impl<R, T: {bounds}> B{i}<R> for V<T> {{}}").unwrap();
+        if i == 7 {
+            items.push_str("impl B7<u8> for S {}\nimpl B7<bool> for S {}\n");
+        } else {
+            writeln!(items, "impl<R> B{i}<R> for S {{}}").unwrap();
+        }
+    }
+    let src = format!(
+        "struct S;
+struct V<T> {{ X: T }}
+{items}fn F<T: B0<R>, R>(t: T) -> Option<R> {{ None }}
+fn Main() {{ let x: Option<i64> = F({}S{}); }}
+",
+        "V { X: ".repeat(110),
+        " }".repeat(110)
+    );
+    compile_within_bound("a late failure", src, Stage::Full, &["E0341"]);
+}

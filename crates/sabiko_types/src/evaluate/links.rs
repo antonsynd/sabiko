@@ -126,10 +126,10 @@ impl Evaluator<'_> {
                 }
                 return unproved();
             }
-            let Some((left, _)) = self.winnow(&known, depth, false) else {
+            let Some(winnowed) = self.winnow(&known, depth, false) else {
                 return unproved();
             };
-            let [only] = left.as_slice() else {
+            let [(_, only)] = winnowed.left.as_slice() else {
                 return unproved();
             };
             let found = match only.source {

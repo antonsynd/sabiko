@@ -548,6 +548,30 @@ impl Header<'_> {
         }
     }
 
+    /// Whether `pat` may match `id` by their constructors alone: most blocks of a trait with
+    /// many are for other types, which this tells without building anything (rustc's
+    /// `DeepRejectCtxt`).
+    fn may_match(terms: &Terms, pat: &Ty, id: TermId) -> bool {
+        let all = |pats: &[Ty], ids: &[TermId]| {
+            pats.len() == ids.len()
+                && pats
+                    .iter()
+                    .zip(ids)
+                    .all(|(p, &t)| Self::may_match(terms, p, t))
+        };
+        match (pat, terms.get(id)) {
+            (Ty::Param(_) | Ty::Error | Ty::Infer(_) | Ty::Assoc(..), _)
+            | (_, Term::Leaf(Ty::Error) | Term::Var(_) | Term::Nth(..) | Term::Assoc(..)) => true,
+            (Ty::Ref(m, p), Term::Ref(n, _, t)) => m == n && Self::may_match(terms, p, *t),
+            (Ty::Array(p, m), Term::Array(t, n)) => m == n && Self::may_match(terms, p, *t),
+            (Ty::Slice(p), Term::Slice(t)) => Self::may_match(terms, p, *t),
+            (Ty::Tuple(pats), Term::Tuple(ids)) => all(pats, ids),
+            (Ty::Adt(d, pats), Term::Adt(e, ids)) => d == e && all(pats, ids),
+            (pat, Term::Leaf(ty)) => pat == ty,
+            _ => false,
+        }
+    }
+
     fn matches(&mut self, terms: &mut Terms, pat: &Ty, id: TermId) -> bool {
         if let Some(i) = self.param(pat) {
             let bound = *self.params[i].get_or_insert(id);
@@ -627,9 +651,23 @@ struct Candidate {
     bindings: Bindings,
 }
 
+/// What says the associated types of a trait reference.
+#[derive(Clone, Copy, Debug)]
+enum Choice {
+    /// Its candidate of this index ([`Evaluator::assemble`]), a bound in scope.
+    Bound(usize),
+    Block(usize),
+    /// Its variables decide.
+    Open,
+    Nothing,
+}
+
 /// What normalising the types of a trait reference found besides them.
 #[derive(Default)]
 struct Normal {
+    /// What each type met became: one with `(T::X, T::X)` for its own `X` asks for that of
+    /// the innermost type once, not once per path to it.
+    done: HashMap<TermId, TermId>,
     /// The trait references of the associated types met, which have to hold. Those that the
     /// blocks' own types name hold where the block's bounds do.
     proved: Vec<TraitRef>,
@@ -638,8 +676,9 @@ struct Normal {
     /// Whether inference leaves an associated type open; a new variable stands for it.
     open: bool,
     overflow: bool,
-    /// The outermost place in the stack of a trait reference an associated type was met of
-    /// while that was being proved, in coherence ([`Evaluator::in_coherence`]).
+    /// The outermost place in the stack of a trait reference whose associated type was met
+    /// while that type was being decided (or, in coherence, while the reference was being
+    /// proved, [`Evaluator::in_coherence`]).
     cycle: Option<usize>,
 }
 
@@ -722,11 +761,41 @@ struct Solved {
 struct Walk {
     /// Each for the one before it.
     stack: Vec<TraitRef>,
+    /// Where in the stack those begin that are evaluated for the innermost associated type.
+    floor: usize,
+    /// The places in the stack of the trait references whose associated types are being
+    /// decided ([`Evaluator::choose`]).
+    projected: Vec<usize>,
+    below: Below,
+}
+
+/// What holds only below trait references of the stack.
+#[derive(Default)]
+struct Below {
     /// The answers that hold only below a trait reference of the stack.
     provisional: HashMap<TraitRef, Found>,
     /// The keys of `provisional`, in the order they were added, and the place in the stack
     /// each depends on.
     added: Vec<(TraitRef, usize)>,
+    /// As [`Evaluator::chosen`], where that counts on an associated type being decided.
+    chosen: HashMap<TraitRef, Chosen>,
+}
+
+/// What says the associated types of a trait reference, and as in [`Found`] where that holds
+/// and how deep it was looked for.
+#[derive(Clone, Copy, Debug)]
+struct Chosen {
+    choice: Choice,
+    head: usize,
+    height: usize,
+}
+
+/// The candidates left of a trait reference, each with its place among all, and as in
+/// [`Found`] where that holds and how deep their bounds were looked at.
+struct Winnowed {
+    left: Vec<(usize, Candidate)>,
+    head: usize,
+    height: usize,
 }
 
 /// An associated type and its trait reference's types.
@@ -752,6 +821,9 @@ pub(crate) struct Evaluator<'a> {
     /// What an associated type at arguments without inference variables stands for, and how
     /// deep below it that is decided ([`Found::height`]).
     projected: HashMap<AssocTerm, (TermId, usize)>,
+    /// What says the associated types of a trait reference ([`Terms::canonical`]), with
+    /// inference variables too ([`Self::choose`]).
+    chosen: HashMap<TraitRef, Chosen>,
     walk: Walk,
     steps: usize,
     /// Whether the question is coherence's ([`Self::in_coherence`]).
@@ -775,6 +847,7 @@ impl<'a> Evaluator<'a> {
             bounds: None,
             solved: HashMap::default(),
             projected: HashMap::default(),
+            chosen: HashMap::default(),
             walk: Walk::default(),
             steps: 0,
             coherence: false,
@@ -891,13 +964,13 @@ impl<'a> Evaluator<'a> {
                     pending.push((needed, depth));
                 }
             }
-            let Some((mut left, _)) = self.winnow(&r, depth, false) else {
+            let Some(Winnowed { mut left, .. }) = self.winnow(&r, depth, false) else {
                 return Fulfilled::Endless;
             };
             let mut narrows = bindings.vars.len() > known;
             match (left.pop(), left.is_empty()) {
                 (None, _) => return Fulfilled::No,
-                (Some(only), true) if only.source != Source::Several => {
+                (Some((_, only)), true) if only.source != Source::Several => {
                     pending.remove(next);
                     confirmed += 1;
                     narrows |= only.narrows(floor);
@@ -926,12 +999,12 @@ impl<'a> Evaluator<'a> {
     /// own bounds may hold. The caller has tried the bounds in scope.
     pub(crate) fn select(&mut self, goal: &Goal, depth: usize) -> Selected {
         let r = self.ask(&goal.ty, goal.trait_, &goal.args);
-        let Some((left, _)) = self.winnow(&r, depth, false) else {
+        let Some(Winnowed { left, .. }) = self.winnow(&r, depth, false) else {
             return Selected::Overflow;
         };
         match left.as_slice() {
             [] => Selected::Nothing,
-            [only] => match only.source {
+            [(_, only)] => match only.source {
                 Source::Builtin => Selected::Builtin,
                 Source::Block(i) => Selected::Block(i),
                 Source::Bound | Source::Several | Source::Never => Selected::Undecided,
@@ -942,13 +1015,17 @@ impl<'a> Evaluator<'a> {
 
     /// What proving `goal` decides for its inference variables, where the candidates leave one
     /// impl at every step: the types the caller would unify them with if it confirmed one
-    /// after the other. And whether that ends.
-    pub(crate) fn decided(&mut self, goal: &Goal, depth: usize) -> (Vec<(TyVid, Ty)>, bool) {
+    /// after the other. And whether that ends. `None` when something it needs has no candidate.
+    pub(crate) fn decided(
+        &mut self,
+        goal: &Goal,
+        depth: usize,
+    ) -> Option<(Vec<(TyVid, Ty)>, bool)> {
         let root = self.ask(&goal.ty, goal.trait_, &goal.args);
         let mut bindings = Bindings::default();
         let fulfilled = self.fulfil(&root, depth, &mut bindings);
         if fulfilled == Fulfilled::No {
-            return (Vec::new(), true);
+            return None;
         }
         let mut known: HashMap<u32, Ty> = HashMap::default();
         known.extend(self.asked.iter().map(|(v, n)| (*n, Ty::Infer(*v))));
@@ -971,7 +1048,7 @@ impl<'a> Evaluator<'a> {
                 out.push((v, ty));
             }
         }
-        (out, fulfilled != Fulfilled::Endless)
+        Some((out, fulfilled != Fulfilled::Endless))
     }
 
     /// `ty` with every associated type in it replaced by the type its block gives, but the
@@ -1008,25 +1085,24 @@ impl<'a> Evaluator<'a> {
     }
 
     /// The candidates of `r` that may prove it, `depth` confirmations below the root (rustc's
-    /// `candidate_from_obligation`), and how deep below it their bounds were looked at;
-    /// `None` for an overflow. One alone is not judged: its bounds are obligations once it is
-    /// confirmed. `types`: the bounds in scope are those that leave an associated type rigid
-    /// ([`Self::assemble`]).
-    fn winnow(
-        &mut self,
-        r: &TraitRef,
-        depth: usize,
-        types: bool,
-    ) -> Option<(Vec<Candidate>, usize)> {
+    /// `candidate_from_obligation`); `None` for an overflow. One alone is not judged: its
+    /// bounds are obligations once it is confirmed. `types`: the bounds in scope are those
+    /// that leave an associated type rigid ([`Self::assemble`]).
+    fn winnow(&mut self, r: &TraitRef, depth: usize, types: bool) -> Option<Winnowed> {
         let candidates = self.assemble(r, types);
         if candidates.len() == 1 {
-            return Some((candidates, 0));
+            return Some(Winnowed {
+                left: candidates.into_iter().enumerate().collect(),
+                head: NOWHERE,
+                height: 0,
+            });
         }
-        let mut height = 0;
+        let (mut head, mut height) = (NOWHERE, 0);
         let added = self.enter(r);
         let mut left = Vec::new();
-        for mut c in candidates {
+        for (at, mut c) in candidates.into_iter().enumerate() {
             let found = self.evaluate_candidate(&mut c, depth);
+            head = head.min(found.head);
             height = height.max(found.height);
             match found.answer {
                 Answer::Overflow => {
@@ -1034,11 +1110,11 @@ impl<'a> Evaluator<'a> {
                     return None;
                 }
                 Answer::No => {}
-                _ => left.push(c),
+                _ => left.push((at, c)),
             }
         }
         self.leave(added, left.is_empty());
-        Some((left, height))
+        Some(Winnowed { left, head, height })
     }
 
     /// Begins the evaluation of `r`; [`Self::leave`] takes what this returns.
@@ -1048,7 +1124,7 @@ impl<'a> Evaluator<'a> {
             // An associated type met below `r` may be of `r`.
             self.projected.clear();
         }
-        self.walk.added.len()
+        self.walk.below.added.len()
     }
 
     /// Ends the evaluation of the last trait reference of the stack, and with it the answers
@@ -1059,10 +1135,11 @@ impl<'a> Evaluator<'a> {
         self.walk.stack.pop();
         let place = self.walk.stack.len();
         let mut at = added;
-        while at < self.walk.added.len() {
-            if failed || self.walk.added[at].1 >= place {
-                let (key, _) = self.walk.added.swap_remove(at);
-                self.walk.provisional.remove(&key);
+        let below = &mut self.walk.below;
+        while at < below.added.len() {
+            if failed || below.added[at].1 >= place {
+                let (key, _) = below.added.swap_remove(at);
+                below.provisional.remove(&key);
             } else {
                 at += 1;
             }
@@ -1081,6 +1158,21 @@ impl<'a> Evaluator<'a> {
         if !self.terms.has_assoc(id) && (bindings.vars.is_empty() || !self.terms.has_infer(id)) {
             return id;
         }
+        if let Some(&done) = out.done.get(&id) {
+            return done;
+        }
+        let normal = self.normalize_term(id, depth, bindings, out);
+        out.done.insert(id, normal);
+        normal
+    }
+
+    fn normalize_term(
+        &mut self,
+        id: TermId,
+        depth: usize,
+        bindings: &mut Bindings,
+        out: &mut Normal,
+    ) -> TermId {
         let shallow = self.terms.shallow(id, bindings);
         let term = self.terms.get(shallow).clone();
         let mut parts = Vec::with_capacity(term.parts().len());
@@ -1147,12 +1239,23 @@ impl<'a> Evaluator<'a> {
         let r = self
             .terms
             .resolve_ref(&TraitRef { trait_, tys: args }, bindings);
-        if let Some(place) = self.walk.stack.iter().position(|s| *s == r) {
-            self.names_own_type = true;
-            if self.coherence {
-                out.meets(Some(place));
-                return self.open_type(out);
+        let known = self.terms.erased(&r);
+        let Walk {
+            stack,
+            floor,
+            projected,
+            ..
+        } = &self.walk;
+        // rustc's projection cache knows a type that is being decided: it stays open there.
+        let deciding = projected.iter().copied().find(|&at| stack[at] == known);
+        let proving = (*floor..stack.len()).find(|&at| stack[at] == r);
+        self.names_own_type |= deciding.or(proving).is_some();
+        if let Some(place) = deciding.or(proving.filter(|_| self.coherence)) {
+            out.meets(Some(place));
+            if !self.coherence {
+                out.proved.push(r);
             }
+            return self.open_type(out);
         }
         let infer = r.tys.iter().any(|&t| self.terms.has_infer(t));
         let key = (item, r.tys.clone());
@@ -1163,32 +1266,27 @@ impl<'a> Evaluator<'a> {
                 return ty;
             }
         }
-        let known = self.terms.erased(&r);
-        let outer = std::mem::take(&mut self.walk);
-        let mut left = self.winnow(&known, depth, true);
-        self.walk = outer;
-        if let (true, Some(([only], _))) = (known != r, left.as_mut().map(|(l, h)| (&mut **l, h))) {
-            if let Source::Block(i) = only.source {
-                *only = self.nth_block(i, &r).expect("the same types");
-            }
-        }
-        let Some((mut left, mut height)) = left else {
+        let Some(chosen) = self.choose(&known, depth) else {
             out.overflow = true;
             return self.terms.error();
         };
+        if chosen.head != NOWHERE {
+            out.meets(Some(chosen.head));
+        }
+        let mut height = chosen.height;
         out.proved.push(r.clone());
-        let ty = match (left.pop(), left.is_empty()) {
+        let ty = match chosen.choice {
             // The trait reference is what fails.
-            (None, _) => self.terms.error(),
-            (Some(only), true) if only.source == Source::Bound => {
+            Choice::Nothing => self.terms.error(),
+            Choice::Open => self.open_type(out),
+            Choice::Bound(at) => {
+                let only = self.assemble(&known, true).swap_remove(at);
                 bindings.extend(only.bindings);
                 let args = self.terms.resolve_ref(&r, bindings).tys;
                 self.terms.add(Term::Assoc(item, args))
             }
-            (Some(only), true) if matches!(only.source, Source::Block(_)) => {
-                let Source::Block(i) = only.source else {
-                    unreachable!()
-                };
+            Choice::Block(i) => {
+                let only = self.nth_block(i, &r).expect("the same types");
                 bindings.extend(only.bindings);
                 let imp = self.items.impls_of(trait_).nth(i).expect("a candidate");
                 if imp.assoc_ty(item).references_error() {
@@ -1207,13 +1305,56 @@ impl<'a> Evaluator<'a> {
                 out.meets(nested.cycle);
                 ty
             }
-            _ => self.open_type(out),
         };
         out.height = out.height.max(height);
         if !infer && !out.overflow && out.cycle.is_none() {
             self.projected.insert(key, (ty, height));
         }
         ty
+    }
+
+    /// What says the associated types of `r`, whose references are erased, `depth`
+    /// confirmations below the root; `None` for an overflow. Each trait reference is judged
+    /// once: a bound that names an associated type of an open one (`impl<R, T: Add<R> +
+    /// Is<T::O>> Add<W<R>> for W<T>`) asks several times at every level.
+    fn choose(&mut self, r: &TraitRef, depth: usize) -> Option<Chosen> {
+        let key = self.terms.canonical(r);
+        let chosen = self.chosen.get(&key);
+        if let Some(&chosen) = chosen.or_else(|| self.walk.below.chosen.get(&key)) {
+            if depth + chosen.height < DEPTH_LIMIT {
+                return Some(chosen);
+            }
+        }
+        let own = self.walk.stack.len();
+        let below = std::mem::take(&mut self.walk.below);
+        let floor = std::mem::replace(&mut self.walk.floor, own);
+        self.walk.projected.push(own);
+        let winnowed = self.winnow(r, depth, true);
+        self.walk.projected.pop();
+        self.walk.floor = floor;
+        self.walk.below = below;
+        let Winnowed { left, head, height } = winnowed?;
+        let choice = match left.as_slice() {
+            [] => Choice::Nothing,
+            [(at, only)] => match only.source {
+                Source::Bound => Choice::Bound(*at),
+                Source::Block(i) => Choice::Block(i),
+                Source::Builtin | Source::Several | Source::Never => Choice::Open,
+            },
+            _ => Choice::Open,
+        };
+        let mut chosen = Chosen {
+            choice,
+            head,
+            height,
+        };
+        if head >= own {
+            chosen.head = NOWHERE;
+            self.chosen.insert(key, chosen);
+        } else {
+            self.walk.below.chosen.insert(key, chosen);
+        }
+        Some(chosen)
     }
 
     /// A new variable, for an associated type nothing says yet.
@@ -1243,20 +1384,22 @@ impl<'a> Evaluator<'a> {
         }
         let found = solved
             .found
-            .or_else(|| self.walk.provisional.get(&key).copied());
+            .or_else(|| self.walk.below.provisional.get(&key).copied());
         if let Some(found) = found.filter(|f| f.holds_at(depth)) {
             return found;
         }
-        if let Some(head) = self.walk.stack.iter().rposition(|s| s == r) {
+        let floor = self.walk.floor;
+        let stack = &self.walk.stack[floor..];
+        if let Some(head) = stack.iter().rposition(|s| s == r) {
             return Found {
-                head,
+                head: floor + head,
                 ..Found::anywhere(Answer::Cycle)
             };
         }
         // rustc gives up where an argument is a variable and an outer trait reference was at
         // least as general: `S: Lp<?A>` needing `S: Lp<?B>` never ends.
         if r.tys.iter().any(|&t| self.terms.var_kind(t).is_some()) {
-            let outer = self.walk.stack.iter().rposition(|s| {
+            let outer = stack.iter().rposition(|s| {
                 let mut seen = HashSet::default();
                 s.trait_ == r.trait_
                     && s.tys
@@ -1266,7 +1409,7 @@ impl<'a> Evaluator<'a> {
             });
             if let Some(head) = outer {
                 return Found {
-                    head,
+                    head: floor + head,
                     ..Found::anywhere(Answer::Open)
                 };
             }
@@ -1285,8 +1428,8 @@ impl<'a> Evaluator<'a> {
             self.solved.entry(key).or_default().found = Some(found);
             return found;
         }
-        self.walk.added.push((key.clone(), found.head));
-        self.walk.provisional.insert(key, found);
+        self.walk.below.added.push((key.clone(), found.head));
+        self.walk.below.provisional.insert(key, found);
         found
     }
 
@@ -1337,6 +1480,9 @@ impl<'a> Evaluator<'a> {
             for r in refs {
                 self.normalize_ref(r, depth, bindings, &mut normal);
             }
+            if normal.overflow {
+                return Found::anywhere(Answer::Overflow);
+            }
         }
         for r in refs {
             let mut normal = Normal::default();
@@ -1352,12 +1498,20 @@ impl<'a> Evaluator<'a> {
             }
             all.height = all.height.max(normal.height + 1);
             for (i, r) in normal.proved.iter().chain([r]).enumerate() {
-                let found = match normal.cycle {
-                    Some(head) if i == normal.proved.len() => Found {
+                let head = normal.cycle.filter(|_| i == normal.proved.len());
+                let found = match head {
+                    Some(head) if self.coherence => Found {
                         head,
                         ..Found::anywhere(Answer::Open)
                     },
-                    _ => self.evaluate(r, depth),
+                    // It may hold at some type, but what the type is leads back to itself.
+                    Some(head) => {
+                        let mut found = self.evaluate(r, depth);
+                        found.answer = found.answer.max(Answer::Cycle);
+                        found.head = found.head.min(head);
+                        found
+                    }
+                    None => self.evaluate(r, depth),
                 };
                 all.height = all.height.max(found.height + 1);
                 all.head = all.head.min(found.head);
@@ -1393,7 +1547,9 @@ impl<'a> Evaluator<'a> {
         self.read_unknown_impls(r);
         let items = self.items;
         for (i, imp) in items.impls_of(r.trait_).enumerate() {
-            out.extend(self.match_block(i, imp, r));
+            if self.may_match(imp, r) {
+                out.extend(self.match_block(i, imp, r));
+            }
         }
         if out.is_empty() && !types {
             // One that no impl proves was reported where it is written.
@@ -1533,12 +1689,23 @@ impl<'a> Evaluator<'a> {
         self.match_block(i, imp, r)
     }
 
-    /// The block `imp`, the `i`th of its trait, as a candidate for `r`: when its header
+    /// Whether the header of `imp` may be `r` by the constructors of its types.
+    fn may_match(&self, imp: &ImplDef, r: &TraitRef) -> bool {
+        let [ty, args @ ..] = &*r.tys else {
+            return false;
+        };
+        imp.trait_args.len() == args.len()
+            && Header::may_match(&self.terms, &imp.self_ty, *ty)
+            && imp
+                .trait_args
+                .iter()
+                .zip(args)
+                .all(|(pat, &t)| Header::may_match(&self.terms, pat, t))
+    }
+
+    /// The block `imp`, the `i`th of its trait, whose header may be `r`, as a candidate for `r`: when its header
     /// unifies with `r`, a type parameter standing for one sized type everywhere.
     fn match_block(&mut self, i: usize, imp: &ImplDef, r: &TraitRef) -> Option<Candidate> {
-        if imp.trait_args.len() + 1 != r.tys.len() {
-            return None;
-        }
         let terms = &mut self.terms;
         let mut header = Header {
             generics: &imp.generics,

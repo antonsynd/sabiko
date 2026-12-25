@@ -661,6 +661,10 @@ pub(crate) struct FnCtxt<'a> {
     reporting: Vec<(Goal, Span)>,
     /// How many bounds were looked at for the errors at a span ([`MAX_FAILED`]).
     failed_at: HashMap<Span, usize>,
+    /// What stands for each associated type normalised at a span, by its arguments as they
+    /// were then (rustc's projection cache): a block with `type X = (T::X, T::X)` asks for
+    /// that of the innermost type once, not once per path to it.
+    projected: HashMap<(DefId, Vec<Ty>, Span), Ty>,
     /// The bounds reported as not satisfied, by span.
     unsatisfied: HashMap<Span, Vec<Goal>>,
     /// The roots of the obligations that failed or were left open.
@@ -774,6 +778,7 @@ impl<'a> FnCtxt<'a> {
             judged: HashSet::default(),
             reporting: Vec::new(),
             failed_at: HashMap::default(),
+            projected: HashMap::default(),
             unsatisfied: HashMap::default(),
             unproved_roots: HashSet::default(),
             overflowed_roots: HashSet::default(),
@@ -5406,7 +5411,13 @@ impl<'a> FnCtxt<'a> {
                     // Left whole to the solver, which stores a type that grows in little
                     // space, for what its bounds decide too.
                     let goal = self.resolved_goal(&ob);
-                    let (decided, ends) = self.evaluate(|e| e.decided(&goal, ob.depth));
+                    let Some((decided, ends)) = self.evaluate(|e| e.decided(&goal, ob.depth))
+                    else {
+                        self.nested_of.insert(ob.root, ENDLESS);
+                        let ob = self.obligations.remove(index);
+                        self.report_failed(ob, &goal, Solution::No);
+                        return None;
+                    };
                     if !ends {
                         self.nested_of.insert(ob.root, ENDLESS);
                     }
@@ -5473,6 +5484,11 @@ impl<'a> FnCtxt<'a> {
                 return ty;
             }
         }
+        let key = (item, args, span);
+        if let Some(out) = self.projected.get(&key) {
+            return self.infer.resolve(&out.clone());
+        }
+        let args = &key.1;
         // The same one again, waiting already.
         for i in 0..self.obligations.len() {
             let ob = &self.obligations[i];
@@ -5497,6 +5513,7 @@ impl<'a> FnCtxt<'a> {
         ob.depth = depth;
         ob.projection = Some((item, out.clone()));
         self.push_obligation(ob);
+        self.projected.insert(key, out.clone());
         // rustc projects at once where one candidate is left.
         let index = self.obligations.len() - 1;
         let seq = self.obligations[index].seq;

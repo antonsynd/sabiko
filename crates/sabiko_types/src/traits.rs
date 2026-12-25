@@ -564,10 +564,18 @@ impl ItemTypes {
         target.extend(args.iter().cloned());
         self.read_unknown_impls(tr, &target.iter().collect::<Vec<_>>(), vars);
         self.impls_of(tr).any(|imp| {
-            let mut header = vec![imp.self_ty.clone()];
-            header.extend(imp.trait_args.iter().cloned());
+            // The types may name the block's own parameters, where a bound of the block is
+            // asked about: they are others here.
+            let own = |p: DefId| DefId(u32::MAX - p.0);
+            let rename = |ty: &Ty| {
+                ty.map_params(&mut |p| imp.generics.contains(&p).then(|| Ty::Param(own(p))))
+            };
+            let header: Vec<Ty> = std::iter::once(&imp.self_ty)
+                .chain(&imp.trait_args)
+                .map(rename)
+                .collect();
             let mut all = vars.to_vec();
-            all.extend(imp.generics.iter().copied());
+            all.extend(imp.generics.iter().map(|&p| own(p)));
             unify_headers(&header, &target, &all).is_some()
         })
     }
