@@ -771,12 +771,21 @@ impl<'a> FnCtxt<'a> {
             let imp = self.resolve.def(def).parent.expect("a parent");
             self.self_ty = Some(self.items.impl_self_ty(imp));
         }
+        if self.resolve.parent_kind(def) == Some(DefKind::Trait) {
+            let tr = self.resolve.def(def).parent.expect("a trait member");
+            self.unsized_self = unsized_trait_self(self.resolve, self.items, tr);
+        }
         self.check_const(value)
     }
 
     pub(crate) fn check_const(mut self, value: &Expr) -> BodyTypes {
         let ty = self.ret_ty.clone();
         self.check_expr(value, Some(&ty));
+        if let Some(self_param) = self.unsized_self {
+            // The declared type may be `Self` (`check_trait_const_ty`), but no value is.
+            let unsized_value = is_unsized_self(&ty, self_param);
+            self.check_sized_values(self_param, unsized_value.then_some(value.span).into_iter());
+        }
         self.finish()
     }
 
@@ -1105,9 +1114,7 @@ impl<'a> FnCtxt<'a> {
     /// Checks `expr` against `expected` (coercing and reporting mismatches) and returns
     /// the expression's own type, which is also recorded.
     fn check_expr(&mut self, expr: &Expr, expected: Option<&Ty>) -> Ty {
-        self.consts.nest(1);
         let ty = self.check_expr_kind(expr, expected);
-        self.consts.unnest(1);
         if let Some(exp) = expected {
             // Blocks, `if` and parentheses pass the expectation on to their tails,
             // branches and operand, which are the coercion sites.
@@ -1339,7 +1346,9 @@ impl<'a> FnCtxt<'a> {
     /// ([`Self::expectation_for_branches`]), a call at its own arguments (decision 105).
     fn check_expr_selecting(&mut self, expr: &Expr, target: &Ty) -> Ty {
         if let ExprKind::Paren(inner) = &expr.kind {
+            self.consts.nest(1);
             let ty = self.check_expr_selecting(inner, target);
+            self.consts.unnest(1);
             return self.record(expr, ty);
         }
         let ty = self.check_expr_kind(expr, Some(target));
@@ -1400,7 +1409,9 @@ impl<'a> FnCtxt<'a> {
         how: OperandExpectation,
     ) -> (Ty, bool) {
         if let ExprKind::Paren(inner) = &expr.kind {
+            self.consts.nest(1);
             let (ty, never) = self.check_operand_with(inner, expected, open, how);
+            self.consts.unnest(1);
             return (self.record(expr, ty), never);
         }
         let inner = match how {
@@ -1459,21 +1470,36 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
-    #[allow(clippy::too_many_lines)]
+    /// The type of `expr` before any coercion. Every expression but parentheses comes
+    /// through here, so here its nesting is counted.
     fn check_expr_kind(&mut self, expr: &Expr, expected: Option<&Ty>) -> Ty {
+        self.consts.nest(1);
+        let ty = self.check_expr_uncounted(expr, expected);
+        self.consts.unnest(1);
+        ty
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn check_expr_uncounted(&mut self, expr: &Expr, expected: Option<&Ty>) -> Ty {
         let unsized_place = std::mem::take(&mut self.unsized_place);
         match &expr.kind {
             ExprKind::Lit(lit) => self.check_lit(lit, expr.span, expected),
             ExprKind::Unit => Ty::Unit,
             ExprKind::Tuple(elems) => {
                 let ty = self.check_tuple(elems, expected);
-                if self.unsized_self.is_some() {
-                    self.sized_values.push((expr.span, ty.clone()));
-                }
+                self.sized_value(expr.span, &ty);
                 ty
             }
-            ExprKind::Array(elems) => self.check_array(elems, expected),
-            ExprKind::Repeat(value, count) => self.check_repeat(expr, value, count, expected),
+            ExprKind::Array(elems) => {
+                let ty = self.check_array(elems, expected);
+                self.sized_value(expr.span, &ty);
+                ty
+            }
+            ExprKind::Repeat(value, count) => {
+                let ty = self.check_repeat(expr, value, count, expected);
+                self.sized_value(expr.span, &ty);
+                ty
+            }
             ExprKind::Path(_) => self.check_path(expr, false),
             ExprKind::Paren(inner) => {
                 self.unsized_place = unsized_place;
@@ -1483,9 +1509,7 @@ impl<'a> FnCtxt<'a> {
             ExprKind::Binary(op, lhs, rhs) => self.check_binary(*op, lhs, rhs, expected, expr.span),
             ExprKind::Assign(lhs, rhs) => {
                 let lhs_ty = self.check_place(lhs);
-                if self.unsized_self.is_some() {
-                    self.sized_values.push((lhs.span, lhs_ty.clone()));
-                }
+                self.sized_value(lhs.span, &lhs_ty);
                 self.check_expr(rhs, Some(&lhs_ty));
                 Ty::Unit
             }
@@ -3416,6 +3440,9 @@ impl<'a> FnCtxt<'a> {
             let (ty, pred_args) = instantiate_pred(pred, &generics, &args);
             let bound = Obligation::new(ty, pred.trait_, pred_args, span, Cause::Bound);
             self.push_obligation(bound);
+        }
+        if self.unsized_self.is_some() {
+            self.sized_use(def, &args, std::iter::empty(), span, None);
         }
         self.generic_args.insert(node, (args.clone(), def, span));
         self.const_ty(def).subst(&generics, &args)
@@ -5401,6 +5428,13 @@ impl<'a> FnCtxt<'a> {
         sig.output
     }
 
+    /// Records that the value at `span`, of type `ty`, needs a size.
+    fn sized_value(&mut self, span: Span, ty: &Ty) {
+        if self.unsized_self.is_some() {
+            self.sized_values.push((span, ty.clone()));
+        }
+    }
+
     /// Records a struct literal's use of its type's parameters ([`Self::sized_use`]): its
     /// fields' values are the operands, with the fields' declared types.
     fn sized_literal(
@@ -6979,6 +7013,13 @@ impl<'a> FnCtxt<'a> {
         if needs(&sig.output) {
             spans.push(f.ret.as_ref().map_or(sig.name_span, |t| t.span));
         }
+        self.check_sized_values(self_param, spans.into_iter());
+    }
+
+    /// The part of [`Self::check_self_sized`] that a constant of a trait shares: what in
+    /// the body needs a sized `Self`, reported with `spans`.
+    fn check_sized_values(&mut self, self_param: DefId, spans: impl Iterator<Item = Span>) {
+        let mut spans: Vec<Span> = spans.collect();
         // A type written in a `let` with a struct or an enum of `Self` (`let w:
         // &W<Self>`), as rustc's well-formedness check.
         for (span, ty) in std::mem::take(&mut self.sized_annotations) {
@@ -7002,7 +7043,8 @@ impl<'a> FnCtxt<'a> {
             }
         }
         for (span, ty) in std::mem::take(&mut self.sized_values) {
-            if is_unsized_self(&self.infer.resolve(&ty), self_param) {
+            let ty = self.infer.resolve(&ty);
+            if is_unsized_self(&ty, self_param) || needs_sized_arg(&ty, self_param) {
                 spans.push(span);
             }
         }
@@ -7676,7 +7718,7 @@ fn pat_path(pat: &Pat) -> Option<&sabiko_ast::Path> {
     }
 }
 
-fn strip_parens(mut e: &Expr) -> &Expr {
+pub(crate) fn strip_parens(mut e: &Expr) -> &Expr {
     while let ExprKind::Paren(inner) = &e.kind {
         e = inner;
     }

@@ -23,7 +23,7 @@ pub use collect::{
     is_printable, print_derefs, AdtDef, DeriveSet, FieldDef, FnSig, ImplDef, ItemTypes, TraitDef,
     VariantDef, VariantKind,
 };
-pub use consts::ConstValue;
+pub use consts::{byte_size, ConstValue};
 pub use sabiko_ast::SelfKind;
 use sabiko_ast::{ItemKind, SourceFile};
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};

@@ -66,7 +66,7 @@ pub(crate) fn emit_body(cx: &mut Cx<'_>, body: &Body, out: &mut String) {
 
 /// Emits the class of a constant array (decision 124): the method `Build`, which returns
 /// the array, and, for one without references, the field `Value`, which holds it. An array
-/// of zeros is the field's initial value.
+/// of zeros is the field's initial value, and the `Build` of a large one fills the field.
 pub(crate) fn emit_const_array(cx: &mut Cx<'_>, constant: &ConstArray, out: &mut String) {
     let ConstArray {
         value,
@@ -81,6 +81,7 @@ pub(crate) fn emit_const_array(cx: &mut Cx<'_>, constant: &ConstArray, out: &mut
     );
     cx.at_site(*site, |cx| {
         let cil = types::cil_type(cx, ty, *span);
+        let in_place = !ty.has_ref() && is_large(ty);
         if !ty.has_ref() {
             let _ = writeln!(out, "  .field assembly static {cil} 'Value'");
             if is_zero(value) {
@@ -88,8 +89,17 @@ pub(crate) fn emit_const_array(cx: &mut Cx<'_>, constant: &ConstArray, out: &mut
             }
             let _ = writeln!(
                 out,
-                "  .method private hidebysig specialname rtspecialname static void .cctor() cil managed\n  {{\n    .maxstack 1\n    call {cil} {class}::'Build'()\n    stsfld {cil} {class}::'Value'\n    ret\n  }}\n"
+                "  .method private hidebysig specialname rtspecialname static void .cctor() cil managed\n  {{\n    .maxstack 1"
             );
+            if in_place {
+                let _ = writeln!(out, "    call void {class}::'Build'()");
+            } else {
+                let _ = writeln!(
+                    out,
+                    "    call {cil} {class}::'Build'()\n    stsfld {cil} {class}::'Value'"
+                );
+            }
+            out.push_str("    ret\n  }\n\n");
         }
         let body = Body {
             def: DefId(0),
@@ -97,7 +107,7 @@ pub(crate) fn emit_const_array(cx: &mut Cx<'_>, constant: &ConstArray, out: &mut
             instance: Vec::new(),
             instantiated_at: None,
             locals: vec![LocalDecl {
-                ty: ty.clone(),
+                ty: if in_place { Ty::Unit } else { ty.clone() },
                 mutability: Mutability::Mut,
                 kind: LocalKind::Return,
                 name: None,
@@ -112,11 +122,22 @@ pub(crate) fn emit_const_array(cx: &mut Cx<'_>, constant: &ConstArray, out: &mut
         };
         let mut f = FnCx::new(cx, &body);
         f.in_constant = true;
-        f.build_array(ty, value, *span);
-        f.op("ret", 1, 0);
+        if in_place {
+            f.fill_field(ty, value, &class, *span);
+            f.op("ret", 0, 0);
+        } else {
+            f.build_array(ty, value, *span);
+            f.op("ret", 1, 0);
+        }
         f.write_method("Build", false, out);
     });
     out.push_str("}\n");
+}
+
+/// Whether a constant of type `ty` is too large to be moved over the stack, which is 1 MiB
+/// on some platforms, while it is built.
+fn is_large(ty: &Ty) -> bool {
+    sabiko_types::byte_size(ty) > 1 << 16
 }
 
 /// Whether the bits of a value of the constant are all zero, as `initobj` makes them.
@@ -2130,6 +2151,108 @@ impl FnCx<'_, '_> {
             }
             ConstValue::Repeat(value, n) => self.repeat(ty, &operand(value), *n, span),
             _ => panic!("array constant without elements"),
+        }
+    }
+
+    /// Fills the field `Value` of `class`, which holds zeros, with the large constant array
+    /// `value`, element by element where they are large too.
+    fn fill_field(&mut self, ty: &Ty, value: &ConstValue, class: &str, span: Span) {
+        let cil = types::cil_type(self.cx, ty, span);
+        self.op(format!("ldsflda {cil} {class}::'Value'"), 0, 1);
+        self.fill(ty, value, span);
+    }
+
+    /// Stores the constant `value` of type `ty` at the address on the stack, whose memory
+    /// holds zeros.
+    fn fill(&mut self, ty: &Ty, value: &ConstValue, span: Span) {
+        if is_zero(value) {
+            self.op("pop", 1, 0);
+            return;
+        }
+        if !is_large(ty) {
+            let constant = Operand::Constant(Constant {
+                ty: ty.clone(),
+                value: value.clone(),
+                span,
+            });
+            self.operand_value(&constant, span);
+            self.store_indirect(ty, span);
+            return;
+        }
+        if let (Ty::Tuple(tys), ConstValue::Tuple(values)) = (ty, value) {
+            let at = self.scratch(&Ty::mut_ref(ty.clone()), span);
+            self.stloc(at);
+            for (i, (elem, value)) in tys.iter().zip(values).enumerate() {
+                if types::has_no_value(elem) {
+                    continue;
+                }
+                self.ldloc(at);
+                let (rest, field) = self.cx.field_path(ty, i, elem, span);
+                for hop in rest.into_iter().chain([field]) {
+                    self.op(format!("ldflda {hop}"), 1, 1);
+                }
+                self.fill(elem, value, span);
+            }
+            return;
+        }
+        let Ty::Array(elem, n) = ty else {
+            unreachable!("a large constant is an array or a tuple")
+        };
+        let sp = self.scratch(&Ty::mut_ref(Ty::Slice(elem.clone())), span);
+        self.array_span(ty, true, span);
+        self.stloc(sp);
+        let class = types::span_class(self.cx, elem, true, span);
+        let element = format!("call instance !0& valuetype {class}::get_Item(int32)");
+        match value {
+            ConstValue::Array(values) => {
+                for (i, value) in values.iter().enumerate() {
+                    self.ldloca(sp);
+                    self.ldc_array_len(i as u64, span);
+                    self.op(element.clone(), 2, 1);
+                    self.fill(elem, value, span);
+                }
+            }
+            ConstValue::Repeat(value, _) if is_large(elem) => {
+                // The first element is filled, then copied into each of the others.
+                self.ldloca(sp);
+                self.ldc_i4(0);
+                self.op(element.clone(), 2, 1);
+                self.fill(elem, value, span);
+                let cil = types::cil_type(self.cx, elem, span);
+                let index = self.scratch(&Ty::Prim(PrimTy::I32), span);
+                let (next, done) = (self.fresh_label(), self.fresh_label());
+                self.ldc_i4(1);
+                self.stloc(index);
+                self.label(&next);
+                self.ldloc(index);
+                self.ldc_array_len(*n, span);
+                self.op(format!("bge {done}"), 2, 0);
+                self.ldloca(sp);
+                self.ldloc(index);
+                self.op(element.clone(), 2, 1);
+                self.ldloca(sp);
+                self.ldc_i4(0);
+                self.op(element, 2, 1);
+                self.op(format!("cpobj {}", types::type_token(&cil)), 2, 0);
+                self.ldloc(index);
+                self.ldc_i4(1);
+                self.op("add", 2, 1);
+                self.stloc(index);
+                self.op(format!("br {next}"), 0, 0);
+                self.label(&done);
+            }
+            ConstValue::Repeat(value, _) => {
+                self.ldloca(sp);
+                let constant = Operand::Constant(Constant {
+                    ty: (**elem).clone(),
+                    value: (**value).clone(),
+                    span,
+                });
+                self.operand_value(&constant, span);
+                let fill = format!("call instance void valuetype {class}::Fill(!0)");
+                self.op(fill, 2, 0);
+            }
+            _ => unreachable!("an array constant without elements"),
         }
     }
 

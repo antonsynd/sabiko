@@ -440,12 +440,6 @@ impl ItemTypes {
         out
     }
 
-    /// The number of the trait `tr`'s own parameters, after `Self`.
-    #[must_use]
-    pub fn trait_param_count(&self, tr: DefId) -> usize {
-        self.trait_def(tr).map_or(0, |t| t.params.len())
-    }
-
     /// The trait references `self_ty: tr<args>` implies: itself, then its supertraits with
     /// `Self` and the trait's parameters substituted, transitively, each once
     /// (rustc's elaboration of a where clause). It ends: a trait whose supertraits lead

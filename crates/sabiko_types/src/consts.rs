@@ -13,7 +13,7 @@
     clippy::cast_precision_loss
 )]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use sabiko_ast::{BinOp, Expr, ExprKind, ItemKind, Lit, NodeId, SourceFile, Type, TypeKind, UnOp};
@@ -22,7 +22,7 @@ use sabiko_resolve::{DefId, DefKind, PrimConst, PrimTy, Res, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
-use crate::check::{check_trait_const_ty, BodyTypes, FnCtxt};
+use crate::check::{check_trait_const_ty, strip_parens, BodyTypes, FnCtxt};
 use crate::collect::{self, ArrayLens, ItemTypes};
 use crate::ty::Ty;
 
@@ -53,6 +53,27 @@ pub enum ConstValue {
 /// E0315: each value of a constant is instructions in the program, and constants of
 /// constants grow exponentially with their source.
 pub const MAX_CONST_VALUES: usize = 1 << 16;
+
+/// The most bytes a constant may take ([`byte_size`]): a .NET type cannot be larger. rustc
+/// has no such limit, but evaluates what it has memory for.
+const MAX_CONST_BYTES: u128 = i32::MAX as u128;
+
+/// How many bytes a value of the constant's type `ty` takes at run time, at most; 0 for a
+/// type no constant has a value of.
+#[must_use]
+pub fn byte_size(ty: &Ty) -> u128 {
+    match ty {
+        Ty::Prim(PrimTy::Bool) => 1,
+        Ty::Prim(PrimTy::Str) | Ty::Ref(..) => 16,
+        Ty::Prim(p) => p.int_bits().map_or(8, |bits| u128::from(bits / 8)),
+        // Its padding depends on the elements' alignment, at most 16.
+        Ty::Tuple(elems) => elems.iter().fold(0, |sum, e| {
+            byte_size(e).saturating_add(15).saturating_add(sum) / 16 * 16
+        }),
+        Ty::Array(elem, n) => byte_size(elem).saturating_mul(u128::from(*n)),
+        _ => 0,
+    }
+}
 
 impl ConstValue {
     /// The number of values this one is made of, itself included and a repeated element
@@ -208,6 +229,8 @@ pub(crate) struct ConstQueries<'b> {
     /// The constants whose type or value waits for a signature not known in this round, so
     /// that a chain of them is followed once.
     waiting: RefCell<HashSet<Instance>>,
+    /// Whether a chain was reported as too deep.
+    too_deep: Cell<bool>,
     waiting_tys: RefCell<HashSet<DefId>>,
     state: RefCell<EvalState>,
 }
@@ -288,6 +311,14 @@ impl<'b> ConstQueries<'b> {
         self.waiting_tys.borrow_mut().clear();
     }
 
+    /// Reports, once for a program, that `what`, needed at `span`, is nested too deep. The
+    /// rest of a longer chain, evaluated afterwards on its own, may be too deep again.
+    fn too_deep(&self, what: &str, span: Span, sink: &mut DiagnosticSink) {
+        if !self.too_deep.replace(true) {
+            sink.emit(too_deep(what, span));
+        }
+    }
+
     /// Whether the evaluation of a length failed.
     pub(crate) fn has_failed_lens(&self) -> bool {
         self.measured.borrow().len() > self.lens.borrow().count()
@@ -355,6 +386,22 @@ impl<'b> ConstCx<'_, 'b> {
         queries.checking.borrow_mut().remove(&def);
         if self.undecided() {
             return None;
+        }
+        let mut body = body;
+        if !body.has_errors {
+            for (span, ty) in dropped_temporaries(self, def, value, &body) {
+                body.has_errors = true;
+                sink.emit(
+                    Diagnostic::error(
+                        ErrorCode::NON_CONSTANT_EXPRESSION,
+                        format!(
+                            "destructor of `{}` cannot be evaluated in a constant",
+                            ty.display(self.resolve)
+                        ),
+                    )
+                    .with_label(span, "this temporary is dropped here"),
+                );
+            }
         }
         let body = Rc::new(body);
         queries.bodies.borrow_mut().insert(def, body.clone());
@@ -438,7 +485,7 @@ impl<'b> ConstCx<'_, 'b> {
             return;
         }
         if queries.state.borrow().depth > MAX_CONST_DEPTH {
-            sink.emit(too_deep("an array length", len.span));
+            queries.too_deep("an array length", len.span, sink);
             queries.measured.borrow_mut().insert(len.id);
             queries.measuring.borrow_mut().remove(&len.id);
             return;
@@ -521,6 +568,77 @@ impl std::ops::Deref for Body<'_> {
             Body::Now(body) => body,
         }
     }
+}
+
+/// The temporaries in the constant `value` that are dropped as it is evaluated and whose
+/// type has drop glue, or may have (a type parameter), which rustc rejects (E0493): an
+/// array or a tuple that only an element, a field or the length is read of, whatever is
+/// moved out of it, and the value of a repeat of none, unless it is a constant's path.
+fn dropped_temporaries(
+    cx: &ConstCx,
+    def: DefId,
+    value: &Expr,
+    body: &BodyTypes,
+) -> Vec<(Span, Ty)> {
+    // A type parameter with a `Copy` bound has no drop glue: `()` stands for it.
+    let env = cx.items.param_env(def);
+    let mut copies = cx.resolve.generics(def).to_vec();
+    copies.retain(|&p| cx.items.is_copy_in(&Ty::Param(p), env));
+    let units = vec![Ty::Unit; copies.len()];
+    let needs_drop = |ty: &Ty| cx.items.needs_drop(&ty.subst(&copies, &units));
+    let mut found = Vec::new();
+    // Each expression, and whether it is read as a place.
+    let mut stack = vec![(value, false)];
+    while let Some((expr, place)) = stack.pop() {
+        let is_dropped = match &expr.kind {
+            ExprKind::Paren(inner) => {
+                stack.push((inner, place));
+                false
+            }
+            ExprKind::Field(base, _) => {
+                stack.push((base, true));
+                false
+            }
+            ExprKind::Index(base, index) => {
+                stack.extend([(&**index, false), (base, true)]);
+                false
+            }
+            ExprKind::Tuple(elems) | ExprKind::Array(elems) => {
+                stack.extend(elems.iter().rev().map(|e| (e, false)));
+                place
+            }
+            ExprKind::Repeat(elem, _) => {
+                let path = matches!(strip_parens(elem).kind, ExprKind::Path(_));
+                if body.repeat_counts.get(&expr.id) == Some(&0) && !path {
+                    let elem = strip_parens(elem);
+                    let ty = body.expr_ty(elem.id);
+                    if needs_drop(ty) {
+                        found.push((elem.span, ty.clone()));
+                    }
+                }
+                stack.push((elem, false));
+                place
+            }
+            ExprKind::MethodCall { receiver, .. } => {
+                stack.push((receiver, true));
+                place
+            }
+            ExprKind::Unary(_, operand) | ExprKind::Cast(operand, _) => {
+                stack.push((operand, false));
+                place
+            }
+            ExprKind::Binary(_, lhs, rhs) => {
+                stack.extend([(&**rhs, false), (lhs, false)]);
+                place
+            }
+            _ => place,
+        };
+        let ty = body.expr_ty(expr.id);
+        if is_dropped && needs_drop(ty) {
+            found.push((expr.span, ty.clone()));
+        }
+    }
+    found
 }
 
 /// The length at `span` decides which signatures it is evaluated from.
@@ -653,13 +771,13 @@ type Instance = (DefId, Vec<Ty>);
 
 /// How deep the evaluation of one constant may nest, in expressions, through the constants
 /// and the array lengths it needs, each [`CONST_DEPTH`] more: a deeper one is E0316. The
-/// compiler's stack bounds it (`sabiko_driver`: a level takes up to 8 KiB in a debug
-/// build). rustc stops at about 125 constants; those fit unless each nests its use of the
-/// next more than 180 expressions deep.
-pub const MAX_CONST_DEPTH: usize = 24_000;
+/// compiler's stack bounds it (`sabiko_driver`). It is more than any program rustc 1.99.1
+/// accepts nests: that stops at about 125 constants, and its stack overflows at 120 of them
+/// that each nest the next 45 times in `1 * (..)`, or 60 that do 100 times.
+pub const MAX_CONST_DEPTH: usize = 14_000;
 
 /// What a constant or an array length adds to the depth, beside its expressions.
-const CONST_DEPTH: usize = 4;
+const CONST_DEPTH: usize = 8;
 
 /// The constants evaluated, being evaluated and failed (which was reported).
 #[derive(Default)]
@@ -718,6 +836,7 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
         let mut target = (def, args.to_vec());
         if resolve.parent_kind(def) == Some(DefKind::Trait) {
             let tr = resolve.def(def).parent.expect("a trait member");
+            self.cx.items.read_unknown_coherence(tr);
             let Some((imp, impl_args)) = self.cx.items.select_member_impl(tr, args) else {
                 // Type checking reported the unsatisfied bound.
                 return Err(silent(span));
@@ -767,7 +886,10 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
             let info = self.cx.resolve.def(def);
             let what = format!("constant `{}`", info.name);
             let span = use_span.unwrap_or(info.span);
-            self.sink.emit(too_deep(&what, span));
+            match self.cx.queries {
+                Some(queries) => queries.too_deep(&what, span, self.sink),
+                None => self.sink.emit(too_deep(&what, span)),
+            }
             self.state.borrow_mut().failed.insert(key);
             return None;
         }
@@ -935,14 +1057,19 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
                 if matches!(
                     expr.kind,
                     ExprKind::Tuple(_) | ExprKind::Array(_) | ExprKind::Repeat(..)
-                ) && v.size_within(MAX_CONST_VALUES).is_none() =>
+                ) =>
             {
+                let limit = if v.size_within(MAX_CONST_VALUES).is_none() {
+                    format!("{MAX_CONST_VALUES} values")
+                } else if byte_size(&ty) > MAX_CONST_BYTES {
+                    format!("{MAX_CONST_BYTES} bytes")
+                } else {
+                    return Ok(v);
+                };
                 return Err(ConstError {
                     span: expr.span,
                     code: ErrorCode::NON_CONSTANT_EXPRESSION,
-                    message: format!(
-                        "constants of more than {MAX_CONST_VALUES} values are not supported yet"
-                    ),
+                    message: format!("constants of more than {limit} are not supported yet"),
                     silent: false,
                 });
             }

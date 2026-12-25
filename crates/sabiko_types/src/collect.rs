@@ -64,9 +64,9 @@ struct Unknowns {
     /// one of [`UNKNOWN_LEN`] elements.
     impls: HashMap<DefId, Vec<Header>>,
     /// The traits with two blocks whose headers may be the same by an unknown length:
-    /// whether they overlap is not known, so nothing is selected through the trait. (rustc
-    /// checks a trait's coherence before it selects through it, E0391 where that needs the
-    /// selection.)
+    /// whether they overlap is not known, so the value of none of its constants is. (rustc
+    /// checks a trait's coherence before it reads one, E0391 where that needs the value;
+    /// not before it proves a bound.)
     incoherent: HashSet<DefId>,
     read: std::cell::Cell<bool>,
 }
@@ -461,6 +461,13 @@ impl ItemTypes {
         self.traits.get(&def)
     }
 
+    /// The number of the trait `tr`'s own parameters, after `Self`.
+    #[must_use]
+    pub fn trait_param_count(&self, tr: DefId) -> usize {
+        // Known whatever its defaults are, so no read of a type not known yet.
+        self.traits.get(&tr).map_or(0, |t| t.params.len())
+    }
+
     /// Whether the block `def` was reported as overlapping or overflowing (E0215,
     /// E0353).
     #[must_use]
@@ -637,7 +644,14 @@ impl ItemTypes {
                 .zip(header)
                 .all(|(a, b)| may_be_same(a, b, &any))
         };
-        if self.unknowns.incoherent.contains(&tr) || blocks.iter().any(may_match) {
+        if blocks.iter().any(may_match) {
+            self.note_unknown();
+        }
+    }
+
+    /// Records that the value of a constant of the trait `tr` is read.
+    pub(crate) fn read_unknown_coherence(&self, tr: DefId) {
+        if self.unknowns.incoherent.contains(&tr) {
             self.note_unknown();
         }
     }

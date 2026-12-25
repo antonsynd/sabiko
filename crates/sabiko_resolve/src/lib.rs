@@ -2146,14 +2146,13 @@ impl Resolver<'_> {
         // The first definition of each `(struct, name)`, with the index of its block.
         let mut first: HashMap<(DefId, String), (DefId, usize)> = HashMap::default();
         for (index, item) in file.items.iter().enumerate() {
-            self.enter(index);
             let ItemKind::Impl(imp) = &item.kind else {
                 continue;
             };
-            if let Some(tr) = &imp.trait_ref {
-                self.collect_trait_impl(item, index, imp, tr);
+            if imp.trait_ref.is_some() {
                 continue;
             }
+            self.enter(index);
             if self.is_builtin_impl(index, imp) {
                 self.collect_builtin_impl(item, index, imp);
                 continue;
@@ -2217,6 +2216,16 @@ impl Resolver<'_> {
                     .with_label(primary, format!("duplicate definitions for `{name}`"))
                     .with_label(other, format!("other definition for `{name}`")),
                 );
+            }
+        }
+        // The length of an array in a trait `impl` block's header may name a constant of an
+        // inherent block, wherever that is in the file (#308).
+        for (index, item) in file.items.iter().enumerate() {
+            if let ItemKind::Impl(imp) = &item.kind {
+                if let Some(tr) = &imp.trait_ref {
+                    self.enter(index);
+                    self.collect_trait_impl(item, index, imp, tr);
+                }
             }
         }
     }
