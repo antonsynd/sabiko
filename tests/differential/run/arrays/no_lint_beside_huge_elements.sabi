@@ -1,0 +1,16 @@
+// An empty array of elements too big to lay out has no size the constant-propagation lints
+// know, so they track no value beside one, as rustc's do not (#229). Nothing calls these.
+
+fn SizeOverflows() {
+    let t: ([[[[u8; 2147483647]; 2147483647]; 2147483647]; 0], i32) = ([], 2147483647);
+    let y = t.1 + 1;
+}
+
+fn OverRustcsBound() {
+    let t: ([[[u8; 2147483647]; 2147483647]; 0], i32) = ([], 2147483647);
+    let y = t.1 + 1;
+}
+
+fn Main() {
+    PrintLine(1);
+}

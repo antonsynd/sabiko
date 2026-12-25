@@ -1,0 +1,10 @@
+// Each of these holds itself at an ever larger instance (#199).
+//@ rustc: E0072
+//@ sabiko: E0206
+struct W<T> { X: T }
+enum L<T> { A(L<W<T>>), B(T) }
+struct M<T> { A: Option<N<(T, T)>>, B: T }
+struct N<T> { A: [M<W<T>>; 0], B: T }
+struct Out { A: M<i32> }
+fn F(o: Option<L<i32>>) -> i32 { match o { None => 0, Some(L::A(_)) => 1, Some(L::B(x)) => x } }
+fn G(o: Out) { let p = o; }

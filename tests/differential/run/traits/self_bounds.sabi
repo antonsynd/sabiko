@@ -1,0 +1,70 @@
+// Bounds on `Self` in inherent blocks and `Self` in headers (#224).
+trait Sup { fn N(&self) -> i32; }
+trait Tr: Sup { const K: i32; fn M(&self) -> i32 { self.N() * 10 } }
+trait Add<Rhs = Self> { fn Add(self, r: Rhs) -> i32; }
+trait Conv<U> { fn Conv(&self) -> U; }
+
+#[derive(Clone, Copy)]
+struct W<T> { A: T }
+
+impl Sup for W<i32> { fn N(&self) -> i32 { self.A } }
+impl Tr for W<i32> { const K: i32 = 6; }
+impl Add for W<i32> { fn Add(self, r: Self) -> i32 { self.A + r.A } }
+impl Add<(Self, i32)> for W<i32> { fn Add(self, r: (Self, i32)) -> i32 { self.A + r.0.A * r.1 } }
+impl<T> Conv<bool> for W<T> { fn Conv(&self) -> bool { true } }
+impl Conv<i32> for W<i32> { fn Conv(&self) -> i32 { self.A + 100 } }
+impl<T> From<(T, Option<Self>)> for W<T> {
+    fn from(p: (T, Option<Self>)) -> Self { match p.1 { Some(w) => w, None => W { A: p.0 } } }
+}
+
+impl<T> W<T> where Self: Tr {
+    const L: i32 = Self::K + 1;
+    fn Sum(&self) -> i32 { self.M() + self.N() + Self::N(self) + Tr::M(self) + W::<T>::K }
+}
+impl<T> W<T> where Self: Copy {
+    fn Two(self) -> (W<T>, W<T>) { (self, self) }
+}
+impl<T> W<T> where Self: Add {
+    fn Twice(self, o: Self) -> i32 { self.Add(o) }
+}
+impl<T> W<T> where Self: Conv<i32> {
+    fn AsInt(&self) -> i32 { let c = self.Conv(); c }
+}
+impl<T: From<Self>> W<T> { fn Unwrap(self) -> T { T::from(self) } }
+
+struct Q { V: i32 }
+impl From<W<Q>> for Q { fn from(w: W<Q>) -> Q { Q { V: w.A.V + 1 } } }
+
+enum E<T> { A(T), B }
+impl<T> E<T> {
+    fn Or<U>(self, u: U) -> Self where Self: From<U> { match self { E::A(x) => E::A(x), E::B => u.into() } }
+}
+impl From<i32> for E<i32> { fn from(x: i32) -> Self { E::A(x) } }
+impl From<bool> for E<i32> { fn from(x: bool) -> Self { E::A(77) } }
+fn Get(e: E<i32>) -> i32 { match e { E::A(x) => x, E::B => -1 } }
+
+struct S;
+impl Conv<bool> for S { fn Conv(&self) -> bool { true } }
+impl Conv<i32> for S { fn Conv(&self) -> i32 { 3 } }
+impl S where Self: Conv<i32> {
+    // Decided by its use: a bound without type parameters decides nothing.
+    fn Flag(&self) -> bool { let c = self.Conv(); c }
+}
+
+fn Main() {
+    let w = W { A: 9 };
+    PrintLine(w.Sum());
+    PrintLine(W::<i32>::L);
+    let p = w.Two();
+    PrintLine(p.0.A + p.1.A);
+    PrintLine(w.Twice(W { A: 5 }));
+    PrintLine(w.Add((W { A: 5 }, 10)));
+    PrintLine(w.AsInt());
+    PrintLine(W { A: Q { V: 4 } }.Unwrap().V);
+    PrintLine(Get(E::<i32>::B.Or(5)));
+    PrintLine(Get(E::<i32>::B.Or(true)));
+    PrintLine(Get(E::A(2).Or(5)));
+    PrintLine(S.Flag());
+    let v: W<i32> = W::from((3, None));
+    PrintLine(W::from((4, Some(v))).A);
+}

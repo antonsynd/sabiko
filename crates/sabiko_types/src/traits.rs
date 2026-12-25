@@ -21,17 +21,28 @@ use sabiko_span::Span;
 use crate::collect::{ImplDef, ItemTypes};
 use crate::ty::{Mutability, Ty};
 
-/// A bound on a type parameter, `param: trait_<args>`, with the trait's arguments lowered
+/// A bound `self_ty: trait_<args>`, with the trait's arguments lowered
 /// (`T: From<U>`; empty for a trait without parameters): written after the parameter, in
 /// a `where` clause, or implied (a trait's `Self` implements the trait at its own
-/// parameters). Defaults are filled in (`T: Add` is `T: Add<T>`).
+/// parameters). `self_ty` is a type parameter, or for `where Self: Trait` in an inherent
+/// `impl` block its type at its own parameters (`W<T>: Trait`, decision 120). Defaults are
+/// filled in (`T: Add` is `T: Add<T>`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Predicate {
-    pub param: DefId,
+    pub self_ty: Ty,
     pub trait_: DefId,
     pub args: Vec<Ty>,
     /// The trait's path in the bound.
     pub span: Span,
+}
+
+impl Predicate {
+    /// Whether the bound names no type parameter, so that it holds or not where it is
+    /// written (rustc's global where-clause).
+    #[must_use]
+    pub fn is_concrete(&self) -> bool {
+        !self.self_ty.has_param() && !self.args.iter().any(Ty::has_param)
+    }
 }
 
 /// The trait references a bound implies, itself first ([`ItemTypes::elaborate`]).
@@ -407,12 +418,9 @@ impl ItemTypes {
             || self.builtin_impl(ty, tr, env, 0) == Some(Solution::Yes)
     }
 
-    /// Whether a bound in `env` implies `ty: tr<args>` (`ty` a type parameter).
+    /// Whether a bound in `env` implies `ty: tr<args>`.
     fn holds_in_env(&self, ty: &Ty, tr: DefId, args: &[Ty], env: &[Predicate]) -> bool {
-        let Ty::Param(p) = ty else {
-            return false;
-        };
-        env.iter().filter(|pred| pred.param == *p).any(|pred| {
+        env.iter().filter(|pred| pred.self_ty == *ty).any(|pred| {
             self.elaborate(pred.trait_, ty, &pred.args)
                 .iter()
                 .any(|(t, a)| *t == tr && a.as_slice() == args)
@@ -533,6 +541,23 @@ pub fn overflow_error(span: Span, shown: &str, trait_name: &str) -> sabiko_diagn
     .with_note("an `impl` block's bound asks for the trait at a type that grows each time, so proving it never ends")
 }
 
+/// E0341 (rustc's E0277): `shown: trait_name`, required at `span`, does not hold.
+#[must_use]
+pub fn unsatisfied_error(
+    span: Span,
+    shown: &str,
+    trait_name: &str,
+) -> sabiko_diagnostics::Diagnostic {
+    sabiko_diagnostics::Diagnostic::error(
+        sabiko_diagnostics::ErrorCode::UNSATISFIED_BOUND,
+        format!("the trait bound `{shown}: {trait_name}` is not satisfied"),
+    )
+    .with_label(
+        span,
+        format!("the trait `{trait_name}` is not implemented for `{shown}`"),
+    )
+}
+
 /// The trait `tr` at the arguments `args` (after `Self`), as diagnostics show it:
 /// `From<u8>`, or `Show` for a trait without parameters.
 #[must_use]
@@ -550,7 +575,7 @@ pub fn trait_ref_str(resolve: &ResolveResults, tr: DefId, args: &[Ty]) -> String
 #[must_use]
 pub fn instantiate_pred(pred: &Predicate, params: &[DefId], args: &[Ty]) -> (Ty, Vec<Ty>) {
     (
-        Ty::Param(pred.param).subst(params, args),
+        pred.self_ty.subst(params, args),
         pred.args.iter().map(|a| a.subst(params, args)).collect(),
     )
 }
@@ -808,7 +833,7 @@ impl Add<i32> for S { fn Add(&self, r: i32) -> i32 { r } }
         let param = named(&resolve, DefKind::TyParam, "Rhs");
         let t = Ty::Param(param);
         let env = [Predicate {
-            param,
+            self_ty: t.clone(),
             trait_: sub,
             args: vec![Ty::Prim(PrimTy::I32)],
             span: Span::dummy(),
@@ -1090,7 +1115,7 @@ trait D<T> { }
         let param = named(&resolve, DefKind::TyParam, "Rhs");
         let t = Ty::Param(param);
         let env = [Predicate {
-            param,
+            self_ty: t.clone(),
             trait_: sub,
             args: args.to_vec(),
             span: Span::dummy(),

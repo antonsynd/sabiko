@@ -1,0 +1,6 @@
+// A bound on `Self` without type parameters must hold where it is written (#224).
+//@ rustc: E0277
+//@ sabiko: E0341
+struct S { A: i32 }
+impl S where Self: Copy { fn Get(self) -> i32 { let t = self; self.A + t.A } }
+impl S { fn Own(self) -> i32 where Self: Clone { self.A } }

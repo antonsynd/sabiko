@@ -1,5 +1,6 @@
 //! Type mapping from Sabiko types to CIL type syntax, and identifier helpers.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use sabiko_resolve::PrimTy;
@@ -67,10 +68,37 @@ pub(crate) const IN_MODREQ: &str =
 /// The custom attribute C# expects on `in` parameters and `ref readonly` returns.
 pub(crate) const IS_READONLY_ATTR: &str = ".custom instance void [System.Runtime]System.Runtime.CompilerServices.IsReadOnlyAttribute::.ctor() = ( 01 00 00 00 )";
 
+/// ilasm's limit on the name of a class, a field or a method, in bytes of UTF-8.
+const MAX_NAME_BYTES: usize = 1023;
+
+/// How much of a name over [`MAX_NAME_BYTES`] its short form keeps, to be read.
+const SHORT_NAME_PREFIX_BYTES: usize = 200;
+
 /// Quotes an identifier for ilasm. Every user name is quoted so none collides with an IL
-/// keyword (`value`, `method`, `add`, ...).
+/// keyword (`value`, `method`, `add`, ...). A name over ilasm's limit, such as an instance's
+/// (`D<((i32, i32), (i32, i32))>`), is written in its [`short_name`] (decision 119).
 pub(crate) fn quote(name: &str) -> String {
+    let name = if name.len() <= MAX_NAME_BYTES {
+        Cow::Borrowed(name)
+    } else {
+        Cow::Owned(short_name(name))
+    };
     format!("'{}'", name.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+/// The start of `name`, `~` and the 128-bit FNV-1a hash of all of it: the same for one name
+/// on every run and platform, and no other name, since no Sabiko name holds a `~`.
+fn short_name(name: &str) -> String {
+    const OFFSET_BASIS: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+    const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
+    let hash = name.bytes().fold(OFFSET_BASIS, |hash, byte| {
+        (hash ^ u128::from(byte)).wrapping_mul(PRIME)
+    });
+    let mut end = SHORT_NAME_PREFIX_BYTES;
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}~{hash:032x}", &name[..end])
 }
 
 /// The static class that holds a module's functions: the module name in `PascalCase`, with
@@ -488,6 +516,27 @@ mod tests {
             module_class_name("point", &["Point".to_owned()]),
             "PointModule"
         );
+    }
+
+    /// A name ilasm accepts is written as it is; a longer one in a short form that is the
+    /// same on every run and platform, and tells names apart that start alike.
+    #[test]
+    fn long_names_are_shortened() {
+        let fits = "n".repeat(MAX_NAME_BYTES);
+        assert_eq!(quote(&fits), format!("'{fits}'"));
+        let long = "n".repeat(MAX_NAME_BYTES + 1);
+        let short = quote(&long);
+        assert_eq!(
+            short,
+            format!(
+                "'{}~245bfb084257a72961873ff24e65558d'",
+                "n".repeat(SHORT_NAME_PREFIX_BYTES)
+            )
+        );
+        assert_ne!(quote(&format!("{long}n")), short);
+        // Cut between characters, not inside one.
+        let wide = format!("n{}", "é".repeat(MAX_NAME_BYTES));
+        assert!(quote(&wide).starts_with(&format!("'n{}~", "é".repeat(99))));
     }
 
     #[test]

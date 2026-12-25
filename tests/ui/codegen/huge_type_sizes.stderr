@@ -1,0 +1,48 @@
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+   ╭─[ tests/ui/codegen/huge_type_sizes.sabi:6:13 ]
+   │
+ 6 │     let y = Some([0u8; 18446744073709551615]); //~ ERROR E0500 an array of more than 2147483647 elements
+   │             ────────────────┬────────────────  
+   │                             ╰────────────────── cannot be compiled yet
+───╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+   ╭─[ tests/ui/codegen/huge_type_sizes.sabi:6:18 ]
+   │
+ 6 │     let y = Some([0u8; 18446744073709551615]); //~ ERROR E0500 an array of more than 2147483647 elements
+   │                  ─────────────┬─────────────  
+   │                               ╰─────────────── cannot be compiled yet
+───╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_type_sizes.sabi:12:9 ]
+    │
+ 12 │     let y = (1u8, [0u64; 2305843009213693951]); //~ ERROR E0500 an array of more than 2147483647 elements
+    │         ┬  
+    │         ╰── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_type_sizes.sabi:12:13 ]
+    │
+ 12 │     let y = (1u8, [0u64; 2305843009213693951]); //~ ERROR E0500 an array of more than 2147483647 elements
+    │             ─────────────────┬────────────────  
+    │                              ╰────────────────── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ tests/ui/codegen/huge_type_sizes.sabi:12:19 ]
+    │
+ 12 │     let y = (1u8, [0u64; 2305843009213693951]); //~ ERROR E0500 an array of more than 2147483647 elements
+    │                   ─────────────┬─────────────  
+    │                                ╰─────────────── cannot be compiled yet
+────╯
+[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
+    ╭─[ library/core/option.sabi:13:10 ]
+    │
+ 13 │     Some(T),
+    │          ┬  
+    │          ╰── cannot be compiled yet
+    │
+    ├─[ tests/ui/codegen/huge_type_sizes.sabi:6:9 ]
+    │
+  6 │     let y = Some([0u8; 18446744073709551615]); //~ ERROR E0500 an array of more than 2147483647 elements
+    │         ┬  
+    │         ╰── instantiated here
+────╯

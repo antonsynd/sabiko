@@ -62,7 +62,8 @@ names which phase owns which section.
   bool>`). A type needs its arguments (`Pair<i32, bool>`; `Pair` alone is E0222); an
   expression or pattern may leave them to inference or write them after the type's
   segment (`Pair::<i32, bool> { .. }`, `Opt::<i32>::None`, `Pair::<u8, u8>::New(..)`) or
-  the variant's (`Opt::None::<i32>`). Every parameter must appear in a field (E0340)
+  the variant's (`Opt::None::<i32>`). Every parameter must be used in a field (E0340,
+  rustc's E0392): itself, or as the argument for a parameter that is used
 - Method calls `e.Name(args)`; a struct literal may be a receiver outside `if`/`while`
   conditions (`Math { Base: 3 }.Fact(5)`), and `5.Triple()` lexes as `5`, `.`, `Triple`
 - The postfix `?` operator (`e?`, #13, decision 93), binding as tightly as a call, field
@@ -506,7 +507,11 @@ with one public field per Sabiko field in declaration order (an empty struct get
 `.size 1`). Functions are `public static` methods of one `public abstract sealed` class
 named after the module in PascalCase (`hello.sabi` gives `Hello`; `Module` is appended if a
 struct has that name). `const` items have no representation: their values are inlined.
-Every user identifier is quoted in the IL. An executable additionally has a private
+Every user identifier is quoted in the IL. ilasm takes a class, field or method name of at
+most 1023 bytes: a longer one, an instance's (`D<((i32, i32), (i32, i32))>` grows fast) or
+an identifier's own, is written as its first 200 bytes, `~` and the 128-bit FNV-1a hash of
+the whole name in hex, the same on every build and platform; C# sees it by that name
+(decision 119). An executable additionally has a private
 `<EntryPoint>` method (§7) that calls `Main`, which must take no parameters and return
 `()` (E0501).
 
@@ -859,6 +864,10 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   E0118, which hides a struct of its name; E0201/E0203 for an unknown name or a
   non-type). Its functions are resolved like free functions, with `Self` naming the
   struct and, in a method, `self` bound as the first parameter (mutable for `mut self`).
+  The type of an `impl` header, inherent or a trait's, may not name `Self` (E0201, once per
+  header); the bounds of the block and the trait's arguments may (`impl<T: Into<Self>>
+  W<T>`, `impl Add<Self> for S`), where it is the block's type (decision 120). It takes no
+  type arguments (`Self<i32>` is E0223, rustc's E0109).
 - `impl Drop for T` (§7, decision 86): `T` must be a struct or enum of the file (E0214
   for a primitive, a tuple, a reference or `()`, rustc's E0117/E0120; E0201 for an
   unknown name), with one such impl (E0215 at the second, rustc's E0119), which defines
@@ -891,7 +900,8 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   element), named structs, tuples `(A,)`, `(A, B)`, ..., `&T`, `&mut T`. A struct field
   may be a tuple, but not one holding a reference (references in fields wait for Phase 9,
   E0107). A struct may not contain itself by value, directly or through other
-  structs (E0206). `!` is the type of `break`, `continue`, `return` and of a `loop`
+  structs (E0206), at whatever arguments (`enum L<T> { A(L<W<T>>) }`); a parameter only the
+  recursion mentions is E0340 as well. `!` is the type of `break`, `continue`, `return` and of a `loop`
   without `break`; it coerces to any type. The borrow of a diverging expression (`&loop {}`,
   `&mut return 1`) has type `&!` (`&mut !`), as in rustc: a borrow is not a coercion site,
   so `&!` does not become `&T` (`let q: &P = &loop {};` and `F(&return 1)` are E0300),
@@ -969,6 +979,14 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   tuple but the last, behind a reference too (`&(Self, i32)`, but `&(i32, Self)` is
   fine); a reference to `Self` is fine (#159). `where Self: Sized`, rustc's way out,
   is E0107 for now.
+- `where Self: Trait` on an inherent `impl` block or a function in one (decision 120)
+  bounds the block's type at its own parameters. In the bodies it holds as a bound on a
+  type parameter does (`impl<T> W<T> where Self: Copy` copies `self`), and it decides a
+  trait's arguments, or an open `W<_>`, before an `impl` block can. Each use of a member
+  requires it at the use's arguments (E0341, rustc's E0599). A bound without type
+  parameters (`impl S where Self: Copy`) must hold where it is written (E0341, E0277), is
+  then not reported at uses, and decides nothing in inference, as in rustc. A `where`
+  clause on any other type, or on `Self` in a trait's `impl` block, is E0107 for now.
 - Method calls through traits: the receiver is dereferenced step by step, and at each
   step its type is tried by value, then behind `&`, then behind `&mut`, against the
   inherent method of the innermost struct or enum first, then (for a type parameter) the

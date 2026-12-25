@@ -1,0 +1,3 @@
+// `where Self: Clone` does not make `Self` copied (#224).
+struct W<T> { A: T }
+impl<T> W<T> where Self: Clone { fn Two(self) -> (Self, Self) { (self, self) } }

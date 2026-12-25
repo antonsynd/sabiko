@@ -426,7 +426,7 @@ pub fn bound_region_links(
             sabiko_types::traits::instantiate_pred(pred, generics, generic_args);
         let mut tys = vec![pred_ty];
         tys.extend(pred_args);
-        let mut regions = vec![params.arg(pred.param)];
+        let mut regions = vec![params.fresh(&pred.self_ty, supply)];
         regions.extend(pred.args.iter().map(|a| params.fresh(a, supply)));
         links_at(
             items,
@@ -495,7 +495,7 @@ fn links_at(
             sabiko_types::traits::instantiate_pred(pred, &imp.generics, &impl_args);
         let mut pred_tys = vec![pred_ty];
         pred_tys.extend(pred_args);
-        let mut pred_regions = vec![params.arg(pred.param)];
+        let mut pred_regions = vec![params.fresh(&pred.self_ty, supply)];
         pred_regions.extend(pred.args.iter().map(|a| params.fresh(a, supply)));
         links_at(
             items,

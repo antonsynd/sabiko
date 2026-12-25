@@ -1,0 +1,5 @@
+// A field of unknown type may use any parameter: no unused-parameter error beside it.
+//@ rustc: E0425
+//@ sabiko: E0201
+struct Drops<T> { X: Missing }
+struct Pass<T> { X: Drops<T> }

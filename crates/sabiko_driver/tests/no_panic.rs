@@ -352,6 +352,25 @@ fn huge_arrays_are_errors_in_the_program() {
     }
 }
 
+/// A binding in an array length outside a function had no function to live in and
+/// panicked the resolver (#270); sizes of almost 2^64 bytes overflowed the lints' estimate
+/// (#229). Each is an error.
+#[test]
+fn length_bindings_and_huge_sizes_are_errors() {
+    let cases = [
+        "struct S { A: [i32; { let x = 3; x }] } fn Main() {}",
+        "trait Tr {} impl Tr for [i32; match 3 { n => n }] {} fn Main() {}",
+        "struct S { A: [i32; (x, y) = (1, 2)] } fn Main() {}",
+        "fn Main() { let y = Some([0u8; 18446744073709551615]); }",
+        "fn Main() { let y = (1u8, [0u64; 2305843009213693951]); }",
+    ];
+    for src in cases {
+        let c = compile(src);
+        assert!(c.has_errors(), "an error for:\n{src}");
+        assert!(c.diagnostics.iter().all(|d| d.code.0 != 900), "{src}");
+    }
+}
+
 fn check(src: &str) {
     let c = compile(src);
     // Every label in the file must be inside it (a diagnostic found in an instance also
