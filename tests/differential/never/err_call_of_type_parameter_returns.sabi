@@ -1,0 +1,6 @@
+// The body of a generic function is checked once, for a `T` that may have values.
+struct N { V: i32 }
+fn Take(n: N) {}
+enum Void {}
+fn Make<T>() -> T { loop {} }
+fn F<T>(n: N) { Take(n); let v: T = Make(); Take(n); }

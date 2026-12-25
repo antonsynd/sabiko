@@ -1,0 +1,12 @@
+// The caller of a method without the bound relates nothing.
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+impl<A, B> R<A, B> { fn M(self) -> B { self.Y } }
+fn F() {
+    let mut a = 1;
+    let b = 2;
+    let q = R { X: &a, Y: &b }.M();
+    a = 3;
+    PrintLine(*q);
+}

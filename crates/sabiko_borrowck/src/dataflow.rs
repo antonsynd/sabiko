@@ -12,6 +12,7 @@
 use std::collections::VecDeque;
 
 use sabiko_mir::{BasicBlock, Body, Statement, Terminator};
+use sabiko_span::Span;
 
 /// A fixed-size set of small integers, stored as 64-bit words.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -146,6 +147,15 @@ impl Location {
             block,
             statement_index,
         }
+    }
+
+    /// The span of the statement or terminator here.
+    #[must_use]
+    pub fn span(self, body: &Body) -> Span {
+        let data = body.block(self.block);
+        data.statements
+            .get(self.statement_index)
+            .map_or_else(|| data.terminator().span, |statement| statement.span)
     }
 
     /// The location of `block`'s terminator.

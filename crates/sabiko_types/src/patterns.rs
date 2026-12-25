@@ -626,6 +626,16 @@ impl usefulness::PatCx for Shapes<'_> {
     }
 }
 
+impl ItemTypes {
+    /// Whether no value of `ty` exists, as exhaustiveness decides it (decision 106): an
+    /// empty enum counts, a reference does not. Unlike [`Ty::is_uninhabited`], which is
+    /// about storage.
+    #[must_use]
+    pub fn is_visibly_uninhabited(&self, ty: &Ty) -> bool {
+        usefulness::is_uninhabited(&Shapes { items: self }, ty)
+    }
+}
+
 /// Checks every `match` for exhaustiveness (E0328, rustc's E0004) and every `let`,
 /// parameter, `if let`, `while let` and `let`-`else` pattern for refutability (E0329,
 /// rustc's E0005; for the conditional forms a warning when the pattern always matches),
