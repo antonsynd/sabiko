@@ -1,0 +1,24 @@
+// Associated types (#117, decision 125): declaring and giving them, naming them is in
+// `typeck/assoc_type_paths.sabi`. Sabiko codes for rustc's: E0216 for E0046, E0217 for
+// E0437, E0324 and E0325, E0210 for E0201, E0200 for E0428.
+trait A { type X; fn F(); }
+trait B { type X; const C: i32; }
+trait Twice { type X; type X; } //~ ERROR E0200
+
+struct Missing;
+impl A for Missing { fn F() {} } //~ ERROR E0216
+
+struct Extra;
+impl A for Extra { type X = i32; type Y = u8; fn F() {} } //~ ERROR E0217
+
+struct Again;
+impl A for Again { type X = i32; type X = u8; fn F() {} } //~ ERROR E0210
+
+struct Kinds;
+impl A for Kinds { type X = i32; type F = u8; } //~ ERROR E0217
+//~^ ERROR E0216
+
+// The order of the members does not matter, nor does the order of the blocks.
+struct P;
+impl B for P { const C: i32 = 1; type X = Self; }
+impl A for P { fn F() {} type X = i32; }

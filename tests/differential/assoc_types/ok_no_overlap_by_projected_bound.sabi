@@ -1,0 +1,23 @@
+// The blocks are disjoint: `V<i32>`, the bound at the associated type, does not hold.
+
+trait A {
+    type X;
+}
+
+trait V<P> {}
+
+trait Q<P> {}
+
+struct S;
+
+struct R;
+
+impl A for S {
+    type X = i32;
+}
+
+impl V<u8> for R {}
+
+impl<T: A, U: V<T::X>> Q<T> for U {}
+
+impl Q<S> for R {}

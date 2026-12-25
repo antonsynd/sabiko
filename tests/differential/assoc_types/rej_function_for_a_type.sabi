@@ -1,0 +1,12 @@
+//@ rustc: E0046 E0324
+//@ sabiko: E0216 E0217
+
+trait T {
+    type X;
+}
+
+struct S;
+
+impl T for S {
+    fn X() {}
+}

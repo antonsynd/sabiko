@@ -1,0 +1,48 @@
+// The item of the left iterator does not hold the right one's loan.
+
+trait It {
+    type Item;
+    fn Next(&mut self) -> Option<Self::Item>;
+}
+
+struct Once<T> {
+    V: Option<T>,
+}
+
+impl<T: Copy> It for Once<T> {
+    type Item = T;
+    fn Next(&mut self) -> Option<T> {
+        let v = self.V;
+        self.V = None;
+        v
+    }
+}
+
+struct L<A, B> {
+    X: A,
+    Y: B,
+}
+
+impl<A: It, B: It> It for L<A, B> {
+    type Item = A::Item;
+    fn Next(&mut self) -> Option<A::Item> {
+        self.X.Next()
+    }
+}
+
+fn F() {
+    let x = 1;
+    let r;
+    {
+        let y = 2;
+        let mut z = L {
+            X: Once { V: Some(&x) },
+            Y: Once { V: Some(&y) },
+        };
+        r = z.Next();
+    }
+    match r {
+        Some(p) => PrintLine(*p),
+        None => {}
+    }
+}

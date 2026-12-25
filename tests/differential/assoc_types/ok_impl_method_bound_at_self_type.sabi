@@ -1,0 +1,19 @@
+// The same bound as the trait's, naming `Self::X`.
+
+trait V<P> {
+    fn Get(&self) -> P;
+}
+
+trait B {
+    type X;
+    fn M<U: V<Self::X>>(&self, u: U) -> Self::X;
+}
+
+struct S;
+
+impl B for S {
+    type X = i32;
+    fn M<U: V<Self::X>>(&self, u: U) -> i32 {
+        u.Get()
+    }
+}

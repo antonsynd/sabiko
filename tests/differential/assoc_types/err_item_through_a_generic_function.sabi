@@ -1,0 +1,35 @@
+// The loan passes through `I::Item` in the signature of a generic function.
+
+trait It {
+    type Item;
+    fn Next(&mut self) -> Option<Self::Item>;
+}
+
+struct Once<T> {
+    V: Option<T>,
+}
+
+impl<T: Copy> It for Once<T> {
+    type Item = T;
+    fn Next(&mut self) -> Option<T> {
+        let v = self.V;
+        self.V = None;
+        v
+    }
+}
+
+fn First<I: It>(mut i: I) -> Option<I::Item> {
+    i.Next()
+}
+
+fn F() {
+    let r;
+    {
+        let x = 1;
+        r = First(Once { V: Some(&x) });
+    }
+    match r {
+        Some(p) => PrintLine(*p),
+        None => {}
+    }
+}

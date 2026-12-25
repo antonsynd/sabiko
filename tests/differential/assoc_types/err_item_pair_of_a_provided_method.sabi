@@ -1,0 +1,29 @@
+// A provided method's `(Self::Item, Self::Item)` at the block's type.
+
+trait It {
+    type Item;
+    fn G(&self) -> Self::Item;
+    fn Two(&self) -> (Self::Item, Self::Item) {
+        (self.G(), self.G())
+    }
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: Copy> It for W<T> {
+    type Item = T;
+    fn G(&self) -> T {
+        self.V
+    }
+}
+
+fn F() {
+    let r;
+    {
+        let y = 1;
+        r = W { V: &y }.Two();
+    }
+    r.1;
+}

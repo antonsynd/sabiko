@@ -1,0 +1,35 @@
+// `T::X` is an empty enum here, so the call does not return (decision 129).
+
+enum Void {}
+
+trait It {
+    type X;
+    fn Get(&self) -> Self::X;
+}
+
+struct A {}
+
+impl It for A {
+    type X = Void;
+    fn Get(&self) -> Void {
+        loop {}
+    }
+}
+
+fn Do<T: It>(t: &T) -> T::X {
+    t.Get()
+}
+
+fn F(c: bool) -> i32 {
+    let x: i32;
+    if c {
+        x = 1;
+    } else {
+        Do(&A {});
+    }
+    x
+}
+
+fn Main() {
+    PrintLine(F(true));
+}

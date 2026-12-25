@@ -186,6 +186,15 @@ impl Dumper {
                     }
                 });
             }
+            ItemKind::AssocType(a) => {
+                self.line(&format!("{vis}AssocType {}", a.name.name));
+                self.nested(|d| {
+                    d.meta(&item.attrs, &item.docs);
+                    if let Some(ty) = &a.ty {
+                        d.ty(ty);
+                    }
+                });
+            }
             ItemKind::Use(u) => {
                 self.line(&format!("{vis}Use {}", use_text(u)));
                 self.nested(|d| d.meta(&item.attrs, &item.docs));

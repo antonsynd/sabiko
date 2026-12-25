@@ -1,0 +1,26 @@
+//@ rustc: E0308
+//@ sabiko: E0300
+
+trait A {
+    type X;
+    fn G(&self) -> Self::X;
+}
+
+impl<T> A for T {
+    type X = i32;
+    fn G(&self) -> i32 {
+        1
+    }
+}
+
+fn Q<U: A>(u: U) -> U::X {
+    u.G()
+}
+
+fn F<T: A>(t: T) -> i32 {
+    Q(t)
+}
+
+fn H<T>(t: T) -> i32 {
+    Q(t)
+}

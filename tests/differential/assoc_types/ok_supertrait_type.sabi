@@ -1,0 +1,13 @@
+// A supertrait's associated type through `T::X` and `Self::X`.
+
+trait A {
+    type X;
+}
+
+trait B: A {
+    fn G(&self) -> Self::X;
+}
+
+fn F<T: B>(t: T) -> T::X {
+    t.G()
+}

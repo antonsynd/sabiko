@@ -1,10 +1,10 @@
-// Module paths are not supported yet: a path with `::` is rejected with E0107 in type and
-// with three or more segments; `A::B` in value, call and struct-literal position is
-// `Type::Item` (#7) or `Enum::Variant` (#8), so an `A` that names no type is E0201.
-fn Param(p: Mod::Point) {} //~ ERROR E0107 not yet supported: paths with `::`
+// Module paths are not supported yet: a path with three or more segments is E0107. `A::B`
+// is `Type::Item` (#7) or `Enum::Variant` (#8), and an associated type (#117) in type
+// position, so an `A` that names no type is E0201.
+fn Param(p: Mod::Point) {} //~ ERROR E0201 cannot find type `Mod` in this scope
 
 fn Main() {
-    let a: std::i32 = 1; //~ ERROR E0107 not yet supported: paths with `::`
+    let a: std::i32 = 1; //~ ERROR E0201 cannot find type `std` in this scope
     let b = Mod::Value; //~ ERROR E0201 cannot find type `Mod` in this scope
     let c = Mod::Point { X: 1 }; //~ ERROR E0201 cannot find type `Mod` in this scope
     let d = Mod::Func(1); //~ ERROR E0201 cannot find type `Mod` in this scope

@@ -1,0 +1,33 @@
+// A later use decides the literal, and so the block, before the field access.
+
+trait Cv<A> {
+    type Out;
+    fn C(&self, a: A) -> Self::Out;
+}
+
+struct P {
+    V: i32,
+}
+
+struct S;
+
+impl Cv<i32> for S {
+    type Out = P;
+    fn C(&self, a: i32) -> P {
+        P { V: a }
+    }
+}
+
+impl Cv<u8> for S {
+    type Out = char;
+    fn C(&self, a: u8) -> char {
+        'a'
+    }
+}
+
+fn F() {
+    let n = 1;
+    let b = S.C(n);
+    let m: i32 = n;
+    b.V;
+}

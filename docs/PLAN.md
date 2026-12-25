@@ -1639,7 +1639,7 @@ compile-time programs
 `codegen/clone_not_copy` (gone with decision 122; the `Drop` UI tests now go through the
 trait machinery; `drop_duplicate_impl` moved to `typeck/`), and the generator's `GenCopied<T: Copy>`,
 `GenCloned<T: Clone>` and `.clone()` of `Copy` values. Not yet, after #116: generic traits
-(#117), associated types, blocks for types holding references or unsized types, `where`
+(#117), associated types (since done, decision 125), blocks for types holding references or unsized types, `where`
 clauses on types other than parameters (`Self` in an inherent block came with decision
 120), `where Self: Sized`, bounds on struct and enum parameters, `<T as Trait>::` paths.
 
@@ -2096,7 +2096,7 @@ compilation (not validated: like their borrow checking, `check_core_prelude` doe
 once); a hello-world goes from about 12.3 to 30.1 million instructions (3.8 to 6.8 ms best
 of 200 runs, release build, development machine). Not yet: `<T as Trait>::` paths (E0107),
 arrays into tuples (array patterns), bounds on a trait's
-parameters, `where` clauses on traits, associated types, the operator and comparison
+parameters, `where` clauses on traits, associated types (since done, decision 125), the operator and comparison
 traits themselves (#117).
 
 Update (2026-11-11), after review of #154. Fixed, each with tests checked against rustc:
@@ -2887,6 +2887,29 @@ locals, and that walk skipped the fields of a struct or enum without generic arg
 `D<i32>` `drop` nobody emitted (ILVerify's missing method). It now descends into them.
 Test: `tests/run-pass/structs/drop_glue_of_unbuilt_generic_field.sabi`.
 
+Update (2026-12-24), associated types (#117 part 5a, decision 125): `type Item;` in a
+trait, `type Item = T;` in its blocks, and `T::Item` and `Self::Item` in signatures,
+bodies, the arguments of bounds and supertraits, through inference, the borrow checker
+and monomorphisation. A user-written iterator trait with adapters over it works end to end
+(`tests/differential/run/traits/associated_types.sabi`, and with the comparison traits
+`associated_types_compared.sabi`), which #45's `for` loops need.
+Compared with rustc 1.99.1 (accepted or rejected): 234 hand-written programs, where Sabiko
+rejects eleven valid ones that use forms not supported yet and differs on two others,
+neither new (#286, and a reference in a supertrait's arguments, which rustc reports as
+E0106), and 4200 random ones (750 over trait systems with generic functions, 1150 over
+loans passed through associated types, 2300 over inference), of which six differ, all in
+one way: a block's value that borrows the block's local and is never read is accepted, as
+without traits. 1050 more compare associated types with `PartialEq` and `PartialOrd`
+(decision 126); six differ, as `&&T` is not coerced to `&T`, with or without traits. 2000
+more copy values under `Copy` impls that relate their parameters or not, many through an
+associated type (decision 127); none differs. Tests: 120 programs in `tests/differential/assoc_types`,
+`tests/ui/{parse,resolve,typeck}/assoc_types.sabi`, `typeck/assoc_type_of_enum.sabi`,
+`typeck/assoc_type_paths.sabi`, the round-trip test and the generator's `GenIt` helpers.
+Not yet: `T: Trait<Item = U>` (part 5b), `<T as Trait>::Item`, bounds, `where` clauses,
+defaults and parameters on associated types, `where T::Item: Trait`, an associated type in
+an `impl` header or as a path in an expression or pattern. A nested type whose associated
+type doubles at every level takes time and memory in proportion to that type, as 20 nested
+`let a = (b, b);` do.
 Update (2026-12-24), loans through a type's `Copy` impl (#284, decision 127). Using a value
 by copy proves its type `Copy`, and an `impl` block whose bounds or header relate the type's
 parameters then relates their loans; Sabiko did so for calls only, and accepted a write to

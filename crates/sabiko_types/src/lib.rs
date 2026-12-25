@@ -6,6 +6,7 @@
 //! value of every constant. Bodies that reported errors are marked so later phases skip
 //! them.
 
+mod assoc;
 pub mod check;
 pub mod collect;
 pub mod consts;
@@ -427,6 +428,7 @@ fn check_trait_items_lowered(
             Some(imp) => {
                 tys.push(&imp.self_ty);
                 tys.extend(&imp.trait_args);
+                tys.extend(imp.types.iter().map(|t| &t.ty));
             }
             None => dropped = true,
         }
@@ -492,16 +494,23 @@ fn trait_args(tr: &sabiko_ast::TraitRef) -> impl Iterator<Item = &sabiko_ast::Ty
     tr.path.generic_args.iter().flat_map(|a| a.args.iter())
 }
 
+/// The bounds of `generics` and of a `where` clause.
+fn bounds_of<'a>(
+    generics: &'a [sabiko_ast::GenericParam],
+    clause: &'a [sabiko_ast::WherePredicate],
+) -> impl Iterator<Item = &'a sabiko_ast::TraitRef> {
+    generics
+        .iter()
+        .flat_map(|g| g.bounds.iter())
+        .chain(clause.iter().flat_map(|p| p.bounds.iter()))
+}
+
 /// The trait arguments of the bounds of `generics` and of a `where` clause.
 fn bound_args<'a>(
     generics: &'a [sabiko_ast::GenericParam],
     clause: &'a [sabiko_ast::WherePredicate],
 ) -> impl Iterator<Item = &'a sabiko_ast::Type> {
-    generics
-        .iter()
-        .flat_map(|g| g.bounds.iter())
-        .chain(clause.iter().flat_map(|p| p.bounds.iter()))
-        .flat_map(trait_args)
+    bounds_of(generics, clause).flat_map(trait_args)
 }
 
 /// Checks and evaluates every array length written in an item signature (parameter and
@@ -595,6 +604,7 @@ fn signature_types<'a>(item: &'a sabiko_ast::Item, types: &mut Vec<&'a sabiko_as
             }
         }
         ItemKind::Const(c) => types.push(&c.ty),
+        ItemKind::AssocType(a) => types.extend(a.ty.iter()),
         ItemKind::Impl(imp) => {
             types.push(&imp.self_ty);
             types.extend(imp.trait_ref.iter().flat_map(trait_args));

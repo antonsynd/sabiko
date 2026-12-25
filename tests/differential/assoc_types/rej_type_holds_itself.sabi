@@ -1,0 +1,12 @@
+//@ rustc: E0275
+//@ sabiko: E0353
+
+trait A {
+    type X;
+}
+
+struct S;
+
+impl A for S {
+    type X = (Self::X,);
+}

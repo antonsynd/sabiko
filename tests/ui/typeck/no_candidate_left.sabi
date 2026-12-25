@@ -1,0 +1,52 @@
+// A trait reference no candidate is left of is reported once, before a later argument says
+// more of it, and one with a type that holds an error is not (#285).
+struct S;
+
+struct W<T> {
+    V: T,
+}
+
+trait H0 {}
+trait H1 {}
+trait H2 {}
+
+trait G<U> {
+    fn Go(&self) -> i32;
+}
+
+impl<T: H0> G<bool> for T {
+    fn Go(&self) -> i32 {
+        1
+    }
+}
+
+impl<T: H1 + H2> G<i64> for T {
+    fn Go(&self) -> i32 {
+        2
+    }
+}
+
+trait Get<U> {
+    fn Get(&self) -> U;
+}
+
+impl Get<i64> for W<i64> {
+    fn Get(&self) -> i64 {
+        2
+    }
+}
+
+fn Ask<T: G<U>, U>(t: &T, u: U) -> U {
+    u
+}
+
+fn Take(x: i32) {}
+
+fn Main() {
+    PrintLine(Ask(&S, 1)); //~ ERROR E0341 the trait bound `S: G<_>` is not satisfied
+    let r = Ask(&S, 1); //~ ERROR E0341 the trait bound `S: G<_>` is not satisfied
+    Take(r);
+    let w = W { V: undefined }; //~ ERROR E0202 cannot find
+    let x = w.Get();
+    PrintLine(x);
+}

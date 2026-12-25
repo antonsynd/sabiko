@@ -1,0 +1,22 @@
+// The item borrows a local of the function.
+
+trait It {
+    type Item;
+    fn Take(self) -> Self::Item;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> It for W<T> {
+    type Item = T;
+    fn Take(self) -> T {
+        self.V
+    }
+}
+
+fn F(x: &i32) -> &i32 {
+    let y = 1;
+    W { V: &y }.Take()
+}

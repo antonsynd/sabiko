@@ -1,0 +1,52 @@
+// Associated types (#117, decision 125) in type checking: a type no block decides is a
+// type of its own, a block's is replaced by the type it gives, and a chain of blocks or
+// bounds that never ends is an error. Sabiko codes for rustc's: E0321 for E0053 and
+// E0326, E0300 for E0308, E0353 for E0275, E0354 for E0391, E0341 for E0277.
+trait A { type X; fn Get(&self) -> Self::X; }
+trait V<P> { type Q; fn Conv(&self, p: P) -> Self::Q; }
+struct S;
+struct W<T> { V: T }
+
+impl A for S { type X = i32; fn Get(&self) -> u8 { 1 } } //~ ERROR E0321
+impl A for u8 { type X = bool; fn Get(&self) -> Self::X { true } }
+impl<T: A> A for W<T> { type X = (T::X, i32); fn Get(&self) -> Self::X { (self.V.Get(), 1) } }
+impl<P> V<P> for S { type Q = Option<P>; fn Conv(&self, p: P) -> Option<P> { Some(p) } }
+
+fn Rigid<T: A, U: A>(t: &T, u: &U) -> T::X {
+    let n: i32 = t.Get(); //~ ERROR E0300
+    u.Get() //~ ERROR E0300
+}
+
+fn Concrete(w: W<u8>) {
+    let ok: (bool, i32) = w.Get();
+    let bad: (i32, i32) = w.Get(); //~ ERROR E0300
+    let q: Option<char> = S.Conv(1u8); //~ ERROR E0300
+}
+
+fn Call<T: A>(t: T, x: T::X) {}
+fn Calls() {
+    Call(1u8, 3); //~ ERROR E0300
+    Call(W { V: true }, (true, 3)); //~ ERROR E0341
+}
+
+trait Loop { type X; type Y; }
+impl Loop for S { type X = Self::Y; type Y = (Self::X,); } //~ ERROR E0353
+//~^ ERROR E0353
+fn OwnBound<T: V<T::Q>>(t: T) {} //~ ERROR E0354
+
+trait Grow<P> { type X; }
+impl<P, T: Grow<W<P>>> Grow<P> for T { type X = T::X; } //~ ERROR E0353
+
+// One error for an unknown type, not another for what the block's method makes of it.
+trait Out { type X; fn Give() -> Self::X; fn Take(x: Self::X); const N: Self::X; }
+impl Out for S {
+    type X = (Missing,); //~ ERROR E0201
+    fn Give() -> i32 { 1 }
+    fn Take(x: i32) {}
+    const N: i32 = 1;
+}
+
+// A supertrait's arguments are shown as what the block makes of them.
+trait Arg<T> {}
+trait Needs: A + Arg<Self::X> {}
+impl Needs for W<u8> {} //~ ERROR E0341 the trait bound `W<u8>: Arg<(bool, i32)>` is not satisfied

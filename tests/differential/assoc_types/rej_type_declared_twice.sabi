@@ -1,0 +1,7 @@
+//@ rustc: E0428
+//@ sabiko: E0200
+
+trait T {
+    type X;
+    type X;
+}

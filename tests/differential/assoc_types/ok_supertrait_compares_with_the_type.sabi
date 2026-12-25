@@ -1,0 +1,12 @@
+// `PartialEq<Self::X>` as a supertrait, with `X` of another one.
+
+trait B {
+    type X;
+    fn Get(&self) -> Self::X;
+}
+
+trait It: B + PartialEq<Self::X> {}
+
+fn F<U: It>(u: U) -> bool {
+    u.eq(&u.Get())
+}
