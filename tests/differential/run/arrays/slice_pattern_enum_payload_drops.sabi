@@ -4,7 +4,11 @@
 struct D { V: i32 }
 impl Drop for D { fn drop(&mut self) { Print("~"); Print(self.V); Print(" "); } }
 struct S { O: Option<[D; 2]>, Y: D }
+enum Void {}
 enum E { A([D; 2], D), B(D, [D; 3]), C }
+
+fn Fail() -> Void { Panic("fail") }
+fn Take(d: D) {}
 
 fn Guard(o: Option<[D; 3]>, g: bool) {
     match o { Some([v, _, _]) if g => { Print("moved "); return; }, _ => {} }
@@ -38,6 +42,42 @@ fn Field(s: S, g: bool) {
 
 fn Element(a: [Option<[D; 2]>; 2], g: bool) {
     if g { if let [Some([x, _]), _] = a { return; } }
+    Print("end ");
+}
+
+// The later arms end where the whole match does, whichever variant they test for.
+fn Later(o: Option<[D; 3]>, g: bool) {
+    if g { match o { Some([x @ ..]) => { return; } Some(_) => {} _ => {} } }
+    Print("end ");
+}
+
+fn LaterMoves(o: Option<[D; 3]>, g: bool) {
+    if g { match o { Some([x, y @ ..]) => { return; } Some([_, z, _]) => {} _ => {} } }
+    Print("end ");
+}
+
+// Every arm for `Err` leaves, so the payload of `Ok` is whole after the match, though a match
+// inside one of them moves from it.
+fn OtherVariant(r: Result<[D; 2], [D; 3]>, g: bool, h: bool) {
+    if g {
+        match r {
+            Err([..]) if h => { Panic("not reached"); }
+            Err(_) => { if let Ok([x, _]) = r { Take(x); } return; }
+            _ => {}
+        }
+    }
+    Print("end ");
+}
+
+// The empty type's call does not return, so nothing is moved where the arms meet but what the
+// test for the other variant tells.
+fn NoReturn(o: Option<[D; 2]>, g: bool) {
+    match o { Some([x, _]) if g => { Take(x); Fail(); } _ => {} }
+    Print("end ");
+}
+
+fn NoReturnWhole(a: [D; 2], g: bool) {
+    match a { [x, _] if g => { Take(x); Fail(); } _ => {} }
     Print("end ");
 }
 
@@ -79,6 +119,12 @@ fn Both(g: bool) {
     Field(S { O: Some(Two(1)), Y: D { V: 9 } }, g); PrintLine("");
     Element([Some(Two(1)), Some(Two(6))], g); PrintLine("");
     Element([None, Some(Two(6))], g); PrintLine("");
+    Later(Some(Three()), g); PrintLine("");
+    LaterMoves(Some(Three()), g); PrintLine("");
+    OtherVariant(Ok(Two(1)), g, false); PrintLine("");
+    OtherVariant(Err(Three()), g, false); PrintLine("");
+    NoReturn(Some(Two(1)), false); PrintLine("");
+    NoReturnWhole(Two(1), false); PrintLine("");
     Loop(g); PrintLine("");
     Again(g); PrintLine("");
     Borrowed(Some(Two(1)), g); PrintLine("");
