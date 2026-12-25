@@ -1,0 +1,100 @@
+[E0406] Error: use of partially moved value: `a`
+    ╭─[ tests/ui/borrowck/slice_patterns.sabi:10:17 ]
+    │
+  8 │     let [x, ..] = a;
+    │          ┬  
+    │          ╰── value partially moved here
+    │ 
+ 10 │     let whole = a; //~ ERROR E0406 use of partially moved value: `a`
+    │                 ┬  
+    │                 ╰── value used here after partial move
+    │ 
+    │ Note: partial move occurs because `a[..]` has type `S`, which does not implement the `Copy` trait
+────╯
+[E0406] Error: use of moved value: `a[..]`
+    ╭─[ tests/ui/borrowck/slice_patterns.sabi:16:16 ]
+    │
+ 14 │     let [_, rest @ ..] = a;
+    │             ────┬────  
+    │                 ╰────── value moved here
+    │ 
+ 16 │     let [_, _, z] = a; //~ ERROR E0406 use of moved value: `a[..]`
+    │                ┬  
+    │                ╰── value used here after move
+    │ 
+    │ Note: move occurs because `a[..]` has type `S`, which does not implement the `Copy` trait
+────╯
+[E0406] Error: use of partially moved value: `a`
+    ╭─[ tests/ui/borrowck/slice_patterns.sabi:21:5 ]
+    │
+ 20 │     let [x, ..] = a;
+    │          ┬  
+    │          ╰── value partially moved here
+ 21 │     a[1].V //~ ERROR E0406 use of partially moved value: `a`
+    │     ──┬─  
+    │       ╰─── value used here after partial move
+    │ 
+    │ Note: partial move occurs because `a[..]` has type `S`, which does not implement the `Copy` trait
+────╯
+[E0409] Error: cannot borrow `a[..]` as mutable more than once at a time
+    ╭─[ tests/ui/borrowck/slice_patterns.sabi:26:10 ]
+    │
+ 25 │     let [_, ref mut back @ ..] = a;
+    │             ────────┬────────  
+    │                     ╰────────── first mutable borrow occurs here
+ 26 │     let [ref mut front @ .., _] = a; //~ ERROR E0409 cannot borrow `a[..]` as mutable more than once at a time
+    │          ─────────┬────────  
+    │                   ╰────────── second mutable borrow occurs here
+ 27 │     back[0] = 1;
+    │     ───┬───  
+    │        ╰───── borrow later used here
+────╯
+[E0409] Error: cannot borrow `s[_]` as mutable more than once at a time
+    ╭─[ tests/ui/borrowck/slice_patterns.sabi:32:17 ]
+    │
+ 31 │     if let [first, rest @ ..] = s {
+    │                    ────┬────  
+    │                        ╰────── first mutable borrow occurs here
+ 32 │         let q = &mut s[0]; //~ ERROR E0409 cannot borrow `s[_]` as mutable more than once at a time
+    │                 ────┬────  
+    │                     ╰────── second mutable borrow occurs here
+    │ 
+ 34 │         rest[0] = 1;
+    │         ───┬───  
+    │            ╰───── borrow later used here
+────╯
+[E0411] Error: cannot use `a[_]` because it was mutably borrowed
+    ╭─[ tests/ui/borrowck/slice_patterns.sabi:40:13 ]
+    │
+ 39 │     let [ref mut x, ..] = a;
+    │          ────┬────  
+    │              ╰────── `a[..]` is borrowed here
+ 40 │     let y = a[1]; //~ ERROR E0411 cannot use `a[_]` because it was mutably borrowed
+    │             ──┬─  
+    │               ╰─── use of borrowed `a[..]`
+ 41 │     *x = y;
+    │     ───┬──  
+    │        ╰──── borrow later used here
+────╯
+[E0420] Error: cannot move out of type `[S]`, a non-copy slice
+    ╭─[ tests/ui/borrowck/slice_patterns.sabi:46:10 ]
+    │
+ 46 │         [x, ..] => {} //~ ERROR E0420 cannot move out of type `[S]`, a non-copy slice
+    │          ┬  
+    │          ╰── cannot move out of here
+    │ 
+    │ Note 1: move occurs because `s[..]` has type `S`, which does not implement the `Copy` trait
+    │ 
+    │ Note 2: borrow the element instead (`&a[i]`), or replace it
+────╯
+[E0420] Error: cannot move out of type `[S; 2]`, a non-copy array
+    ╭─[ tests/ui/borrowck/slice_patterns.sabi:52:13 ]
+    │
+ 52 │     let [_, x] = *s; //~ ERROR E0420 cannot move out of type `[S; 2]`, a non-copy array
+    │             ┬  
+    │             ╰── cannot move out of here
+    │ 
+    │ Note 1: move occurs because `s[..]` has type `S`, which does not implement the `Copy` trait
+    │ 
+    │ Note 2: borrow the element instead (`&a[i]`), or replace it
+────╯

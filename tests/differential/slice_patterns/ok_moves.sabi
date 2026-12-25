@@ -1,0 +1,143 @@
+// Elements, and ranges of elements, are moved out of an array one by one.
+struct S {
+    V: i32,
+}
+
+struct P {
+    A: [S; 3],
+    B: S,
+}
+
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        PrintLine(self.V);
+    }
+}
+
+fn Take<T>(x: T) {}
+
+fn C() -> bool {
+    true
+}
+
+fn F1(p: P) {
+    let P { A: [_, x, _], .. } = p;
+    Take(p.B);
+    let [a, _, c] = p.A;
+}
+
+fn F2(mut a: [S; 3]) {
+    let [_, r @ ..] = a;
+    a = [S { V: 1 }, S { V: 1 }, S { V: 1 }];
+    Take(a);
+}
+
+fn F3(a: [[S; 2]; 2]) {
+    let [[x, _], _] = a;
+    let [_, r] = a;
+    let [[_, y], _] = a;
+}
+
+fn F4(a: [[S; 2]; 3]) {
+    let [[x, _], ..] = a;
+    let [_, r @ ..] = a;
+}
+
+fn F5(a: [[S; 2]; 3]) {
+    let [r @ .., _] = a;
+    let [.., [x, _]] = a;
+}
+
+fn F6(mut a: [S; 3]) {
+    while C() {
+        let [x, ..] = a;
+        a = [S { V: 1 }, S { V: 1 }, S { V: 1 }];
+    }
+}
+
+fn F7(a: [S; 3]) {
+    if C() {
+        let [x, ..] = a;
+    } else {
+        let [_, y, _] = a;
+    }
+    let [_, _, z] = a;
+}
+
+fn F8(a: [S; 3]) {
+    let [_, ref r, _] = a;
+    let [x, ..] = a;
+    Take(r.V);
+}
+
+fn F9(a: [S; 3]) {
+    let [_, x, _] = a;
+    match a {
+        [ref p, _, ref q] => {
+            Take(p.V + q.V);
+        },
+    }
+}
+
+fn F10(a: [S; 3]) {
+    let [_, x, _] = a;
+    match a {
+        [S { V: 1 }, ..] => {},
+        [_, _, S { V }] => Take(V),
+    }
+}
+
+fn F11(a: [D; 3]) {
+    let [_, D { V }, _] = a;
+    Take(a);
+}
+
+fn F12(p: [P; 2]) {
+    let [P { A: [x, ..], .. }, ..] = p;
+    let [P { B, .. }, q] = p;
+}
+
+fn F13(a: &[S]) {
+    match *a {
+        [ref x, ..] => {},
+        _ => {},
+    }
+}
+
+fn F14(a: &[P]) {
+    match a {
+        &[P { ref A, .. }, ..] => {},
+        _ => {},
+    }
+}
+
+fn F15(a: (&[S], S)) {
+    let (_, y) = a;
+    match a {
+        ([x, ..], _) => Take(x.V),
+        _ => {},
+    }
+}
+
+fn F16(a: [&mut i32; 2]) {
+    let [x, y] = a;
+    *x = 1;
+    *y = 2;
+}
+
+fn F17(a: [&mut i32; 2]) {
+    let [x, _] = a;
+    *x = 1;
+    let [_, y] = a;
+    *y = 2;
+}
+
+fn F18(a: &mut [&mut i32; 2]) {
+    let [x, y] = a;
+    **x = 1;
+    **y = 2;
+}

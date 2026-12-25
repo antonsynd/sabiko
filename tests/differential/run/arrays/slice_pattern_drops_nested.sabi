@@ -1,0 +1,279 @@
+// Drops of arrays in structs, enums and arrays that slice patterns move elements out of
+// (#45), in loops, after an assignment, through generic functions and or-patterns.
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print(self.V);
+        Print(" ");
+    }
+}
+
+fn New(v: i32) -> D {
+    D { V: v }
+}
+
+struct W {
+    A: [D; 3],
+    B: D,
+    C: (D, [D; 2]),
+}
+
+enum E {
+    Two([D; 2], D),
+    One(D),
+    Zero,
+}
+
+fn MkW() -> W {
+    W { A: [New(1), New(2), New(3)], B: New(4), C: (New(5), [New(6), New(7)]) }
+}
+
+fn InStruct(c: i32) {
+    let w = MkW();
+    if c == 1 {
+        let W { A: [_, x, _], C: (_, [y, _]), .. } = w;
+        Print("in ");
+    } else if c == 2 {
+        let W { A: [r @ .., _], B, .. } = w;
+        Print("in2 ");
+    }
+    Print("end ");
+}
+
+fn InEnum(k: i32) {
+    let e = if k == 0 {
+        E::Two([New(1), New(2)], New(3))
+    } else if k == 1 {
+        E::One(New(4))
+    } else {
+        E::Zero
+    };
+    match e {
+        E::Two([a, _], _) if a.V > 5 => Print("no "),
+        E::Two([_, b], _) => {
+            Print(b.V);
+            Print("b ");
+        },
+        E::One(d) if d.V == 9 => Print("nine "),
+        E::One(_) => Print("one "),
+        E::Zero => Print("zero "),
+    }
+    Print("end ");
+}
+
+fn Loop() {
+    let mut i = 0;
+    while i < 3 {
+        let a = [New(i), New(10 + i), New(20 + i)];
+        if i == 1 {
+            let [_, m, ..] = a;
+            Print("m ");
+            i += 1;
+            continue;
+        }
+        let [x, ..] = a;
+        Print("x ");
+        i += 1;
+    }
+}
+
+fn Reassign(c: bool) {
+    let mut a = [New(1), New(2), New(3)];
+    if c {
+        let [_, x, _] = a;
+        Print("moved ");
+    }
+    a = [New(4), New(5), New(6)];
+    Print("set ");
+    let [.., z] = a;
+    Print("end ");
+}
+
+fn Nested() {
+    let a = [[New(1), New(2)], [New(3), New(4)], [New(5), New(6)]];
+    let [[_, x], _, [y, _]] = a;
+    Print("end ");
+}
+
+fn NestedRest(c: bool) {
+    let a = [[New(1), New(2)], [New(3), New(4)], [New(5), New(6)]];
+    if c {
+        let [_, r @ ..] = a;
+        let [_, [z, _]] = r;
+        Print("in ");
+    }
+    Print("end ");
+}
+
+fn Take(d: D) {
+    Print("take ");
+}
+
+fn Pass() {
+    let [a, b, c] = [New(1), New(2), New(3)];
+    Take(b);
+    Print("end ");
+}
+
+fn PassWild() {
+    let arr = [New(1), New(2), New(3)];
+    let [a, _, c] = arr;
+    Take(a);
+    Print("end ");
+}
+
+fn Ret() -> D {
+    let a = [New(1), New(2), New(3)];
+    let [_, r, _] = a;
+    r
+}
+
+fn RetRest() -> [D; 2] {
+    let a = [New(1), New(2), New(3), New(4)];
+    let [_, r @ .., _] = a;
+    r
+}
+
+fn Gen<T>(a: [T; 3]) -> T {
+    let [_, x, _] = a;
+    x
+}
+
+fn GenRest<T>(a: [T; 3]) -> [T; 2] {
+    let [r @ .., _] = a;
+    r
+}
+
+fn Opt(k: i32) {
+    let a = [Some(New(1)), None, Some(New(3))];
+    match a {
+        [Some(x), _, _] if k == 1 => Print("a "),
+        [_, Some(y), _] => Print("b "),
+        [_, None, Some(z)] if k == 2 => Print("c "),
+        [r @ .., _] => Print("d "),
+    }
+    Print("end ");
+}
+
+fn Or(k: i32) {
+    let a = if k == 0 {
+        [None, Some(New(2))]
+    } else {
+        [Some(New(1)), Some(New(5))]
+    };
+    match a {
+        [Some(x), _] | [None, Some(x)] => {
+            Print(x.V);
+            Print("x ");
+        },
+        _ => Print("none "),
+    }
+    Print("end ");
+}
+
+fn LetElse(k: i32) {
+    let a = [Some(New(k)), Some(New(2))];
+    let [Some(x), _] = a else {
+        return;
+    };
+    Print("end ");
+}
+
+fn Assign() {
+    let mut x = New(1);
+    let mut y = New(2);
+    [x, _, y] = [New(3), New(4), New(5)];
+    Print("end ");
+}
+
+fn AssignFrom() {
+    let mut x = New(1);
+    let a = [New(3), New(4), New(5)];
+    [_, x, ..] = a;
+    Print("end ");
+}
+
+fn Block() {
+    let a = [New(1), New(2), New(3)];
+    let v = {
+        let [_, m, _] = a;
+        m.V
+    };
+    Print(v);
+    Print("end ");
+}
+
+fn Main() {
+    InStruct(0);
+    PrintLine("");
+    InStruct(1);
+    PrintLine("");
+    InStruct(2);
+    PrintLine("");
+    InEnum(0);
+    PrintLine("");
+    InEnum(1);
+    PrintLine("");
+    InEnum(2);
+    PrintLine("");
+    Loop();
+    PrintLine("");
+    Reassign(true);
+    PrintLine("");
+    Reassign(false);
+    PrintLine("");
+    Nested();
+    PrintLine("");
+    NestedRest(true);
+    PrintLine("");
+    NestedRest(false);
+    PrintLine("");
+    Pass();
+    PrintLine("");
+    PassWild();
+    PrintLine("");
+    {
+        let d = Ret();
+        Print("got ");
+    }
+    PrintLine("");
+    {
+        let d = RetRest();
+        Print("got ");
+    }
+    PrintLine("");
+    {
+        let g = Gen([New(1), New(2), New(3)]);
+        Print("got ");
+    }
+    PrintLine("");
+    {
+        let g = GenRest([New(1), New(2), New(3)]);
+        Print("got ");
+    }
+    PrintLine("");
+    PrintLine(Gen([1, 2, 3]));
+    let [p, q] = GenRest(["a", "b", "c"]);
+    PrintLine(q);
+    Opt(1);
+    PrintLine("");
+    Opt(2);
+    PrintLine("");
+    Opt(3);
+    PrintLine("");
+    Or(0);
+    PrintLine("");
+    Or(1);
+    PrintLine("");
+    LetElse(4);
+    PrintLine("");
+    Assign();
+    PrintLine("");
+    AssignFrom();
+    PrintLine("");
+    Block();
+    PrintLine("");
+}

@@ -1,0 +1,14 @@
+//@ sabiko: E0313
+//@ rustc: E0282
+// The type of the value must be known before a slice pattern in an `if let` (rustc's E0282):
+// the pattern does not make it an array.
+fn Mk<T>() -> T {
+    loop {}
+}
+
+fn Main() {
+    if let [a, b] = Mk() {
+        let x: i32 = a;
+        let y: i32 = b;
+    }
+}

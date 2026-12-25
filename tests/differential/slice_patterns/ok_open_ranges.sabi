@@ -1,0 +1,18 @@
+// A range without an end needs parentheses among the elements, wherever they are.
+fn Of(s: &[i32]) -> i32 {
+    match s {
+        [x @ (1..), ..] => *x,
+        [.., (x @ 7..)] => *x,
+        [0, (3..) | 1] => 2,
+        _ => 0,
+    }
+}
+
+fn InTuples(s: &[(i32, i32)]) -> i32 {
+    match s {
+        [(1.., 2), x @ (3.., _)] => x.0,
+        _ => 0,
+    }
+}
+
+fn Main() {}

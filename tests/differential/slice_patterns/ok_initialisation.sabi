@@ -1,0 +1,21 @@
+// Uninitialised arrays and locals in patterns.
+fn Take<T>(x: T) {}
+
+fn C() -> bool {
+    true
+}
+
+fn F1() {
+    let a: [i32; 2];
+    if C() {
+        a = [1, 2];
+    }
+    let [_, _] = a;
+}
+
+fn F2() {
+    let x: i32;
+    let y;
+    [x, y] = [1, 2];
+    Take(x + y);
+}

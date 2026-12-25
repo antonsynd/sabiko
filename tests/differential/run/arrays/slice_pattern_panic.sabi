@@ -1,0 +1,30 @@
+// A panic while elements of an array are moved out (#45).
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print(self.V);
+        Print(" ");
+    }
+}
+
+fn New(v: i32) -> D {
+    D { V: v }
+}
+
+fn F(c: i32) {
+    let a = [New(1), New(2), New(3), New(4), New(5), New(6)];
+    if c > 0 {
+        let [_, x, _, r @ .., _] = a;
+        Print("in ");
+        let z = 10 / (c - 1);
+    }
+    Print("end ");
+}
+
+fn Main() {
+    F(0);
+    F(1);
+}

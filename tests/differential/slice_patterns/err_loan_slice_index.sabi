@@ -1,0 +1,8 @@
+// An index conflicts with every element a pattern borrowed.
+fn F(a: &mut [i32]) {
+    let [x, ..] = a else {
+        return;
+    };
+    a[0] = 1;
+    *x = 2;
+}

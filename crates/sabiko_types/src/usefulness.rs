@@ -33,6 +33,10 @@
 //!   so (decision 106): `!`, an enum whose every variant has an uninhabited field, a
 //!   struct or tuple with one, an array of a positive length of one, each decided at the
 //!   instance of a generic type (`Err` of `Result<i32, !>`); never a reference.
+//! - The constructors of an array or a slice are its lengths. A pattern without `..` covers
+//!   one, a pattern with it every length from its own number of elements on; a column is
+//!   split into the lengths its patterns tell apart and one variable-length constructor,
+//!   as long as the longest of them, for the rest ([`Slice::split`]).
 //! - `isize` and `usize` have no observable minimum and maximum: as in rustc, only
 //!   half-open ranges ([`PatKind::OpenRange`]) cover their ends.
 
@@ -165,6 +169,13 @@ pub enum PatKind {
     /// Any other literal value: it covers nothing but itself and never makes a match
     /// exhaustive. Of type `&str` it behaves like a `Str` pattern.
     Opaque,
+    /// `[prefix.., suffix..]`, or `[prefix.., .., suffix..]` with `rest`: the type is an
+    /// array or a slice.
+    Slice {
+        prefix: Vec<Pat>,
+        rest: bool,
+        suffix: Vec<Pat>,
+    },
     /// `p | q | ...`, in source order. Nested or-patterns are flattened, as in rustc.
     Or(Vec<Pat>),
 }
@@ -660,6 +671,8 @@ enum Ctor {
     Str(String),
     /// A float literal (`lo == hi`, inclusive) or range, as rustc's `F64Range`.
     FloatRange(f64, f64, bool),
+    /// The arrays or slices of some lengths.
+    Slice(Slice),
     /// Covers nothing but the pattern it came from.
     Opaque(u32),
     /// An or-pattern; its fields are the alternatives. Never a matrix head.
@@ -684,6 +697,7 @@ impl Ctor {
             (Ctor::Bool(a), Ctor::Bool(b)) => a == b,
             (Ctor::IntRange(a), Ctor::IntRange(b)) => a.is_subrange(*b),
             (Ctor::Str(a), Ctor::Str(b)) => a == b,
+            (Ctor::Slice(a), Ctor::Slice(b)) => b.kind.covers(a.kind.arity()),
             (Ctor::FloatRange(lo, hi, inclusive), Ctor::FloatRange(o_lo, o_hi, o_inclusive)) => {
                 // rustc's `is_covered_by` for float ranges: with equal upper bounds the
                 // ends must be equal too, so rustc (1.99) takes `0.0..1.0` as not covered by
@@ -698,6 +712,85 @@ impl Ctor {
             (Ctor::Opaque(a), Ctor::Opaque(b)) => a == b,
             _ => false,
         }
+    }
+}
+
+/// The lengths a slice constructor stands for (rustc's `SliceKind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SliceKind {
+    /// `[a, b]`: this length.
+    Fixed(usize),
+    /// `[a, .., b]`: every length from the sum on, with this many elements matched at
+    /// either end.
+    Var(usize, usize),
+}
+
+impl SliceKind {
+    fn arity(self) -> usize {
+        match self {
+            Self::Fixed(len) => len,
+            Self::Var(prefix, suffix) => prefix + suffix,
+        }
+    }
+
+    /// Whether it covers slices of length `len`.
+    fn covers(self, len: usize) -> bool {
+        match self {
+            Self::Fixed(own) => own == len,
+            Self::Var(prefix, suffix) => prefix + suffix <= len,
+        }
+    }
+}
+
+/// A constructor of an array of `array_len` elements, or of a slice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Slice {
+    array_len: Option<usize>,
+    kind: SliceKind,
+}
+
+impl Slice {
+    fn new(array_len: Option<usize>, kind: SliceKind) -> Self {
+        // A `..` that stands for no element leaves a pattern of the array's length.
+        let kind = match (array_len, kind) {
+            (Some(len), SliceKind::Var(..)) if kind.arity() >= len => SliceKind::Fixed(len),
+            _ => kind,
+        };
+        Self { array_len, kind }
+    }
+
+    /// The constructors of the type with length `array_len` (`None` for a slice), split by
+    /// the slice patterns `seen` in a column, each with whether one of them covers it:
+    /// for a slice, every length shorter than the longest pattern on its own, then all the
+    /// others together, which no pattern tells apart (rustc's `Slice::split`).
+    fn split(array_len: Option<usize>, seen: &[Slice]) -> Vec<(bool, Slice)> {
+        let (mut max_prefix, mut max_suffix) = (0, 0);
+        // From here on, no pattern of one length matches. At least 1: the length 0 is
+        // apart, as it has a value even when the elements' type has none.
+        let mut fixed_end = 1;
+        for slice in seen {
+            match slice.kind {
+                SliceKind::Fixed(len) => fixed_end = fixed_end.max(len + 1),
+                SliceKind::Var(prefix, suffix) => {
+                    max_prefix = max_prefix.max(prefix);
+                    max_suffix = max_suffix.max(suffix);
+                }
+            }
+        }
+        max_prefix += fixed_end.saturating_sub(max_prefix + max_suffix);
+        let longest = Self::new(array_len, SliceKind::Var(max_prefix, max_suffix));
+        let shorter = match array_len {
+            Some(_) => 0,
+            None => longest.kind.arity(),
+        };
+        (0..shorter)
+            .map(|len| Self::new(None, SliceKind::Fixed(len)))
+            .chain([longest])
+            .map(|slice| {
+                let len = slice.kind.arity();
+                (seen.iter().any(|s| s.kind.covers(len)), slice)
+            })
+            .collect()
     }
 }
 
@@ -721,11 +814,14 @@ enum CtorSet {
         range_1: IntRange,
         range_2: Option<IntRange>,
     },
-    /// Floats, strings, arrays and slices: only a wildcard covers them. `empty` for an
-    /// uninhabited array (`[!; 1]`).
-    Unlistable {
-        empty: bool,
+    /// An array (of `array_len` elements) or a slice; `elem_empty` when the elements'
+    /// type has no values, so only the length 0 does.
+    Slice {
+        array_len: Option<usize>,
+        elem_empty: bool,
     },
+    /// Floats and strings: only a wildcard covers them.
+    Unlistable,
     /// `!` and empty enums.
     NoCtors,
 }
@@ -973,16 +1069,14 @@ impl<'a> Checker<'a> {
                     range_1: int.range(),
                     range_2: None,
                 },
-                None => CtorSet::Unlistable { empty: false },
+                None => CtorSet::Unlistable,
             },
             Ty::Tuple(_) => CtorSet::Struct {
                 empty: self.is_uninhabited(ty),
             },
-            // No array or slice patterns yet: only wildcards and bindings match them. An
-            // array of a positive length of an uninhabited type has no values (rustc's
-            // `Slice { subtype_is_empty }`), so it may be omitted like an empty struct.
-            Ty::Array(..) | Ty::Slice(_) => CtorSet::Unlistable {
-                empty: self.is_uninhabited(ty),
+            Ty::Array(elem, _) | Ty::Slice(elem) => CtorSet::Slice {
+                array_len: array_len(ty),
+                elem_empty: self.is_uninhabited(elem),
             },
             Ty::Adt(def, _) => {
                 let shape = self.adt(*def);
@@ -1039,6 +1133,9 @@ impl<'a> Checker<'a> {
                 AdtShape::Struct { .. } => Vec::new(),
             },
             (Ctor::Ref, Ty::Ref(_, inner)) => vec![(**inner).clone()],
+            (Ctor::Slice(slice), Ty::Array(elem, _) | Ty::Slice(elem)) => {
+                vec![(**elem).clone(); slice.kind.arity()]
+            }
             _ => Vec::new(),
         }
     }
@@ -1080,6 +1177,20 @@ impl<'a> Checker<'a> {
                     ids.push(wild);
                 }
                 self.alloc(ctor, ids, span)
+            }
+            PatKind::Slice {
+                prefix,
+                rest,
+                suffix,
+            } => {
+                let ids = prefix.iter().chain(suffix).map(|p| self.lower(p)).collect();
+                let kind = if *rest {
+                    SliceKind::Var(prefix.len(), suffix.len())
+                } else {
+                    SliceKind::Fixed(prefix.len())
+                };
+                let slice = Slice::new(array_len(&pat.ty), kind);
+                self.alloc(Ctor::Slice(slice), ids, span)
             }
             PatKind::Deref(inner) => {
                 let inner = self.lower(inner);
@@ -1272,13 +1383,23 @@ impl<'a> Checker<'a> {
             let mut pats = row.pats[..rest].to_vec();
             match head {
                 PatOrWild::Pat(id) if head_ctor != Ctor::Wildcard => {
-                    pats.extend(
-                        self.pats[id]
-                            .fields
-                            .iter()
-                            .rev()
-                            .map(|&f| PatOrWild::Pat(f)),
-                    );
+                    let fields = &self.pats[id].fields;
+                    // A `[a, .., b]` among longer slices: wildcards in its middle.
+                    let prefix = match head_ctor {
+                        Ctor::Slice(Slice {
+                            kind: SliceKind::Var(prefix, _),
+                            ..
+                        }) => prefix,
+                        _ => fields.len(),
+                    };
+                    let (prefix, suffix) = fields.split_at(prefix);
+                    let pat = |&f: &PatId| PatOrWild::Pat(f);
+                    pats.extend(suffix.iter().rev().map(pat));
+                    pats.extend(std::iter::repeat_n(
+                        PatOrWild::Wild,
+                        arity.saturating_sub(fields.len()),
+                    ));
+                    pats.extend(prefix.iter().rev().map(pat));
                 }
                 _ => pats.extend(std::iter::repeat_n(PatOrWild::Wild, arity)),
             }
@@ -1386,8 +1507,36 @@ impl<'a> Checker<'a> {
                     .map_or_else(|| "_".to_owned(), |f| self.print_witness(f));
                 format!("&{prefix}{inner}")
             }
+            Ctor::Slice(slice) => self.print_slice(*slice, &wit.fields),
             _ => "_".to_owned(),
         }
+    }
+
+    fn print_slice(&mut self, slice: Slice, fields: &[Wit]) -> String {
+        let SliceKind::Var(prefix, _) = slice.kind else {
+            let list: Vec<String> = fields.iter().map(|f| self.print_witness(f)).collect();
+            return format!("[{}]", list.join(", "));
+        };
+        let (mut prefix, mut suffix) = fields.split_at(prefix);
+        if slice.array_len.is_some() {
+            // The length is known, so the `..` may take in the wildcards next to it.
+            while let [rest @ .., last] = prefix {
+                if !prints_as_wildcard(last) {
+                    break;
+                }
+                prefix = rest;
+            }
+            while let [first, rest @ ..] = suffix {
+                if !prints_as_wildcard(first) {
+                    break;
+                }
+                suffix = rest;
+            }
+        }
+        let mut list: Vec<String> = prefix.iter().map(|f| self.print_witness(f)).collect();
+        list.push("..".to_owned());
+        list.extend(suffix.iter().map(|f| self.print_witness(f)));
+        format!("[{}]", list.join(", "))
     }
 
     fn print_struct_like(&mut self, wit: &Wit) -> String {
@@ -1455,12 +1604,41 @@ fn prints_as_wildcard(wit: &Wit) -> bool {
     matches!(wit.ctor, Ctor::Wildcard | Ctor::NonExhaustive | Ctor::Never)
 }
 
+/// The length of an array type, as a number of patterns.
+fn array_len(ty: &Ty) -> Option<usize> {
+    match ty {
+        Ty::Array(_, len) => Some(usize::try_from(*len).unwrap_or(usize::MAX)),
+        _ => None,
+    }
+}
+
 fn flatten_or<'p>(alts: &'p [Pat], out: &mut Vec<&'p Pat>) {
     for alt in alts {
         if let PatKind::Or(inner) = &alt.kind {
             flatten_or(inner, out);
         } else {
             out.push(alt);
+        }
+    }
+}
+
+/// [`split_set`] for an array or a slice.
+fn split_slices(array_len: Option<usize>, elem_empty: bool, seen: &[&Ctor], out: &mut SplitSet) {
+    let slices: Vec<Slice> = seen
+        .iter()
+        .filter_map(|c| match c {
+            Ctor::Slice(s) => Some(*s),
+            _ => None,
+        })
+        .collect();
+    for (present, slice) in Slice::split(array_len, &slices) {
+        let ctor = Ctor::Slice(slice);
+        if present {
+            out.present.push(ctor);
+        } else if elem_empty && slice.kind.arity() > 0 {
+            out.missing_empty.push(ctor);
+        } else {
+            out.missing.push(ctor);
         }
     }
 }
@@ -1541,17 +1719,19 @@ fn split_set(set: &CtorSet, heads: &[Ctor]) -> SplitSet {
                 }
             }
         }
-        CtorSet::Unlistable { empty } => {
+        CtorSet::Slice {
+            array_len,
+            elem_empty,
+        } => {
+            split_slices(*array_len, *elem_empty, &seen, &mut out);
+        }
+        CtorSet::Unlistable => {
             for ctor in seen {
                 if !out.present.contains(ctor) {
                     out.present.push(ctor.clone());
                 }
             }
-            if *empty {
-                out.missing_empty.push(Ctor::NonExhaustive);
-            } else {
-                out.missing.push(Ctor::NonExhaustive);
-            }
+            out.missing.push(Ctor::NonExhaustive);
         }
         CtorSet::NoCtors => out.missing_empty.push(Ctor::Never),
     }
@@ -1938,29 +2118,10 @@ mod tests {
                 return self.mk(PatKind::Wild, ty, start);
             }
             if self.eat("(") {
-                return match ty {
-                    Ty::Unit => {
-                        self.expect(")");
-                        let kind = PatKind::Ctor {
-                            variant: None,
-                            fields: Vec::new(),
-                        };
-                        self.mk(kind, ty, start)
-                    }
-                    Ty::Tuple(elems) => {
-                        let fields = self.list(elems, ")");
-                        let kind = PatKind::Ctor {
-                            variant: None,
-                            fields,
-                        };
-                        self.mk(kind, ty, start)
-                    }
-                    _ => {
-                        let p = self.pat(ty);
-                        self.expect(")");
-                        p
-                    }
-                };
+                return self.parenthesised(ty, start);
+            }
+            if self.eat("[") {
+                return self.slice(ty, start);
             }
             if self.eat("\"") {
                 let end = self.rest().find('"').expect("closing quote");
@@ -2015,6 +2176,57 @@ mod tests {
                 return self.mk(kind, ty, start);
             }
             self.mk(PatKind::Range { lo, hi: lo }, ty, start)
+        }
+
+        /// The rest of a tuple or parenthesised pattern, its `(` consumed.
+        fn parenthesised(&mut self, ty: &Ty, start: usize) -> Pat {
+            match ty {
+                Ty::Unit => {
+                    self.expect(")");
+                    let kind = PatKind::Ctor {
+                        variant: None,
+                        fields: Vec::new(),
+                    };
+                    self.mk(kind, ty, start)
+                }
+                Ty::Tuple(elems) => {
+                    let fields = self.list(elems, ")");
+                    let kind = PatKind::Ctor {
+                        variant: None,
+                        fields,
+                    };
+                    self.mk(kind, ty, start)
+                }
+                _ => {
+                    let p = self.pat(ty);
+                    self.expect(")");
+                    p
+                }
+            }
+        }
+
+        /// The rest of a slice pattern, its `[` consumed.
+        fn slice(&mut self, ty: &Ty, start: usize) -> Pat {
+            let (Ty::Array(elem, _) | Ty::Slice(elem)) = ty else {
+                panic!("a slice pattern against {ty:?}")
+            };
+            let (mut prefix, mut suffix, mut rest) = (Vec::new(), Vec::new(), false);
+            while !self.eat("]") {
+                if self.eat("..") {
+                    rest = true;
+                } else if rest {
+                    suffix.push(self.pat(elem));
+                } else {
+                    prefix.push(self.pat(elem));
+                }
+                self.eat(",");
+            }
+            let kind = PatKind::Slice {
+                prefix,
+                rest,
+                suffix,
+            };
+            self.mk(kind, ty, start)
         }
 
         fn float(&mut self) -> Option<f64> {
@@ -2974,7 +3186,7 @@ mod tests {
         check(&array(2), &["_"], &[], &[]);
         assert_eq!(
             run_with(&array(2), &[], false),
-            (strings(&["_"]), Vec::new())
+            (strings(&["[..]"]), Vec::new())
         );
         // A slice of an empty type has a value, `[]`.
         let slice = Ty::shared_ref(Ty::Slice(Box::new(Ty::Never)));
@@ -2984,6 +3196,94 @@ mod tests {
             &res(Ty::I32, Ty::Param(PARAM_T)),
             &["Res::Ok(_)"],
             &["Res::Err(_)"],
+            &[],
+        );
+    }
+
+    // --- arrays and slices --------------------------------------------------------------
+
+    #[test]
+    fn slices_split_by_length() {
+        let bools = Ty::shared_ref(Ty::Slice(Box::new(Ty::BOOL)));
+        check(&bools, &["[]"], &["&[_, ..]"], &[]);
+        check(&bools, &["[_, ..]"], &["&[]"], &[]);
+        check(&bools, &["[]", "[_]"], &["&[_, _, ..]"], &[]);
+        check(&bools, &["[_, _, ..]"], &["&[]", "&[_]"], &[]);
+        // A slice of one element has one, whichever end it is matched from.
+        check(&bools, &["[true, ..]", "[.., false]"], &["&[]"], &[]);
+        check(
+            &bools,
+            &["[]", "[_]", "[_, ..]", "[_, .., _]"],
+            &[],
+            &["[_, .., _]"],
+        );
+        check(&bools, &["[..]", "[]"], &[], &["[]"]);
+        check(&bools, &["[_, .., _]", "[]", "[_]"], &[], &[]);
+        check(
+            &bools,
+            &["[true, ..]", "[]", "[false, .., true]", "[.., false]"],
+            &[],
+            &[],
+        );
+        check(&bools, &["[_, _]", "[_, ..]", "[]"], &[], &[]);
+        check(
+            &bools,
+            &["[.., true]", "[.., false]", "[true]", "[]"],
+            &[],
+            &["[true]"],
+        );
+        check(
+            &bools,
+            &["[true, _, ..]", "[false, .., _]", "[]", "[_ | true]"],
+            &[],
+            &["true"],
+        );
+        check(&bools, &["[] | [_, ..]"], &[], &[]);
+        check(&bools, &["[.., _] | [_, ..]", "_"], &[], &["[_, ..]"]);
+        let pair = tup(&[Ty::BOOL, bools]);
+        check(
+            &pair,
+            &["(true, [])", "(false, [_, ..])"],
+            &["(true, &[_, ..])", "(false, &[])"],
+            &[],
+        );
+    }
+
+    #[test]
+    fn arrays_have_one_length() {
+        let array = |len| Ty::Array(Box::new(Ty::BOOL), len);
+        check(
+            &array(2),
+            &["[true, _]", "[_, true]"],
+            &["[false, false]"],
+            &[],
+        );
+        check(
+            &array(2),
+            &["[true, ..]", "[.., false]", "[false, true]", "[..]"],
+            &[],
+            &["[..]"],
+        );
+        check(
+            &array(3),
+            &["[true, ..]", "[.., true]"],
+            &["[false, .., false]"],
+            &[],
+        );
+        check(&array(0), &["[]", "[..]"], &[], &["[..]"]);
+    }
+
+    #[test]
+    fn slices_of_an_empty_type_may_be_empty() {
+        let slice = Ty::shared_ref(Ty::Slice(Box::new(adt("Void2"))));
+        // Behind a reference the elements are not known to be valid.
+        check(&slice, &["[]"], &["&[_, ..]"], &[]);
+        check(&slice, &["[] if"], &["&[_, ..]"], &[]);
+        check(&slice, &["[]", "[_, ..]"], &[], &[]);
+        check(
+            &Ty::Array(Box::new(adt("Void2")), 0),
+            &["_ if"],
+            &["[]"],
             &[],
         );
     }

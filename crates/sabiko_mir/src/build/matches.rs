@@ -4,8 +4,9 @@
 //! A `match` is lowered as a sequence of *candidates*, one per arm and per choice of
 //! alternatives of its or-patterns, tried in source order: each tests its pattern against
 //! the scrutinee place (a discriminant switch per variant pattern of an enum with more
-//! than one variant, a comparison per literal, two per range; nothing for bindings,
-//! wildcards, tuples or single-variant enums), and a failed test jumps to the next
+//! than one variant, a comparison per literal, two per range, one of the length per slice
+//! pattern on a slice; nothing for bindings, wildcards, tuples, arrays or single-variant
+//! enums), and a failed test jumps to the next
 //! candidate; the last one's failure is unreachable, since the type checker proved the
 //! match exhaustive. A candidate whose tests pass binds its names and jumps to its arm's
 //! body, which every candidate of the arm shares. The scrutinee is evaluated once, into a
@@ -62,8 +63,10 @@
 //! false edges, as far as rustc's do. `if let`, `while let`, `let`-`else` and the `let`s
 //! of a chain have no such read: where their pattern does not match, other code runs.
 
-use sabiko_ast::{Arm, Block, Expr, ExprKind, NodeId, Pat, PatKind, Path, Type, TypeKind};
-use sabiko_resolve::{DefKind, LocalId, Res};
+use sabiko_ast::{
+    split_slice_pat, Arm, Block, Expr, ExprKind, NodeId, Pat, PatKind, Path, Type, TypeKind,
+};
+use sabiko_resolve::{DefKind, LocalId, PrimTy, Res};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 use sabiko_types::{rest_positions, ConstValue, Mutability, PatConst, Ty};
@@ -71,12 +74,23 @@ use sabiko_types::{rest_positions, ConstValue, Mutability, PatConst, Ty};
 use super::match_tree::{self, FlatPat, Leaf, MatchPair, TestCase};
 use super::{is_extending_pattern, is_place_expr, writes_once, Builder, LoopScope, ValueDest};
 use crate::{
-    BasicBlock, BinOp, BorrowKind, Constant, FakeBorrowKind, FakeReadCause, Local, LocalDecl,
-    LocalKind, Operand, Place, PlaceElem, Rvalue, StatementKind, TerminatorKind,
+    BasicBlock, BinOp, Body, BorrowKind, Constant, FakeBorrowKind, FakeReadCause, Local, LocalDecl,
+    LocalKind, Operand, Place, PlaceElem, Rvalue, StatementKind, SubsliceKind, TerminatorKind,
 };
 
 /// An enum and the index of one of its variants.
 type Variant = (sabiko_resolve::DefId, usize);
+
+/// The reads rustc's decision tree makes for the borrow checker alone
+/// ([`Builder::unmatched_reads`]).
+pub(super) struct UnmatchedReads {
+    /// The block that reads the matched place, when an entry goes on to it by an edge.
+    pub(super) read: Option<BasicBlock>,
+    /// Per arm and candidate, its entries.
+    entries: Vec<Vec<Leaf>>,
+    /// The tests made again after a guard ([`Leaf::retests`]).
+    retests: Vec<Vec<(Place, Span)>>,
+}
 
 /// Which alternative each or-pattern (by node) takes in one candidate.
 pub(super) type Choice = HashMap<NodeId, usize>;
@@ -87,8 +101,8 @@ pub(super) struct TestCache {
     /// Places whose value more than one candidate compares: the first comparison copies
     /// the value into a temporary the later ones reuse.
     shared: HashSet<Place>,
-    /// The temporary holding the discriminant (`true`) or the value (`false`) of each
-    /// tested place, assigned on every path to the point being lowered.
+    /// The temporary holding the discriminant or a slice's length (`true`) or the value
+    /// (`false`) of each tested place, assigned on every path to the point being lowered.
     known: HashMap<(Place, bool), Local>,
     /// What is known on every jump to the current candidate's failure block lowered so
     /// far; `None` before the first.
@@ -136,7 +150,7 @@ pub(super) fn choices(pat: &Pat) -> Vec<Choice> {
     match &pat.kind {
         PatKind::Ident { sub: Some(sub), .. } => choices(sub),
         PatKind::Ref { pat, .. } => choices(pat),
-        PatKind::Tuple(ps) | PatKind::TupleStruct(_, ps) => {
+        PatKind::Tuple(ps) | PatKind::TupleStruct(_, ps) | PatKind::Slice(ps) => {
             product(ps.iter().map(choices).collect())
         }
         PatKind::Struct { fields, .. } => product(fields.iter().map(|f| choices(&f.pat)).collect()),
@@ -166,7 +180,9 @@ pub(super) fn has_or(pat: &Pat) -> bool {
         PatKind::Or(_) => true,
         PatKind::Ident { sub, .. } => sub.as_deref().is_some_and(has_or),
         PatKind::Ref { pat, .. } => has_or(pat),
-        PatKind::Tuple(ps) | PatKind::TupleStruct(_, ps) => ps.iter().any(has_or),
+        PatKind::Tuple(ps) | PatKind::TupleStruct(_, ps) | PatKind::Slice(ps) => {
+            ps.iter().any(has_or)
+        }
         PatKind::Struct { fields, .. } => fields.iter().any(|f| has_or(&f.pat)),
         _ => false,
     }
@@ -193,8 +209,8 @@ impl Builder<'_> {
         }
     }
 
-    /// The subpatterns of a tuple, tuple-struct or struct pattern with the places they
-    /// match, and the variant the pattern names (if any).
+    /// The subpatterns of a tuple, tuple-struct, struct or slice pattern with the places
+    /// they match, and the variant the pattern names (if any).
     fn subpatterns<'p>(
         &self,
         pat: &'p Pat,
@@ -235,9 +251,23 @@ impl Builder<'_> {
                     out.push((&f.pat, base.clone().field(i, tys[i].clone())));
                 }
             }
+            PatKind::Slice(ps) => push_slice_subpatterns(&mut out, ps, place, &self.body),
             _ => {}
         }
         (variant, out)
+    }
+
+    /// The length a slice pattern asks for at `place`, and whether a longer slice matches
+    /// too (it has a `..`). `None` when there is nothing to test: the length of an array is
+    /// part of its type, and `[..]` matches every slice.
+    fn length_test(&self, pat: &Pat, place: &Place) -> Option<(u64, bool)> {
+        let PatKind::Slice(elems) = &pat.kind else {
+            return None;
+        };
+        let (before, rest, after) = split_slice_pat(elems);
+        let len = (before.len() + after.len()) as u64;
+        let is_slice = matches!(place.ty(&self.body), Ty::Slice(_));
+        (is_slice && (rest.is_none() || len > 0)).then_some((len, rest.is_some()))
     }
 
     // ----- tests -----
@@ -268,11 +298,17 @@ impl Builder<'_> {
                     self.test_value(pat, &place, fail);
                 }
             }
-            PatKind::Tuple(_) | PatKind::TupleStruct(..) | PatKind::Struct { .. } => {
+            PatKind::Tuple(_)
+            | PatKind::TupleStruct(..)
+            | PatKind::Struct { .. }
+            | PatKind::Slice(_) => {
                 let place = self.pat_place(pat, place.clone());
                 let (variant, subs) = self.subpatterns(pat, &place);
                 if let Some((adt, index)) = variant {
                     self.test_variant(&place, adt, index, fail, pat.span);
+                }
+                if let Some((len, or_more)) = self.length_test(pat, &place) {
+                    self.test_length(&place, len, or_more, fail, pat.span);
                 }
                 for (p, sub_place) in subs {
                     self.test_pat(p, &sub_place, choice, fail);
@@ -306,7 +342,7 @@ impl Builder<'_> {
             temp
         } else {
             let read = self.tests.discr_span.unwrap_or(span);
-            let temp = self.new_temp(Ty::Prim(sabiko_resolve::PrimTy::Isize), read);
+            let temp = self.new_temp(Ty::Prim(PrimTy::Isize), read);
             self.assign(
                 Place::local(temp),
                 Rvalue::Discriminant(place.clone()),
@@ -321,6 +357,49 @@ impl Builder<'_> {
             Operand::Copy(Place::local(temp)),
             vec![(discr, ok)],
             fail,
+            span,
+        );
+        self.enter(ok);
+    }
+
+    /// The test that the slice at `place` has `len` elements, or with `or_more` at least
+    /// that many. Its length is read once, as a discriminant is; the read is located at
+    /// the pattern, as in rustc.
+    fn test_length(
+        &mut self,
+        place: &Place,
+        len: u64,
+        or_more: bool,
+        fail: BasicBlock,
+        span: Span,
+    ) {
+        let key = (place.clone(), true);
+        let actual = if let Some(&temp) = self.tests.known.get(&key) {
+            temp
+        } else {
+            let temp = self.new_temp(Ty::Prim(PrimTy::Usize), span);
+            self.assign(Place::local(temp), Rvalue::Len(place.clone()), span);
+            self.tests.known.insert(key, temp);
+            temp
+        };
+        let ok = self.new_block();
+        self.note_fail();
+        let op = if or_more { BinOp::Ge } else { BinOp::Eq };
+        let holds = self.new_temp(Ty::BOOL, span);
+        let expected = Operand::Constant(Constant {
+            ty: Ty::Prim(PrimTy::Usize),
+            value: ConstValue::Uint(len.into()),
+            span,
+        });
+        self.assign(
+            Place::local(holds),
+            Rvalue::BinaryOp(op, Operand::Copy(Place::local(actual)), expected),
+            span,
+        );
+        self.switch_int(
+            Operand::Copy(Place::local(holds)),
+            vec![(0, fail)],
+            ok,
             span,
         );
         self.enter(ok);
@@ -561,7 +640,10 @@ impl Builder<'_> {
                     value(pat, self.pat_place(pat, place.clone()), out);
                 }
             }
-            PatKind::Tuple(_) | PatKind::TupleStruct(..) | PatKind::Struct { .. } => {
+            PatKind::Tuple(_)
+            | PatKind::TupleStruct(..)
+            | PatKind::Struct { .. }
+            | PatKind::Slice(_) => {
                 let place = self.pat_place(pat, place.clone());
                 let (_, subs) = self.subpatterns(pat, &place);
                 for (p, sub_place) in subs {
@@ -633,10 +715,14 @@ impl Builder<'_> {
                     push_fake_place(out, &place, true);
                 }
             }
-            PatKind::Tuple(_) | PatKind::TupleStruct(..) | PatKind::Struct { .. } => {
+            PatKind::Tuple(_)
+            | PatKind::TupleStruct(..)
+            | PatKind::Struct { .. }
+            | PatKind::Slice(_) => {
                 let place = self.pat_place(pat, place.clone());
                 let (variant, subs) = self.subpatterns(pat, &place);
-                let reads = variant.is_some_and(|(adt, _)| self.tests_discriminant(adt));
+                let reads = variant.is_some_and(|(adt, _)| self.tests_discriminant(adt))
+                    || self.length_test(pat, &place).is_some();
                 if reads {
                     push_fake_place(out, &place, true);
                 }
@@ -710,7 +796,10 @@ impl Builder<'_> {
                 self.bind_pat(alt, place, choice, mode);
             }
             PatKind::Ref { pat: sub, .. } => self.bind_pat(sub, place.deref(), choice, mode),
-            PatKind::Tuple(_) | PatKind::TupleStruct(..) | PatKind::Struct { .. } => {
+            PatKind::Tuple(_)
+            | PatKind::TupleStruct(..)
+            | PatKind::Struct { .. }
+            | PatKind::Slice(_) => {
                 let place = self.pat_place(pat, place);
                 let (_, subs) = self.subpatterns(pat, &place);
                 for (p, sub_place) in subs {
@@ -833,7 +922,10 @@ impl Builder<'_> {
             PatKind::Ref { pat: sub, .. } => {
                 self.bind_for_guard(sub, place.deref(), choice, values);
             }
-            PatKind::Tuple(_) | PatKind::TupleStruct(..) | PatKind::Struct { .. } => {
+            PatKind::Tuple(_)
+            | PatKind::TupleStruct(..)
+            | PatKind::Struct { .. }
+            | PatKind::Slice(_) => {
                 let place = self.pat_place(pat, place);
                 let (_, subs) = self.subpatterns(pat, &place);
                 for (p, sub_place) in subs {
@@ -877,8 +969,12 @@ impl Builder<'_> {
     /// each that matches binds and jumps to `success`; the builder continues where the
     /// last one failed. Each candidate's tests end in a false edge to the next candidate,
     /// and the last one's to where the builder continues when `edge_after_last`. In a
-    /// `match`, `unmatched` is the block that reads the matched place and which of the
-    /// candidates go on to it by a false edge ([`Self::unmatched_reads`]).
+    /// `match`, `unmatched` says, with the arm's index, which of the candidates go on by a
+    /// false edge to the block that reads the matched place ([`Self::unmatched_reads`]).
+    /// A candidate that rustc's decision tree has no way to ([`Leaf::live`]) is only
+    /// reached by a false edge itself: it is borrow-checked, and then gone. So is what
+    /// follows the last one (an `else` block) when an or-pattern's alternatives leave no
+    /// way there.
     #[allow(clippy::too_many_arguments)]
     fn lower_candidates(
         &mut self,
@@ -888,18 +984,46 @@ impl Builder<'_> {
         scrutinee: Span,
         success: BasicBlock,
         edge_after_last: bool,
-        unmatched: Option<(BasicBlock, &[Leaf])>,
+        unmatched: Option<(&UnmatchedReads, usize)>,
     ) {
         let choices = choices(pat);
         let last = choices.len() - 1;
+        // Without other arms, only an or-pattern's alternative can be ruled out.
+        let alone = (unmatched.is_none() && last > 0)
+            .then(|| match_tree::reads(vec![(self.flat_pat(pat, place), false)]));
         for (index, choice) in choices.into_iter().enumerate() {
             let fail = self.new_block();
             self.tests.at_fail = None;
             self.test_pat(pat, place, &choice, fail);
-            let (read, entries) = match unmatched {
-                Some((read, entries)) => (Some(read), entries[index]),
-                None => (None, Leaf::default()),
+            let (read, entries, live) = match (unmatched, &alone) {
+                (Some((reads, arm)), _) => {
+                    let entries = reads.entries[arm][index];
+                    (reads.read, entries, entries.live)
+                }
+                (None, Some(reads)) => {
+                    let live = reads.arms[0].leaf(|id| choice[&id]).live;
+                    (None, Leaf::default(), live)
+                }
+                (None, None) => (None, Leaf::default(), true),
             };
+            let retests = match (unmatched, entries.retests) {
+                (Some((reads, _)), Some(at)) => &reads.retests[at][..],
+                _ => &[],
+            };
+            if !live {
+                self.note_fail();
+                let imaginary_target = self.new_block();
+                self.terminate(
+                    TerminatorKind::FalseEdge {
+                        real_target: fail,
+                        imaginary_target,
+                    },
+                    pat.span,
+                );
+                self.enter(imaginary_target);
+            }
+            // Also from an arm that is not live: the borrow checker walks the candidates in
+            // order along these edges, as in rustc.
             if index < last || edge_after_last {
                 self.note_fail();
                 self.false_edge(fail, pat.span);
@@ -909,7 +1033,7 @@ impl Builder<'_> {
             }
             if let Some((guard, fakes)) = guard {
                 let read = read.filter(|_| entries.guard_fails);
-                self.lower_guard(guard, fakes, pat, place, &choice, fail, read);
+                self.lower_guard(guard, fakes, pat, place, &choice, fail, read, retests);
             }
             let saved = self.binding_scrutinee.replace(scrutinee);
             self.bind_pat(pat, place.clone(), &choice, BindMode::Prepared);
@@ -919,6 +1043,20 @@ impl Builder<'_> {
             self.terminate(TerminatorKind::Goto { target: success }, span);
             self.enter(fail);
             self.tests.known = self.tests.at_fail.take().unwrap_or_default();
+        }
+        if edge_after_last && alone.is_some_and(|reads| !reads.otherwise_live) {
+            let real_target = self.new_block();
+            let imaginary_target = self.new_block();
+            self.terminate(
+                TerminatorKind::FalseEdge {
+                    real_target,
+                    imaginary_target,
+                },
+                pat.span,
+            );
+            self.enter(real_target);
+            self.terminate(TerminatorKind::Unreachable, pat.span);
+            self.enter(imaginary_target);
         }
     }
 
@@ -939,7 +1077,8 @@ impl Builder<'_> {
     /// The guard of a candidate whose tests passed, fake-borrowing `fakes` while it runs:
     /// jumps to `fail` when it is false and continues when it holds (see the module docs).
     /// Where it is false it also goes on, imaginarily, to `unmatched`, the block that
-    /// reads the matched place, when rustc's decision tree does.
+    /// reads the matched place, when rustc's decision tree does, after the reads
+    /// `retests` ([`Self::read_retested`]).
     #[allow(clippy::too_many_arguments)]
     fn lower_guard(
         &mut self,
@@ -950,6 +1089,7 @@ impl Builder<'_> {
         choice: &Choice,
         fail: BasicBlock,
         unmatched: Option<BasicBlock>,
+        retests: &[(Place, Span)],
     ) {
         let span = guard.span;
         // The bindings first, then the fake borrows, as rustc: a `ref mut` binding's borrow
@@ -982,6 +1122,7 @@ impl Builder<'_> {
         // The next candidate binds its own (an or-pattern's alternatives share the locals).
         let bound = self.bound_for_guard.clone();
         self.storage_dead(&bound, span);
+        self.read_retested(retests);
         self.note_fail();
         let failed = match unmatched {
             Some(read) => TerminatorKind::FalseEdge {
@@ -1110,6 +1251,7 @@ impl Builder<'_> {
                     alts: alts.iter().map(|alt| self.flat_pat(alt, place)).collect(),
                 },
                 subpairs: Vec::new(),
+                span: pat.span,
             }),
             PatKind::Ref { pat: sub, .. } => {
                 self.match_pairs(sub, &place.clone().deref(), out, simple);
@@ -1124,12 +1266,16 @@ impl Builder<'_> {
                         ty,
                         case: TestCase::Variant(index),
                         subpairs: Vec::new(),
+                        span: pat.span,
                     }),
                     Some(_) => {}
                     None => self.value_pairs(pat, &place, out),
                 }
             }
-            PatKind::Tuple(_) | PatKind::TupleStruct(..) | PatKind::Struct { .. } => {
+            PatKind::Tuple(_)
+            | PatKind::TupleStruct(..)
+            | PatKind::Struct { .. }
+            | PatKind::Slice(_) => {
                 let place = self.pat_place(pat, place.clone());
                 let ty = place.ty(&self.body);
                 if let PatKind::TupleStruct(path, _) | PatKind::Struct { path, .. } = &pat.kind {
@@ -1147,8 +1293,19 @@ impl Builder<'_> {
                         ty,
                         case: TestCase::Variant(index),
                         subpairs,
+                        span: pat.span,
                     }),
-                    _ => out.append(&mut subpairs),
+                    // Likewise the elements, once the length is.
+                    _ => match self.length_test(pat, &place) {
+                        Some((len, or_more)) => out.push(MatchPair {
+                            place,
+                            ty,
+                            case: TestCase::Slice { len, or_more },
+                            subpairs,
+                            span: pat.span,
+                        }),
+                        None => out.append(&mut subpairs),
+                    },
                 }
             }
             PatKind::Lit(_) | PatKind::Range(..) => {
@@ -1164,18 +1321,19 @@ impl Builder<'_> {
         let ty = place.ty(&self.body);
         let pat_const = self.types.pat_consts.get(&pat.id);
         match pat_const.cloned() {
-            Some(PatConst::Value(value)) => push_const_pairs(out, place, &ty, value),
+            Some(PatConst::Value(value)) => push_const_pairs(out, place, &ty, value, pat.span),
             Some(PatConst::Range { .. }) if is_full_range(pat_const, &ty) => {}
             Some(PatConst::Range {
                 lo: Some(lo),
                 hi: Some(hi),
                 inclusive: true,
-            }) if lo == hi => push_const_pairs(out, place, &ty, lo),
+            }) if lo == hi => push_const_pairs(out, place, &ty, lo, pat.span),
             Some(PatConst::Range { lo, hi, inclusive }) => out.push(MatchPair {
                 place: place.clone(),
                 ty,
                 case: TestCase::Range(match_tree::Range { lo, hi, inclusive }),
                 subpairs: Vec::new(),
+                span: pat.span,
             }),
             None => {}
         }
@@ -1218,7 +1376,7 @@ impl Builder<'_> {
         arms: &[(&Pat, bool)],
         place: &Place,
         span: Span,
-    ) -> Option<(BasicBlock, Vec<Vec<Leaf>>)> {
+    ) -> UnmatchedReads {
         let flat = arms
             .iter()
             .map(|&(pat, has_guard)| (self.flat_pat(pat, place), has_guard))
@@ -1247,7 +1405,9 @@ impl Builder<'_> {
                     entry.guard_fails = true;
                 }
                 guards_before += usize::from(has_guard);
-                edges |= entry != Leaf::default();
+                edges |= entry.pre_binding || entry.guard_fails;
+                entry.live = leaf.live;
+                entry.retests = leaf.retests;
                 candidates.push(entry);
             }
             entries.push(candidates);
@@ -1256,7 +1416,11 @@ impl Builder<'_> {
             if start {
                 self.read_matched_place(place, span);
             }
-            return None;
+            return UnmatchedReads {
+                read: None,
+                entries,
+                retests: reads.retests,
+            };
         }
         let read = self.new_block();
         let current = std::mem::replace(&mut self.current, read);
@@ -1267,7 +1431,35 @@ impl Builder<'_> {
         if start {
             self.false_edge(read, span);
         }
-        Some((read, entries))
+        UnmatchedReads {
+            read: Some(read),
+            entries,
+            retests: reads.retests,
+        }
+    }
+
+    /// What rustc's decision tree reads again after a failed guard, in slice patterns
+    /// (#45): the length of a slice, or an element, tested again for the patterns the
+    /// guard's own tests did not settle (`match *s { [_] if g => .., [_, ..] => .. }`).
+    /// The candidates here reuse the first read, so a guard that moved `s` would go
+    /// unnoticed. rustc reads any other place tested again there too, which is still
+    /// missed (`match b.V { 1 if g => .., 1..=5 => .. }`).
+    fn read_retested(&mut self, retests: &[(Place, Span)]) {
+        for (place, span) in retests {
+            let ty = place.ty(&self.body);
+            let span = if ty.is_integer() || ty == Ty::CHAR || ty == Ty::BOOL {
+                self.tests.value_span
+            } else if matches!(ty, Ty::Adt(..)) {
+                self.tests.discr_span
+            } else {
+                None
+            }
+            .unwrap_or(*span);
+            self.push_stmt(
+                StatementKind::FakeRead(FakeReadCause::ForGuardRetest, place.clone()),
+                span,
+            );
+        }
     }
 
     /// `match scrutinee { arms }`, writing the arms' values into `dest`.
@@ -1308,9 +1500,6 @@ impl Builder<'_> {
             let body = self.new_block();
             let guard = arm.guard.as_ref().map(|g| (g, &fakes[..]));
             let is_last = index + 1 == arms.len();
-            let unmatched = unmatched
-                .as_ref()
-                .map(|(read, arms)| (*read, &arms[index][..]));
             self.lower_candidates(
                 &arm.pat,
                 guard,
@@ -1318,7 +1507,7 @@ impl Builder<'_> {
                 scrutinee.span,
                 body,
                 !is_last,
-                unmatched,
+                Some((&unmatched, index)),
             );
             // What the guard's `let`s hold lives through the body, after the pattern's
             // bindings, so it is dropped first (rustc's order).
@@ -1613,7 +1802,7 @@ impl Builder<'_> {
             // An irrefutable `let` with an or-pattern reads its initialiser where rustc's
             // tree finds no alternative matched; it has no guard, so the read is here.
             let edges = self.unmatched_reads(&[(pat, false)], &place, init.span);
-            debug_assert!(edges.is_none(), "a `let` has no guard");
+            debug_assert!(edges.read.is_none(), "a `let` has no guard");
         }
         let saved = self.start_tests(&[pat], &place, init.span, Some(pat.span));
         self.lower_candidates(pat, None, &place, span, ok, els.is_some(), None);
@@ -1673,6 +1862,52 @@ impl Builder<'_> {
             None => Place::local(self.mir_local(id)),
         }
     }
+}
+
+/// Adds to `out` the elements of a slice pattern with the places they match in the array or
+/// slice `place`: those before the `..`, the `..`, and those after it from the last to the
+/// first, rustc's order ([`Pat::walk_idents`]), which a slice has at a distance from its
+/// end.
+fn push_slice_subpatterns<'p>(
+    out: &mut Vec<(&'p Pat, Place)>,
+    elems: &'p [Pat],
+    place: &Place,
+    body: &Body,
+) {
+    let (before, rest, after) = split_slice_pat(elems);
+    let array_len = match place.ty(body) {
+        Ty::Array(_, len) => Some(len),
+        Ty::Slice(_) => None,
+        // A type error was reported.
+        _ => return,
+    };
+    let (from, back) = (before.len() as u64, after.len() as u64);
+    let min_length = array_len.unwrap_or(from + back);
+    let at = |offset, from_end| {
+        place.clone().elem(PlaceElem::ConstantIndex {
+            offset,
+            min_length,
+            from_end,
+        })
+    };
+    out.extend(before.iter().zip(0..).map(|(p, i)| (p, at(i, false))));
+    if let Some(rest) = rest {
+        out.push((
+            rest,
+            place.clone().elem(PlaceElem::Subslice {
+                from,
+                to: array_len.map_or(back, |len| len - back),
+                kind: array_len.map_or(SubsliceKind::Slice, |_| SubsliceKind::Array),
+            }),
+        ));
+    }
+    out.extend(after.iter().rev().zip(1..).map(|(p, from_end)| {
+        let place = match array_len {
+            Some(len) => at(len - from_end, false),
+            None => at(from_end, true),
+        };
+        (p, place)
+    }));
 }
 
 /// Whether `pat` has a `ref mut` binding (the first alternative of an or-pattern stands
@@ -1743,13 +1978,19 @@ fn ascribes_type(path: &Path, ty: &Ty) -> bool {
 /// The tests of a constant pattern `value` at `place` (of type `ty`) for rustc's decision
 /// tree: one of the place, or of each element of a tuple constant, recursively, but the
 /// `()`s.
-fn push_const_pairs(out: &mut Vec<MatchPair>, place: &Place, ty: &Ty, value: ConstValue) {
+fn push_const_pairs(
+    out: &mut Vec<MatchPair>,
+    place: &Place,
+    ty: &Ty,
+    value: ConstValue,
+    span: Span,
+) {
     match (value, ty) {
         (ConstValue::Unit, _) => {}
         (ConstValue::Tuple(values), Ty::Tuple(tys)) => {
             for (index, (value, ty)) in values.into_iter().zip(tys.iter()).enumerate() {
                 let field = place.clone().field(index, ty.clone());
-                push_const_pairs(out, &field, ty, value);
+                push_const_pairs(out, &field, ty, value, span);
             }
         }
         (value, _) => out.push(MatchPair {
@@ -1757,6 +1998,7 @@ fn push_const_pairs(out: &mut Vec<MatchPair>, place: &Place, ty: &Ty, value: Con
             ty: ty.clone(),
             case: TestCase::Constant(value),
             subpairs: Vec::new(),
+            span,
         }),
     }
 }

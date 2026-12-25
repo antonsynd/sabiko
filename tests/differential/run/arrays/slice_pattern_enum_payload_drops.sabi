@@ -1,0 +1,133 @@
+// The drop order of an array in an enum's payload when one arm moves elements out of it and
+// leaves the function or the loop: on the paths where the match showed another variant,
+// rustc counts the payload as maybe moved, so the drop at the end of the scope opens it.
+struct D { V: i32 }
+impl Drop for D { fn drop(&mut self) { Print("~"); Print(self.V); Print(" "); } }
+struct S { O: Option<[D; 2]>, Y: D }
+enum Void {}
+enum E { A([D; 2], D), B(D, [D; 3]), C }
+
+fn Fail() -> Void { Panic("fail") }
+fn Take(d: D) {}
+
+fn Guard(o: Option<[D; 3]>, g: bool) {
+    match o { Some([v, _, _]) if g => { Print("moved "); return; }, _ => {} }
+    Print("end ");
+}
+
+fn Untaken(o: Option<[D; 3]>, g: bool) {
+    if g { if let Some([v, ..]) = o { return; } }
+    Print("end ");
+}
+
+fn Rest(o: Option<[D; 3]>, g: bool) {
+    if g { if let Some([_, x @ ..]) = o { return; } }
+    Print("end ");
+}
+
+// Every variant is tested in turn; only what a move takes apart is dropped backwards.
+fn User(e: E, g: bool) {
+    match e {
+        E::A([_, x], _) if g => { return; }
+        E::B(_, [x, _, y]) if g => { Print("both "); }
+        _ => {}
+    }
+    Print("end ");
+}
+
+fn Field(s: S, g: bool) {
+    match s { S { O: Some([_, x]), .. } if g => { return; }, _ => {} }
+    Print("end ");
+}
+
+fn Element(a: [Option<[D; 2]>; 2], g: bool) {
+    if g { if let [Some([x, _]), _] = a { return; } }
+    Print("end ");
+}
+
+// The later arms end where the whole match does, whichever variant they test for.
+fn Later(o: Option<[D; 3]>, g: bool) {
+    if g { match o { Some([x @ ..]) => { return; } Some(_) => {} _ => {} } }
+    Print("end ");
+}
+
+fn LaterMoves(o: Option<[D; 3]>, g: bool) {
+    if g { match o { Some([x, y @ ..]) => { return; } Some([_, z, _]) => {} _ => {} } }
+    Print("end ");
+}
+
+// Every arm for `Err` leaves, so the payload of `Ok` is whole after the match, though a match
+// inside one of them moves from it.
+fn OtherVariant(r: Result<[D; 2], [D; 3]>, g: bool, h: bool) {
+    if g {
+        match r {
+            Err([..]) if h => { Panic("not reached"); }
+            Err(_) => { if let Ok([x, _]) = r { Take(x); } return; }
+            _ => {}
+        }
+    }
+    Print("end ");
+}
+
+// The empty type's call does not return, so nothing is moved where the arms meet but what the
+// test for the other variant tells.
+fn NoReturn(o: Option<[D; 2]>, g: bool) {
+    match o { Some([x, _]) if g => { Take(x); Fail(); } _ => {} }
+    Print("end ");
+}
+
+fn NoReturnWhole(a: [D; 2], g: bool) {
+    match a { [x, _] if g => { Take(x); Fail(); } _ => {} }
+    Print("end ");
+}
+
+fn Loop(g: bool) {
+    let mut i = 0;
+    while i < 2 {
+        i += 1;
+        let o = Some([D { V: 10 * i }, D { V: 10 * i + 1 }]);
+        match o { Some([x, _]) if g => { break; }, _ => {} }
+        Print("end ");
+    }
+}
+
+// Written again after the match: whole, and dropped from the first element on.
+fn Again(g: bool) {
+    let mut o = Some([D { V: 1 }, D { V: 2 }]);
+    match o { Some([x, _]) if g => { return; }, _ => {} }
+    o = Some([D { V: 3 }, D { V: 4 }]);
+    Print("end ");
+}
+
+// No move out of the array: nothing opens.
+fn Borrowed(o: Option<[D; 2]>, g: bool) {
+    match o { Some([ref x, _]) if g => { Print(x.V); return; }, _ => {} }
+    Print("end ");
+}
+
+fn Three() -> [D; 3] { [D { V: 3 }, D { V: 4 }, D { V: 5 }] }
+fn Two(v: i32) -> [D; 2] { [D { V: v }, D { V: v + 1 }] }
+
+fn Both(g: bool) {
+    Guard(Some(Three()), g); PrintLine("");
+    Guard(None, g); PrintLine("");
+    Untaken(Some(Three()), g); PrintLine("");
+    Rest(Some(Three()), g); PrintLine("");
+    User(E::A(Two(1), D { V: 9 }), g); PrintLine("");
+    User(E::B(D { V: 9 }, Three()), g); PrintLine("");
+    User(E::C, g); PrintLine("");
+    Field(S { O: Some(Two(1)), Y: D { V: 9 } }, g); PrintLine("");
+    Element([Some(Two(1)), Some(Two(6))], g); PrintLine("");
+    Element([None, Some(Two(6))], g); PrintLine("");
+    Later(Some(Three()), g); PrintLine("");
+    LaterMoves(Some(Three()), g); PrintLine("");
+    OtherVariant(Ok(Two(1)), g, false); PrintLine("");
+    OtherVariant(Err(Three()), g, false); PrintLine("");
+    NoReturn(Some(Two(1)), false); PrintLine("");
+    NoReturnWhole(Two(1), false); PrintLine("");
+    Loop(g); PrintLine("");
+    Again(g); PrintLine("");
+    Borrowed(Some(Two(1)), g); PrintLine("");
+}
+
+fn Main() { Both(false); Both(true); }

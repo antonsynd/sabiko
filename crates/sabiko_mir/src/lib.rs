@@ -437,6 +437,12 @@ pub enum FakeReadCause {
     /// conflicts with a mutable loan of it, as rustc's does (#150), but no use for the
     /// move and initialisation checks: the place was read before any guard could move it.
     ForMatchTest,
+    /// A test on an array's element or a slice's length that rustc's decision tree makes
+    /// again after a guard failed (#45): rustc reads the place there, after a guard that
+    /// may have moved the scrutinee (`match *s { [_] if { Take(s); false } => .., [_, ..]
+    /// => .. }` is E0382), while the candidates here reuse the first read. Checked for
+    /// moves and initialisation only.
+    ForGuardRetest,
     /// rustc's `FakeRead(ForMatchedPlace)` of a match's scrutinee where no pattern
     /// matched (its `otherwise` block), and of the initialiser of an irrefutable `let`
     /// whose pattern tests something (decisions 106 and 116). The borrow checker requires the
@@ -494,6 +500,22 @@ impl Place {
         })
     }
 
+    /// The place with one more projection.
+    #[must_use]
+    pub fn elem(mut self, elem: PlaceElem) -> Self {
+        self.projection.push(elem);
+        self
+    }
+
+    /// The place without its projections from the `len`th on.
+    #[must_use]
+    pub fn prefix(&self, len: usize) -> Self {
+        Self {
+            local: self.local,
+            projection: self.projection[..len].to_vec(),
+        }
+    }
+
     /// Whether the place goes through an `Index` projection (an element of an array or a
     /// slice): using it checks the index against the length, which may panic.
     #[must_use]
@@ -546,10 +568,11 @@ impl Place {
                 },
                 PlaceElem::Field(_, field_ty) => field_ty.clone(),
                 PlaceElem::Downcast(_) => ty,
-                PlaceElem::Index(_) => match ty {
-                    Ty::Array(elem, _) | Ty::Slice(elem) => *elem,
-                    other => panic!("index of non-array type {other:?}"),
-                },
+                PlaceElem::Index(_)
+                | PlaceElem::ConstantIndex { .. }
+                | PlaceElem::Subslice { .. } => elem
+                    .in_sequence(&ty)
+                    .unwrap_or_else(|| panic!("index of non-array type {ty:?}")),
             };
         }
         ty
@@ -573,6 +596,117 @@ pub enum PlaceElem {
     /// index checks it against the length first and panics with rustc's message when it
     /// is out of bounds; the backend emits that check (as it does arithmetic checks).
     Index(Local),
+    /// The element a slice pattern matches at a fixed position (rustc's `ConstantIndex`):
+    /// `offset` from the front, or with `from_end` from the end, where 1 is the last. The
+    /// pattern matched, so the array or slice has at least `min_length` elements, and the
+    /// element exists: nothing is checked. An array's elements are always counted from
+    /// the front, and `min_length` is its length.
+    ConstantIndex {
+        offset: u64,
+        min_length: u64,
+        from_end: bool,
+    },
+    /// The elements `x @ ..` binds (rustc's `Subslice`), or the part of an array that drop
+    /// elaboration drops; `kind` says how `from` and `to` count. Always the last projection
+    /// of its place.
+    Subslice {
+        from: u64,
+        to: u64,
+        kind: SubsliceKind,
+    },
+}
+
+/// What a [`PlaceElem::Subslice`] is a part of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SubsliceKind {
+    /// Of an array, the elements `from..to`: an array too.
+    Array,
+    /// The same, as drop elaboration names a part to be dropped from its last element to
+    /// its first (some path moved it).
+    ArrayDroppedBackwards,
+    /// Of a slice, all but the first `from` and the last `to` elements.
+    Slice,
+}
+
+/// The parts of an array that `ranges` of its elements tell apart: what they cover, cut
+/// wherever one of them begins or ends, in order. Each part is in or out of each range
+/// as a whole.
+#[must_use]
+pub fn disjoint_parts(ranges: &[std::ops::Range<u64>]) -> Vec<std::ops::Range<u64>> {
+    // How many ranges begin, less how many end, at each cut.
+    let mut cuts: std::collections::BTreeMap<u64, i64> = std::collections::BTreeMap::new();
+    for range in ranges.iter().filter(|r| !r.is_empty()) {
+        *cuts.entry(range.start).or_default() += 1;
+        *cuts.entry(range.end).or_default() -= 1;
+    }
+    let mut parts = Vec::new();
+    let mut covering = 0;
+    let mut start = 0;
+    for (cut, delta) in cuts {
+        if covering > 0 {
+            parts.push(start..cut);
+        }
+        start = cut;
+        covering += delta;
+    }
+    parts
+}
+
+impl PlaceElem {
+    /// The type this projection into an array or a slice of type `ty` has: an element's,
+    /// or for a [`PlaceElem::Subslice`] that of a shorter array or the slice's own. `None`
+    /// for any other projection or type.
+    #[must_use]
+    pub fn in_sequence(&self, ty: &Ty) -> Option<Ty> {
+        match (self, ty) {
+            (Self::Index(_) | Self::ConstantIndex { .. }, Ty::Array(elem, _) | Ty::Slice(elem)) => {
+                Some((**elem).clone())
+            }
+            (Self::Subslice { from, to, .. }, Ty::Array(elem, _)) => {
+                Some(Ty::Array(elem.clone(), to - from))
+            }
+            (Self::Subslice { .. }, Ty::Slice(_)) => Some(ty.clone()),
+            _ => None,
+        }
+    }
+
+    /// The projection of the elements `part` (not empty) of an array of `len` elements: a
+    /// `ConstantIndex` for one element.
+    #[must_use]
+    pub fn array_part(part: &std::ops::Range<u64>, len: u64) -> Self {
+        if part.end - part.start == 1 {
+            Self::ConstantIndex {
+                offset: part.start,
+                min_length: len,
+                from_end: false,
+            }
+        } else {
+            Self::Subslice {
+                from: part.start,
+                to: part.end,
+                kind: SubsliceKind::Array,
+            }
+        }
+    }
+
+    /// The offsets from the front, `from..to`, this projection into an array covers;
+    /// `None` when it is not a slice pattern's, or counts from the end.
+    #[must_use]
+    pub fn array_range(&self) -> Option<std::ops::Range<u64>> {
+        match *self {
+            Self::ConstantIndex {
+                offset,
+                from_end: false,
+                ..
+            } => Some(offset..offset + 1),
+            Self::Subslice {
+                from,
+                to,
+                kind: SubsliceKind::Array | SubsliceKind::ArrayDroppedBackwards,
+            } => Some(from..to),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
