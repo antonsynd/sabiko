@@ -2849,7 +2849,8 @@ Update (2026-12-24), the comparison traits in method form (#117, decision 126):
 impls for the language's types as rules of the solver, and their calls lowered at
 monomorphisation. The operators keep their own path until a later part. Gaps: comparing
 tuples is E0500 and deriving the traits E0107 until their bodies are generated; `Option` and
-`Result` do not implement them; `Ord::max`, `min` and `clamp` need `where Self: Sized`; a
+`Result` do not implement them, so `Some(1).lt(&2)` calls a program's own `lt` for
+`Option<T>` where rustc reports the two candidates (E0034); `Ord::max`, `min` and `clamp` need `where Self: Sized`; a
 block for `PartialEq<str>` is E0107. Compared with rustc 1.99.1 (verdict, and output and
 exit code of the programs that run): 207 hand-written programs, where eight differ, each a
 gap above or an older one (an argument `&&T` is not coerced to `&T`; a `where` clause on a

@@ -1,0 +1,51 @@
+// The operand of a reference whose referent a pending bound decides (`Tr<?T>` for the first
+// argument's type, whose one impl is `Tr<T> for T`) is checked against that type: the forms
+// rustc rejects. The accepted ones are the differential test
+// `traits/ok_reference_operand_forms.sabi`.
+trait Tr<T> {
+    fn Go(&self, o: &T) -> i32;
+}
+
+impl<T> Tr<T> for T {
+    fn Go(&self, o: &T) -> i32 {
+        3
+    }
+}
+
+fn Tie<T, U: Tr<T>>(a: U, b: &T) -> i32 {
+    3
+}
+
+fn Slices(a: &[i32], b: &[i32; 2], k: [&[i32]; 2], u: u8) {
+    Tr::Go(&a, &b); //~ ERROR E0300 mismatched types
+    Tie(a, &b); //~ ERROR E0300 mismatched types
+    Tr::Go(&k, &[]); //~ ERROR E0300 mismatched types
+    Tie(k, &[]); //~ ERROR E0300 mismatched types
+    Tr::Go(&&[u, u][..], &&[1, 2]); //~ ERROR E0300 mismatched types
+    Tie(&[u, u][..], &&[1, 2]); //~ ERROR E0300 mismatched types
+    Tr::Go(&*b, &*a); //~ ERROR E0300 mismatched types
+    Tie(*b, &*a); //~ ERROR E0300 mismatched types
+    Tr::Go(&b[..], &a[..]); //~ ERROR E0341 the trait bound `[i32]: Tr<[i32]>` is not satisfied
+    //~^ ERROR E0208 the size for values of type `[i32]` cannot be known at compilation time
+    Tie(b[..], &a[..]); //~ ERROR E0208 the size for values of type `[i32]` cannot be known at compilation time
+}
+
+fn Literals(u: u8) {
+    Tr::Go(&u, &-1); //~ ERROR E0307 cannot apply unary operator `-` to type `u8`
+    Tie(u, &-1); //~ ERROR E0307 cannot apply unary operator `-` to type `u8`
+    Tr::Go(&u, &300); //~ ERROR E0314 literal out of range for `u8`
+    Tie(u, &300); //~ ERROR E0314 literal out of range for `u8`
+    Tr::Go(&u, &true); //~ ERROR E0300 mismatched types
+    Tie(u, &true); //~ ERROR E0300 mismatched types
+    Tr::Go(&1, &1.0); //~ ERROR E0300 mismatched types
+    Tie(1, &1.0); //~ ERROR E0300 mismatched types
+    Tr::Go(&1.0, &1); //~ ERROR E0300 mismatched types
+    Tie(1.0, &1); //~ ERROR E0300 mismatched types
+}
+
+fn Diverging(u: u8) {
+    Tr::Go(&u, &Panic("x")); //~ ERROR E0300 mismatched types
+    Tie(u, &Panic("x")); //~ ERROR E0300 mismatched types
+    Tr::Go(&u, &return); //~ ERROR E0300 mismatched types
+    Tie(u, &return); //~ ERROR E0300 mismatched types
+}

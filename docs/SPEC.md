@@ -297,7 +297,7 @@ impl that could convert it, as rustc's selection does: `Err(5)?` in a function r
   too for slices, element by element and then by length (`eq` compares the lengths first),
   an array with a slice only for `PartialEq`; `Ordering`. The floats are not `Eq` or `Ord`,
   and NaN has no order (`partial_cmp` is `None`). `str` compares by code unit (§6). `Rhs`
-  may be unsized (`T: PartialEq<str>`). An operand still unknown is decided by the only impl
+  may be unsized (`T: PartialEq<str>`, `PartialEq::<str>::eq(a, b)`). An operand still unknown is decided by the only impl
   that could apply (`1.eq(&x)`), or is E0313 where there are several (`s.eq(Mk())` for a
   `str`), as in rustc. A program implements the traits for its own types, or for others
   with one of its own as `Rhs` (`impl PartialEq<Meters> for f64`). Not yet: comparing two

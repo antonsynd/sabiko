@@ -1573,11 +1573,18 @@ impl<'a> FnCtxt<'a> {
                 expr: inner,
             } => {
                 let m = Mutability::from_bool(*mutable);
-                let inner_expected = match expected.map(|e| self.shallow(e)) {
+                // What is pending may decide the referent (`a.Same(&Some(&[1, 2]))`, for an
+                // `impl<T> Eqv<T> for T`), and the operand is then checked against that.
+                let expected = expected.map(|e| self.shallow(e));
+                if let Some(Ty::Ref(_, t)) = &expected {
+                    self.select_for(t);
+                }
+                let inner_expected = match expected {
                     // Nothing is known of the referent yet, so the operand cannot fail
-                    // against it, and must not decide it: what is pending may, before the
-                    // reference is coerced (`s.lt(&[1, 2])` for a slice `s`, whose
-                    // `PartialOrd<_>` can only be the slice's).
+                    // against it, and must not decide it: what is pending may, once the
+                    // operand's type is known, before the reference is coerced
+                    // (`s.lt(&[1, 2])` for a slice `s`, whose `PartialOrd<_>` can only be
+                    // the slice's).
                     Some(Ty::Ref(_, t)) if self.is_open(&t) => None,
                     // Only a diverging operand fits `&!`; checking against `!` would
                     // report the operand rather than the reference (rustc: "expected
@@ -4558,7 +4565,17 @@ impl<'a> FnCtxt<'a> {
             let written = path.args_of(0).filter(|a| by_trait && a.args.len() <= n);
             let mut args = vec![self_ty];
             if let Some(written) = written {
-                args.extend(written.args.iter().map(|t| self.lower_type(t)));
+                let params = self.resolve.generics(def).iter().skip(1);
+                for (t, &param) in written.args.iter().zip(params) {
+                    // `PartialEq::<str>::eq("a", "b")`: a comparison's `Rhs` may be unsized.
+                    args.push(if self.resolve.may_be_unsized(param) {
+                        let ty = self.lower_type_unchecked(t);
+                        collect::check_well_formed(&ty, t.span, self.sink);
+                        ty
+                    } else {
+                        self.lower_type(t)
+                    });
+                }
             }
             // Pads to `Self` and the trait's `n` parameters. No loop: a mutated `while`
             // condition pushed inference variables until the runner ran out of memory
