@@ -1863,7 +1863,7 @@ impl<'a> BodyGen<'a> {
             7,                           // 24 let of a `&str`
             if nesting_ok { 5 } else { 0 }, // 25 match on a `&str`
             if self.remaining() > 4 { 4 } else { 0 }, // 26 `&str` if let / let-else
-            if nesting_ok { 5 } else { 0 }, // 27 loop over a `&str`
+            if nesting_ok { 8 } else { 0 }, // 27 loop over a `&str`
             if has_arrays { 7 } else { 0 }, // 28 let m = &mut a[i..j]
             8,                           // 29 let rr = &r; let m = &mut r;
             6,                           // 30 destructuring assignment

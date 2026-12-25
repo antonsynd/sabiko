@@ -673,7 +673,7 @@ impl BodyGen<'_> {
         let v = self.bind_str(t.clone(), true, &e);
         let before = self.snapshot_moved();
         self.loops.push(LoopKind::Index);
-        let tail = if self.rng.chance(55) {
+        let tail = if self.rng.chance(40) {
             let k = self.rng.range(0, 1);
             self.line(&format!("while {t}.len() > {k}usize {{"));
             let k = usize::try_from(k).expect("small");
