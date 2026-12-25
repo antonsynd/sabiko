@@ -20,7 +20,7 @@ use std::ops::Bound::{Excluded, Unbounded};
 use std::rc::Rc;
 
 use crate::assoc::{endless_error, named_assoc};
-use crate::collect::{self, FieldDef, ItemTypes, VariantKind};
+use crate::collect::{self, FieldDef, ImplDef, ItemTypes, VariantKind};
 use crate::infer::{Change, InferCtxt, VarKind};
 use crate::traits::{
     instantiate_pred, overflow_error, trait_ref_str, unsatisfied_error, BuiltinImpl, Goal,
@@ -3279,26 +3279,7 @@ impl<'a> FnCtxt<'a> {
                         );
                         Ty::Error
                     }
-                    DefKind::Struct => {
-                        let adt = self.items.adt(d);
-                        if adt.is_unit {
-                            let args = self.adt_args(d, path);
-                            Ty::Adt(d, args.into())
-                        } else {
-                            let name = adt.name.clone();
-                            self.error(
-                                Diagnostic::error(
-                                    ErrorCode::WRONG_NAMESPACE,
-                                    format!("expected value, found struct `{name}`"),
-                                )
-                                .with_label(path.span, "not a value")
-                                .with_note(format!(
-                                    "use struct literal syntax instead: `{name} {{ .. }}`"
-                                )),
-                            );
-                            Ty::Error
-                        }
-                    }
+                    DefKind::Struct => self.check_struct_path(path, d),
                 }
             }
             Res::Prim(_) | Res::AssocTy => {
@@ -3306,6 +3287,27 @@ impl<'a> FnCtxt<'a> {
             }
             Res::Err => Ty::Error,
         }
+    }
+
+    /// A path naming the struct `def` as a value: a unit struct only.
+    fn check_struct_path(&mut self, path: &sabiko_ast::Path, def: DefId) -> Ty {
+        let adt = self.items.adt(def);
+        if adt.is_unit {
+            let args = self.adt_args(def, path);
+            return Ty::Adt(def, args.into());
+        }
+        let name = adt.name.clone();
+        self.error(
+            Diagnostic::error(
+                ErrorCode::WRONG_NAMESPACE,
+                format!("expected value, found struct `{name}`"),
+            )
+            .with_label(path.span, "not a value")
+            .with_note(format!(
+                "use struct literal syntax instead: `{name} {{ .. }}`"
+            )),
+        );
+        Ty::Error
     }
 
     /// A path naming the function `def`: callable only (E0317). `trait_args` are its
@@ -5072,22 +5074,12 @@ impl<'a> FnCtxt<'a> {
         if !ty.has_assoc() {
             return ty.clone();
         }
-        let mut all = |tys: &[Ty]| -> Vec<Ty> {
-            tys.iter()
-                .map(|t| self.normalize_at(t, span, depth))
-                .collect()
-        };
-        match ty {
-            Ty::Ref(m, inner) => Ty::Ref(*m, Box::new(self.normalize_at(inner, span, depth))),
-            Ty::Array(inner, n) => Ty::Array(Box::new(self.normalize_at(inner, span, depth)), *n),
-            Ty::Slice(inner) => Ty::Slice(Box::new(self.normalize_at(inner, span, depth))),
-            Ty::Tuple(elems) => Ty::Tuple(Box::new(all(elems))),
-            Ty::Adt(def, args) => Ty::Adt(*def, all(args).into()),
-            Ty::Assoc(p) => {
-                let args = all(&p.1);
-                self.project(p.0, &args, span, depth)
-            }
-            _ => ty.clone(),
+        let mapped: Result<Ty, std::convert::Infallible> =
+            ty.try_map_parts(|t| Ok(self.normalize_at(t, span, depth)));
+        match mapped {
+            Ok(Ty::Assoc(p)) => self.project(p.0, &p.1, span, depth),
+            Ok(ty) => ty,
+            Err(never) => match never {},
         }
     }
 
@@ -5108,16 +5100,16 @@ impl<'a> FnCtxt<'a> {
         }
         // The same one again, waiting already.
         for i in 0..self.obligations.len() {
-            let Some((_, out)) = self.obligations[i]
-                .projection
-                .clone()
-                .filter(|(other, _)| *other == item)
-            else {
+            let ob = &self.obligations[i];
+            let (Some((other, out)), true) = (&ob.projection, ob.span == span) else {
                 continue;
             };
-            let ob = self.obligations[i].clone();
+            if *other != item {
+                continue;
+            }
+            let (ob, out) = (ob.clone(), out.clone());
             let goal = self.resolved_goal(&ob);
-            if ob.span == span && goal.ty == args[0] && goal.args == args[1..] {
+            if goal.ty == args[0] && goal.args == args[1..] {
                 return out;
             }
         }
@@ -5202,19 +5194,7 @@ impl<'a> FnCtxt<'a> {
     /// The type the only block that could prove the trait reference `args` of `ob` gives
     /// the associated type `item`, once the reference is unified with its header.
     fn project_by_only_impl(&mut self, ob: &Obligation, item: DefId, args: &[Ty]) -> Option<Ty> {
-        let items = self.items;
-        let [only] = self.impl_candidate_list(&args[0], ob.trait_, &args[1..])[..] else {
-            return None;
-        };
-        let imp = items.impls_of(ob.trait_).nth(only).expect("a candidate");
-        if items.is_reported_impl(imp.def) {
-            return None;
-        }
-        let fresh: Vec<Ty> = imp
-            .generics
-            .iter()
-            .map(|_| self.infer.new_var(VarKind::General))
-            .collect();
+        let (imp, fresh) = self.only_block(&args[0], ob.trait_, &args[1..])?;
         for (pat, t) in std::iter::once(&imp.self_ty)
             .chain(&imp.trait_args)
             .zip(args)
@@ -5225,6 +5205,24 @@ impl<'a> FnCtxt<'a> {
         }
         let ty = imp.assoc_ty(item).subst(&imp.generics, &fresh);
         Some(self.normalize_at(&ty, ob.span, ob.depth + 1))
+    }
+
+    /// The one block whose header unifies with `ty: tr<args>`, with fresh variables for its
+    /// parameters.
+    fn only_block(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> Option<(&'a ImplDef, Vec<Ty>)> {
+        let items = self.items;
+        let [only] = self.impl_candidate_list(ty, tr, args)[..] else {
+            return None;
+        };
+        let imp = items.impls_of(tr).nth(only).expect("a candidate");
+        if items.is_reported_impl(imp.def) {
+            // Its bounds may never end (E0353, reported at the block), and nothing the
+            // body leaves open is reported because of it.
+            return None;
+        }
+        let params = imp.generics.iter();
+        let fresh = params.map(|_| self.infer.new_var(VarKind::General));
+        Some((imp, fresh.collect()))
     }
 
     /// The only impl that could prove `ty: tr<args>` (resolved, with inference variables),
@@ -5241,20 +5239,7 @@ impl<'a> FnCtxt<'a> {
             }
             None => {}
         }
-        let [only] = self.impl_candidate_list(ty, tr, args)[..] else {
-            return None;
-        };
-        let imp = items.impls_of(tr).nth(only).expect("a candidate");
-        if items.is_reported_impl(imp.def) {
-            // Its bounds may never end (E0353, reported at the block), and nothing the
-            // body leaves open is reported because of it.
-            return None;
-        }
-        let fresh: Vec<Ty> = imp
-            .generics
-            .iter()
-            .map(|_| self.infer.new_var(VarKind::General))
-            .collect();
+        let (imp, fresh) = self.only_block(ty, tr, args)?;
         let header = std::iter::once(&imp.self_ty)
             .chain(&imp.trait_args)
             .map(|pat| pat.subst(&imp.generics, &fresh))

@@ -21,12 +21,12 @@ names which phase owns which section.
   4;`, #48), with attributes, doc comments and `pub` as on items; a function member may
   take `self`, `mut self`, `&self` or `&mut self` as its first parameter (a method). A
   `self` parameter outside an `impl` block, or not first, is E0110. Not yet supported
-  (E0107): associated types, `self: Type`, `&'a self`
+  (E0107): `self: Type`, `&'a self`; and, unstable in Rust, associated types here
 - Traits (Phase 6, #116, decision 84): `trait Name: Super1 + Super2 { fn Required(&self)
   -> T; fn Provided(&self) { .. } }`, whose members are methods and associated
   functions, required (no body, `;`) or provided (a body), each with any receiver and
   generic parameters of its own; and `impl<T: B> Name for Type where T: C { .. }`, whose
-  members are the trait's methods and constants. A required method's parameters are
+  members are the trait's methods, constants and associated types. A required method's parameters are
   `name: Type` or `_: Type`: any other pattern, `mut name` and a parenthesised `(name)`
   included, is E0115, and so is the receiver `mut self` (rustc's E0642 and its lint
   `patterns_in_fns_without_body`, decision 109). A trait may declare associated constants
@@ -34,20 +34,23 @@ names which phase owns which section.
   constant elsewhere needs its value (E0100, rustc's "free constant item without body").
   A trait may be generic (#117, decision 95): `trait From<T>`, `trait Add<Rhs = Self>`,
   with defaults only on a trait's parameters (elsewhere E0107), trailing (E0114), and no bounds on them
-  (E0107); it has no associated types (E0107); `?Sized` and lifetime bounds are E0107.
+  (E0107); `?Sized` and lifetime bounds are E0107. A trait may declare associated types
+  (#117, decision 125), `type Item;`, which each `impl` block gives, `type Item = T;`
+  (§11); a bound, a `where` clause, generic parameters or a default on one are E0107
   `Clone`, `Copy` and `Drop` are traits the compiler defines (§11.2), `From` and `Into`
   the `core` prelude (§3)
 - Bounds: `T: A + B` on the type parameters of functions and `impl` blocks, and `where
   T: A` clauses on functions and `impl` blocks whose types are type parameters (any
   other type is E0107), with a generic trait's arguments (`T: From<U>`; the parameters
   without a default are required, E0222, rustc's E0107). Bounds on the parameters of a
-  struct or an enum are E0107. `<T as Trait>::Name` paths are E0107
+  struct or an enum are E0107. `<T as Trait>::Name` paths and `T: Trait<Name = U>` are not
+  supported yet
 - Paths: `Type::Name` (exactly two segments) names an associated function or constant,
   or a primitive type's associated constant (`i32::MAX`) or prelude function
   (`i32::pow`, decision 117); `Self` (in a
   type, a struct literal, a path or as a unit-struct value) and `self` (a value) begin a
-  path like an identifier. Longer paths and `::` in types and struct literals are E0107
-  until modules (Phase 9)
+  path like an identifier. In a type, `T::Name` and `Self::Name` name an associated type;
+  longer paths are E0107 until modules (Phase 9)
 - Generic functions (Phase 6, #114, decision 82): `fn F<T, U>(..)`, free or in an `impl`
   block. Generic arguments may follow any path segment: `F::<i32, _>(..)` (turbofish) in
   expressions and patterns, `Name<A, B>` or `Name::<A, B>` in types and after a cast
@@ -1045,6 +1048,28 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   generic arguments (`W::<Sq>::M`, `Self::M`), which must satisfy the block's bounds
   (E0341), so they may read a bounded parameter's constants. `<T as Trait>::N` is not
   supported yet (E0102).
+- Associated types of traits (#117, decision 125): a trait `impl` block gives each type
+  its trait declares (E0216, rustc's E0046), once (E0210) and no other (E0217, rustc's
+  E0437); its members may name it as `Self::Name` or as the type it stands for, and it may
+  not name a parameter of the block that the header leaves open (E0352). `T::Name` finds
+  the type through the bounds of the parameter `T` and their supertraits, `Self::Name`
+  through the trait's own or the traits of the block: E0212 (rustc's E0220) when there is
+  none, E0342 (E0221) when there are several, which is also the error for a path through
+  any other type (`S::Name`, `i32::Name`, `Trait::Name`; rustc's E0223). It may be used in
+  signatures, bodies, a bound's arguments (`U: Sink<T::Item>`, wherever `T`'s bound is
+  written) and a supertrait's arguments, but not in an `impl` header, nor as a path in an
+  expression or a pattern (`Self::Name { .. }`), both E0107.
+  Where a bound of a generic function or block says that `T: Trait`, `T::Name` is a type
+  of its own, equal only to itself and without any property (not `Copy`), even beside a
+  blanket block that would give it. Everywhere else it is the type the one block that
+  proves the trait gives, found as soon as inference knows which; that type is never used
+  to choose the block (E0313). A block's type or bound that needs itself (`type X =
+  (Self::X,);`) or a larger type each time is E0353 (rustc's E0275), and bounds that name
+  each other's types (`T: V<T::X>` where `V` has `X`) are E0354 (E0391).
+  A reference that a type parameter stands for keeps its loans through the associated
+  type: for `impl<T> Iter for Once<T> { type Item = T; .. }`, the `I::Item` a generic
+  function returns for a `Once<&i32>` borrows what the reference in it borrows. A
+  signature's associated types do not count as references for elision.
 - `Clone`, `Copy` and `Drop` (#116, decision 86) are traits the compiler defines,
   `trait Clone { fn clone(&self) -> Self; }`, `trait Copy: Clone {}` and `trait Drop {
   fn drop(&mut self); }`, with Rust's lowercase method names; a user item of the same

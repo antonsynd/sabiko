@@ -1562,13 +1562,12 @@ fn lower_predicate(
     items: &ItemTypes,
     refs: &HashMap<NodeId, &sabiko_ast::TraitRef>,
 ) -> Predicate {
-    let self_ty = match resolve.def(p.bounded).kind {
-        DefKind::TyParam => Ty::Param(p.bounded),
+    let self_ty = if resolve.def(p.bounded).kind == DefKind::TyParam {
+        Ty::Param(p.bounded)
+    } else {
         // The struct or enum at its own parameters ([`AdtDef::own_ty`]).
-        _ => {
-            let params = resolve.generics(p.bounded).iter();
-            Ty::Adt(p.bounded, params.map(|&q| Ty::Param(q)).collect())
-        }
+        let params = resolve.generics(p.bounded).iter();
+        Ty::Adt(p.bounded, params.map(|&q| Ty::Param(q)).collect())
     };
     let args = refs.get(&p.trait_ref).map_or_else(Vec::new, |tr| {
         lower_trait_args(items, p.trait_, tr, &self_ty, resolve, lens)
@@ -1910,6 +1909,41 @@ fn impl_trait_subst(items: &ItemTypes, imp: &ImplDef) -> (Vec<DefId>, Vec<Ty>) {
     (params, args)
 }
 
+/// Whether the bound `pred` of one of two overlapping headers fails at every type the
+/// unified header `subst` (over the parameters `vars` of both blocks) stands for, where
+/// only this file could make it hold.
+fn never_holds(
+    resolve: &ResolveResults,
+    items: &ItemTypes,
+    pred: &Predicate,
+    vars: &[DefId],
+    subst: &HashMap<DefId, Ty>,
+) -> bool {
+    let self_ty = crate::traits::apply(&pred.self_ty, vars, subst);
+    // The bound at what its associated types stand for. When that is not known (it may
+    // depend on the variables), it may hold.
+    let args: Result<Vec<Ty>, _> = pred
+        .args
+        .iter()
+        .map(|a| items.normalize(&crate::traits::apply(a, vars, subst), &[]))
+        .collect();
+    let Ok(args) = args else {
+        return false;
+    };
+    let concrete = !std::iter::once(&self_ty)
+        .chain(&args)
+        .any(|t| vars.iter().any(|&v| t.mentions(v)));
+    // At concrete types, the solver answers (every candidate weighed, so the blocks' order
+    // never matters); with variables left, the bound fails when no block's header could
+    // match it (`W<U>: Show` without a block for any `W<_>`).
+    let fails = if concrete {
+        items.implements(&self_ty, pred.trait_, &args, &[]) == crate::traits::Solution::No
+    } else {
+        !items.could_hold(pred.trait_, &self_ty, &args, vars)
+    };
+    fails && knowable(resolve, pred.trait_, &self_ty, &args, vars)
+}
+
 /// Two `impl` blocks of one trait whose headers some trait reference matches both
 /// (E0215, rustc's E0119), reported at the later one: their types and trait arguments
 /// unify, and no bound of either fails at the unified types where only this file could
@@ -1959,35 +1993,8 @@ fn check_overlap(
             else {
                 continue;
             };
-            let disjoint = earlier.preds.iter().chain(&later.preds).any(|pred| {
-                let self_ty = crate::traits::apply(&pred.self_ty, &vars, &subst);
-                let args: Vec<Ty> = pred
-                    .args
-                    .iter()
-                    .map(|a| crate::traits::apply(a, &vars, &subst))
-                    .collect();
-                // The bound at what its associated types stand for. When that is not
-                // known (it may depend on the variables), it may hold.
-                let args: Result<Vec<Ty>, _> =
-                    args.iter().map(|a| items.normalize(a, &[])).collect();
-                let Ok(args) = args else {
-                    return false;
-                };
-                let concrete = !std::iter::once(&self_ty)
-                    .chain(&args)
-                    .any(|t| vars.iter().any(|&v| t.mentions(v)));
-                // The bound fails at every type the unified header stands for: at concrete
-                // types, by the solver (every candidate weighed, so the blocks' order never
-                // matters); with variables left, when no block's header could match it
-                // (`W<U>: Show` without a block for any `W<_>`).
-                let fails = if concrete {
-                    items.implements(&self_ty, pred.trait_, &args, &[])
-                        == crate::traits::Solution::No
-                } else {
-                    !items.could_hold(pred.trait_, &self_ty, &args, &vars)
-                };
-                fails && knowable(resolve, pred.trait_, &self_ty, &args, &vars)
-            });
+            let mut preds = earlier.preds.iter().chain(&later.preds);
+            let disjoint = preds.any(|pred| never_holds(resolve, items, pred, &vars, &subst));
             if disjoint {
                 continue;
             }

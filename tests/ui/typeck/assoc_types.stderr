@@ -1,0 +1,87 @@
+[E0321] Error: method `Get` has an incompatible type for trait
+    ╭─[ tests/ui/typeck/assoc_types.sabi:10:33 ]
+    │
+  5 │ trait A { type X; fn Get(&self) -> Self::X; }
+    │                      ─┬─  
+    │                       ╰─── type in trait
+    │ 
+ 10 │ impl A for S { type X = i32; fn Get(&self) -> u8 { 1 } } //~ ERROR E0321
+    │                                 ─┬─  
+    │                                  ╰─── expected return type `i32`, found `u8`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/assoc_types.sabi:16:18 ]
+    │
+ 16 │     let n: i32 = t.Get(); //~ ERROR E0300
+    │                  ───┬───  
+    │                     ╰───── expected `i32`, found `<T as A>::X`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/assoc_types.sabi:17:5 ]
+    │
+ 17 │     u.Get() //~ ERROR E0300
+    │     ───┬───  
+    │        ╰───── expected `<T as A>::X`, found `<U as A>::X`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/assoc_types.sabi:22:27 ]
+    │
+ 22 │     let bad: (i32, i32) = w.Get(); //~ ERROR E0300
+    │                           ───┬───  
+    │                              ╰───── expected `(i32, i32)`, found `(bool, i32)`
+────╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/assoc_types.sabi:23:34 ]
+    │
+ 23 │     let q: Option<char> = S.Conv(1u8); //~ ERROR E0300
+    │                                  ─┬─  
+    │                                   ╰─── expected `char`, found `u8`
+────╯
+[E0300] Error: type mismatch resolving `<u8 as A>::X == {integer}`
+    ╭─[ tests/ui/typeck/assoc_types.sabi:28:5 ]
+    │
+ 28 │     Call(1u8, 3); //~ ERROR E0300
+    │     ──┬─  
+    │       ╰─── expected `{integer}`, found `bool`
+────╯
+[E0341] Error: the trait bound `bool: A` is not satisfied
+    ╭─[ tests/ui/typeck/assoc_types.sabi:29:5 ]
+    │
+ 29 │     Call(W { V: true }, (true, 3)); //~ ERROR E0341
+    │     ──┬─  
+    │       ╰─── the trait `A` is not implemented for `bool`
+    │ 
+    │ Note: required for `W<bool>` to implement `A`
+────╯
+[E0353] Error: overflow evaluating the associated type `<S as Loop>::Y`
+    ╭─[ tests/ui/typeck/assoc_types.sabi:33:28 ]
+    │
+ 33 │ impl Loop for S { type X = Self::Y; type Y = (Self::X,); } //~ ERROR E0353
+    │                            ───┬───  
+    │                               ╰───── the types of the `impl` blocks lead to another associated type each time
+────╯
+[E0353] Error: overflow evaluating the associated type `<S as Loop>::X`
+    ╭─[ tests/ui/typeck/assoc_types.sabi:33:46 ]
+    │
+ 33 │ impl Loop for S { type X = Self::Y; type Y = (Self::X,); } //~ ERROR E0353
+    │                                              ─────┬────  
+    │                                                   ╰────── the types of the `impl` blocks lead to another associated type each time
+────╯
+[E0354] Error: cycle detected when computing the bounds of `T`
+    ╭─[ tests/ui/typeck/assoc_types.sabi:35:18 ]
+    │
+ 35 │ fn OwnBound<T: V<T::Q>>(t: T) {} //~ ERROR E0354
+    │                ───┬┬──  
+    │                   │╰──── naming this type needs the bound it is written in
+    │                   │     
+    │                   ╰───── this bound
+────╯
+[E0353] Error: overflow evaluating the requirement `T: Grow<W<P>>`
+    ╭─[ tests/ui/typeck/assoc_types.sabi:38:12 ]
+    │
+ 38 │ impl<P, T: Grow<W<P>>> Grow<P> for T { type X = T::X; } //~ ERROR E0353
+    │            ─────┬────  
+    │                 ╰────── the bounds of the `impl` blocks that could prove it require it at ever larger types
+    │ 
+    │ Note: an `impl` block's bound asks for the trait at a type that grows each time, so proving it never ends
+────╯

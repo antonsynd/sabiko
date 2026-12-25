@@ -167,7 +167,8 @@ struct Scope<'a> {
 }
 
 /// Finds what the paths in the arguments of supertraits and bounds name, before these are
-/// lowered: a bound's own arguments first where one is needed (as rustc's query does), so `T: V<T::X>` with `X` of `V` itself is a cycle (E0354, rustc's
+/// lowered: where a path needs a bound, that bound's own arguments come first, as in
+/// rustc's query, so `T: V<T::X>` with `X` of `V` itself is a cycle (E0354, rustc's
 /// E0391).
 pub(crate) struct BoundPaths<'a, 's> {
     pub(crate) file: &'a SourceFile,
@@ -243,8 +244,8 @@ impl<'a, 's> BoundPaths<'a, 's> {
         }
     }
 
-    /// The paths in the supertraits' arguments of the trait `tr`, whose supertraits are
-    /// all lowered; `kept` says which of its own are (a cycle's are not).
+    /// The paths in the arguments of `supers`, the supertraits of the trait `tr` that are
+    /// not part of a cycle, whose own supertraits are lowered.
     pub(crate) fn supertraits(&mut self, items: &ItemTypes, tr: DefId, supers: &[&'a TraitRef]) {
         let scope = Scope {
             own: Some(tr),
@@ -570,17 +571,14 @@ pub(crate) fn endless_error(
 /// The associated type in `ty` that has no normal form, its arguments normalised: the
 /// innermost first.
 fn stuck_part(items: &ItemTypes, env: &[Predicate], ty: &Ty) -> Option<AssocRef> {
-    let within = |tys: &[Ty]| tys.iter().find_map(|t| stuck_part(items, env, t));
+    let within = ty.parts().iter().find_map(|t| stuck_part(items, env, t));
     match ty {
-        Ty::Assoc(p) => within(&p.1).or_else(|| {
+        Ty::Assoc(p) => within.or_else(|| {
             items.normalize(ty, env).err()?;
             let args = p.1.iter().map(|a| items.normalize(a, env).ok());
             Some((p.0, args.collect::<Option<Vec<Ty>>>()?))
         }),
-        Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => stuck_part(items, env, inner),
-        Ty::Tuple(elems) => within(elems),
-        Ty::Adt(_, args) => within(args),
-        _ => None,
+        _ => within,
     }
 }
 
@@ -611,14 +609,7 @@ pub(crate) fn normalize_items(
         for _ in 0..env.len() {
             let next: Vec<Predicate> = env
                 .iter()
-                .map(|p| Predicate {
-                    args: p
-                        .args
-                        .iter()
-                        .map(|a| items.normalize(a, &env).unwrap_or_else(|_| a.clone()))
-                        .collect(),
-                    ..p.clone()
-                })
+                .map(|p| p.map_args(|a| items.normalize(a, &env).unwrap_or_else(|_| a.clone())))
                 .collect();
             if next == env {
                 break;
@@ -627,14 +618,7 @@ pub(crate) fn normalize_items(
         }
         let done: Vec<Predicate> = env
             .iter()
-            .map(|p| Predicate {
-                args: p
-                    .args
-                    .iter()
-                    .map(|a| normal(items, a, &env, p.span))
-                    .collect(),
-                ..p.clone()
-            })
+            .map(|p| p.map_args(|a| normal(items, a, &env, p.span)))
             .collect();
         items.set_param_env(def, done);
     }

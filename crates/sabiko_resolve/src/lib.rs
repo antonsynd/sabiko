@@ -30,7 +30,7 @@
 
 use sabiko_ast::{
     Block, Expr, ExprKind, FieldDef, FnDecl, ImplDecl, Item, ItemKind, NodeId, Pat, PatKind, Path,
-    PathSegment, SourceFile, Stmt, StmtKind, StructKind, Type, TypeKind, VariantData,
+    SourceFile, Stmt, StmtKind, StructKind, Type, TypeKind, VariantData,
 };
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
 use sabiko_span::fx::HashMap;
@@ -2285,34 +2285,8 @@ impl Resolver<'_> {
             let def = self.results.def_of_item(member.id);
             self.results.defs[def.0 as usize].parent = Some(imp_def);
             self.inherit_generics_of(def, imp_def);
-            let key = (imp_def, ident.name.clone());
-            let is_type = matches!(member.kind, ItemKind::AssocType(_));
-            let prev = if is_type {
-                self.results.assoc_type(imp_def, &ident.name)
-            } else {
-                self.results.impl_items.get(&key).copied()
-            };
-            if let Some(prev) = prev {
-                let prev_span = self.results.def(prev).span;
-                let name = &ident.name;
-                self.sink.emit(
-                    Diagnostic::error(
-                        ErrorCode::DUPLICATE_ASSOC_ITEM,
-                        format!("duplicate definitions with name `{name}`"),
-                    )
-                    .with_label(ident.span, format!("duplicate definitions for `{name}`"))
-                    .with_label(prev_span, format!("previous definition of `{name}` here")),
-                );
+            if !self.add_impl_member(imp_def, def, member, ident) {
                 continue;
-            }
-            if is_type {
-                self.results
-                    .assoc_types
-                    .entry(imp_def)
-                    .or_default()
-                    .push(def);
-            } else {
-                self.results.impl_items.insert(key, def);
             }
             let Some(t) = trait_ else {
                 continue;
@@ -2332,6 +2306,45 @@ impl Resolver<'_> {
             return;
         };
         self.report_missing_items(imp_def, t, &trait_name);
+    }
+
+    /// Adds the member `def`, named `ident`, to the trait `impl` block `imp_def`; `false`
+    /// when the block has one of that name in the same namespace (E0210, rustc's E0201).
+    fn add_impl_member(
+        &mut self,
+        imp_def: DefId,
+        def: DefId,
+        member: &Item,
+        ident: &sabiko_ast::Ident,
+    ) -> bool {
+        let name = &ident.name;
+        let results = &mut self.results;
+        let prev = if matches!(member.kind, ItemKind::AssocType(_)) {
+            let prev = results.assoc_type(imp_def, name);
+            if prev.is_none() {
+                results.assoc_types.entry(imp_def).or_default().push(def);
+            }
+            prev
+        } else {
+            let prev = results.impl_item(imp_def, name);
+            if prev.is_none() {
+                results.impl_items.insert((imp_def, name.clone()), def);
+            }
+            prev
+        };
+        let Some(prev) = prev else {
+            return true;
+        };
+        let prev_span = self.results.def(prev).span;
+        self.sink.emit(
+            Diagnostic::error(
+                ErrorCode::DUPLICATE_ASSOC_ITEM,
+                format!("duplicate definitions with name `{name}`"),
+            )
+            .with_label(ident.span, format!("duplicate definitions for `{name}`"))
+            .with_label(prev_span, format!("previous definition of `{name}` here")),
+        );
+        false
     }
 
     /// The required members of the trait `t` the trait `impl` block `imp_def` does not
@@ -4251,7 +4264,7 @@ impl Resolver<'_> {
 
     /// Whether the first segment `ty` of a path `A::B` names something known, reported
     /// (E0201) when it does not.
-    fn names_a_type(&mut self, ty: &PathSegment) -> bool {
+    fn names_a_type(&mut self, ty: &sabiko_ast::Ident) -> bool {
         let known = ty.name == "Self"
             || self.items.contains(&ty.name)
             || PrimTy::from_name(&ty.name).is_some()

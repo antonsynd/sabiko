@@ -457,24 +457,14 @@ impl Projector<'_> {
         if !ty.has_assoc() || out.contains_key(ty) {
             return Ok(());
         }
-        match ty {
-            Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => {
-                self.within(inner, at, depth, out)
-            }
-            Ty::Tuple(elems) => elems
-                .iter()
-                .try_for_each(|e| self.within(e, at, depth, out)),
-            Ty::Adt(_, args) => args.iter().try_for_each(|a| self.within(a, at, depth, out)),
-            Ty::Assoc(p) => {
-                for arg in &p.1 {
-                    self.within(arg, at, depth, out)?;
-                }
-                let region = self.one(ty, p.0, &p.1, at, depth, out)?;
-                out.insert(ty.clone(), region);
-                Ok(())
-            }
-            _ => Ok(()),
+        for part in ty.parts() {
+            self.within(part, at, depth, out)?;
         }
+        if let Ty::Assoc(p) = ty {
+            let region = self.one(ty, p.0, &p.1, at, depth, out)?;
+            out.insert(ty.clone(), region);
+        }
+        Ok(())
     }
 
     /// The region type of `ty`, the associated type `item` of the trait reference `args`,
@@ -555,8 +545,8 @@ fn same_shape(a: &RegionTy, b: &RegionTy) -> bool {
     };
     match (a, b) {
         (RegionTy::Ref(m, _, a), RegionTy::Ref(n, _, b)) => m == n && same_shape(a, b),
-        (RegionTy::Tuple(a), RegionTy::Tuple(b)) => all(a, b),
-        (RegionTy::Adt { args: a, .. }, RegionTy::Adt { args: b, .. }) => all(a, b),
+        (RegionTy::Tuple(a), RegionTy::Tuple(b))
+        | (RegionTy::Adt { args: a, .. }, RegionTy::Adt { args: b, .. }) => all(a, b),
         (RegionTy::Other, RegionTy::Other) => true,
         _ => false,
     }

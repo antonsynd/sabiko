@@ -204,13 +204,48 @@ impl Ty {
     /// ([`Ty::Assoc`]).
     #[must_use]
     pub fn has_assoc(&self) -> bool {
+        matches!(self, Ty::Assoc(_)) || self.parts().iter().any(Ty::has_assoc)
+    }
+
+    /// The types directly in this one: a tuple's or an array's elements, a reference's
+    /// referent, a struct's or enum's type arguments, an associated type's trait reference.
+    #[must_use]
+    pub fn parts(&self) -> &[Ty] {
         match self {
-            Ty::Assoc(_) => true,
-            Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => inner.has_assoc(),
-            Ty::Tuple(elems) => elems.iter().any(Ty::has_assoc),
-            Ty::Adt(_, args) => args.iter().any(Ty::has_assoc),
-            _ => false,
+            Ty::Tuple(elems) => elems,
+            Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => {
+                std::slice::from_ref(inner)
+            }
+            Ty::Adt(_, args) => args,
+            Ty::Assoc(p) => &p.1,
+            _ => &[],
         }
+    }
+
+    /// The type with each of its [`Self::parts`] replaced by what `f` makes of it.
+    ///
+    /// # Errors
+    ///
+    /// The first error of `f`.
+    pub fn try_map_parts<E>(&self, mut f: impl FnMut(&Ty) -> Result<Ty, E>) -> Result<Ty, E> {
+        Ok(match self {
+            Ty::Ref(m, inner) => Ty::Ref(*m, Box::new(f(inner)?)),
+            Ty::Array(inner, n) => Ty::Array(Box::new(f(inner)?), *n),
+            Ty::Slice(inner) => Ty::Slice(Box::new(f(inner)?)),
+            Ty::Tuple(elems) => Ty::Tuple(Box::new(elems.iter().map(f).collect::<Result<_, E>>()?)),
+            Ty::Adt(def, args) => Ty::Adt(*def, args.iter().map(f).collect::<Result<_, E>>()?),
+            Ty::Assoc(p) => {
+                let args = p.1.iter().map(f).collect::<Result<_, E>>()?;
+                Ty::Assoc(Box::new((p.0, args)))
+            }
+            _ => self.clone(),
+        })
+    }
+
+    /// How many constructors the type has.
+    #[must_use]
+    pub fn nodes(&self) -> usize {
+        1 + self.parts().iter().map(Ty::nodes).sum::<usize>()
     }
 
     /// The type with each parameter `params[i]` replaced by `args[i]`; parameters not in

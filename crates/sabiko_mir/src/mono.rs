@@ -32,17 +32,6 @@ pub const RECURSION_LIMIT: usize = 128;
 /// lower than rustc's `type_length_limit` (about a million), so failing stays fast.
 pub const TYPE_LENGTH_LIMIT: usize = 1 << 16;
 
-/// The number of type nodes in `ty`.
-fn type_length(ty: &Ty) -> usize {
-    1 + match ty {
-        Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => type_length(inner),
-        Ty::Tuple(elems) => elems.iter().map(type_length).sum(),
-        Ty::Adt(_, args) => args.iter().map(type_length).sum(),
-        Ty::Assoc(p) => p.1.iter().map(type_length).sum(),
-        _ => 0,
-    }
-}
-
 /// The name of an instance's method: the function's name, with the generic arguments
 /// (`Id<i32>`, `Swap<&str, (i32, bool)>`) when there are any. A function of a generic
 /// type's `impl` block lives in that instance's class, so only its own arguments are
@@ -292,7 +281,7 @@ fn limit_reached(
     resolve: &ResolveResults,
     typeck: &TypeckResults,
 ) -> Option<Diagnostic> {
-    let length: usize = args.iter().map(type_length).sum();
+    let length: usize = args.iter().map(Ty::nodes).sum();
     if depth <= RECURSION_LIMIT && length <= TYPE_LENGTH_LIMIT {
         return None;
     }
@@ -652,7 +641,7 @@ fn instantiate(
             return;
         }
         match typeck.items.normalize(&new, &[]) {
-            Ok(new) if type_length(&new) <= TYPE_LENGTH_LIMIT => *ty = new,
+            Ok(new) if new.nodes() <= TYPE_LENGTH_LIMIT => *ty = new,
             _ => stuck.set(true),
         }
     };

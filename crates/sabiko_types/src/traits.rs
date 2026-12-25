@@ -47,6 +47,14 @@ impl Predicate {
     pub fn is_concrete(&self) -> bool {
         !self.self_ty.has_param() && !self.args.iter().any(Ty::has_param)
     }
+
+    /// The bound with each of its arguments replaced by what `f` makes of it.
+    pub(crate) fn map_args(&self, f: impl FnMut(&Ty) -> Ty) -> Predicate {
+        Predicate {
+            args: self.args.iter().map(f).collect(),
+            ..self.clone()
+        }
+    }
 }
 
 /// The trait references a bound implies, itself first ([`ItemTypes::elaborate`]).
@@ -65,17 +73,6 @@ pub type Elaborated = Arc<[(DefId, Vec<Ty>)]>;
 pub(crate) const ELABORATION_BOUND: usize = 1 << 22;
 
 pub(crate) type ElaborationCache = std::cell::RefCell<HashMap<(DefId, Ty, Vec<Ty>), Elaborated>>;
-
-/// How many constructors the type `ty` has.
-fn ty_nodes(ty: &Ty) -> usize {
-    match ty {
-        Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => 1 + ty_nodes(inner),
-        Ty::Tuple(elems) => 1 + elems.iter().map(ty_nodes).sum::<usize>(),
-        Ty::Adt(_, args) => 1 + args.iter().map(ty_nodes).sum::<usize>(),
-        Ty::Assoc(p) => 1 + p.1.iter().map(ty_nodes).sum::<usize>(),
-        _ => 1,
-    }
-}
 
 /// The answer to "does this type implement that trait?".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,17 +158,6 @@ fn copy_clone_rule(ty: &Ty, derived: bool) -> Option<BuiltinRule> {
         Ty::Adt(..) => derived.then_some(BuiltinRule::Parts),
         // A rigid associated type is like a type parameter; any other one was normalised.
         Ty::Param(_) | Ty::Assoc(_) | Ty::Infer(_) => None,
-    }
-}
-
-/// The types a built-in impl asks for its trait of: a tuple's or an array's elements, a
-/// reference's referent, a struct's or enum's type arguments.
-fn parts(ty: &Ty) -> &[Ty] {
-    match ty {
-        Ty::Tuple(elems) => elems,
-        Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => std::slice::from_ref(inner),
-        Ty::Adt(_, args) => args,
-        _ => &[],
     }
 }
 
@@ -273,21 +259,10 @@ impl Proof<'_> {
         if !ty.has_assoc() {
             return Ok(ty.clone());
         }
-        let mut all = |tys: &[Ty]| -> Result<Vec<Ty>, Stuck> {
-            tys.iter().map(|t| self.normalize(t, depth)).collect()
-        };
-        Ok(match ty {
-            Ty::Ref(m, inner) => Ty::Ref(*m, Box::new(self.normalize(inner, depth)?)),
-            Ty::Array(inner, n) => Ty::Array(Box::new(self.normalize(inner, depth)?), *n),
-            Ty::Slice(inner) => Ty::Slice(Box::new(self.normalize(inner, depth)?)),
-            Ty::Tuple(elems) => Ty::Tuple(Box::new(all(elems)?)),
-            Ty::Adt(def, args) => Ty::Adt(*def, all(args)?.into()),
-            Ty::Assoc(p) => {
-                let args = all(&p.1)?;
-                self.project(p.0, args, depth)?
-            }
-            _ => ty.clone(),
-        })
+        match ty.try_map_parts(|t| self.normalize(t, depth))? {
+            Ty::Assoc(p) => self.project(p.0, p.1, depth),
+            ty => Ok(ty),
+        }
     }
 
     /// What the associated type `item` of the trait reference `args` (`Self` first, all
@@ -347,7 +322,7 @@ impl Proof<'_> {
             _ => return Err(Stuck::Ambiguous),
         };
         let ty = imp.assoc_ty(item).subst(&imp.generics, impl_args);
-        self.nodes += ty_nodes(&ty);
+        self.nodes += ty.nodes();
         if self.nodes > NORMALIZED_NODES {
             return Err(Stuck::Overflow);
         }
@@ -483,7 +458,7 @@ impl ItemTypes {
                     sup_args.iter().map(|a| a.subst(&params, &subst)).collect(),
                 );
                 if seen.insert(implied.clone()) {
-                    nodes += 1 + implied.1.iter().map(ty_nodes).sum::<usize>();
+                    nodes += 1 + implied.1.iter().map(Ty::nodes).sum::<usize>();
                     out.push(implied);
                 }
             }
@@ -775,7 +750,8 @@ impl ItemTypes {
         let nested = match rule {
             BuiltinRule::Never => return Some(BuiltinImpl::Never),
             BuiltinRule::Always => Vec::new(),
-            BuiltinRule::Parts => parts(ty)
+            BuiltinRule::Parts => ty
+                .parts()
                 .iter()
                 .map(|part| Goal {
                     ty: part.clone(),
@@ -1326,24 +1302,24 @@ fn G() -> i32 { S.Conv() }
         assert!(!arrays(array(&u8_, 2), array(&i32_, 2)));
     }
 
-    /// `ty_nodes` counts every constructor of a type, through references, arrays, slices,
+    /// `Ty::nodes` counts every constructor of a type, through references, arrays, slices,
     /// tuples and generic arguments.
     #[test]
     fn type_nodes_count_every_constructor() {
         let i32_ = Ty::Prim(PrimTy::I32);
         let pair = Ty::Tuple(Box::new(vec![i32_.clone(), i32_.clone()]));
         let w = |t: Ty| Ty::Adt(DefId(1000), vec![t, Ty::Unit].into());
-        assert_eq!(ty_nodes(&i32_), 1);
-        assert_eq!(ty_nodes(&Ty::Param(DefId(1001))), 1);
-        assert_eq!(ty_nodes(&Ty::Tuple(Box::default())), 1);
-        assert_eq!(ty_nodes(&pair), 3);
-        assert_eq!(ty_nodes(&Ty::shared_ref(pair.clone())), 4);
-        assert_eq!(ty_nodes(&Ty::Array(Box::new(pair.clone()), 7)), 4);
-        assert_eq!(ty_nodes(&Ty::Slice(Box::new(pair.clone()))), 4);
-        assert_eq!(ty_nodes(&w(pair.clone())), 5);
-        assert_eq!(ty_nodes(&Ty::Adt(DefId(1000), Box::default())), 1);
+        assert_eq!(i32_.nodes(), 1);
+        assert_eq!(Ty::Param(DefId(1001)).nodes(), 1);
+        assert_eq!(Ty::Tuple(Box::default()).nodes(), 1);
+        assert_eq!(pair.nodes(), 3);
+        assert_eq!(Ty::shared_ref(pair.clone()).nodes(), 4);
+        assert_eq!(Ty::Array(Box::new(pair.clone()), 7).nodes(), 4);
+        assert_eq!(Ty::Slice(Box::new(pair.clone())).nodes(), 4);
+        assert_eq!(w(pair.clone()).nodes(), 5);
+        assert_eq!(Ty::Adt(DefId(1000), Box::default()).nodes(), 1);
         let nested = w(Ty::mut_ref(Ty::Tuple(Box::new(vec![w(pair), i32_]))));
-        assert_eq!(ty_nodes(&nested), 10);
+        assert_eq!(nested.nodes(), 10);
     }
 
     /// Elaboration stops once the trait references it added hold as many type nodes as

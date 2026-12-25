@@ -1033,10 +1033,10 @@ impl Parser<'_, '_> {
         if self.at(TokenKind::Semi) {
             let span = self.peek().span;
             if members != Members::Trait {
-                let what = if members != Members::None {
-                    "associated constant in `impl` without body"
-                } else {
+                let what = if members == Members::None {
                     "free constant item without body"
+                } else {
+                    "associated constant in `impl` without body"
                 };
                 let d = Diagnostic::error(ErrorCode::UNEXPECTED_TOKEN, what)
                     .with_label(span, "a constant needs a value: `= <expr>;`")
