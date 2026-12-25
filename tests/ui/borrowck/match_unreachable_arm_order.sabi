@@ -1,0 +1,35 @@
+// The arms are checked in order, also those no value can reach (#45, decision 123): the
+// first use after the move is the third arm's, not the fourth's, as in rustc.
+struct K {
+    V: i32,
+}
+
+fn MovedBefore(s: bool, c: K) {
+    let d = c;
+    match s {
+        true => {}
+        false => {}
+        true => { //~ WARN unreachable pattern
+            let k = c; //~ ERROR E0406 use of moved value: `c`
+        }
+        _ => { //~ WARN unreachable pattern
+            let k = c;
+        }
+    }
+}
+
+fn NotInitialised(s: bool) {
+    let c: K;
+    match s {
+        true => {}
+        false => {}
+        true => { //~ WARN unreachable pattern
+            let k = c; //~ ERROR E0405 used binding `c` isn't initialized
+        }
+        _ => { //~ WARN unreachable pattern
+            let k = c;
+        }
+    }
+}
+
+fn Main() {}

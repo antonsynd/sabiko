@@ -1021,7 +1021,10 @@ impl Builder<'_> {
                     pat.span,
                 );
                 self.enter(imaginary_target);
-            } else if index < last || edge_after_last {
+            }
+            // Also from an arm that is not live: the borrow checker walks the candidates in
+            // order along these edges, as in rustc.
+            if index < last || edge_after_last {
                 self.note_fail();
                 self.false_edge(fail, pat.span);
             }

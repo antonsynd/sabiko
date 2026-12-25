@@ -2860,13 +2860,19 @@ ranges; moves out of arrays with the drops of what is left in rustc's order; and
 `From<[T; N]>` for tuples. Compared with rustc 1.99.1: a table of 315 small programs,
 and random functions: 10800 for exhaustiveness, 20800 for borrow checking, 5000 for the
 output and drop order of patterns that move, and 5000 for arrays moved in the arms of any
-`match` or `if let` (the review had found arms wrongly kept or dropped there). The
+`match` or `if let` (the review had found arms wrongly kept or dropped there), and 460
+for arrays in the payloads of enums, moved on the way out of a function or loop. The
 differences known are the gaps below. Tests: `tests/differential/slice_patterns/`,
 `tests/differential/run/arrays/slice_pattern*`, UI tests `slice_pattern*`, unit tests
 of `usefulness` and `match_tree`, and the generator (`programs_use_slice_patterns`).
 Gaps: after a guard that moves the scrutinee reference, `[false, ..]` following `[true,
 ..]` is E0406 where rustc accepts it, as for enums; a move out of a slice is reported at
-each binding, not once at the scrutinee; `[1.., a]` is E0107. The constant-propagation
+each binding, not once at the scrutinee; `[1.., a]` is E0107. When a function leaves by
+two `return`s (or a loop by two `break`s or two `continue`s) and elements of an array were
+moved on the way to one of them, the other drops the array from the first element on,
+where rustc, which shares the drops of both exits, drops it part by part: `if g { let [x,
+..] = a; return; } if h { return; }` with only `h` true drops 1, 2, 3 here and 2, 3, 1
+in rustc (each value once in both). The constant-propagation
 lints still miss some arms rustc lints after ranges, enums and guards that leave no value
 (`Some(_)`, `None`, `_ => 1 / 0`), as before; those after slice lengths agree.
 

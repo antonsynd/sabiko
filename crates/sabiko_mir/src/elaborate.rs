@@ -31,6 +31,11 @@
 //!   drops them: the elements of a moved `x @ ..` in that order too, those of an untouched
 //!   part from its first to its last. An index into such an array needs no path: the
 //!   borrow checker requires the whole array to hold values there.
+//! - Where a match shows that an enum holds another variant, rustc counts the payloads of
+//!   the variants it does not hold, if the body moves out of them, as uninitialised, so a
+//!   drop reached from there and from elsewhere opens them. Only for an array does that
+//!   change the order of the drops, so only the parts of arrays are tracked that way
+//!   ([`State::absent`]); their flags still say what holds a value.
 //! - An assignment to a place that may hold a value drops the old value after the store:
 //!   `old = move p; p = new; drop(old)`. If that drop panics, `p` already holds the new
 //!   value and unwinding drops it in `p`'s place, as rustc does. Nothing is dropped when the
@@ -55,7 +60,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use sabiko_resolve::Builtin;
-use sabiko_span::fx::HashMap;
+use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 use sabiko_types::{Mutability, TypeckResults};
 
@@ -115,6 +120,9 @@ struct DropPaths {
     roots: BTreeMap<Local, usize>,
     /// The node of each leaf.
     leaf_nodes: Vec<usize>,
+    /// For each temporary holding a discriminant, the variants of its enum whose payloads
+    /// are moved from: the discriminant and the leaves that lie in an open array.
+    discriminants: HashMap<Local, Vec<(i128, Vec<usize>)>>,
 }
 
 /// What a place is to the drop paths.
@@ -132,7 +140,7 @@ enum Lookup {
 impl DropPaths {
     fn new(body: &Body, typeck: &TypeckResults) -> Self {
         let mut paths = Self::default();
-        let moved = moved_elements(body);
+        let moved = moved_places(body);
         for (index, decl) in body.locals.iter().enumerate() {
             if decl.kind == LocalKind::Return || !typeck.items.needs_drop(&decl.ty) {
                 continue;
@@ -141,7 +149,49 @@ impl DropPaths {
             let root = paths.add(&Place::local(local), &decl.ty, &[], &moved, typeck);
             paths.roots.insert(local, root);
         }
+        paths.find_discriminants(body, typeck, &moved);
         paths
+    }
+
+    fn find_discriminants(&mut self, body: &Body, typeck: &TypeckResults, moved: &MovedPlaces) {
+        let mut in_array = vec![false; self.leaf_nodes.len()];
+        for node in (0..self.nodes.len()).filter(|&node| self.nodes[node].is_array) {
+            for leaf in self.leaves(node) {
+                in_array[leaf] = true;
+            }
+        }
+        if !in_array.contains(&true) {
+            return;
+        }
+        for stmt in body.blocks.iter().flat_map(|data| &data.statements) {
+            let StatementKind::Assign(temp, Rvalue::Discriminant(place)) = &stmt.kind else {
+                continue;
+            };
+            let (Lookup::Node(node), Ty::Adt(def, _)) = (self.lookup(place), place.ty(body)) else {
+                continue;
+            };
+            let variants: Vec<(i128, Vec<usize>)> = typeck
+                .items
+                .adt(def)
+                .variants()
+                .iter()
+                .enumerate()
+                .filter(|(v, _)| moved.variants.contains(&place.clone().downcast(*v)))
+                .map(|(v, variant)| {
+                    let leaves = self.nodes[node]
+                        .children
+                        .iter()
+                        .filter(|(selector, _, _)| *selector == Some(v))
+                        .flat_map(|&(_, _, child)| self.leaves(child))
+                        .filter(|&leaf| in_array[leaf])
+                        .collect();
+                    (variant.discr, leaves)
+                })
+                .collect();
+            if variants.iter().any(|(_, leaves)| !leaves.is_empty()) {
+                self.discriminants.insert(temp.local, variants);
+            }
+        }
     }
 
     fn add(
@@ -149,7 +199,7 @@ impl DropPaths {
         place: &Place,
         ty: &Ty,
         conds: &[(Place, i128)],
-        moved: &MovedElements,
+        moved: &MovedPlaces,
         typeck: &TypeckResults,
     ) -> usize {
         let index = self.nodes.len();
@@ -162,9 +212,9 @@ impl DropPaths {
         });
         // (variant, field, type, the variant's discriminant)
         let fields: Vec<(Option<usize>, usize, Ty, i128)> = match ty {
-            Ty::Array(elem, len) if moved.contains_key(place) => {
+            Ty::Array(elem, len) if moved.elements.contains_key(place) => {
                 self.nodes[index].is_array = true;
-                for (part, is_moved) in array_parts(&moved[place], *len) {
+                for (part, is_moved) in array_parts(&moved.elements[place], *len) {
                     let start = usize::try_from(part.start).expect("a pattern reaches it");
                     let projection = PlaceElem::array_part(&part, *len);
                     let child = if let PlaceElem::Subslice { from, to, kind } = projection {
@@ -346,15 +396,24 @@ impl DropPaths {
     }
 }
 
-/// The ranges of elements that slice patterns move out of each array of a body.
-type MovedElements = HashMap<Place, Vec<Range<u64>>>;
+/// What the moves of a body move out of.
+#[derive(Default)]
+struct MovedPlaces {
+    /// The ranges of elements that slice patterns move out of each array.
+    elements: HashMap<Place, Vec<Range<u64>>>,
+    /// The variants (`(e as V)`) something is moved out of.
+    variants: HashSet<Place>,
+}
 
-fn moved_elements(body: &Body) -> MovedElements {
-    let mut out = MovedElements::default();
+fn moved_places(body: &Body) -> MovedPlaces {
+    let mut out = MovedPlaces::default();
     let mut note = |place: &Place| {
         for (at, elem) in place.projection.iter().enumerate() {
             if let Some(range) = elem.array_range() {
-                out.entry(place.prefix(at)).or_default().push(range);
+                let ranges = out.elements.entry(place.prefix(at)).or_default();
+                ranges.push(range);
+            } else if let PlaceElem::Downcast(_) = elem {
+                out.variants.insert(place.prefix(at + 1));
             }
         }
     };
@@ -402,6 +461,12 @@ fn array_parts(moved: &[Range<u64>], len: u64) -> Vec<(Range<u64>, bool)> {
 struct State {
     init: Vec<bool>,
     uninit: Vec<bool>,
+    /// The leaves in the payload of a variant that a match may have shown the enum does not
+    /// hold: maybe uninitialised to rustc. `ruled_out` is the same for the match whose tests
+    /// are running, which test one variant after the other where rustc switches once: the
+    /// test that finds the variant takes back what the ones before it noted.
+    absent: Vec<bool>,
+    ruled_out: Vec<bool>,
 }
 
 /// What a leaf holds at a point.
@@ -417,6 +482,8 @@ impl State {
         Self {
             init: vec![false; leaves],
             uninit: vec![false; leaves],
+            absent: vec![false; leaves],
+            ruled_out: vec![false; leaves],
         }
     }
 
@@ -424,6 +491,21 @@ impl State {
         for &leaf in leaves {
             self.init[leaf] = init;
             self.uninit[leaf] = !init;
+            self.absent[leaf] = false;
+            self.ruled_out[leaf] = false;
+        }
+    }
+
+    /// Notes what the edge of a test of a discriminant tells: that the enum holds the
+    /// variant `discr`, or does not (`holds`).
+    fn tested(&mut self, variants: &[(i128, Vec<usize>)], discr: i128, holds: bool) {
+        for (variant, leaves) in variants {
+            let is_tested = *variant == discr;
+            if holds || is_tested {
+                for &leaf in leaves {
+                    self.ruled_out[leaf] = is_tested != holds;
+                }
+            }
         }
     }
 
@@ -434,7 +516,16 @@ impl State {
             .init
             .iter_mut()
             .chain(self.uninit.iter_mut())
-            .zip(other.init.iter().chain(&other.uninit))
+            .chain(self.absent.iter_mut())
+            .chain(self.ruled_out.iter_mut())
+            .zip(
+                other
+                    .init
+                    .iter()
+                    .chain(&other.uninit)
+                    .chain(&other.absent)
+                    .chain(&other.ruled_out),
+            )
         {
             if b && !*a {
                 *a = true;
@@ -446,7 +537,8 @@ impl State {
 
     /// A leaf neither analysis reaches (dead code) counts as holding nothing.
     fn leaf(&self, leaf: usize) -> LeafState {
-        match (self.init[leaf], self.uninit[leaf]) {
+        let uninit = self.uninit[leaf] || self.absent[leaf] || self.ruled_out[leaf];
+        match (self.init[leaf], uninit) {
             (true, false) => LeafState::Init,
             (true, true) => LeafState::Maybe,
             (false, _) => LeafState::Uninit,
@@ -471,6 +563,14 @@ fn apply_statement(paths: &DropPaths, state: &mut State, stmt: &Statement) {
         StatementKind::Assign(place, rvalue) => {
             for moved in rvalue_moves(rvalue) {
                 state.set(&paths.leaves_of_place(moved), false);
+            }
+            if let (Rvalue::Discriminant(_), Some(variants)) =
+                (rvalue, paths.discriminants.get(&place.local))
+            {
+                // Another match begins: what the last one told stays.
+                for &leaf in variants.iter().flat_map(|(_, leaves)| leaves) {
+                    state.absent[leaf] |= state.ruled_out[leaf];
+                }
             }
             state.set(&paths.leaves_of_place(place), true);
         }
@@ -505,6 +605,24 @@ fn apply_terminator(paths: &DropPaths, state: &mut State, term: &Terminator) {
     }
 }
 
+/// The variants of the enum whose discriminant `term` compares, the discriminant it
+/// compares with, and where it goes when they are equal.
+#[allow(clippy::type_complexity)]
+fn tested_variant<'p>(
+    paths: &'p DropPaths,
+    term: &TerminatorKind,
+) -> Option<(&'p [(i128, Vec<usize>)], i128, BasicBlock)> {
+    let TerminatorKind::SwitchInt { discr, targets, .. } = term else {
+        return None;
+    };
+    let variants = paths.discriminants.get(&discr.place()?.local)?;
+    let &[(value, target)] = &targets[..] else {
+        return None;
+    };
+    #[allow(clippy::cast_possible_wrap)]
+    Some((variants, value as i128, target))
+}
+
 /// The state on entry to every block.
 struct Analysis {
     entry: Vec<State>,
@@ -530,8 +648,17 @@ impl Analysis {
                 apply_statement(paths, &mut state, stmt);
             }
             apply_terminator(paths, &mut state, data.terminator());
-            for succ in data.terminator().kind.successors() {
-                let changed = entry[succ.index()].join(&state);
+            let term = &data.terminator().kind;
+            let test = tested_variant(paths, term);
+            for succ in term.successors() {
+                let changed = match test {
+                    Some((variants, discr, target)) => {
+                        let mut state = state.clone();
+                        state.tested(variants, discr, succ == target);
+                        entry[succ.index()].join(&state)
+                    }
+                    None => entry[succ.index()].join(&state),
+                };
                 if (changed || !visited[succ.index()]) && !queue.contains(&succ) {
                     queue.push_back(succ);
                 }
