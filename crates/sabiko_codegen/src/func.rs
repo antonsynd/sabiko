@@ -707,11 +707,6 @@ impl FnCx<'_, '_> {
             Some(Intrinsic::SliceLen) => {
                 unreachable!("MIR building lowers a call of `<[T]>::len` to `Len`")
             }
-            // Monomorphisation reported it (E0500).
-            Some(Intrinsic::ArrayIntoTuple) => {
-                self.cx
-                    .unsupported("converting an array into a tuple", span);
-            }
             Some(Intrinsic::MemReplace) => {
                 let ty = &generic_args[0];
                 if types::has_no_value(ty) {
@@ -994,7 +989,16 @@ impl FnCx<'_, '_> {
         let declared = self.body.local_decl(place.local).span;
         let span = if declared.is_dummy() { span } else { declared };
         let ty = place.ty(self.body);
-        let call = self.cx.drop_glue_call(&ty, span);
+        // Drop elaboration marks the parts of an array dropped from the last element.
+        let reversed = matches!(
+            place.projection.last(),
+            Some(PlaceElem::Subslice { from_end: true, .. })
+        );
+        let call = if reversed {
+            self.cx.reversed_drop_glue_call(&ty, span)
+        } else {
+            self.cx.drop_glue_call(&ty, span)
+        };
         self.addr(place, span);
         self.op(call, 1, 0);
     }
@@ -1553,8 +1557,10 @@ impl FnCx<'_, '_> {
                         Ty::Tuple(_) | Ty::Adt(..)
                     )
             }
-            Some(PlaceElem::Deref | PlaceElem::Index(_)) => Cx::is_byref(&place.ty(self.body)),
-            Some(PlaceElem::Downcast(_)) => false,
+            Some(PlaceElem::Deref | PlaceElem::Index(_) | PlaceElem::ConstantIndex { .. }) => {
+                Cx::is_byref(&place.ty(self.body))
+            }
+            Some(PlaceElem::Downcast(_) | PlaceElem::Subslice { .. }) => false,
         }
     }
 
@@ -1584,7 +1590,9 @@ impl FnCx<'_, '_> {
             return;
         }
         match place.projection.last() {
-            Some(PlaceElem::Index(_)) => {
+            Some(
+                PlaceElem::Index(_) | PlaceElem::ConstantIndex { .. } | PlaceElem::Subslice { .. },
+            ) => {
                 self.addr(place, span);
                 self.load_indirect(&ty, span);
             }
@@ -1620,7 +1628,15 @@ impl FnCx<'_, '_> {
         }
     }
 
+    /// Stores the value on the stack at the address below it. A `[T; 0]` has nothing to
+    /// store, and its address may be that of an element of a longer array, which writing
+    /// the one byte of the empty struct would change ([`Self::part_of_array_addr`]).
     fn store_indirect(&mut self, ty: &Ty, span: Span) {
+        if matches!(ty, Ty::Array(_, 0)) {
+            self.op("pop", 1, 0);
+            self.op("pop", 1, 0);
+            return;
+        }
         if let Some(s) = types::ind_suffix(ty) {
             // CIL stores come in signed widths only (`stind.i1`, never `stind.u1`).
             let s = match s {
@@ -1642,6 +1658,17 @@ impl FnCx<'_, '_> {
             Some(PlaceElem::Index(index)) => {
                 let parent = Self::parent(place);
                 self.element_addr(&parent, *index, span);
+            }
+            Some(&PlaceElem::ConstantIndex {
+                offset, from_end, ..
+            }) => self.constant_element_addr(&Self::parent(place), offset, from_end, span),
+            Some(&PlaceElem::Subslice { from, to, .. }) => {
+                let base = Self::parent(place);
+                if matches!(base.ty(self.body), Ty::Slice(_)) {
+                    self.rest_of_slice(&base, from, to, span);
+                } else {
+                    self.part_of_array_addr(&base, from, &place.ty(self.body), span);
+                }
             }
             None => match self.slots[place.local.index()] {
                 Slot::Arg(i) => self.short("ldarga", i, 0, 1),
@@ -1728,7 +1755,9 @@ impl FnCx<'_, '_> {
             return;
         }
         match place.projection.last() {
-            Some(PlaceElem::Index(_)) => {
+            Some(
+                PlaceElem::Index(_) | PlaceElem::ConstantIndex { .. } | PlaceElem::Subslice { .. },
+            ) => {
                 self.addr(place, span);
                 push(self);
                 self.store_indirect(&ty, span);
@@ -1994,7 +2023,11 @@ impl FnCx<'_, '_> {
     /// Whether the slice place `place` (`*r`) is reached through a `&mut [T]`, whose span
     /// is a `Span<T>`, rather than a `&[T]` (`ReadOnlySpan<T>`).
     fn slice_source_is_mut(&self, place: &Place) -> bool {
-        let reference = Self::parent(place);
+        let mut reference = Self::parent(place);
+        if let Some(PlaceElem::Subslice { .. }) = place.projection.last() {
+            // Part of a slice is reached as the slice is.
+            reference = Self::parent(&reference);
+        }
         matches!(reference.ty(self.body), Ty::Ref(m, _) if m.is_mut())
     }
 
@@ -2175,6 +2208,12 @@ impl FnCx<'_, '_> {
         self.span_address(&es);
         self.load(&index_place, span);
         self.op("conv.i4", 1, 1);
+        self.span_item(&es, span);
+    }
+
+    /// Replaces the address of the span `es` and the `int32` index on the stack by the
+    /// address of the element.
+    fn span_item(&mut self, es: &ElementSpan, span: Span) {
         let class = types::span_class(self.cx, &es.elem, es.mutable, span);
         let ret = if es.mutable {
             "!0&".to_owned()
@@ -2184,6 +2223,114 @@ impl FnCx<'_, '_> {
         self.op(
             format!("call instance {ret} valuetype {class}::get_Item(int32)"),
             2,
+            1,
+        );
+    }
+
+    /// Pushes the address of the element a slice pattern matches in the array or slice place
+    /// `base`: `offset` from the front, or `from_end` from the end, where 1 is the last.
+    /// The pattern's length test passed, so nothing is checked here: an array's element is
+    /// reached from its first, a slice's by its span's indexer.
+    fn constant_element_addr(&mut self, base: &Place, offset: u64, from_end: bool, span: Span) {
+        if let array @ Ty::Array(..) = base.ty(self.body) {
+            self.addr(base, span);
+            self.array_element_addr(&array, offset, span);
+            return;
+        }
+        let es = self.element_span(base, span);
+        self.span_address(&es);
+        self.offset_from(&es, offset, from_end, span);
+        self.span_item(&es, span);
+    }
+
+    /// Pushes the offset from the front of the span `es` of what is `offset` from the
+    /// front, or `from_end` from the end, as an `int32`.
+    fn offset_from(&mut self, es: &ElementSpan, offset: u64, from_end: bool, span: Span) {
+        if !from_end {
+            self.ldc_array_len(offset, span);
+            return;
+        }
+        self.span_address(es);
+        let class = types::span_class(self.cx, &es.elem, es.mutable, span);
+        self.op(
+            format!("call instance int32 valuetype {class}::get_Length()"),
+            1,
+            1,
+        );
+        self.ldc_array_len(offset, span);
+        self.op("sub", 2, 1);
+    }
+
+    /// Replaces the address of an array of type `array` on the stack by the address of its
+    /// element `offset`, which exists: its field `Element` is the first, and the others
+    /// follow it (an inline array).
+    fn array_element_addr(&mut self, array: &Ty, offset: u64, span: Span) {
+        let Ty::Array(elem, _) = array else {
+            unreachable!("an element of a non-array")
+        };
+        let elem_cil = types::stored_type(self.cx, elem, span);
+        let array_cil = types::cil_type(self.cx, array, span);
+        let array_name = array_cil.trim_start_matches("valuetype ");
+        self.op(
+            format!(
+                "ldflda {elem_cil} {array_name}::{}",
+                types::ARRAY_ELEMENT_FIELD
+            ),
+            1,
+            1,
+        );
+        if offset > 0 {
+            self.ldc_array_len(offset, span);
+            self.op(
+                format!("call !!0& {}::Add<{elem_cil}>(!!0&, int32)", types::UNSAFE),
+                2,
+                1,
+            );
+        }
+    }
+
+    /// Pushes the address of the part of the array place `base` that begins at its element
+    /// `from`, as the array type `part`: what an `x @ ..` of an array is (decision 123). An
+    /// inline array is its elements one after the other, whatever its length, so the
+    /// address of an element is that of a shorter array beginning there. An empty part has
+    /// no element of its own: the array's address stands for it.
+    fn part_of_array_addr(&mut self, base: &Place, from: u64, part: &Ty, span: Span) {
+        let array = base.ty(self.body);
+        self.addr(base, span);
+        let from_cil = if matches!(part, Ty::Array(_, 0)) {
+            types::cil_type(self.cx, &array, span)
+        } else {
+            self.array_element_addr(&array, from, span);
+            let Ty::Array(elem, _) = part else {
+                unreachable!("part of an array is an array")
+            };
+            types::stored_type(self.cx, elem, span)
+        };
+        let part_cil = types::cil_type(self.cx, part, span);
+        if from_cil != part_cil {
+            self.op(
+                format!(
+                    "call !!1& {}::As<{from_cil}, {part_cil}>(!!0&)",
+                    types::UNSAFE
+                ),
+                1,
+                1,
+            );
+        }
+    }
+
+    /// Pushes the span of the slice place `base` without its first `from` and last `to`
+    /// elements: what an `x @ ..` of a slice is. The pattern's length test passed.
+    fn rest_of_slice(&mut self, base: &Place, from: u64, to: u64, span: Span) {
+        let es = self.element_span(base, span);
+        self.span_address(&es);
+        self.ldc_array_len(from, span);
+        self.offset_from(&es, from + to, true, span);
+        let class = types::span_class(self.cx, &es.elem, es.mutable, span);
+        let open = types::span_open(self.cx, &es.elem, es.mutable);
+        self.op(
+            format!("call instance valuetype {open}<!0> valuetype {class}::Slice(int32, int32)"),
+            3,
             1,
         );
     }

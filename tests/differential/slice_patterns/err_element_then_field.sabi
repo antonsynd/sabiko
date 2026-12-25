@@ -1,0 +1,17 @@
+// An array with an element moved out of it cannot be used whole.
+struct S {
+    V: i32,
+}
+
+struct P {
+    A: [S; 3],
+    B: S,
+}
+
+fn Take<T>(x: T) {}
+
+fn F(p: P) {
+    let P { A: [_, x, _], .. } = p;
+    Take(p.B);
+    Take(p.A);
+}

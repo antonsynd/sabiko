@@ -1061,6 +1061,17 @@ impl<'a> Lints<'a> {
                     let i = self.values[index.index()].as_ref().and_then(as_u128)?;
                     fields.into_iter().nth(usize::try_from(i).ok()?)??
                 }
+                (
+                    PlaceElem::ConstantIndex {
+                        offset,
+                        from_end: false,
+                        ..
+                    },
+                    Value::Aggregate {
+                        variant: None,
+                        fields,
+                    },
+                ) => fields.into_iter().nth(usize::try_from(*offset).ok()?)??,
                 _ => return None,
             };
         }

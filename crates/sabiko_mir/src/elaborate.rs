@@ -24,6 +24,13 @@
 //!   variant cannot be decided when the enum is written: a write through a reference
 //!   changes it unseen (`let r = if c { &mut E::A(..) } else { .. }; *r = E::B;`, #133,
 //!   decision 91).
+//! - An array is a leaf, unless a slice pattern moves elements out of it (`let [x, ..] =
+//!   a;`, #45). Then its children are the parts of it those moves tell apart
+//!   ([`crate::disjoint_parts`], as the borrow checker's move paths), and the parts no move
+//!   touches. When it opens, its parts are dropped from the last to the first, as rustc
+//!   drops them: the elements of a moved `x @ ..` in that order too, those of an untouched
+//!   part from its first to its last. An index into such an array needs no path: the
+//!   borrow checker requires the whole array to hold values there.
 //! - An assignment to a place that may hold a value drops the old value after the store:
 //!   `old = move p; p = new; drop(old)`. If that drop panics, `p` already holds the new
 //!   value and unwinding drops it in `p`'s place, as rustc does. Nothing is dropped when the
@@ -45,6 +52,7 @@
 //! blocks that only jump.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use sabiko_resolve::Builtin;
 use sabiko_span::fx::HashMap;
@@ -87,8 +95,10 @@ pub fn elaborate_body(body: &mut Body, typeck: &TypeckResults) {
 struct PathNode {
     place: Place,
     /// The children, by field (element) index, in declaration order; for an enum, by
-    /// variant and field.
+    /// variant and field; for an array, by the offset its part begins at.
     children: Vec<(Option<usize>, usize, usize)>,
+    /// Whether the children are parts of an array, dropped from the last to the first.
+    is_array: bool,
     /// For a leaf (a struct or enum with its own `drop`), its index among the leaves.
     leaf: Option<usize>,
     /// For a path inside a variant of an enum: the enums (outermost first) and the
@@ -122,12 +132,13 @@ enum Lookup {
 impl DropPaths {
     fn new(body: &Body, typeck: &TypeckResults) -> Self {
         let mut paths = Self::default();
+        let moved = moved_elements(body);
         for (index, decl) in body.locals.iter().enumerate() {
             if decl.kind == LocalKind::Return || !typeck.items.needs_drop(&decl.ty) {
                 continue;
             }
             let local = Local(u32::try_from(index).expect("fewer than 2^32 locals"));
-            let root = paths.add(&Place::local(local), &decl.ty, &[], typeck);
+            let root = paths.add(&Place::local(local), &decl.ty, &[], &moved, typeck);
             paths.roots.insert(local, root);
         }
         paths
@@ -138,20 +149,42 @@ impl DropPaths {
         place: &Place,
         ty: &Ty,
         conds: &[(Place, i128)],
+        moved: &MovedElements,
         typeck: &TypeckResults,
     ) -> usize {
         let index = self.nodes.len();
         self.nodes.push(PathNode {
             place: place.clone(),
             children: Vec::new(),
+            is_array: false,
             leaf: None,
             conds: conds.to_vec(),
         });
         // (variant, field, type, the variant's discriminant)
         let fields: Vec<(Option<usize>, usize, Ty, i128)> = match ty {
-            // An array is moved and dropped whole: nothing can be moved out of an element
-            // (E0420), so like a struct with its own `drop` it is one leaf. A write to an
-            // element drops the element's old value.
+            Ty::Array(elem, len) if moved.contains_key(place) => {
+                self.nodes[index].is_array = true;
+                for (part, is_moved) in array_parts(&moved[place], *len) {
+                    let start = usize::try_from(part.start).expect("a pattern reaches it");
+                    let projection = PlaceElem::array_part(&part, *len);
+                    let child = if let PlaceElem::Subslice { from, to, .. } = projection {
+                        let part = place.clone().elem(PlaceElem::Subslice {
+                            from,
+                            to,
+                            from_end: is_moved,
+                        });
+                        self.add_leaf(&part, conds)
+                    } else {
+                        let element = place.clone().elem(projection);
+                        self.add(&element, elem, conds, moved, typeck)
+                    };
+                    self.nodes[index].children.push((None, start, child));
+                }
+                return index;
+            }
+            // Any other array is moved and dropped whole: nothing can be moved out of an
+            // element by its index (E0420), so like a struct with its own `drop` it is one
+            // leaf. A write to an element drops the element's old value.
             Ty::Adt(def, _) if typeck.items.drop_impl(*def).is_some() => {
                 self.nodes[index].leaf = Some(self.leaf_nodes.len());
                 self.leaf_nodes.push(index);
@@ -203,10 +236,24 @@ impl DropPaths {
                     }
                     None => (place.clone().field(field, field_ty.clone()), conds.to_vec()),
                 };
-                let child = self.add(&child_place, &field_ty, &child_conds, typeck);
+                let child = self.add(&child_place, &field_ty, &child_conds, moved, typeck);
                 self.nodes[index].children.push((variant, field, child));
             }
         }
+        index
+    }
+
+    /// Adds a path that is a leaf whatever its type: a part of an array.
+    fn add_leaf(&mut self, place: &Place, conds: &[(Place, i128)]) -> usize {
+        let index = self.nodes.len();
+        self.nodes.push(PathNode {
+            place: place.clone(),
+            children: Vec::new(),
+            is_array: false,
+            leaf: Some(self.leaf_nodes.len()),
+            conds: conds.to_vec(),
+        });
+        self.leaf_nodes.push(index);
         index
     }
 
@@ -221,19 +268,25 @@ impl DropPaths {
                 return Lookup::InLeaf(node);
             }
             let field = match elem {
-                PlaceElem::Field(field, _) => field,
+                PlaceElem::Field(field, _) => *field,
                 PlaceElem::Downcast(v) => {
                     variant = Some(*v);
                     continue;
                 }
-                // An array with drop glue is a leaf, returned above.
-                PlaceElem::Deref | PlaceElem::Index(_) => return Lookup::Untracked,
+                // An element moved out of an array, a part of its own.
+                PlaceElem::ConstantIndex { offset, .. } => {
+                    usize::try_from(*offset).expect("a pattern reaches it")
+                }
+                // `x @ ..` may cover several parts ([`Self::leaves_of_place`]).
+                PlaceElem::Deref | PlaceElem::Index(_) | PlaceElem::Subslice { .. } => {
+                    return Lookup::Untracked
+                }
             };
             let selector = variant.take();
             match self.nodes[node]
                 .children
                 .iter()
-                .find(|(v, f, _)| *v == selector && f == field)
+                .find(|(v, f, _)| *v == selector && *f == field)
             {
                 Some(&(_, _, child)) => node = child,
                 None => return Lookup::Untracked,
@@ -266,6 +319,19 @@ impl DropPaths {
 
     /// The leaves a write to, or a move out of, `place` changes.
     fn leaves_of_place(&self, place: &Place) -> Vec<usize> {
+        if let Some(elem @ PlaceElem::Subslice { .. }) = place.projection.last() {
+            let array = place.prefix(place.projection.len() - 1);
+            let (Lookup::Node(node), Some(range)) = (self.lookup(&array), elem.array_range())
+            else {
+                return Vec::new();
+            };
+            return self.nodes[node]
+                .children
+                .iter()
+                .filter(|(_, start, _)| range.contains(&(*start as u64)))
+                .flat_map(|&(_, _, child)| self.leaves(child))
+                .collect();
+        }
         match self.lookup(place) {
             Lookup::Node(node) => self.leaves(node),
             Lookup::InLeaf(_) | Lookup::Untracked => Vec::new(),
@@ -277,6 +343,53 @@ impl DropPaths {
             .get(&local)
             .map_or_else(Vec::new, |&root| self.leaves(root))
     }
+}
+
+/// The ranges of elements that slice patterns move out of each array of a body.
+type MovedElements = HashMap<Place, Vec<Range<u64>>>;
+
+fn moved_elements(body: &Body) -> MovedElements {
+    let mut out = MovedElements::default();
+    let mut note = |place: &Place| {
+        for (at, elem) in place.projection.iter().enumerate() {
+            if let Some(range) = elem.array_range() {
+                out.entry(place.prefix(at)).or_default().push(range);
+            }
+        }
+    };
+    for data in &body.blocks {
+        for stmt in &data.statements {
+            if let StatementKind::Assign(_, rvalue) = &stmt.kind {
+                rvalue_moves(rvalue).into_iter().for_each(&mut note);
+            }
+        }
+        if let TerminatorKind::Call { args, .. } = &data.terminator().kind {
+            for arg in args {
+                if let Operand::Move(place) = arg {
+                    note(place);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The parts of an array of `len` elements that the ranges `moved` out of it tell apart, in
+/// order, with whether any of them covers the part.
+fn array_parts(moved: &[Range<u64>], len: u64) -> Vec<(Range<u64>, bool)> {
+    let mut parts = Vec::new();
+    let mut end = 0;
+    for part in crate::disjoint_parts(moved) {
+        if end < part.start {
+            parts.push((end..part.start, false));
+        }
+        end = part.end;
+        parts.push((part, true));
+    }
+    if end < len {
+        parts.push((end..len, false));
+    }
+    parts
 }
 
 // ------------------------------------------------------------------------------------------
@@ -478,8 +591,16 @@ fn collect_actions(
         });
         return;
     }
-    for &(_, _, child) in &paths.nodes[node].children {
-        collect_actions(paths, child, leaf, out);
+    let children = paths.nodes[node]
+        .children
+        .iter()
+        .map(|&(_, _, child)| child);
+    if paths.nodes[node].is_array {
+        children
+            .rev()
+            .for_each(|child| collect_actions(paths, child, leaf, out));
+    } else {
+        children.for_each(|child| collect_actions(paths, child, leaf, out));
     }
 }
 

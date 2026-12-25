@@ -221,35 +221,12 @@ fn sabiko_splits_the_pairs_as_rustc_does() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The pairs rustc accepts compile to IL: borrow checking, monomorphisation of each
-/// `From::from` and code generation take every one, but an array converted into a tuple,
-/// which needs array patterns: monomorphisation reports each such call (E0500) at the
-/// program's call that reached it.
+/// The pairs rustc accepts, each called from `Main`, compile to IL: borrow checking,
+/// monomorphisation of each `From::from` and code generation take every one.
 #[test]
 fn accepted_pairs_compile_to_il() {
-    let array_into_tuple = |(from, to): (&str, &str)| from.starts_with('[') && to.starts_with('(');
-    let compiled: Vec<String> = compile_accepted(|pair| !array_into_tuple(pair))
-        .iter()
-        .map(|d| format!("{:?} {}", d.code, d.message))
-        .collect();
-    assert!(compiled.is_empty(), "{}", compiled.join("\n"));
-    let not_compiled = compile_accepted(array_into_tuple);
-    let expected = ACCEPTED.iter().filter(|&&p| array_into_tuple(p)).count();
-    assert!(expected > 0);
-    assert_eq!(not_compiled.len(), expected, "{not_compiled:?}");
-    assert!(
-        not_compiled
-            .iter()
-            .all(|d| d.code == ErrorCode::UNSUPPORTED_CODEGEN),
-        "{not_compiled:?}"
-    );
-}
-
-/// The accepted pairs `keep` selects, each called from `Main`, compiled to IL: the
-/// diagnostics.
-fn compile_accepted(keep: impl Fn((&str, &str)) -> bool) -> Vec<sabiko_diagnostics::Diagnostic> {
     let accepted: BTreeSet<(&str, &str)> = ACCEPTED.iter().copied().collect();
-    let (src, lines) = program_of(|pair| accepted.contains(&pair) && keep(pair));
+    let (src, lines) = program_of(|pair| accepted.contains(&pair));
     // Each `F` is generic: call it so that monomorphisation makes its conversion.
     let mut src = src;
     src.push_str("fn Main() {\n");
@@ -266,7 +243,12 @@ fn compile_accepted(keep: impl Fn((&str, &str)) -> bool) -> Vec<sabiko_diagnosti
         emit: Emit::Il,
         ..Options::default()
     };
-    compile_str("accepted.sabi", &src, options).diagnostics
+    let errors: Vec<String> = compile_str("accepted.sabi", &src, options)
+        .diagnostics
+        .iter()
+        .map(|d| format!("{:?} {}", d.code, d.message))
+        .collect();
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
 #[test]

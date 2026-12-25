@@ -1,0 +1,222 @@
+// Slice patterns (#45): values, references and default binding modes, in every position a
+// pattern may be in; ranges of arrays are arrays, of slices are slices.
+struct P {
+    X: i32,
+    Y: i32,
+}
+
+enum E {
+    A([i32; 3]),
+    B(i32),
+}
+
+fn Sum(s: &[i32]) -> i32 {
+    match s {
+        [] => 0,
+        [x, rest @ ..] => *x + Sum(rest),
+    }
+}
+
+fn Pal(s: &[char]) -> bool {
+    match s {
+        [] | [_] => true,
+        [a, mid @ .., b] => *a == *b && Pal(mid),
+    }
+}
+
+fn Ends(s: &[i32]) -> (i32, i32) {
+    match s {
+        [a, .., b] => (*a, *b),
+        [a] => (*a, *a),
+        [] => (0, 0),
+    }
+}
+
+fn Swap(s: &mut [i32]) {
+    if let [a, .., b] = s {
+        let t = *a;
+        *a = *b;
+        *b = t;
+    }
+}
+
+fn Rev(s: &mut [i32]) {
+    if let [a, mid @ .., b] = s {
+        let t = *a;
+        *a = *b;
+        *b = t;
+        Rev(mid);
+    }
+}
+
+fn Show(s: &[i32]) {
+    let mut i = 0;
+    while i < s.len() {
+        Print(s[i]);
+        Print(",");
+        i += 1;
+    }
+    PrintLine("");
+}
+
+fn Split(s: &mut [i32]) -> (&mut i32, &mut [i32]) {
+    match s {
+        [a, r @ ..] => (a, r),
+        [] => Panic("empty"),
+    }
+}
+
+fn Tail(s: &[i32; 4]) -> &[i32; 2] {
+    let [_, r @ .., _] = s;
+    r
+}
+
+fn TailMut(s: &mut [i32; 4]) -> &mut [i32; 3] {
+    let [r @ .., _] = s;
+    r
+}
+
+fn Or(s: &[i32]) -> i32 {
+    match s {
+        [1, x] | [x, 1, _] => *x,
+        [(2 | 3), ..] => 23,
+        [.., (4 | 5)] => 45,
+        [_, x @ 10..=20, ..] if *x != 15 => *x,
+        _ => -1,
+    }
+}
+
+fn Strs(s: &[&str]) -> i32 {
+    match s {
+        ["a", "b"] => 1,
+        ["a", ..] => 2,
+        [.., "z"] => 3,
+        _ => 4,
+    }
+}
+
+fn En(e: &E) -> i32 {
+    match e {
+        E::A([1, y, _]) => *y,
+        E::A([.., z]) => *z * 100,
+        E::B(n) => *n,
+    }
+}
+
+fn Refs(a: [&i32; 3]) -> i32 {
+    let [x, r @ ..] = a;
+    let [y, z] = r;
+    *x * 100 + *y * 10 + *z
+}
+
+fn Param([a, b]: [i32; 2], &[c, ..]: &[i32; 3]) -> i32 {
+    a * 100 + b * 10 + c
+}
+
+fn Nest(s: &[[i32; 2]]) -> i32 {
+    let mut t = 0;
+    let mut c = s;
+    while let [[a, b], r @ ..] = c {
+        t += *a * *b;
+        c = r;
+    }
+    t
+}
+
+fn Slices(s: &[&[i32]]) -> i32 {
+    match s {
+        [[a, ..], [.., b]] => *a * 10 + *b,
+        _ => 0,
+    }
+}
+
+fn Main() {
+    PrintLine(Sum(&[1, 2, 3, 4]));
+    PrintLine(Pal(&['a', 'b', 'a']));
+    PrintLine(Pal(&['a', 'b', 'c', 'x']));
+    PrintLine(Pal(&[]));
+    let (a, b) = Ends(&[3, 4, 5]);
+    PrintLine(a * 10 + b);
+    let (a, b) = Ends(&[7]);
+    PrintLine(a * 10 + b);
+    let mut v = [1, 2, 3, 4, 5];
+    Swap(&mut v);
+    Show(&v);
+    Rev(&mut v);
+    Show(&v);
+    {
+        let (h, t) = Split(&mut v);
+        *h = 9;
+        t[0] = 8;
+        let (h2, t2) = Split(t);
+        *h2 += 1;
+        t2[1] = 0;
+    }
+    Show(&v);
+    let mut w = [10, 20, 30, 40];
+    Show(Tail(&w));
+    TailMut(&mut w)[2] = 99;
+    Show(&w);
+    let m = TailMut(&mut w);
+    *m = [7, 7, 7];
+    Show(&w);
+    let [x, y @ .., z] = w;
+    PrintLine(x + z);
+    Show(&y);
+    let [q @ ..] = w;
+    Show(&q);
+    let [e @ .., _, _, _, _] = w;
+    PrintLine(e.len());
+    PrintLine(Or(&[1, 5]));
+    PrintLine(Or(&[6, 1, 0]));
+    PrintLine(Or(&[3]));
+    PrintLine(Or(&[0, 0, 5]));
+    PrintLine(Or(&[0, 15]));
+    PrintLine(Or(&[0, 16]));
+    PrintLine(Or(&[]));
+    PrintLine(Strs(&["a", "b"]));
+    PrintLine(Strs(&["a"]));
+    PrintLine(Strs(&["q", "z"]));
+    PrintLine(Strs(&["z", "q"]));
+    PrintLine(En(&E::A([1, 2, 3])));
+    PrintLine(En(&E::A([2, 2, 3])));
+    PrintLine(En(&E::B(4)));
+    PrintLine(Refs([&1, &2, &3]));
+    PrintLine(Param([1, 2], &[3, 4, 5]));
+    PrintLine(Nest(&[[1, 2], [3, 4]]));
+    PrintLine(Slices(&[&[1, 2], &[3, 4]]));
+    let mut one = [5u8];
+    {
+        let [ref mut a, ref mut r @ ..] = one;
+        *r = [];
+        *a += 1;
+        let [k @ .., _] = &mut one;
+        *k = [];
+    }
+    PrintLine(one[0]);
+    let ps = [P { X: 1, Y: 2 }, P { X: 3, Y: 4 }];
+    let [P { X, .. }, last] = ps;
+    PrintLine(X + last.Y);
+    let (mut i, mut j) = (0, 0);
+    [i, .., j] = [1, 2, 3, 4];
+    PrintLine(i * 10 + j);
+    let arr = [[1, 2], [3, 4]];
+    let [[_, a], [b, _]] = arr;
+    PrintLine(a * 10 + b);
+    let us = [(), ()];
+    let [u, _] = us;
+    let bs = [true, false];
+    PrintLine(match bs {
+        [true, x] => x,
+        [false, _] => true,
+    });
+    let g = match w {
+        [a, ref r @ ..] if r[0] == 7 && a > 6 => r[1] + a,
+        [.., z] => z,
+    };
+    PrintLine(g);
+    let [a, b] = [1i128, 2];
+    PrintLine(a + b);
+    let [f, .., l] = &[1.5, 2.5, 3.5];
+    PrintLine(*f + *l);
+}

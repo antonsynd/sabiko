@@ -1,0 +1,102 @@
+// Exhaustiveness and reachability of slice patterns (#45): rustc splits the slices by length.
+// Sabiko codes for rustc's: E0328 for E0004, E0329 for E0005, E0330 for `unreachable_patterns`.
+fn NoOther(s: &[i32]) -> i32 {
+    match s { //~ ERROR E0328 non-exhaustive patterns: `&[_, _, ..]` not covered
+        [] => 0,
+        [x] => *x,
+    }
+}
+
+fn NoShorter(s: &[i32]) -> i32 {
+    match s { //~ ERROR E0328 non-exhaustive patterns: `&[]` and `&[_]` not covered
+        [x, y] => 0,
+        [x, y, z, ..] => *x,
+    }
+}
+
+fn NoElement(s: &[bool]) -> i32 {
+    match s { //~ ERROR E0328 non-exhaustive patterns: `&[false, .., true]` not covered
+        [] => 0,
+        [true, ..] => 1,
+        [.., false] => 2,
+    }
+}
+
+fn BothEnds(s: &[bool]) -> i32 {
+    match s { //~ ERROR E0328 non-exhaustive patterns: `&[_]` not covered
+        [true, .., true] => 0,
+        [] => 1,
+    }
+}
+
+fn Literals(s: &mut [i32]) -> i32 {
+    match s { //~ ERROR E0328 non-exhaustive patterns: `&mut []` not covered
+        [1, 2, ..] => 1,
+        [.., 3] => 2,
+    }
+}
+
+fn Array(a: [bool; 3]) -> i32 {
+    match a { //~ ERROR E0328 non-exhaustive patterns: `[false, .., false]` not covered
+        [true, ..] => 1,
+        [.., true] => 2,
+    }
+}
+
+fn LongArray(a: [bool; 5]) -> i32 {
+    match a { //~ ERROR E0328 non-exhaustive patterns: `[false, ..]` not covered
+        [true, .., true] => 1,
+    }
+}
+
+fn InTuple(t: (bool, &[bool])) -> i32 {
+    match t { //~ ERROR E0328 non-exhaustive patterns: `(true, &[_, ..])` and `(false, &[])` not covered
+        (true, []) => 1,
+        (false, [_, ..]) => 2,
+    }
+}
+
+fn Refutable(s: &[i32]) {
+    let [x, y] = s; //~ ERROR E0329 refutable pattern in local binding
+}
+
+fn RefutableRest(s: &[i32]) {
+    let [x, ..] = s; //~ ERROR E0329 refutable pattern in local binding
+}
+
+fn RefutableParameter([a, b]: &[i32]) -> i32 { //~ ERROR E0329 refutable pattern in function argument
+    *a
+}
+
+fn Covered(s: &[bool]) -> i32 {
+    match s {
+        [] => 0,
+        [true] | [false] => 1,
+        [true, .., _] => 2,
+        [false, _, ..] => 3,
+    }
+}
+
+fn Unreachable(s: &[i32]) -> i32 {
+    match s {
+        [] => 1,
+        [_, ..] => 2,
+        [_, _] => 3, //~ WARN E0330 unreachable pattern
+    }
+}
+
+fn UnreachableFromTheEnd(s: &[i32]) -> i32 {
+    match s {
+        [_, ..] => 1,
+        [.., _] => 2, //~ WARN E0330 unreachable pattern
+        [] | [_] => 3, //~ WARN E0330 unreachable pattern
+    }
+}
+
+fn UnreachableInArray(a: [bool; 2]) -> i32 {
+    match a {
+        [true, ..] => 1,
+        [false, ..] => 2,
+        [.., true] => 3, //~ WARN E0330 unreachable pattern
+    }
+}

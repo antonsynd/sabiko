@@ -1,0 +1,15 @@
+// Elements of an array in a payload are moved with the payload: it cannot be matched again.
+struct S {
+    V: i32,
+}
+
+fn F(a: Option<[S; 2]>) {
+    match a {
+        Some([x, _]) => {},
+        None => {},
+    }
+    match a {
+        Some([_, y]) => {},
+        None => {},
+    }
+}

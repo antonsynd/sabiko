@@ -46,7 +46,7 @@ impl ErrorCode {
     /// A struct literal ending in `..` with no base expression, other than on the left
     /// of an assignment (rustc's E0797).
     pub const MISSING_STRUCT_BASE: Self = Self(112);
-    /// A second `..` in a tuple or tuple-variant pattern (rustc reports it without a code).
+    /// A second `..` in a tuple, tuple-variant or slice pattern (rustc reports it without a code).
     pub const MULTIPLE_REST_PATTERNS: Self = Self(113);
     /// A generic parameter without a default after one with a default (rustc's uncoded
     /// "generic parameters with a default must be trailing").
@@ -235,6 +235,11 @@ impl ErrorCode {
     /// A trait whose supertraits lead back to it, whatever their arguments (`trait A<T>:
     /// A<(T,)>`; rustc's E0391, "cycle detected when computing the super clauses").
     pub const SUPERTRAIT_CYCLE: Self = Self(354);
+    /// An array pattern with more or fewer elements than the array (rustc's E0527, and
+    /// E0528 with a `..`).
+    pub const ARRAY_PATTERN_LENGTH: Self = Self(355);
+    /// A slice pattern for a value that is not an array or a slice (rustc's E0529).
+    pub const NOT_A_SLICE: Self = Self(356);
 
     // Borrow checking (E04xx)
     pub const ASSIGN_TWICE_IMMUTABLE: Self = Self(400);

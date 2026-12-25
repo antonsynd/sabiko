@@ -1408,8 +1408,8 @@ against drops rather than retrofitted.
   (x, y) = e; a = x; b = y; }`, so every later pass sees an ordinary `let` and ordinary
   assignments. New codes: E0111 (`_` outside an assignee), E0112 (a struct literal's `..`
   without a base, rustc's E0797), E0113 (a second `..` in a tuple pattern, which `let`
-  and `match` patterns had accepted). Not done: slice patterns on the left (`[a, b] =
-  ..`, E0107 with slice patterns); E0418 on a destructuring `let` or assignment still
+  and `match` patterns had accepted). Slice patterns on the left (`[a, b] = ..`) came with
+  #45 (decision 123). Not done: E0418 on a destructuring `let` or assignment still
   points at the binding and names the right side's temporary (`_1.X`), where rustc points
   at the right side as it does for `match` (#71 did only `match`). The generator
   produces `(p, q) = (e, f);` over any two writable places (a place the rules forbid by
@@ -1431,8 +1431,8 @@ against drops rather than retrofitted.
   decision 72) done; `&p` patterns, half-open and float ranges done (#49, decision 89).
 - `[T; N]` (via `InlineArrayAttribute`), `&[T]` / `&mut [T]` as spans, indexing, `.len()`.
   Done (#9, decision 61; see the status note above), range slicing with #10, and arrays
-  and slices of references (#43, decision 77); slice patterns, `for` loops and slice
-  methods other than `len()` remain (#45).
+  and slices of references (#43, decision 77), slice patterns (#45, decision 123); `for`
+  loops and slice methods other than `len()` remain (#45).
 - `&str` as `ReadOnlySpan<char>`, string literals (`ldstr` + `AsSpan`, or RVA data),
   basic slicing. No owned string yet; `Gc<System::String>` moves to Phase 7 (decision 48).
   Done (#10, decision 62: slicing with ranges in index position, also of arrays and
@@ -2074,19 +2074,17 @@ generic arguments and relates their regions as the block proving it requires
 `&Option<T>`/`&mut Option<T>` to `Option<&T>`/`Option<&mut T>` (prelude blocks may hold
 references in their headers; a program's still may not, E0107), the 64 lossless
 primitive conversions, and arrays of up to 12 `T`s to tuples and back (an array into a
-tuple needs array patterns: its body is the intrinsic `ArrayIntoTuple`, which
-monomorphisation reports as E0500 at the program's call that reaches it). `e?` on a `Result` requires `To: From<E>` and lowers the early
+tuple was E0500 until array patterns, decision 123). `e?` on a `Result` requires `To: From<E>` and lowers the early
 return as `Err(From::from(e))`, a real call (the same concrete type moves as it is; see the
 update below); decision
 93's table (`conversion_sources`, `select_try_conversions`, E0107 for std's conversions) is
 gone. Tests: `try_conversions.rs` now expects rustc's split exactly (the 77 pairs rustc
-accepts are accepted, and all but the two arrays into tuples compile to IL, those being
-E0500; the other 1329 are E0351); run-time programs
+accepts are accepted, and compile to IL; the other 1329 are E0351); run-time programs
 `run/traits/generic_traits`, `run/prelude/from_into` and `run/prelude/try_from_conversions`
 (user error types with `Drop`, the drops on the early return); compile-time programs on
 loans through `From`, `Into`, `?` and a user generic trait (`prelude/*from*`,
 `*into*`, `*try_converted*`, `traits/*generic_trait_impl*`); UI tests
-`resolve/generic_traits`, `typeck/generic_traits` and `codegen/array_into_tuple`; unit tests of the solver in
+`resolve/generic_traits` and `typeck/generic_traits`; unit tests of the solver in
 `sabiko_types::traits` (selection by arguments, defaults, elaboration, coherence with the
 occurs check and negative reasoning, inference); updated MIR and IL fixtures
 (`try_operator`); the generator's `GenAs<T>` (two blocks for `bool`, `GenAs::<i32>::As`
@@ -2094,8 +2092,7 @@ and the bounded `GenAsI32`) and `GenTryFrom`/`GenTryWiden` (`?` into a user erro
 into `i64`). Cost: the prelude's 93 blocks are type-checked and built to MIR on every
 compilation (not validated: like their borrow checking, `check_core_prelude` does that
 once); a hello-world goes from about 12.3 to 30.1 million instructions (3.8 to 6.8 ms best
-of 200 runs, release build, development machine). Not yet: `<T as Trait>::` paths (E0107),
-arrays into tuples (array patterns), bounds on a trait's
+of 200 runs, release build, development machine). Not yet: `<T as Trait>::` paths (E0107), bounds on a trait's
 parameters, `where` clauses on traits, associated types, the operator and comparison
 traits themselves (#117).
 
@@ -2139,7 +2136,7 @@ Update (2026-11-11), after review of #154. Fixed, each with tests checked agains
   reflexive block); generic bodies keep the call. E0500 for an array into a tuple names
   the instance. Impls are indexed by trait and by definition, and the probe no longer
   clones the bounds in scope.
-Gaps left: `?` and other uses of an array into a tuple (E0500, array patterns); `<T as
+Gaps left: `<T as
 Trait>::` paths (now E0107, not a parse error); `where` clauses on types other than
 parameters (E0107, now without follow-on errors); static promotion of `&Some(4)` (the
 reviewer's `(&Some(4)).into()` is E0413 where rustc promotes the temporary, as for any

@@ -320,11 +320,6 @@ pub enum Intrinsic {
     /// checker records a call of it as a length read (`BodyTypes::len_calls`), which MIR
     /// building lowers to `Len`, so no call of it is ever made.
     SliceLen,
-    /// `fn ArrayIntoTuple<A, T>(array: A) -> T`: the body of the prelude's `From<[T; N]>
-    /// for (T, .., T)`, which needs array patterns (not yet supported). Monomorphisation
-    /// reports a use of it as not yet supported (E0500) at the program's call that
-    /// reached it, so the conversion type-checks as in rustc but is never compiled.
-    ArrayIntoTuple,
     /// `fn MemReplace<T>(dest: &mut T, src: T) -> T`, Rust's `core::mem::replace`: moves
     /// `src` into `*dest` and returns the value that was there, dropping neither
     /// (decision 117). `Option::take` is written with it. Code generation lowers each
@@ -338,10 +333,9 @@ pub enum Intrinsic {
 }
 
 impl Intrinsic {
-    pub const ALL: [Intrinsic; 5] = [
+    pub const ALL: [Intrinsic; 4] = [
         Self::PanicDebug,
         Self::SliceLen,
-        Self::ArrayIntoTuple,
         Self::MemReplace,
         Self::PowMul,
     ];
@@ -352,7 +346,6 @@ impl Intrinsic {
         match self {
             Self::PanicDebug => "PanicDebug",
             Self::SliceLen => "len",
-            Self::ArrayIntoTuple => "ArrayIntoTuple",
             Self::MemReplace => "MemReplace",
             Self::PowMul => "PowMul",
         }
@@ -3289,7 +3282,7 @@ impl Resolver<'_> {
                 }
             }
             PatKind::Wild | PatKind::Rest => {}
-            PatKind::Tuple(elems) => {
+            PatKind::Tuple(elems) | PatKind::Slice(elems) => {
                 for p in elems {
                     self.walk_pat(p, source, reuse, out);
                 }
@@ -4512,6 +4505,8 @@ fn pat_bindings<'p>(pat: &'p Pat, out: &mut Vec<&'p sabiko_ast::Ident>) {
             out.push(name);
         }
     });
+    // A slice pattern does not bind in source order.
+    out.sort_by_key(|name| name.span.start);
 }
 
 #[cfg(test)]

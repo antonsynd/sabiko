@@ -4,11 +4,11 @@
 //!
 //! Every `match` is exhaustive by construction: a few optional arms with refutable
 //! patterns (literals, ranges also half-open and of floats, or-patterns, nested variants,
-//! `x @ p`) or guards come first, then unguarded arms that cover the type: a catch-all, or
+//! slice patterns (#45), `x @ p`) or guards come first, then unguarded arms that cover the type: a catch-all, or
 //! a *cover* (one arm per variant, `true`/`false`, contiguous integer ranges from the
 //! type's minimum to its maximum, the outer ones sometimes half-open and always for
 //! `usize`/`isize`, nested
-//! covers of one payload element, some arms merged into or-patterns, a suffix replaced by a
+//! covers of one payload element, the lengths of a slice, some arms merged into or-patterns, a suffix replaced by a
 //! catch-all).
 //!
 //! Patterns are generated against the scope model. A scrutinee is a place matched by value
@@ -113,6 +113,18 @@ enum Shape {
     Variant(usize, Option<(usize, Box<Shape>)>),
     /// A struct or tuple with one element refined by a nested shape.
     Field(usize, Box<Shape>),
+    /// An array or slice (#45).
+    Elems(Elems),
+}
+
+/// A slice pattern: `front` elements, then with `rest` a `..` and `back` elements after it,
+/// with at most one of them (by its position in the pattern) refined by a nested shape.
+#[derive(Debug, Clone)]
+struct Elems {
+    front: usize,
+    rest: bool,
+    back: usize,
+    refined: Option<(usize, Box<Shape>)>,
 }
 
 /// An element of a tuple-like or struct-like pattern.
@@ -261,9 +273,7 @@ impl BodyGen<'_> {
                 .into_iter()
                 .map(|p| p.ty)
                 // Floats come from the list below, now and then (#49).
-                .filter(|t| {
-                    !matches!(t, ValTy::Prim(Prim::F32 | Prim::F64)) && self.prog.is_sized(*t)
-                })
+                .filter(|t| !matches!(t, ValTy::Prim(Prim::F32 | Prim::F64) | ValTy::Str))
                 .collect();
             if !places.is_empty() {
                 let enums: Vec<ValTy> = places
@@ -286,6 +296,11 @@ impl BodyGen<'_> {
             if prog.structs.is_empty() { 0 } else { 6 },
             if prog.tuples.is_empty() { 0 } else { 6 },
             4,
+            if prog.arrays.iter().any(|a| a.len.is_some()) {
+                12
+            } else {
+                0
+            },
         ]) {
             0 => ValTy::Enum(self.rng.index(prog.enums.len())),
             1 => ValTy::Prim(Prim::Int(*self.rng.pick(&IntTy::ALL))),
@@ -293,6 +308,13 @@ impl BodyGen<'_> {
             3 => ValTy::Prim(Prim::Char),
             4 => ValTy::Struct(self.rng.index(prog.structs.len())),
             5 => ValTy::Tuple(self.rng.index(prog.tuples.len())),
+            7 => {
+                let arrays: Vec<ValTy> = (0..prog.arrays.len())
+                    .map(ValTy::Array)
+                    .filter(|&a| prog.is_sized(a))
+                    .collect();
+                *self.rng.pick(&arrays)
+            }
             // Float range and literal patterns (#49), never exhaustive.
             _ => ValTy::Prim(if self.rng.chance(50) {
                 Prim::F32
@@ -302,8 +324,19 @@ impl BodyGen<'_> {
         }
     }
 
-    /// A scrutinee of type `ty`: a place by value, a reference or a temporary.
+    /// A scrutinee of type `ty`: a place by value, a reference or a temporary. For a slice,
+    /// the place it is found in or a borrow of it; a `bool` when that place may not be used.
     fn scrutinee(&mut self, ty: ValTy, depth: u32) -> Scrut {
+        if !self.prog.is_sized(ty) {
+            return match self.place_scrut(ty) {
+                Some(place) if self.rng.chance(60) => {
+                    let mutable = place.can_ref_mut && self.rng.chance(60);
+                    self.borrowed_scrut(place, mutable)
+                }
+                Some(place) => place,
+                None => self.temp_scrut(ValTy::Prim(Prim::Bool), depth),
+            };
+        }
         let first = self.rng.weighted(&[45, 30, 25]);
         for kind in (0..3).map(|k| (first + k) % 3) {
             let found = match kind {
@@ -363,6 +396,21 @@ impl BodyGen<'_> {
             strict: Some((strict_move, strict_ref_mut)),
             top: None,
         })
+    }
+
+    /// `match &p` or `match &mut p` for the place matched by `match p`.
+    fn borrowed_scrut(&mut self, place: Scrut, mutable: bool) -> Scrut {
+        Scrut {
+            text: format!("&{}{}", if mutable { "mut " } else { "" }, place.text),
+            mode: Mode::Ref(mutable),
+            place_root: None,
+            guard_lock: place.roots.iter().map(|&root| (root, mutable)).collect(),
+            can_move: false,
+            can_ref: false,
+            can_ref_mut: false,
+            strict: None,
+            ..place
+        }
     }
 
     fn ref_scrut(&mut self, ty: ValTy, depth: u32) -> Option<Scrut> {
@@ -476,7 +524,8 @@ impl BodyGen<'_> {
                 ("", bty, false)
             }
             Mode::Move => {
-                let by_value = copy || (cx.can_move && (!in_drop || self.violate()));
+                let by_value =
+                    copy || (self.prog.is_sized(ty) && cx.can_move && (!in_drop || self.violate()));
                 let choice = self.rng.weighted(&[
                     if by_value { 60 } else { 0 },
                     if cx.can_ref { 20 } else { 0 },
@@ -524,13 +573,13 @@ impl BodyGen<'_> {
     }
 
     /// An irrefutable pattern of type `ty`: `_`, a binding, `x @ p` or a destructuring of
-    /// a struct, tuple or single-variant enum.
+    /// a struct, tuple, array or single-variant enum.
     fn irrefutable(&mut self, ty: ValTy, cx: &mut PatCx, in_drop: bool, depth: u32) -> String {
         let destructurable = match ty {
             ValTy::Struct(_) | ValTy::Tuple(_) => true,
+            ValTy::Array(_) => true,
             ValTy::Enum(e) => self.prog.enums[e].variants.len() == 1,
-            // Slice patterns are not in the subset: an array is bound or ignored.
-            ValTy::Prim(_) | ValTy::Array(_) | ValTy::Str => false,
+            ValTy::Prim(_) | ValTy::Str => false,
         };
         let choice = self.rng.weighted(&[
             20,
@@ -573,10 +622,11 @@ impl BodyGen<'_> {
         }
     }
 
-    /// A struct, tuple or single-variant enum pattern whose elements are irrefutable.
+    /// A struct, tuple, array or single-variant enum pattern whose elements are irrefutable.
     fn destructure(&mut self, ty: ValTy, cx: &mut PatCx, in_drop: bool, depth: u32) -> String {
         let shape = match ty {
             ValTy::Enum(_) => Shape::Variant(0, None),
+            ValTy::Array(_) => Shape::Elems(self.any_elems(ty)),
             _ => Shape::Any,
         };
         self.render_composite(ty, &shape, cx, in_drop, depth)
@@ -592,6 +642,9 @@ impl BodyGen<'_> {
         in_drop: bool,
         depth: u32,
     ) -> String {
+        if let Shape::Elems(elems) = shape {
+            return self.render_slice(ty, elems, cx, in_drop, depth);
+        }
         let prog = self.prog;
         let in_drop = in_drop || prog.has_drop_impl(ty);
         let (head, elems): (String, Vec<(Option<String>, ValTy)>) = match ty {
@@ -656,6 +709,166 @@ impl BodyGen<'_> {
             let one_tuple = matches!(ty, ValTy::Tuple(_)) && elems.len() == 1;
             format!("{head}{}", self.render_tuple_elems(subs, one_tuple))
         }
+    }
+
+    /// The type of the rest of an array or slice of type `ty` when `count` of its elements
+    /// are matched by themselves, if the program has it.
+    fn rest_ty(&self, ty: ValTy, count: usize) -> Option<ValTy> {
+        let (elem, len) = self.prog.array_of(ty)?;
+        let len = len.map(|n| n - count);
+        self.prog
+            .arrays
+            .iter()
+            .position(|a| a.elem == elem && a.len == len)
+            .map(ValTy::Array)
+    }
+
+    /// The elements of a slice pattern that matches every value of the array type `ty`, or
+    /// every slice (`[..]`).
+    fn any_elems(&mut self, ty: ValTy) -> Elems {
+        let len = self.prog.array_of(ty).and_then(|(_, len)| len);
+        // The ways to leave a rest that has a type here, so that it can be bound.
+        let mut bindable = Vec::new();
+        for (front, back) in (0..3).flat_map(|f| (0..3).map(move |b| (f, b))) {
+            if len.is_some_and(|n| front + back <= n) && self.rest_ty(ty, front + back).is_some() {
+                bindable.push((front, back));
+            }
+        }
+        let (front, rest, back) = match len {
+            Some(n) if n <= 4 && self.rng.chance(35) => (n, false, 0),
+            Some(_) if !bindable.is_empty() && self.rng.chance(60) => {
+                let (front, back) = *self.rng.pick(&bindable);
+                (front, true, back)
+            }
+            Some(n) => {
+                let front = self.rng.index(n.min(2) + 1);
+                (front, true, self.rng.index((n - front).min(2) + 1))
+            }
+            None => (0, true, 0),
+        };
+        Elems {
+            front,
+            rest,
+            back,
+            refined: None,
+        }
+    }
+
+    /// Elements of the array or slice type `ty` with one at a random position refined; none
+    /// where the type or the pattern has no elements.
+    fn refined_elems(&mut self, ty: ValTy) -> Elems {
+        let mut elems = self.any_elems(ty);
+        if let Some((_, None)) = self.prog.array_of(ty) {
+            elems.front = self.rng.index(3);
+            elems.rest = self.rng.chance(70);
+            if elems.rest {
+                elems.back = self.rng.index(3);
+            }
+        }
+        let n = elems.front + elems.back;
+        if n > 0 {
+            elems.refined = Some((self.rng.index(n), Box::new(Shape::Refutable)));
+        }
+        elems
+    }
+
+    /// Slice patterns (#45) that together match every value of the array or slice type
+    /// `ty`: a cover of one element of an array; the shorter lengths of a slice, and the
+    /// others.
+    fn slice_cover(&mut self, ty: ValTy, depth: u32) -> Vec<Shape> {
+        let (elem, len) = self.prog.array_of(ty).expect("an array or a slice");
+        let refine = |elems: Elems, shapes: Vec<Shape>, at: usize| -> Vec<Shape> {
+            let refined = |shape| Elems {
+                refined: Some((at, Box::new(shape))),
+                ..elems.clone()
+            };
+            shapes
+                .into_iter()
+                .map(|s| Shape::Elems(refined(s)))
+                .collect()
+        };
+        if len.is_some() {
+            let elems = self.any_elems(ty);
+            let n = elems.front + elems.back;
+            if n == 0 {
+                return vec![Shape::Elems(elems)];
+            }
+            let at = self.rng.index(n);
+            let cover = self.cover(elem, depth + 1);
+            return refine(elems, cover, at);
+        }
+        let longest = self.rng.index(3);
+        let mut shapes: Vec<Shape> = (0..longest)
+            .map(|front| {
+                Shape::Elems(Elems {
+                    front,
+                    rest: false,
+                    back: 0,
+                    refined: None,
+                })
+            })
+            .collect();
+        let front = self.rng.index(longest + 1);
+        let elems = Elems {
+            front,
+            rest: true,
+            back: longest - front,
+            refined: None,
+        };
+        if longest > 0 && self.rng.chance(40) {
+            let at = self.rng.index(longest);
+            let cover = self.cover(elem, depth + 1);
+            shapes.extend(refine(elems, cover, at));
+        } else {
+            shapes.push(Shape::Elems(elems));
+        }
+        shapes
+    }
+
+    /// `[p, _]`, `[p, .., q]` or `[p, r @ ..]` (#45). The rest is bound only where the
+    /// program has its type.
+    fn render_slice(
+        &mut self,
+        ty: ValTy,
+        elems: &Elems,
+        cx: &mut PatCx,
+        in_drop: bool,
+        depth: u32,
+    ) -> String {
+        let (elem, _) = self.prog.array_of(ty).expect("an array or a slice");
+        let count = elems.front + elems.back;
+        let outer = cx.nested;
+        cx.nested = true;
+        let mut parts = Vec::new();
+        for i in 0..=count {
+            if i == elems.front && elems.rest {
+                let bound = match self.rest_ty(ty, count) {
+                    Some(rest) if self.rng.chance(60) => self.binding(rest, cx, in_drop, None),
+                    _ => None,
+                };
+                parts.push(bound.map_or_else(|| "..".to_owned(), |b| format!("{b} @ ..")));
+            }
+            if i == count {
+                break;
+            }
+            parts.push(match &elems.refined {
+                Some((at, shape)) if *at == i => {
+                    let p = self.render_shape(shape, elem, cx, in_drop, depth + 1);
+                    // An open range is written in parentheses in a slice pattern.
+                    if p.ends_with("..") || p.starts_with("..") {
+                        format!("({p})")
+                    } else {
+                        p
+                    }
+                }
+                _ => match self.element_sub(None, elem, cx, in_drop, depth) {
+                    Sub::Wild => "_".to_owned(),
+                    Sub::Pat(p) | Sub::Short(p) => p,
+                },
+            });
+        }
+        cx.nested = outer;
+        format!("[{}]", parts.join(", "))
     }
 
     /// An unrefined element of a composite pattern: a wildcard, an irrefutable pattern, or
@@ -749,6 +962,10 @@ impl BodyGen<'_> {
             }
             ValTy::Prim(Prim::Char) => self.char_refutable(cx),
             ValTy::Prim(p @ (Prim::F32 | Prim::F64)) => self.float_refutable(p),
+            ValTy::Array(_) if depth < 2 => {
+                let shape = Shape::Elems(self.refined_elems(ty));
+                self.render_composite(ty, &shape, cx, in_drop, depth)
+            }
             ValTy::Array(_) | ValTy::Str => self.irrefutable(ty, cx, in_drop, depth),
             ValTy::Enum(e) => self.enum_refutable(e, cx, in_drop, depth),
             ValTy::Struct(_) | ValTy::Tuple(_) => {
@@ -988,6 +1205,7 @@ impl BodyGen<'_> {
                     vec![Shape::Any]
                 }
             }
+            ValTy::Array(_) if depth < 2 && self.rng.chance(60) => self.slice_cover(ty, depth),
             _ => vec![Shape::Any],
         };
         if shapes.len() > 10 {
@@ -1075,7 +1293,7 @@ impl BodyGen<'_> {
                     text.clone()
                 }
             }
-            Shape::Variant(..) | Shape::Field(..) => {
+            Shape::Variant(..) | Shape::Field(..) | Shape::Elems(..) => {
                 self.render_composite(ty, shape, cx, in_drop, depth)
             }
         }
@@ -1657,7 +1875,7 @@ impl BodyGen<'_> {
         let s = self.scrutinee(ty, depth.saturating_sub(1));
         let mut cx = Self::pat_cx(&s);
         // An irrefutable pattern makes the `else` (or the fall-through) unreachable (#47).
-        let pat = self.deref_pattern(&mut cx, |gen, cx| gen.refutable(ty, cx, false, 0));
+        let pat = self.deref_pattern(&mut cx, |gen, cx| gen.refutable(s.ty, cx, false, 0));
         operands.push(format!("let {pat} = {}", s.text));
         // What evaluating the scrutinee moved (`match sum { .., d => .. }` moves `sum`) is
         // moved on every path, `else` included (seed 66000512).
@@ -1776,7 +1994,7 @@ impl BodyGen<'_> {
             }
         };
         let mut cx = Self::pat_cx(&s);
-        let pat = self.deref_pattern(&mut cx, |gen, cx| gen.refutable(ty, cx, false, 0));
+        let pat = self.deref_pattern(&mut cx, |gen, cx| gen.refutable(s.ty, cx, false, 0));
         let bound = self.rng.range(1, 4);
         let before = self.snapshot_moved();
         self.loops.push(LoopKind::Stmt);
@@ -1864,7 +2082,7 @@ impl BodyGen<'_> {
         let s = self.scrutinee(ty, depth.saturating_sub(1));
         let mut cx = Self::pat_cx(&s);
         // An irrefutable pattern makes the `else` unreachable (#47).
-        let pat = self.deref_pattern(&mut cx, |gen, cx| gen.refutable(ty, cx, false, 0));
+        let pat = self.deref_pattern(&mut cx, |gen, cx| gen.refutable(s.ty, cx, false, 0));
         let pat = let_pattern(pat);
         let Some(diverge) = self.strictly(|gen| gen.diverge(depth)) else {
             return false;
@@ -1881,7 +2099,7 @@ impl BodyGen<'_> {
         true
     }
 
-    /// `let p = s;` with an irrefutable pattern destructuring a struct, a tuple or a
+    /// `let p = s;` with an irrefutable pattern destructuring a struct, an array or a
     /// single-variant enum (by value, `ref`, or through a reference).
     pub(super) fn stmt_let_destructure(&mut self, depth: u32) -> bool {
         let prog = self.prog;
@@ -1890,6 +2108,11 @@ impl BodyGen<'_> {
             .map(ValTy::Enum)
             .collect();
         types.extend((0..prog.structs.len()).map(ValTy::Struct));
+        types.extend(
+            (0..prog.arrays.len())
+                .map(ValTy::Array)
+                .filter(|&a| prog.is_sized(a)),
+        );
         if types.is_empty() {
             return false;
         }

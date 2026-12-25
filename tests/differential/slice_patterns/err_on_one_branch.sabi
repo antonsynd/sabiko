@@ -1,0 +1,17 @@
+// An element moved on one branch only is moved after them.
+struct S {
+    V: i32,
+}
+
+fn C() -> bool {
+    true
+}
+
+fn F(a: [S; 3]) {
+    if C() {
+        let [x, ..] = a;
+    } else {
+        let [_, r @ ..] = a;
+    }
+    let [_, _, z] = a;
+}

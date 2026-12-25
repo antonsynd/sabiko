@@ -12,7 +12,7 @@ use std::collections::hash_map::Entry;
 
 use sabiko_ast::{Item, ItemKind, SourceFile};
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
-use sabiko_resolve::{DefId, DefKind, Intrinsic, ResolveResults};
+use sabiko_resolve::{DefId, DefKind, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 use sabiko_types::{ConstValue, ItemTypes, Ty, TypeckResults};
@@ -213,10 +213,6 @@ pub fn monomorphize(
             }
             // A prelude intrinsic has no instances: code generation lowers its calls
             // (decision 90).
-            if resolve.intrinsic(def) == Some(Intrinsic::ArrayIntoTuple) {
-                array_into_tuple(origin, &args, resolve, sink);
-                continue;
-            }
             if resolve.intrinsic(def).is_some() {
                 continue;
             }
@@ -363,30 +359,6 @@ impl<'a> DeferredBodies<'a> {
 fn made_on_demand(def: DefId, resolve: &ResolveResults, typeck: &TypeckResults) -> bool {
     resolve.builtin(def).is_none()
         && (resolve.is_prelude(def) || !typeck.items.fn_sig(def).generics.is_empty())
-}
-
-/// E0500 at the program's call that reached `From<[T; N]> for (T, .., T)`, whose body
-/// needs array patterns (decision 95).
-/// The instance is named, as E0502 names one: the call may be in a generic helper.
-fn array_into_tuple(
-    origin: Origin,
-    args: &[Ty],
-    resolve: &ResolveResults,
-    sink: &mut DiagnosticSink,
-) {
-    let mut d = Diagnostic::error(
-        ErrorCode::UNSUPPORTED_CODEGEN,
-        "converting an array into a tuple is not yet supported by code generation",
-    )
-    .with_label(origin.user_call, "cannot be compiled yet");
-    if let [array, tuple] = args {
-        d = d.with_note(format!(
-            "instantiated as `<{} as From<{}>>::from`",
-            tuple.display(resolve),
-            array.display(resolve)
-        ));
-    }
-    sink.emit(d.with_note("`From<[T; N]> for (T, .., T)` needs array patterns; see docs/PLAN.md"));
 }
 
 /// An instance to make.
@@ -807,8 +779,7 @@ fn place_ty(place: &Place, locals: &[crate::LocalDecl]) -> Ty {
         ty = match (elem, ty) {
             (PlaceElem::Deref, Ty::Ref(_, inner)) => *inner,
             (PlaceElem::Field(_, field_ty), _) => field_ty.clone(),
-            (PlaceElem::Index(_), Ty::Array(elem, _) | Ty::Slice(elem)) => *elem,
-            (_, other) => other,
+            (elem, other) => elem.in_sequence(&other).unwrap_or(other),
         };
     }
     ty

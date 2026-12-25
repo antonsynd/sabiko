@@ -1,0 +1,6 @@
+// An index reads what may be the borrowed element.
+fn F(mut a: [i32; 4]) {
+    let [ref mut x, ..] = a;
+    let y = a[1];
+    *x = y;
+}

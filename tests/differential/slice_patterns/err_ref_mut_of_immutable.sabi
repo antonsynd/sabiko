@@ -1,0 +1,4 @@
+// `ref mut` borrows an element of an immutable array.
+fn F(a: [i32; 3]) {
+    let [ref mut x, ..] = a;
+}

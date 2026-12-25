@@ -203,6 +203,39 @@ fn mk_pat(kind: PatKind) -> Pat {
     }
 }
 
+/// Elements of a tuple, tuple-struct or slice pattern, with a `..` somewhere or not.
+fn elems_with_rest(
+    elem: impl Strategy<Value = Pat> + Clone,
+) -> impl Strategy<Value = Vec<Pat>> + Clone {
+    (
+        prop::collection::vec(elem, 0..3),
+        prop::option::of(0usize..3),
+    )
+        .prop_map(|(mut elems, rest)| {
+            if let Some(i) = rest {
+                elems.insert(i.min(elems.len()), mk_pat(PatKind::Rest));
+            }
+            elems
+        })
+}
+
+/// Elements of a slice pattern, where the `..` may be bound: `x @ ..`.
+fn slice_elems(elems: impl Strategy<Value = Vec<Pat>>) -> impl Strategy<Value = Vec<Pat>> {
+    let binding = prop::option::of((any::<bool>(), any::<bool>(), name()));
+    (elems, binding).prop_map(|(mut elems, binding)| {
+        let rest = elems.iter_mut().find(|e| matches!(e.kind, PatKind::Rest));
+        if let (Some(rest), Some((by_ref, mutable, n))) = (rest, binding) {
+            *rest = mk_pat(PatKind::Ident {
+                by_ref,
+                mutable,
+                name: ident(&n),
+                sub: Some(Box::new(mk_pat(PatKind::Rest))),
+            });
+        }
+        elems
+    })
+}
+
 /// Patterns of every kind. `..` (`Rest`) appears only as an element of a tuple or
 /// tuple-struct pattern, and a one-segment `Path` would read back as a binding, so path
 /// patterns have two segments. Or-patterns may appear anywhere: the printer
@@ -242,17 +275,7 @@ fn pat() -> BoxedStrategy<Pat> {
     ]
     .prop_map(mk_pat);
     leaf.prop_recursive(3, 12, 3, |inner| {
-        // Elements of a tuple or tuple-struct pattern, with a `..` somewhere or not.
-        let elems = (
-            prop::collection::vec(inner.clone(), 0..3),
-            prop::option::of(0usize..3),
-        )
-            .prop_map(|(mut elems, rest)| {
-                if let Some(i) = rest {
-                    elems.insert(i.min(elems.len()), mk_pat(PatKind::Rest));
-                }
-                elems
-            });
+        let elems = elems_with_rest(inner.clone());
         let field = prop_oneof![
             // `X`, `ref X`, `mut X`, `ref mut X`
             (name(), any::<bool>(), any::<bool>()).prop_map(|(n, by_ref, mutable)| FieldPat {
@@ -276,6 +299,7 @@ fn pat() -> BoxedStrategy<Pat> {
         ];
         prop_oneof![
             elems.clone().prop_map(PatKind::Tuple),
+            slice_elems(elems.clone()).prop_map(PatKind::Slice),
             (path_upto(2), elems).prop_map(|(p, elems)| PatKind::TupleStruct(p, elems)),
             (
                 path_upto(2),
@@ -320,7 +344,7 @@ fn destructures(e: &Expr) -> bool {
     }
 }
 
-/// The left side of a destructuring assignment: tuples, tuple-variant and struct patterns
+/// The left side of a destructuring assignment: tuples, arrays, tuple-variant and struct patterns
 /// of places (any expression that does not itself destructure), `_` and `..`; the top is
 /// never a lone place, which would be a plain assignment.
 fn assignee_pat(place: impl Strategy<Value = Expr> + Clone + 'static) -> BoxedStrategy<Pat> {
@@ -332,16 +356,7 @@ fn assignee_pat(place: impl Strategy<Value = Expr> + Clone + 'static) -> BoxedSt
     ]
     .prop_map(mk_pat);
     let structural = leaf.prop_recursive(2, 8, 3, |inner| {
-        let elems = (
-            prop::collection::vec(inner.clone(), 0..3),
-            prop::option::of(0usize..3),
-        )
-            .prop_map(|(mut elems, rest)| {
-                if let Some(i) = rest {
-                    elems.insert(i.min(elems.len()), mk_pat(PatKind::Rest));
-                }
-                elems
-            });
+        let elems = elems_with_rest(inner.clone());
         let field = (name(), inner).prop_map(|(n, pat)| FieldPat {
             name: ident(&n),
             pat,
@@ -350,6 +365,7 @@ fn assignee_pat(place: impl Strategy<Value = Expr> + Clone + 'static) -> BoxedSt
         });
         prop_oneof![
             elems.clone().prop_map(PatKind::Tuple),
+            elems.clone().prop_map(PatKind::Slice),
             ((name(), name()), elems).prop_map(|((a, b), elems)| PatKind::TupleStruct(
                 Path {
                     segments: vec![ident(&a), ident(&b)],
@@ -1107,7 +1123,7 @@ fn strip_parens_expr(e: &mut Expr) {
 fn strip_parens_assignees(p: &mut Pat) {
     match &mut p.kind {
         PatKind::Assignee(e) => strip_parens_expr(e),
-        PatKind::Tuple(elems) | PatKind::TupleStruct(_, elems) => {
+        PatKind::Tuple(elems) | PatKind::TupleStruct(_, elems) | PatKind::Slice(elems) => {
             elems.iter_mut().for_each(strip_parens_assignees);
         }
         PatKind::Struct { fields, .. } => {

@@ -1,0 +1,53 @@
+// Moves and loans of the elements slice patterns match (#45). Sabiko codes for rustc's: E0406
+// for E0382, E0409 for E0499, E0411 for E0503, E0420 for E0508.
+struct S {
+    V: i32,
+}
+
+fn MovedElement(a: [S; 3]) {
+    let [x, ..] = a;
+    let [_, y, _] = a;
+    let whole = a; //~ ERROR E0406 use of partially moved value: `a`
+}
+
+fn MovedRest(a: [S; 3]) {
+    let [_, rest @ ..] = a;
+    let [x, _, _] = a;
+    let [_, _, z] = a; //~ ERROR E0406 use of moved value: `a[..]`
+}
+
+fn IndexedAfterMove(a: [S; 3]) -> i32 {
+    let [x, ..] = a;
+    a[1].V //~ ERROR E0406 use of partially moved value: `a`
+}
+
+fn TwoRests(mut a: [i32; 4]) {
+    let [_, ref mut back @ ..] = a;
+    let [ref mut front @ .., _] = a; //~ ERROR E0409 cannot borrow `a[..]` as mutable more than once at a time
+    back[0] = 1;
+}
+
+fn Indexed(s: &mut [i32]) {
+    if let [first, rest @ ..] = s {
+        let q = &mut s[0]; //~ ERROR E0409 cannot borrow `s[_]` as mutable more than once at a time
+        *q = 1;
+        rest[0] = 1;
+    }
+}
+
+fn ReadWhileBorrowed(mut a: [i32; 4]) {
+    let [ref mut x, ..] = a;
+    let y = a[1]; //~ ERROR E0411 cannot use `a[_]` because it was mutably borrowed
+    *x = y;
+}
+
+fn OutOfSlice(s: &[S]) {
+    match *s {
+        [x, ..] => {} //~ ERROR E0420 cannot move out of type `[S]`, a non-copy slice
+        _ => {}
+    }
+}
+
+fn OutOfArrayBehindReference(s: &mut [S; 2]) {
+    let [_, x] = *s; //~ ERROR E0420 cannot move out of type `[S; 2]`, a non-copy array
+}

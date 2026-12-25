@@ -1,0 +1,7 @@
+// Elements bound through `&[T]` are shared references.
+fn F(a: &[i32]) {
+    let [x, ..] = a else {
+        return;
+    };
+    *x = 1;
+}

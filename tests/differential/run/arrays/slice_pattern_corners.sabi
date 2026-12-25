@@ -1,0 +1,311 @@
+// Slice patterns (#45) of zero-sized elements, references, long arrays, constants, floats
+// and strings, behind two references and in loops.
+struct R<T> {
+    S: T,
+    N: i32,
+}
+
+struct G {
+    A: [i32; 4],
+    B: i32,
+}
+
+trait Area {
+    fn Get(&self) -> i32;
+}
+
+impl Area for G {
+    fn Get(&self) -> i32 {
+        let [a, .., d] = self.A;
+        a + d + self.B
+    }
+}
+
+fn Units() {
+    let u = [(), (), ()];
+    let [a, r @ ..] = u;
+    PrintLine(r.len());
+    let [x, y] = r;
+    let s: &[()] = &u;
+    match s {
+        [_, q @ ..] => PrintLine(q.len()),
+        [] => {},
+    }
+    if let [_, _, z] = s {
+        PrintLine("three");
+    }
+}
+
+fn UnitElem(s: &[(i32, ())]) -> i32 {
+    match s {
+        [(n, ())] => *n,
+        [.., (n, u)] => *n * 2,
+        [] => 0,
+    }
+}
+
+fn MutRefs() {
+    let mut a = 1;
+    let mut b = 2;
+    let mut c = 3;
+    {
+        let arr = [&mut a, &mut b, &mut c];
+        let [x, r @ ..] = arr;
+        *x += 10;
+        let [y, z] = r;
+        *y += 20;
+        *z += 30;
+    }
+    PrintLine(a + b + c);
+}
+
+fn MutRefSlice(s: &mut [&mut i32]) {
+    match s {
+        [a, r @ ..] => {
+            **a += 1;
+            MutRefSlice(r);
+        },
+        [] => {},
+    }
+}
+
+fn RefTuples(s: &[(&str, i32)]) -> i32 {
+    match s {
+        [("a", n), ..] => *n,
+        [.., ("z", n)] => *n * 10,
+        [(k, _), r @ ..] => RefTuples(r) + 1,
+        [] => 0,
+    }
+}
+
+fn RefTuplesArr(s: [(&str, i32); 3]) -> i32 {
+    let [_, r @ ..] = s;
+    let [(a, n), ref q @ ..] = r;
+    PrintLine(a);
+    let [(b, m)] = q;
+    PrintLine(b);
+    n * *m
+}
+
+fn Structs(a: [R<&str>; 2]) -> i32 {
+    let [R { S, .. }, ref r @ ..] = a;
+    PrintLine(S);
+    r[0].N
+}
+
+fn Guard(a: [i32; 5]) -> i32 {
+    match a {
+        [x, r @ .., y] if r[1] > x && y > r.len() as i32 => r[2],
+        [r @ ..] if r[0] == 1 => r[4] * 100,
+        [.., r] => r,
+    }
+}
+
+fn GuardS(a: &mut [i32]) -> i32 {
+    match a {
+        [x, r @ .., y] if r.len() > 1 && *x < *y => {
+            r[0] = *x;
+            *y = 9;
+            r[0]
+        },
+        [x, ..] if {
+            *x > 5
+        } => {
+            *x = 0;
+            1
+        },
+        r => {
+            r.len() as i32
+        },
+    }
+}
+
+const K: u8 = 7;
+
+fn Consts(s: &[u8]) -> &str {
+    match s {
+        [K, ..] => "k",
+        [0..=9, 10..=19] => "r",
+        [_, _, K] | [K] => "k3",
+        [..] => "any",
+    }
+}
+
+fn Floats(s: &[f64]) -> i32 {
+    match s {
+        [1.5, ..] => 1,
+        [.., 2.5] => 2,
+        _ => 0,
+    }
+}
+
+fn Tup(t: (&[i32], &[i32])) -> i32 {
+    match t {
+        ([], []) => 0,
+        ([a, ..], []) | ([], [a, ..]) => *a,
+        ([a, ..], [.., b]) => *a - *b,
+    }
+}
+
+fn Arr2(m: &mut [[i32; 3]; 3]) {
+    let [[a, _, _], [_, b, _], [_, _, c]] = m;
+    *a = 1;
+    *b = 1;
+    *c = 1;
+    let [_, [r @ .., _], _] = m;
+    r[0] = 5;
+}
+
+fn While(s: &[i32]) -> i32 {
+    let mut s = s;
+    let mut t = 0;
+    while let [x, y, r @ ..] = s {
+        t += *x * *y;
+        s = r;
+    }
+    t
+}
+
+fn WhileBack(s: &mut [i32]) {
+    let mut s = s;
+    let mut i = 0;
+    while let [r @ .., x] = s {
+        *x = i;
+        i += 1;
+        s = r;
+    }
+}
+
+fn Whole(s: &[i32]) -> i32 {
+    match s {
+        w @ [_, .., _] => w.len() as i32,
+        w @ [_] => 100 + w[0],
+        w => 0,
+    }
+}
+
+fn WholeA(s: [i32; 3]) -> i32 {
+    let w @ [a, ..] = s;
+    w[2] + a
+}
+
+fn Big(a: &[i64; 100]) -> i64 {
+    let [f, r @ .., l] = a;
+    let [.., p] = r;
+    *f + *l + *p + r.len() as i64
+}
+
+fn Str2(s: &[&[&str]]) -> i32 {
+    match s {
+        [["a", x], .., [.., "b"]] => x.len() as i32,
+        _ => -1,
+    }
+}
+
+fn PP(rr: &&[i32; 3], mm: &mut &mut [i32]) -> i32 {
+    let [a, r @ ..] = rr;
+    if let [x, ..] = mm {
+        *x += 5;
+    }
+    if let [ref mut x, ..] = **mm {
+        *x += 5;
+    }
+    *a + r[1]
+}
+
+fn Show(s: &[i32]) {
+    let mut i = 0;
+    while i < s.len() {
+        Print(s[i]);
+        Print(",");
+        i += 1;
+    }
+    PrintLine("");
+}
+
+fn Main() {
+    Units();
+    PrintLine(UnitElem(&[(4, ())]));
+    PrintLine(UnitElem(&[(4, ()), (5, ())]));
+    MutRefs();
+    let (mut p, mut q) = (1, 2);
+    MutRefSlice(&mut [&mut p, &mut q]);
+    PrintLine(p * 10 + q);
+    PrintLine(RefTuples(&[("q", 1), ("a", 7)]));
+    PrintLine(RefTuples(&[("q", 1), ("z", 7)]));
+    PrintLine(RefTuplesArr([("a", 1), ("b", 2), ("c", 3)]));
+    PrintLine(Structs([R { S: "r", N: 1 }, R { S: "s", N: 2 }]));
+    PrintLine(G { A: [1, 2, 3, 4], B: 5 }.Get());
+    PrintLine(Guard([1, 2, 3, 4, 5]));
+    PrintLine(Guard([1, 0, 0, 0, 5]));
+    PrintLine(Guard([2, 0, 0, 0, 6]));
+    let mut v = [1, 2, 3, 4];
+    PrintLine(GuardS(&mut v));
+    Show(&v);
+    v = [7, 0, 0, 0];
+    PrintLine(GuardS(&mut v));
+    Show(&v);
+    PrintLine(GuardS(&mut v));
+    PrintLine(GuardS(&mut v[..2]));
+    PrintLine(Consts(&[7, 1]));
+    PrintLine(Consts(&[3, 12]));
+    PrintLine(Consts(&[3, 1, 7]));
+    PrintLine(Consts(&[7]));
+    PrintLine(Consts(&[]));
+    PrintLine(Floats(&[1.5]));
+    PrintLine(Floats(&[1.0, 2.5]));
+    PrintLine(Floats(&[]));
+    PrintLine(Tup((&[], &[])));
+    PrintLine(Tup((&[3], &[])));
+    PrintLine(Tup((&[], &[4])));
+    PrintLine(Tup((&[9], &[4, 5])));
+    let mut m = [[0; 3]; 3];
+    Arr2(&mut m);
+    Show(&m[0]);
+    Show(&m[1]);
+    Show(&m[2]);
+    PrintLine(While(&[1, 2, 3, 4, 5]));
+    WhileBack(&mut v);
+    Show(&v);
+    PrintLine(Whole(&[1, 2, 3]));
+    PrintLine(Whole(&[5]));
+    PrintLine(Whole(&[]));
+    PrintLine(WholeA([1, 2, 3]));
+    let mut big = [1i64; 100];
+    big[98] = 50;
+    big[99] = 7;
+    PrintLine(Big(&big));
+    PrintLine(Str2(&[&["a", "xyz"], &[], &["q", "b"]]));
+    PrintLine(PP(&&[1, 2, 3], &mut &mut v[..]));
+    Show(&v);
+    let t = ([1, 2], [Some(3), None]);
+    let ([_, x], [y, _]) = t;
+    PrintLine(x + match y {
+        Some(n) => n,
+        None => 0,
+    });
+    if let ([1, n], [Some(k), None]) = t && n < k {
+        PrintLine(n * k);
+    }
+    let x = {
+        let [ref a, .., ref b] = [10, 20, 30];
+        *a + *b
+    };
+    PrintLine(x);
+    let [h, ..] = &mut [1, 2, 3];
+    *h += 1;
+    PrintLine(*h);
+    let [ref k @ ..] = [4, 5];
+    PrintLine(k.len());
+    let z: [i32; 0] = [];
+    let [] = z;
+    let [e @ ..] = z;
+    PrintLine(e.len());
+    match z {
+        [] => PrintLine("empty"),
+    }
+    match &z[..] {
+        [] => PrintLine("e2"),
+        [_, ..] => {},
+    }
+}

@@ -7,7 +7,8 @@
 #![allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation)]
 
 use sabiko_ast::{
-    EnumDecl, Expr, ExprKind, ItemKind, Lit, Pat, PatKind, RangeEnd, SourceFile, UnOp,
+    split_slice_pat, EnumDecl, Expr, ExprKind, ItemKind, Lit, Pat, PatKind, RangeEnd, SourceFile,
+    UnOp,
 };
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
 use sabiko_resolve::{DefId, DefKind, PrimTy, Res, ResolveResults};
@@ -238,7 +239,10 @@ impl PatValues<'_, '_> {
             PatKind::Path(_) => self.const_pat(pat),
             // An assignee's place was visited as an expression (see `for_each_child`).
             PatKind::Wild | PatKind::Rest | PatKind::Assignee(_) => {}
-            PatKind::Tuple(ps) | PatKind::TupleStruct(_, ps) | PatKind::Or(ps) => {
+            PatKind::Tuple(ps)
+            | PatKind::TupleStruct(_, ps)
+            | PatKind::Slice(ps)
+            | PatKind::Or(ps) => {
                 for p in ps {
                     self.pat(p);
                 }
@@ -1067,6 +1071,15 @@ impl Exhaustive<'_, '_> {
                 }
                 K::Ctor { variant, fields }
             }
+            PatKind::Slice(elems) => {
+                let (before, rest, after) = split_slice_pat(elems);
+                let lower = |ps: &[Pat]| ps.iter().map(|p| self.lower(p)).collect();
+                K::Slice {
+                    prefix: lower(before),
+                    rest: rest.is_some(),
+                    suffix: lower(after),
+                }
+            }
             PatKind::Struct { fields: fps, .. } => {
                 let variant = self.body.pat_variants.get(&pat.id).map(|&(_, i)| i);
                 let defs = self.field_defs(ty, variant);
@@ -1231,7 +1244,7 @@ pub(crate) fn walk_all_idents<'p>(pat: &'p Pat, f: &mut impl FnMut(&'p Pat)) {
                 walk_all_idents(sub, f);
             }
         }
-        PatKind::Tuple(ps) | PatKind::TupleStruct(_, ps) | PatKind::Or(ps) => {
+        PatKind::Tuple(ps) | PatKind::TupleStruct(_, ps) | PatKind::Slice(ps) | PatKind::Or(ps) => {
             for p in ps {
                 walk_all_idents(p, f);
             }

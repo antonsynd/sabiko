@@ -1,0 +1,218 @@
+// Drops of an array whose elements a slice pattern moved on one path only (#45).
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print(self.V);
+        Print(" ");
+    }
+}
+
+fn New(v: i32) -> D {
+    D { V: v }
+}
+
+struct W {
+    X: [D; 2],
+    Y: D,
+}
+
+fn N(a: i32) -> W {
+    W { X: [New(a), New(a + 1)], Y: New(a + 2) }
+}
+
+fn A1(c: bool) {
+    let w = [New(1), New(2), New(3)];
+    if c {
+        let [v @ ..] = w;
+        Print("in ");
+    }
+    Print("| ");
+}
+
+fn A2(c: bool) {
+    let w = [N(1), N(4)];
+    if c {
+        let [v @ ..] = w;
+        Print("in ");
+    }
+    Print("| ");
+}
+
+fn A3(c: bool) {
+    let w = [N(1), N(4)];
+    if c {
+        let [a, v @ ..] = w;
+        Print("in ");
+    }
+    Print("| ");
+}
+
+fn A4(c: bool) {
+    let w = [New(1), New(2), New(3)];
+    if c {
+        let [a, v @ ..] = w;
+        Print("in ");
+    }
+    Print("| ");
+}
+
+fn A5(c: bool) {
+    let w = [New(1), New(2), New(3)];
+    if c {
+        let [a, ..] = w;
+        Print("in ");
+    }
+    Print("| ");
+}
+
+fn A6(c: bool) {
+    let w = [New(1), New(2), New(3), New(4)];
+    if c {
+        let [v @ .., _] = w;
+        Print("in ");
+    }
+    Print("| ");
+}
+
+fn A7(c: bool) {
+    let w = [N(1), N(4)];
+    if c {
+        let [a, b] = w;
+        Print("in ");
+    }
+    Print("| ");
+}
+
+fn A8(c: bool) {
+    let w = [N(1), N(4)];
+    if c {
+        let [W { Y: y, .. }, ..] = w;
+        Print("in ");
+    }
+    Print("| ");
+}
+
+fn A9(c: bool) {
+    let w = [N(1), N(4)];
+    if c {
+        let [W { Y: y, .. }, r @ ..] = w;
+        Print("in ");
+    }
+    Print("| ");
+}
+
+fn B1(c: bool) {
+    let w = [Some(New(1)), None, Some(New(3)), Some(New(4))];
+    if c {
+        let [_, r @ .., Some(q)] = w else {
+            return;
+        };
+        Print("in ");
+    }
+    Print("| ");
+}
+
+fn B2(c: bool) {
+    let w = [Some(New(1)), Some(New(2)), Some(New(3)), Some(New(4))];
+    match w {
+        [_, Some(p), r @ .., Some(q)] if c => {
+            Print("in ");
+        },
+        _ => {
+            Print("no ");
+        },
+    }
+    Print("| ");
+}
+
+fn B3(c: bool) {
+    let w = [Some(New(1)), Some(New(2)), Some(New(3))];
+    match w {
+        [ref a, _, ref r @ .., Some(_)] if !c => {
+            Print("0 ");
+        },
+        [_, Some(p), ref r @ .., Some(q)] => {
+            Print("in ");
+        },
+        _ => {
+            Print("no ");
+        },
+    }
+    Print("| ");
+}
+
+fn B4(c: bool) {
+    let w = [Some(New(1)), Some(New(2)), Some(New(3))];
+    if c {
+        let [_, Some(p), Some(q)] = w else {
+            return;
+        };
+        Print("in ");
+    }
+    Print("| ");
+}
+
+fn B5(c: bool) {
+    let w = [Some(New(1)), Some(New(2)), Some(New(3))];
+    if c {
+        let [_, Some(p), _] = w else {
+            return;
+        };
+        Print("in ");
+    }
+    Print("| ");
+}
+
+fn B6(c: bool) {
+    let w = [Some(New(1)), Some(New(2)), Some(New(3))];
+    if c {
+        let [Some(p), ..] = w else {
+            return;
+        };
+        Print("in ");
+    }
+    Print("| ");
+}
+
+fn R(f: i32) {
+    let c = f == 1;
+    A1(c);
+    PrintLine("");
+    A2(c);
+    PrintLine("");
+    A3(c);
+    PrintLine("");
+    A4(c);
+    PrintLine("");
+    A5(c);
+    PrintLine("");
+    A6(c);
+    PrintLine("");
+    A7(c);
+    PrintLine("");
+    A8(c);
+    PrintLine("");
+    A9(c);
+    PrintLine("");
+    B1(c);
+    PrintLine("");
+    B2(c);
+    PrintLine("");
+    B3(c);
+    PrintLine("");
+    B4(c);
+    PrintLine("");
+    B5(c);
+    PrintLine("");
+    B6(c);
+    PrintLine("");
+}
+
+fn Main() {
+    R(1);
+    PrintLine("--");
+    R(0);
+}

@@ -1,9 +1,41 @@
-[E0107] Error: not yet supported: slice patterns
-   ╭─[ tests/ui/parse/slice_patterns.sabi:4:9 ]
+[E0113] Error: `..` can only be used once per slice pattern
+   ╭─[ tests/ui/parse/slice_patterns.sabi:6:17 ]
    │
- 4 │     let [a, b, c] = arr; //~ ERROR E0107 not yet supported: slice patterns
-   │         ┬  
-   │         ╰── not supported in this version of Sabiko
-   │ 
-   │ Note: not yet planned; see docs/PLAN.md
+ 6 │         [.., a, ..] => *a, //~ ERROR E0113 `..` can only be used once per slice pattern
+   │          ─┬     ─┬  
+   │           │      ╰── can only be used once per slice pattern
+   │           │         
+   │           ╰───────── previously used here
 ───╯
+[E0113] Error: `..` can only be used once per slice pattern
+    ╭─[ tests/ui/parse/slice_patterns.sabi:13:18 ]
+    │
+ 13 │         [a @ .., b @ ..] => 1, //~ ERROR E0113 `..` can only be used once per slice pattern
+    │          ───┬──  ───┬──  
+    │             │       ╰──── can only be used once per slice pattern
+    │             │            
+    │             ╰──────────── previously used here
+────╯
+[E0100] Error: `..` patterns are not allowed here
+    ╭─[ tests/ui/parse/slice_patterns.sabi:19:17 ]
+    │
+ 19 │     let (a, b @ ..) = t; //~ ERROR E0100 `..` patterns are not allowed here
+    │                 ─┬  
+    │                  ╰── only allowed in tuple, tuple struct, and slice patterns
+────╯
+[E0100] Error: `..` patterns are not allowed here
+    ╭─[ tests/ui/parse/slice_patterns.sabi:24:11 ]
+    │
+ 24 │         [&..] => 1, //~ ERROR E0100 `..` patterns are not allowed here
+    │           ─┬  
+    │            ╰── only allowed in tuple, tuple struct, and slice patterns
+────╯
+[E0107] Error: not yet supported: `X..` patterns in slices
+    ╭─[ tests/ui/parse/slice_patterns.sabi:31:10 ]
+    │
+ 31 │         [1.., _] => 1, //~ ERROR E0107 not yet supported: `X..` patterns in slices
+    │          ─┬─  
+    │           ╰─── not supported in this version of Sabiko
+    │ 
+    │ Note: rustc calls them experimental (E0658); write `(X..)`
+────╯

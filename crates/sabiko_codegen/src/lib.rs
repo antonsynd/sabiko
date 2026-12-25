@@ -194,9 +194,8 @@ pub(crate) struct Cx<'a> {
     /// Array types, each lowered to a generated inline-array value type (decision 61), in
     /// order of first use, with their type names.
     inline_arrays: Vec<(Ty, String)>,
-    /// Types whose drop glue the module needs, in order of first use, with the glue
-    /// method's name (decision 55) and the [`Cx::site`] of that use.
-    drop_glues: Vec<(Ty, String, Option<Span>)>,
+    /// The drop glue the module needs, in order of first use.
+    drop_glues: Vec<drops::Glue>,
     /// How many of `drop_glues` have been emitted.
     drop_glues_done: usize,
     /// The instances of generic structs and enums the module uses (decision 82), in
