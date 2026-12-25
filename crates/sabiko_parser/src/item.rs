@@ -187,14 +187,18 @@ impl Parser<'_, '_> {
             }
             _ => return Err(self.error_expected("`(`, `[`, `{`, `=` or `]`")),
         }
-        let args_end = self.peek().span.start;
-        let args = self.src[args_start as usize..args_end as usize]
-            .trim()
+        // The args start at a token, so only the end needs trimming.
+        let close = self.peek().span;
+        let args = self.src[args_start as usize..close.start as usize]
+            .trim_end()
             .to_owned();
+        let args_end = args_start + u32::try_from(args.len()).expect("args end before `]`");
+        let args_span = Span::new(close.file, args_start, args_end);
         self.expect(TokenKind::RBracket)?;
         Ok(Attribute {
             path,
             args,
+            args_span,
             span: self.span_from(start),
         })
     }
