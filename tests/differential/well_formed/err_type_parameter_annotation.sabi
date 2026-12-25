@@ -1,0 +1,14 @@
+// A `let` annotation asks it of a type parameter too.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn G<T>(t: T, b: &mut &i32) {
+    let v: Option<&R<T>> = Option::None;
+    match v {
+        Option::Some(q) => {
+            *b = &q.N;
+        }
+        Option::None => {}
+    }
+}

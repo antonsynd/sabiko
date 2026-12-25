@@ -1,0 +1,21 @@
+// The same reference in a type that is only inferred.
+#[derive(Clone, Copy)]
+struct R<T> {
+    N: i32,
+    V: T,
+}
+struct W<T> {
+    V: T,
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let r = R { N: 1, V: &x };
+    let q = &r;
+    let i = W { V: q };
+    let n = &i.V.N;
+    x = 5;
+    *n
+}
+fn Main() {
+    M();
+}

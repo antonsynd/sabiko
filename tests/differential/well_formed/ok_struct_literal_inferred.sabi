@@ -1,0 +1,16 @@
+// A struct literal's type is inferred, and not proved well-formed.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+struct W<T> {
+    V: T,
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = R { N: 1, V: &x };
+    let v = W { V: &y };
+    let n = &v.V.N;
+    x = 5;
+    *n
+}

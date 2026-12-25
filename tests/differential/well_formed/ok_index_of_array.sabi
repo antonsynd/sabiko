@@ -1,0 +1,13 @@
+// Indexing an array is not.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = [R { N: 1, V: &x }];
+    let v = &y;
+    let n = &v[0].N;
+    x = 5;
+    *n
+}

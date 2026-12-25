@@ -180,6 +180,7 @@ impl BodyBuilder {
                 arg_count: 0,
                 blocks: Vec::new(),
                 cleanups: Vec::new(),
+                ascribed: sabiko_span::fx::HashMap::default(),
                 span: Span::new(FileId(0), 0, 1),
             },
             next_span: 1000,
@@ -347,7 +348,7 @@ fn use_move(place: Place) -> Rvalue {
 
 fn point_aggregate(fx: &Fixture) -> Rvalue {
     Rvalue::Aggregate(
-        AggregateKind::Adt(fx.point, Box::new([])),
+        AggregateKind::Adt(fx.point, sabiko_mir::AdtArgs::default()),
         vec![int(1), int(2)],
     )
 }
@@ -1148,7 +1149,7 @@ fn copy_struct_is_never_reported() {
         bb0,
         local(v),
         Rvalue::Aggregate(
-            AggregateKind::Adt(fx.vec2, Box::new([])),
+            AggregateKind::Adt(fx.vec2, sabiko_mir::AdtArgs::default()),
             vec![int(1), int(2)],
         ),
     );
@@ -1754,7 +1755,7 @@ fn init_guard(fx: &Fixture, mir: &mut BodyBuilder, bb: BasicBlock, g: Local) {
         bb,
         local(g),
         Rvalue::Aggregate(
-            AggregateKind::Adt(fx.guard, Box::new([])),
+            AggregateKind::Adt(fx.guard, sabiko_mir::AdtArgs::default()),
             vec![int(1), mv(local(inner))],
         ),
     );
@@ -1802,7 +1803,7 @@ fn move_out_of_a_drop_type_inside_a_plain_struct_is_rejected() {
             bb0,
             local(h),
             Rvalue::Aggregate(
-                AggregateKind::Adt(fx.holder, Box::new([])),
+                AggregateKind::Adt(fx.holder, sabiko_mir::AdtArgs::default()),
                 vec![mv(local(g))],
             ),
         );

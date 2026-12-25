@@ -1,0 +1,7 @@
+// A parameter `&T` implies that `T` outlives its lifetime.
+fn O<T>(a: Option<&T>, t: T) -> &i32 {
+    loop {}
+}
+fn G<T>(t: T, b: &T) -> &i32 {
+    O(Option::None, t)
+}

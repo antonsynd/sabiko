@@ -1,0 +1,16 @@
+// A written generic argument of a call.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn Id<T>(a: T) -> T {
+    a
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = R { N: 1, V: &x };
+    let v = Id::<&R<&i32>>(&y);
+    let n = &v.N;
+    x = 5;
+    *n
+}

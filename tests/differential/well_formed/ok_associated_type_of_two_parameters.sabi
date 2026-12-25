@@ -1,0 +1,15 @@
+// All types of the trait reference outlive the lifetime.
+trait Conv<U> {
+    type Out;
+}
+fn Len<T>(x: &T) -> &i32 {
+    loop {}
+}
+fn Other<A, B>(x: &A) -> &B {
+    loop {}
+}
+fn G<T: Conv<U>, U>(t: &(T, U)) -> &i32 {
+    let k: &T::Out = Other(t);
+    Len(k)
+}
+fn Main() {}

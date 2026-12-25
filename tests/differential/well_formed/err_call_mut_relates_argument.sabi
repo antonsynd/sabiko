@@ -1,0 +1,15 @@
+// Behind a `&mut` the argument's origins are the signature's.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn Use<T>(a: &mut T) {}
+fn M() -> i32 {
+    let mut x = 0;
+    let mut y = R { N: 1, V: &x };
+    let mut v = &y;
+    Use(&mut v);
+    let n = &v.N;
+    x = 5;
+    *n
+}

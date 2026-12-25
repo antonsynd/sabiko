@@ -1,0 +1,18 @@
+// A variant's constructor without arguments relates nothing.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = R { N: 1, V: &x };
+    let v = Option::Some(&y);
+    match v {
+        Option::Some(q) => {
+            let n = &q.N;
+            x = 5;
+            *n
+        }
+        Option::None => 1,
+    }
+}

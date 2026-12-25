@@ -1,0 +1,7 @@
+// Two lifetimes of the signature related by a call.
+fn O<T>(a: Option<&T>, t: T) -> &i32 {
+    loop {}
+}
+fn G(a: &mut &i32, b: &i32) {
+    *a = O(Option::None, b);
+}

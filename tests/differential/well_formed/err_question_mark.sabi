@@ -1,0 +1,13 @@
+// `?` is a call of `Try::branch`.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn M() -> Option<i32> {
+    let mut x = 0;
+    let y = R { N: 1, V: &x };
+    let v = Option::Some(&y)?;
+    let n = &v.N;
+    x = 5;
+    Option::Some(*n)
+}

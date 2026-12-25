@@ -1,0 +1,7 @@
+// The right-hand side of `v = ..;` is not extending.
+fn One() -> i32 { 1 }
+fn M() {
+    let v;
+    v = &One() as &i32;
+    PrintLine(*v);
+}

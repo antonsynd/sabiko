@@ -56,12 +56,13 @@ use sabiko_types::{BodyTypes, ConstValue, Mutability, Reborrow, Ty, TypeckResult
 mod match_tree;
 mod matches;
 
-use matches::{has_or, BindMode};
+use matches::{ascribes_type, has_or, BindMode};
 
 use crate::{
-    AggregateKind, BasicBlock, BasicBlockData, Body, BorrowKind, CleanupData, CleanupDrop,
-    CleanupScope, Constant, FakeBorrowKind, FakeReadCause, Local, LocalDecl, LocalKind, Operand,
-    Place, Rvalue, SliceBounds, Statement, StatementKind, Terminator, TerminatorKind,
+    AdtArgs, AggregateKind, Ascribed, BasicBlock, BasicBlockData, Body, BorrowKind, CleanupData,
+    CleanupDrop, CleanupScope, Constant, FakeBorrowKind, FakeReadCause, Local, LocalDecl,
+    LocalKind, Operand, Place, Rvalue, SliceBounds, Statement, StatementKind, Terminator,
+    TerminatorKind,
 };
 
 /// Lowers every function in `file` whose body type-checked without errors, in source
@@ -256,6 +257,9 @@ struct Builder<'a> {
     /// While a candidate's bindings are made: the span of the scrutinee (or initialiser)
     /// they are bound out of, recorded as [`LocalDecl::match_span`].
     binding_scrutinee: Option<Span>,
+    /// Whether the bindings of a pattern being bound are parts of a value whose type the
+    /// program wrote ([`Ascribed`]): inside `W::<&T> { .. }`.
+    binding_ascribed: bool,
     /// What the candidates of the match being lowered have tested (see `matches`).
     tests: matches::TestCache,
     /// Whether the types of the calls lowered so far have values ([`Self::may_return`]).
@@ -345,6 +349,7 @@ impl<'a> Builder<'a> {
             arg_count: f.params.len() + usize::from(f.self_param.is_some()),
             blocks: vec![BasicBlockData::default()],
             cleanups: Vec::new(),
+            ascribed: HashMap::default(),
             span: item.span,
         };
         Self {
@@ -375,6 +380,7 @@ impl<'a> Builder<'a> {
             prepared_lets: HashMap::default(),
             place_mutability: Mutability::Not,
             binding_scrutinee: None,
+            binding_ascribed: false,
             tests: matches::TestCache::default(),
             inhabited: HashMap::default(),
         }
@@ -1846,12 +1852,17 @@ impl<'a> Builder<'a> {
     /// (`lower_assign`).
     /// A struct or struct-variant literal: its operands in declaration order, evaluated in
     /// source order.
-    fn struct_literal(&mut self, expr: &Expr, fields: &[sabiko_ast::FieldInit]) -> Rvalue {
+    fn struct_literal(
+        &mut self,
+        expr: &Expr,
+        path: &sabiko_ast::Path,
+        fields: &[sabiko_ast::FieldInit],
+    ) -> Rvalue {
         let Res::Def(def) = self.resolve.res(expr.id) else {
             unreachable!("unresolved struct literal in a checked body")
         };
         let variant = self.types.variant_exprs.get(&expr.id).copied();
-        let generic = self.adt_args(expr);
+        let generic = self.adt_args(expr, Some(path));
         let (kind, adt, mut field_defs) = match variant {
             Some((adt, index)) => (
                 AggregateKind::Variant(adt, index, generic.clone()),
@@ -1889,11 +1900,52 @@ impl<'a> Builder<'a> {
         Rvalue::Aggregate(kind, operands)
     }
 
-    /// The generic arguments of the struct or enum `expr` builds (its type's).
-    fn adt_args(&self, expr: &Expr) -> Box<[Ty]> {
-        match self.ty(expr) {
-            Ty::Adt(_, args) => args.clone(),
-            _ => Box::new([]),
+    /// Records that the program wrote the type of the bindings of `pat`: `let pat: T`.
+    fn ascribe_bindings(&mut self, pat: &Pat) {
+        let mut ids: Vec<(LocalId, bool)> = Vec::new();
+        pat.walk_idents(&mut |p| {
+            if let Some(id) = self.resolve.local_of_pat(p.id) {
+                ids.push((id, !self.types.ref_bindings.contains_key(&p.id)));
+            }
+        });
+        for (id, by_value) in ids {
+            self.ascribe_local(self.mir_local(id), by_value);
+        }
+    }
+
+    /// Records that the program wrote the type of the binding `local`, or, unless
+    /// `by_value`, of what it refers to.
+    fn ascribe_local(&mut self, local: Local, by_value: bool) {
+        let ascribed = if by_value {
+            Ascribed::Value
+        } else {
+            Ascribed::Referent
+        };
+        if self.body.local_decl(local).ty.implies_outlives() {
+            self.body.ascribed.insert(local, ascribed);
+        }
+    }
+
+    /// The program wrote the type of `place`, which a pattern is matched against.
+    fn ascribe_place(&mut self, place: &Place, span: Span) {
+        if place.ty(&self.body).implies_outlives() {
+            self.push_stmt(
+                StatementKind::FakeRead(FakeReadCause::ForAscription, place.clone()),
+                span,
+            );
+        }
+    }
+
+    /// The generic arguments of the struct or enum `expr` builds (its type's), through
+    /// `path`.
+    fn adt_args(&self, expr: &Expr, path: Option<&sabiko_ast::Path>) -> AdtArgs {
+        let ty = self.ty(expr);
+        let Ty::Adt(_, args) = ty else {
+            return AdtArgs::default();
+        };
+        AdtArgs {
+            types: args.clone(),
+            ascribed: ty.implies_outlives() && path.is_some_and(|path| ascribes_type(path, ty)),
         }
     }
 
@@ -1922,28 +1974,34 @@ impl<'a> Builder<'a> {
             ExprKind::Tuple(_) => {
                 Rvalue::Aggregate(AggregateKind::Tuple, self.tuple_operands(expr, false))
             }
-            ExprKind::Path(_) => match self.resolve.res(expr.id) {
-                Res::Def(def) if self.def_kind(def) == DefKind::Struct => {
-                    let args = self.adt_args(expr);
-                    Rvalue::Aggregate(AggregateKind::Adt(def, args), Vec::new())
-                }
-                Res::Def(def) if self.def_kind(def) == DefKind::Variant => {
-                    let (adt, index) = self.types.variant_exprs[&expr.id];
-                    let args = self.adt_args(expr);
-                    Rvalue::Aggregate(AggregateKind::Variant(adt, index, args), Vec::new())
-                }
-                _ => return None,
-            },
-            ExprKind::Call { args, .. } if self.types.variant_exprs.contains_key(&expr.id) => {
+            ExprKind::Path(path) => {
+                let args = self.adt_args(expr, Some(path));
+                let kind = match self.resolve.res(expr.id) {
+                    Res::Def(def) if self.def_kind(def) == DefKind::Struct => {
+                        AggregateKind::Adt(def, args)
+                    }
+                    Res::Def(def) if self.def_kind(def) == DefKind::Variant => {
+                        let (adt, index) = self.types.variant_exprs[&expr.id];
+                        AggregateKind::Variant(adt, index, args)
+                    }
+                    _ => return None,
+                };
+                Rvalue::Aggregate(kind, Vec::new())
+            }
+            ExprKind::Call { callee, args } if self.types.variant_exprs.contains_key(&expr.id) => {
                 // `E::V(a, b)`: the variant's fields, in order. The arguments of the
                 // constructor call are call arguments: a reborrowed `&mut` one is
                 // two-phase, activated by the aggregate (#145).
                 let (adt, index) = self.types.variant_exprs[&expr.id];
-                let generic = self.adt_args(expr);
+                let path = match &strip_parens(callee).kind {
+                    ExprKind::Path(path) => Some(path),
+                    _ => None,
+                };
+                let generic = self.adt_args(expr, path);
                 let operands = args.iter().map(|a| self.coerced_operand(a, true)).collect();
                 Rvalue::Aggregate(AggregateKind::Variant(adt, index, generic), operands)
             }
-            ExprKind::Struct { fields, .. } => self.struct_literal(expr, fields),
+            ExprKind::Struct { path, fields, .. } => self.struct_literal(expr, path, fields),
             _ => return None,
         };
         Some(rvalue)
@@ -1962,8 +2020,8 @@ impl<'a> Builder<'a> {
     /// Lowers `expr`, an *extending expression* of a `let` initialiser, into `dest`:
     /// rustc's temporary lifetime extension. The initialiser itself is one, and so are the
     /// elements of an extending tuple, the tail of an extending block, both branches of an
-    /// extending `if`/`else` and the arms of an extending `match`. The operand of `&` at
-    /// one of these positions lives as long as the `let`'s bindings, not to the end of its
+    /// extending `if`/`else`, the arms of an extending `match` and the operand of an extending
+    /// `as` (`let r = &F() as &i32;`). The operand of `&` at one of these positions lives as long as the `let`'s bindings, not to the end of its
     /// statement or its block (`let r = { &Make(1) };`, `let r = if c { &F() } else {
     /// &G() };`).
     fn extending_into(&mut self, dest: &Place, expr: &Expr) {
@@ -1978,8 +2036,14 @@ impl<'a> Builder<'a> {
         match &expr.kind {
             // `let p = (&<rvalue>, ..);` extends the rvalue too.
             ExprKind::Tuple(_) => self.tuple_into(dest, expr, true),
-            // A block, `if` or `match` coerced as a whole is still extending.
-            ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::Match { .. }
+            ExprKind::Cast(..) if !self.has_extended_borrow(expr) => {
+                self.expr_into_dest(dest, expr);
+            }
+            // A block, `if`, `match` or cast coerced as a whole is still extending.
+            ExprKind::Block(_)
+            | ExprKind::If { .. }
+            | ExprKind::Match { .. }
+            | ExprKind::Cast(..)
                 if self.is_adjusted(expr) =>
             {
                 let ty = self.ty(expr).clone();
@@ -1990,6 +2054,14 @@ impl<'a> Builder<'a> {
                     this.extending_into(place, expr);
                 });
                 self.coercing.remove(&strip_parens(expr).id);
+            }
+            ExprKind::Cast(inner, _) => {
+                let target = self.ty(expr).clone();
+                let operand = match self.extended_operand(inner) {
+                    Some(op) => op,
+                    None => self.as_operand(inner),
+                };
+                self.assign(dest.clone(), Rvalue::Cast(operand, target), span);
             }
             // `let a = [&F(), &G()];`
             ExprKind::Array(elems) => self.extending_array_into(dest, expr, elems),
@@ -2073,7 +2145,7 @@ impl<'a> Builder<'a> {
             return;
         }
         match &expr.kind {
-            ExprKind::Paren(inner) => self.extended_borrows(inner, out),
+            ExprKind::Paren(inner) | ExprKind::Cast(inner, _) => self.extended_borrows(inner, out),
             ExprKind::Tuple(elems) | ExprKind::Array(elems) => {
                 for e in elems {
                     self.extended_borrows(e, out);
@@ -2188,7 +2260,8 @@ impl<'a> Builder<'a> {
             ExprKind::Array(_)
             | ExprKind::Block(_)
             | ExprKind::If { .. }
-            | ExprKind::Match { .. } => self.has_extended_borrow(e),
+            | ExprKind::Match { .. }
+            | ExprKind::Cast(..) => self.has_extended_borrow(e),
             _ => false,
         };
         if nested {
@@ -2434,7 +2507,7 @@ impl<'a> Builder<'a> {
             let place = self.as_place(rhs);
             self.push_stmt(StatementKind::PlaceMention(place), rhs.span);
         } else {
-            self.lower_let_tuple(pat, Some(rhs));
+            self.lower_let_tuple(pat, Some(rhs), false);
         }
         self.close_temp_scope(saved, span);
         let mut assignees = Vec::new();
@@ -2711,6 +2784,8 @@ impl<'a> Builder<'a> {
         let Ty::Adt(adt, args) = self.body.local_decl(temp).ty.clone() else {
             unreachable!("the operand of `?` is an `Option` or a `Result`")
         };
+        // The operand is the argument of `Try::branch`, whose signature is well-formed.
+        self.ascribe_local(temp, true);
         let (continue_index, break_index) = self.resolve.try_variants(kind);
         let discr = self.new_temp(Ty::Prim(PrimTy::Isize), question);
         self.assign(
@@ -2782,7 +2857,7 @@ impl<'a> Builder<'a> {
         self.assign(
             ret,
             Rvalue::Aggregate(
-                AggregateKind::Variant(ret_adt, break_index, ret_args),
+                AggregateKind::Variant(ret_adt, break_index, ret_args.into()),
                 operands,
             ),
             span,
@@ -2870,8 +2945,8 @@ impl<'a> Builder<'a> {
     /// the initialiser's own temporary when the pattern has a `ref`/`ref mut` binding
     /// (rustc's extending patterns: `let S { ref mut a, .. } = F();` borrows a value that
     /// lives to the end of the block). Without an initialiser the bindings are only
-    /// declared.
-    fn lower_let_tuple(&mut self, pat: &Pat, init: Option<&Expr>) {
+    /// declared. `ascribed` when the `let` has a type annotation.
+    fn lower_let_tuple(&mut self, pat: &Pat, init: Option<&Expr>, ascribed: bool) {
         let Some(init) = init else {
             self.declare_pattern_locals(pat);
             return;
@@ -2918,6 +2993,9 @@ impl<'a> Builder<'a> {
         };
         self.extend_at = outer_extend_at;
         self.read_for_let(&place, init.span);
+        if ascribed {
+            self.ascribe_place(&place, init.span);
+        }
         if self.ty(init).is_uninhabited() {
             // `let (a, b) = return;`: nothing to bind; the code after it is unreachable.
             self.declare_pattern_locals(pat);
@@ -2949,7 +3027,9 @@ impl<'a> Builder<'a> {
         let outer_extend_at = self.extend_at.take();
         match &stmt.kind {
             StmtKind::Let(l) if l.els.is_some() || has_or(&l.pat) => match &l.init {
-                Some(init) => self.lower_let_else(&l.pat, init, l.els.as_deref()),
+                Some(init) => {
+                    self.lower_let_else(&l.pat, init, l.els.as_deref(), l.ty.is_some());
+                }
                 None => self.declare_pattern_locals(&l.pat),
             },
             StmtKind::Let(l) => match &l.pat.kind {
@@ -2983,12 +3063,20 @@ impl<'a> Builder<'a> {
                 PatKind::Wild if l.init.as_ref().is_some_and(|e| self.is_matched_in_place(e)) => {
                     let init = l.init.as_ref().expect("checked above");
                     let place = self.as_place(init);
-                    self.push_stmt(StatementKind::PlaceMention(place), init.span);
+                    self.push_stmt(StatementKind::PlaceMention(place.clone()), init.span);
+                    if l.ty.is_some() {
+                        self.ascribe_place(&place, init.span);
+                    }
                 }
-                _ => self.lower_let_tuple(&l.pat, l.init.as_ref()),
+                _ => self.lower_let_tuple(&l.pat, l.init.as_ref(), l.ty.is_some()),
             },
             StmtKind::Expr { expr, .. } => self.lower_expr_discard(expr),
             StmtKind::Empty => {}
+        }
+        if let StmtKind::Let(l) = &stmt.kind {
+            if l.ty.is_some() {
+                self.ascribe_bindings(&l.pat);
+            }
         }
         self.close_temp_scope(saved, stmt.span);
         self.extend_at = outer_extend_at;

@@ -154,6 +154,7 @@ impl BodyBuilder {
                 arg_count: 0,
                 blocks: Vec::new(),
                 cleanups: Vec::new(),
+                ascribed: sabiko_span::fx::HashMap::default(),
                 span: Span::new(FileId(0), 0, 1),
             },
             next_span: 1000,
@@ -293,7 +294,7 @@ fn local(l: Local) -> Place {
 
 fn point_aggregate(fx: &Fixture) -> Rvalue {
     Rvalue::Aggregate(
-        AggregateKind::Adt(fx.point, Box::new([])),
+        AggregateKind::Adt(fx.point, sabiko_mir::AdtArgs::default()),
         vec![int(1), int(2)],
     )
 }
@@ -1247,7 +1248,10 @@ fn drop_of_a_maybe_uninitialised_immutable_local_is_accepted() {
     b.assign(
         then,
         local(g),
-        Rvalue::Aggregate(AggregateKind::Adt(fx.guard, Box::new([])), vec![int(1)]),
+        Rvalue::Aggregate(
+            AggregateKind::Adt(fx.guard, sabiko_mir::AdtArgs::default()),
+            vec![int(1)],
+        ),
     );
     b.goto(then, join);
     b.terminate(

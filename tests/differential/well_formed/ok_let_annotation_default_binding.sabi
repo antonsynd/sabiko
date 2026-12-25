@@ -1,0 +1,14 @@
+// The outer reference that a default binding mode adds is not part of the written type.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = R { N: 1, V: &x };
+    let t = (y, 1);
+    let (v, _): &(R<&i32>, i32) = &t;
+    let n = &v.N;
+    x = 5;
+    *n
+}

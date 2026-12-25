@@ -1,0 +1,19 @@
+// A written type relates the lifetimes behind the `&mut` of the place it is matched against
+// everywhere: also before it, and on a path that does not reach it.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn M(c: bool) -> i32 {
+    let mut x = 1;
+    let y = R { N: 1, V: &x };
+    let mut q = &y;
+    let t = (&mut q, 1);
+    let n = &t.0.N;
+    if c {
+        let (_, _): (&mut &R<&i32>, i32) = t;
+        return 0;
+    }
+    x = 5;
+    *n
+}

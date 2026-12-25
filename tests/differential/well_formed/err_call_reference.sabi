@@ -1,0 +1,15 @@
+// A call's parameter `&'a T` is well-formed at `T = &'b i32`: the result's loan includes
+// `x`'s.
+struct R<T> {
+    V: T,
+}
+fn F<T>(a: &T) -> &i32 {
+    loop {}
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let r = R { V: &x };
+    let v = F(&r);
+    x = 5;
+    *v
+}

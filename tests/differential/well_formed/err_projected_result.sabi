@@ -1,0 +1,37 @@
+// The result `I::Item` is well-formed: the reference inside the item holds `x`'s loan.
+#[derive(Clone, Copy)]
+struct R<T> {
+    N: i32,
+    V: T,
+}
+struct W<T> {
+    V: T,
+}
+trait It {
+    type Item;
+    fn Pt(&self) -> &i32;
+    fn Tk(self) -> Self::Item;
+}
+impl<T: Copy> It for W<T> {
+    type Item = T;
+    fn Pt(&self) -> &i32 {
+        loop {}
+    }
+    fn Tk(self) -> T {
+        self.V
+    }
+}
+fn Mk<I: It>(i: I) -> I::Item {
+    i.Tk()
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let r = R { N: 1, V: &x };
+    let q = &r;
+    let n = &Mk(W { V: q }).N;
+    x = 5;
+    *n
+}
+fn Main() {
+    M();
+}

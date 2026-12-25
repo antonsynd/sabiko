@@ -1,0 +1,7 @@
+// So does the return type.
+fn O<T>(a: Option<&T>, t: T) -> &T {
+    loop {}
+}
+fn G<T>(t: T, b: &i32) -> &T {
+    O(Option::None, t)
+}

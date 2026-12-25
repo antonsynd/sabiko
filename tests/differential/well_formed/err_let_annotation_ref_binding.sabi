@@ -1,0 +1,13 @@
+// A `ref` binding of an annotated `let` refers to the written type.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = R { N: 1, V: &x };
+    let ref v: &R<&i32> = &y;
+    let n = &v.N;
+    x = 5;
+    *n
+}

@@ -14,6 +14,10 @@
 //! - Copying a value proves its type `Copy`, which makes origins of it equal as the `impl`
 //!   blocks of the proof require (decision 127), as a call's bounds do. Equal origins of a
 //!   local's type are one origin (`Generator::merge_copied_origins`).
+//! - A type the program writes, and those of a call's signature at its arguments, are
+//!   well-formed: the origins inside a reference outlive the reference's, and so must the
+//!   type parameters inside it (`Generator::well_formed`, decision 132). A type that is only
+//!   inferred is not proved well-formed, as in rustc.
 //! - An access invalidates every live loan whose place it conflicts with (see
 //!   [`places_conflict`]); the kind of access is remembered for the diagnostic. A loan of a
 //!   place reached through a shared reference conflicts with nothing (rustc's
@@ -37,17 +41,18 @@ use std::rc::Rc;
 
 use polonius_engine::{AllFacts, FactTypes};
 use sabiko_mir::{
-    AggregateKind, BasicBlock, Body, FakeBorrowKind, FakeReadCause, Local, LocalKind, Mutability,
-    Operand, Place, PlaceElem, Rvalue, StatementKind, TerminatorKind, Ty,
+    AggregateKind, Ascribed, BasicBlock, Body, FakeBorrowKind, FakeReadCause, Local, LocalKind,
+    Mutability, Operand, Place, PlaceElem, Rvalue, StatementKind, TerminatorKind, Ty,
 };
-use sabiko_resolve::Builtin;
+use sabiko_resolve::{Builtin, DefId};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 use sabiko_types::TypeckResults;
 
 use super::regions::{
-    bound_region_links, call_regions, copy_region_links, signature_regions, Loan, Origin,
-    OriginClasses, OriginSupply, Path, Point, RegionTy, SigRegions, SiteElem, Variable,
+    bound_region_links, call_regions, copy_region_links, mut_referents, signature_regions,
+    wf_opaque_outlives, wf_outlives, Loan, Origin, OriginClasses, OriginSupply, Path, Point,
+    RegionTy, SigRegions, SiteElem, Variable,
 };
 use crate::dataflow::{self, Dominators, Location};
 use crate::index::{index_base_read, BaseRead};
@@ -260,6 +265,10 @@ pub struct Facts {
     /// but this pass could not relate the regions of (decisions 95 and 127): an internal
     /// error, never a silent "no relation".
     pub unrelated_bounds: Vec<(Span, String)>,
+    /// The type parameters of the body, and associated types of them, that must outlive a
+    /// lifetime of its signature, and where, although the signature does not imply it
+    /// (rustc's E0309 and E0311).
+    pub short_types: Vec<(Location, Ty)>,
 }
 
 impl Facts {
@@ -327,6 +336,8 @@ pub fn generate(body: &Body, typeck: &TypeckResults) -> Result<Facts, FactsError
         invalidations: HashMap::default(),
         uses_at: HashMap::default(),
         unrelated_bounds: Vec::new(),
+        opaque_outlives: Vec::new(),
+        ascribed_places: HashMap::default(),
         matched_temps: HashSet::default(),
         copy_links: HashMap::default(),
         field_copies: HashMap::default(),
@@ -335,6 +346,7 @@ pub fn generate(body: &Body, typeck: &TypeckResults) -> Result<Facts, FactsError
     generator.merge_copied_origins();
     let universal = generator.universal_regions(&sig);
     generator.visit_body();
+    let short_types = generator.short_types(&sig, &universal);
     Ok(Facts {
         all: generator.all,
         table: generator.table,
@@ -344,6 +356,7 @@ pub fn generate(body: &Body, typeck: &TypeckResults) -> Result<Facts, FactsError
         invalidations: generator.invalidations,
         uses_at: generator.uses_at,
         unrelated_bounds: generator.unrelated_bounds,
+        short_types,
     })
 }
 
@@ -362,6 +375,13 @@ struct Generator<'a> {
     invalidations: HashMap<(Point, Loan), Invalidation>,
     uses_at: HashMap<Point, Vec<Local>>,
     unrelated_bounds: Vec<(Span, String)>,
+    /// The type parameters of the body, and associated types of them, that must outlive an
+    /// origin, and where.
+    opaque_outlives: Vec<(Ty, Origin, Location)>,
+    /// The locals a pattern with a written type is matched against, each with the pairs of
+    /// its origins, the longer first, that the type relates everywhere in the body
+    /// ([`Self::relate_ascribed`]).
+    ascribed_places: HashMap<Local, HashSet<(Origin, Origin)>>,
     /// The temporaries that hold the value a pattern is matched against.
     matched_temps: HashSet<Local>,
     /// [`copy_region_links`] of the types copied so far.
@@ -451,6 +471,57 @@ impl Generator<'_> {
             self.cfg_edges(location, &terminator.kind.successors());
             self.visit_terminator(&terminator.kind, location);
         }
+        self.relate_ascribed();
+    }
+
+    /// Relates the origins of the places in [`Self::ascribed_places`] everywhere in the body,
+    /// as rustc does. Where the local is neither live nor defined, its origins hold no loan
+    /// and nothing flows through them, so the relation is left out there: 600 `let _: T = m;`
+    /// would each cost as much as the whole body. A parameter's origins are always live.
+    fn relate_ascribed(&mut self) {
+        let places = std::mem::take(&mut self.ascribed_places);
+        if places.values().all(HashSet::is_empty) {
+            return;
+        }
+        let mut before: HashMap<Point, Vec<Point>> = HashMap::default();
+        for &(from, to) in &self.all.cfg_edge {
+            before.entry(to).or_default().push(from);
+        }
+        let mut uses: HashMap<Local, Vec<Point>> = HashMap::default();
+        for (&point, locals) in &self.uses_at {
+            for &local in locals.iter().filter(|local| places.contains_key(local)) {
+                uses.entry(local).or_default().push(point);
+            }
+        }
+        let mut definitions: HashMap<Local, HashSet<Point>> = HashMap::default();
+        for &(Variable(index), point) in &self.all.var_defined_at {
+            let local = Local(u32::try_from(index).expect("fewer than 2^32 locals"));
+            if places.contains_key(&local) {
+                definitions.entry(local).or_default().insert(point);
+            }
+        }
+        for (local, related) in places {
+            let points: HashSet<Point> = if self.has_signature_origins(local) {
+                before.keys().copied().collect()
+            } else {
+                let mut points = definitions.remove(&local).unwrap_or_default();
+                let defined = points.clone();
+                let mut live = HashSet::default();
+                let mut stack = uses.remove(&local).unwrap_or_default();
+                while let Some(point) = stack.pop() {
+                    if live.insert(point) {
+                        let before = before.get(&point).into_iter().flatten();
+                        stack.extend(before.filter(|point| !defined.contains(point)));
+                    }
+                }
+                points.extend(live);
+                points
+            };
+            for mid in points.into_iter().filter(|&p| LocationTable::is_mid(p)) {
+                let related = related.iter().map(|&(a, b)| (a, b, mid));
+                self.all.subset_base.extend(related);
+            }
+        }
     }
 
     /// `Start -> Mid` and `Mid -> Start` of the next statement, or of each successor
@@ -521,6 +592,18 @@ impl Generator<'_> {
             StatementKind::FakeRead(FakeReadCause::ForIndex, base) => {
                 self.read_length(base, location);
             }
+            // The place's value flows into a well-formed type, whose origins behind a `&mut`
+            // are the place's own; the others reach nothing. rustc relates them everywhere
+            // in the body.
+            StatementKind::FakeRead(FakeReadCause::ForAscription, place) => {
+                let ty = place.ty(self.body);
+                let region = self.place_region_ty(place);
+                for (ty, region) in mut_referents(&ty, &region) {
+                    let related = self.ascribed_places.entry(place.local).or_default();
+                    related.extend(wf_outlives(region));
+                    self.opaque_outlive(ty, region, location);
+                }
+            }
             // A match test reusing an earlier test's copy reads the place again in rustc.
             StatementKind::FakeRead(FakeReadCause::ForMatchTest, place) => {
                 self.use_local(place.local, location);
@@ -575,6 +658,7 @@ impl Generator<'_> {
                 for (arg, param) in arg_tys.iter().zip(&callee.inputs) {
                     self.relate(arg, param, mid, false);
                 }
+                self.signature_well_formed(*func, generic_args, &callee, location);
                 // The callee's bounds, proved at the call's types, relate the generic
                 // arguments as the blocks proving them require (decision 95).
                 let links = bound_region_links(
@@ -808,9 +892,14 @@ impl Generator<'_> {
             Rvalue::Use(operand) | Rvalue::PointerCoercion(operand, _) => {
                 self.operand(operand, location)
             }
-            Rvalue::UnaryOp(_, operand) | Rvalue::Cast(operand, _) => {
+            Rvalue::UnaryOp(_, operand) => {
                 self.operand(operand, location);
                 RegionTy::Other
+            }
+            // `r as &T` is `r`, at a type the program wrote.
+            Rvalue::Cast(operand, ty) => {
+                let region = self.operand(operand, location);
+                self.through_well_formed(ty, &region, location)
             }
             Rvalue::BinaryOp(_, lhs, rhs) => {
                 self.operand(lhs, location);
@@ -818,13 +907,14 @@ impl Generator<'_> {
                 RegionTy::Other
             }
             // A sub-slice borrows what its base reference borrows (rustc's `Index::index`
-            // returns a reference with the lifetime of its argument).
+            // returns a reference with the lifetime of its argument). It is a call, whose
+            // signature is well-formed.
             Rvalue::Subslice(base, bounds) => {
-                let ty = self.operand(base, location);
+                let region = self.operand(base, location);
                 for bound in bounds.operands() {
                     self.operand(bound, location);
                 }
-                ty
+                self.through_well_formed(&base.ty(self.body), &region, location)
             }
             // An instance carries what its fields carry: each operand flows into its
             // field's region type, which holds the instance's argument origins.
@@ -833,7 +923,7 @@ impl Generator<'_> {
                 fields,
             ) => {
                 let tys: Vec<RegionTy> = fields.iter().map(|f| self.operand(f, location)).collect();
-                let ty = Ty::Adt(*def, args.clone());
+                let ty = Ty::Adt(*def, args.types.clone());
                 if !ty.has_ref() {
                     return RegionTy::Other;
                 }
@@ -852,6 +942,9 @@ impl Generator<'_> {
                             self.relate(src, dst, mid, false);
                         }
                     }
+                }
+                if args.ascribed {
+                    self.well_formed(&ty, &target, location);
                 }
                 target
             }
@@ -957,8 +1050,147 @@ impl Generator<'_> {
         RegionTy::Ref(mutability, origin, Box::new(self.place_region_ty(place)))
     }
 
+    /// Relates the origins of `region`, the region type of `ty`, as the well-formedness of
+    /// `ty` requires: what is inside a reference outlives it. So a loan held inside the
+    /// referent is held by the reference too. For the body's own type parameters inside a
+    /// reference, the requirement is recorded and checked by [`Self::short_types`].
+    fn well_formed(&mut self, ty: &Ty, region: &RegionTy, location: Location) {
+        self.regions_well_formed(region, location);
+        self.opaque_outlive(ty, region, location);
+    }
+
+    fn regions_well_formed(&mut self, region: &RegionTy, location: Location) {
+        let mid = self.table.mid(location);
+        let related = wf_outlives(region).into_iter();
+        self.all
+            .subset_base
+            .extend(related.map(|(a, b)| (a, b, mid)));
+    }
+
+    fn opaque_outlive(&mut self, ty: &Ty, region: &RegionTy, location: Location) {
+        let types = wf_opaque_outlives(ty, region).into_iter();
+        self.opaque_outlives
+            .extend(types.map(|(t, o)| (t, o, location)));
+    }
+
+    /// The types of the signature of `func` are well-formed at the types of the call at
+    /// `location`, whose region types are `callee`'s.
+    ///
+    /// rustc proves this of the signature as written, `T::Item` and not the type it stands
+    /// for, so that of `T` too. The normalised types, which `callee` has the region types of,
+    /// relate the same as long as neither a block writes a reference in the type it gives nor a
+    /// signature or an `impl` header one inside a projection (`<&T as Tr>::X`), both of Phase 9:
+    /// the references of `T::Item` are then `T`'s, one inside another as in `T`.
+    fn signature_well_formed(
+        &mut self,
+        func: DefId,
+        generic_args: &[Ty],
+        callee: &SigRegions,
+        location: Location,
+    ) {
+        let regions = callee.inputs.iter().chain(&callee.output);
+        for region in regions.clone() {
+            self.regions_well_formed(region, location);
+        }
+        // Only a generic argument can name the body's type parameters.
+        if !generic_args.iter().any(Ty::has_param) {
+            return;
+        }
+        let items = &self.typeck.items;
+        let env = items.param_env(self.body.def);
+        let sig = items.fn_sig(func);
+        for (ty, region) in sig.inputs.iter().chain([&sig.output]).zip(regions) {
+            match items.normalize(&ty.subst(&sig.generics, generic_args), env) {
+                Ok(ty) => self.opaque_outlive(&ty, region, location),
+                Err(_) => self.unrelated_bounds.push((
+                    location.span(self.body),
+                    format!("no single type is known for `{ty:?}` of the signature here"),
+                )),
+            }
+        }
+    }
+
+    /// The region type of a value of type `ty` that flows from `region` through a
+    /// well-formed type of its own, as through a call of `fn(T) -> T`.
+    fn through_well_formed(&mut self, ty: &Ty, region: &RegionTy, location: Location) -> RegionTy {
+        if *region == RegionTy::Other {
+            return RegionTy::Other;
+        }
+        let through = RegionTy::fresh(ty, &self.typeck.items, &mut self.supply);
+        self.relate(region, &through, self.table.mid(location), false);
+        self.well_formed(ty, &through, location);
+        through
+    }
+
+    /// The recorded requirements `T: 'r` that the signature does not imply. rustc checks
+    /// them against the lifetimes of the signature that `'r` outlives anywhere in the body,
+    /// whichever loan analysis it uses, so this follows every subset constraint without
+    /// regard to its location. The signature implies `T: 'a` where its own types are
+    /// well-formed only if it holds, the return type included. As in rustc, one such `'a` has
+    /// to outlive all of the lifetimes: `T: 'a` and `T: 'b` do not give `T: 'r` for an `'r` that
+    /// outlives both. An associated type outlives what all types in its trait reference do.
+    fn short_types(&self, sig: &SigRegions, universal: &[UniversalOrigin]) -> Vec<(Location, Ty)> {
+        if self.opaque_outlives.is_empty() || universal.is_empty() {
+            return Vec::new();
+        }
+        let fn_sig = self.typeck.items.fn_sig(self.body.def);
+        let inputs = fn_sig.inputs.iter().zip(&sig.inputs);
+        let types = inputs.chain(sig.output.iter().map(|r| (&fn_sig.output, r)));
+        let implied: HashSet<(Ty, Origin)> = types
+            .flat_map(|(ty, region)| wf_opaque_outlives(ty, region))
+            .collect();
+        // Closed under transitivity already.
+        let nested: HashSet<(Origin, Origin)> =
+            self.all.known_placeholder_subset.iter().copied().collect();
+        // Whether one lifetime that `ty` outlives outlives all of `lifetimes`.
+        let outlives = |ty: &Ty, lifetimes: &[Origin]| {
+            lifetimes.is_empty()
+                || implied.iter().any(|(t, longer)| {
+                    let covers = |shorter: &Origin| {
+                        longer == shorter || nested.contains(&(*longer, *shorter))
+                    };
+                    t == ty && lifetimes.iter().all(covers)
+                })
+        };
+        let mut longer_than: HashMap<Origin, Vec<Origin>> = HashMap::default();
+        for &(longer, shorter, _) in &self.all.subset_base {
+            longer_than.entry(shorter).or_default().push(longer);
+        }
+        // For each requirement, the lifetimes of the signature that its origin outlives
+        // somewhere.
+        let mut required: Vec<Vec<Origin>> = vec![Vec::new(); self.opaque_outlives.len()];
+        for lifetime in universal.iter().map(|u| u.origin) {
+            let mut outliving = HashSet::default();
+            let mut stack = vec![lifetime];
+            while let Some(origin) = stack.pop() {
+                if outliving.insert(origin) {
+                    stack.extend(longer_than.get(&origin).into_iter().flatten());
+                }
+            }
+            for ((_, origin, _), lifetimes) in self.opaque_outlives.iter().zip(&mut required) {
+                if outliving.contains(origin) {
+                    lifetimes.push(lifetime);
+                }
+            }
+        }
+        let mut out: Vec<(Location, Ty)> = Vec::new();
+        for ((ty, _, location), lifetimes) in self.opaque_outlives.iter().zip(&required) {
+            if opaque_outlives(ty, lifetimes, &outlives) {
+                continue;
+            }
+            let short = (*location, ty.clone());
+            if !out.contains(&short) {
+                out.push(short);
+            }
+        }
+        out.sort_by_key(|(location, _)| *location);
+        out
+    }
+
     /// The destination of an assignment or call: defines a bare local (or reads the root
     /// of a projected place), writes shallowly and kills the loans the write makes stale.
+    /// The type of a local the program wrote is well-formed wherever something flows into
+    /// it.
     fn write_dest(&mut self, place: &Place, location: Location) {
         if place.is_local() {
             self.define(place.local, location);
@@ -966,6 +1198,16 @@ impl Generator<'_> {
             self.use_local(place.local, location);
         }
         self.access(place, AccessKind::Write, location);
+        if let Some(ascribed) = self.body.ascribed.get(&place.local) {
+            let region = self.locals[place.local.index()].clone();
+            let ty = &self.body.local_decl(place.local).ty;
+            match (ascribed, ty) {
+                (Ascribed::Referent, Ty::Ref(_, ty)) => {
+                    self.well_formed(ty, region.referent(), location);
+                }
+                _ => self.well_formed(ty, &region, location),
+            }
+        }
         // `a[i] = ..` may write another element than a loan's `a[j]`: it kills nothing, as
         // in rustc. Otherwise the write kills the loans of the places it overlaps: every
         // loan of the local for a bare local or `*r`.
@@ -1317,4 +1559,23 @@ pub fn places_conflict(
         return false;
     }
     kind.conflicts_with(loan_mutability)
+}
+
+/// Whether `ty` outlives `lifetimes`: `outlives` says so of it, a type parameter or an
+/// associated type, or it does of all types in it.
+fn opaque_outlives(
+    ty: &Ty,
+    lifetimes: &[Origin],
+    outlives: &impl Fn(&Ty, &[Origin]) -> bool,
+) -> bool {
+    let parts = || {
+        ty.parts()
+            .iter()
+            .all(|t| opaque_outlives(t, lifetimes, outlives))
+    };
+    match ty {
+        Ty::Param(_) => outlives(ty, lifetimes),
+        Ty::Assoc(_) => outlives(ty, lifetimes) || parts(),
+        _ => parts(),
+    }
 }

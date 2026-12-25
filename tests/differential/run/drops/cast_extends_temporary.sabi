@@ -1,0 +1,57 @@
+// A temporary behind a cast in a `let` initialiser is dropped with the `let`'s bindings.
+struct D { X: i32 }
+
+impl Drop for D {
+    fn drop(&mut self) {
+        PrintLine(self.X);
+    }
+}
+
+fn Mk(x: i32) -> D {
+    D { X: x }
+}
+
+fn Plain() {
+    let v = &Mk(1) as &D;
+    let _w = Mk(2);
+    PrintLine(v.X + 100);
+}
+
+fn Tuple() {
+    let v = (&Mk(1) as &D, Mk(2), &mut Mk(3) as &mut D);
+    PrintLine(v.0.X + 100);
+}
+
+fn Branches(c: bool) {
+    let v = (if c { &Mk(1) } else { &Mk(2) }) as &D;
+    let w = if c { &Mk(3) as &D } else { &Mk(4) };
+    PrintLine(v.X + w.X + 100);
+}
+
+fn BlockTail() {
+    let v = {
+        let _a = Mk(1);
+        &Mk(2) as &D
+    };
+    PrintLine(v.X + 100);
+}
+
+fn Assignment() {
+    _ = (&Mk(1) as &D, Mk(2));
+    PrintLine(100);
+}
+
+fn Argument() {
+    PrintLine((&Mk(1) as &D).X + 100);
+    PrintLine(200);
+}
+
+fn Main() {
+    Plain();
+    Tuple();
+    Branches(true);
+    Branches(false);
+    BlockTail();
+    Assignment();
+    Argument();
+}

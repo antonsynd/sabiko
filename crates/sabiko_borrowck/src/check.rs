@@ -129,7 +129,10 @@ impl Checker<'_> {
             // `let _ = place;` needs no initialised or mutable place: it touches nothing. A
             // match test reusing an earlier test's read was checked at that read.
             StatementKind::PlaceMention(_)
-            | StatementKind::FakeRead(FakeReadCause::ForMatchTest | FakeReadCause::ForLet, _)
+            | StatementKind::FakeRead(
+                FakeReadCause::ForMatchTest | FakeReadCause::ForLet | FakeReadCause::ForAscription,
+                _,
+            )
             | StatementKind::StorageLive(_)
             | StatementKind::StorageDead(_)
             | StatementKind::Nop => {}

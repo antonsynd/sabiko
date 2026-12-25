@@ -344,6 +344,86 @@ impl SigRegions {
     }
 }
 
+/// The outlives relations between origins that `region`, the region type of a well-formed
+/// type, implies: `&'a X` requires `X: 'a`, so every reference in `X` outlives `'a`. Each
+/// origin is paired with that of the innermost reference around it, `(longer, shorter)`,
+/// from which the others follow. An instance of a struct or enum requires nothing itself:
+/// its fields write no reference (Phase 9), and its parameters have no bounds.
+pub fn wf_outlives(region: &RegionTy) -> Vec<(Origin, Origin)> {
+    fn walk(region: &RegionTy, around: Option<Origin>, out: &mut Vec<(Origin, Origin)>) {
+        match region {
+            RegionTy::Ref(_, origin, inner) => {
+                out.extend(around.filter(|a| a != origin).map(|a| (*origin, a)));
+                walk(inner, Some(*origin), out);
+            }
+            RegionTy::Tuple(elems) | RegionTy::Adt { args: elems, .. } => {
+                for e in elems {
+                    walk(e, around, out);
+                }
+            }
+            RegionTy::Other => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(region, None, &mut out);
+    out
+}
+
+/// The opaque types, type parameters and rigid associated types, that must outlive an origin
+/// for `ty`, normalised and with the region type `region`, to be well-formed: `T: 'a` for
+/// `&'a (T, i32)`. As in [`wf_outlives`], the origin is that of the innermost reference
+/// around the type.
+pub fn wf_opaque_outlives(ty: &Ty, region: &RegionTy) -> Vec<(Ty, Origin)> {
+    fn walk(ty: &Ty, region: &RegionTy, around: Option<Origin>, out: &mut Vec<(Ty, Origin)>) {
+        match (ty, region) {
+            (Ty::Param(_) | Ty::Assoc(_), _) => out.extend(around.map(|a| (ty.clone(), a))),
+            (Ty::Ref(_, inner), RegionTy::Ref(_, origin, rinner)) => {
+                walk(inner, rinner, Some(*origin), out);
+            }
+            _ => {
+                for (ty, region) in parts(ty, region) {
+                    walk(ty, region, around, out);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(ty, region, None, &mut out);
+    out
+}
+
+/// What the outermost `&mut`s in `ty`, whose region type is `region`, refer to.
+pub fn mut_referents<'t>(ty: &'t Ty, region: &'t RegionTy) -> Vec<(&'t Ty, &'t RegionTy)> {
+    match (ty, region) {
+        (Ty::Ref(m, inner), RegionTy::Ref(_, _, rinner)) => {
+            if m.is_mut() {
+                vec![(&**inner, &**rinner)]
+            } else {
+                mut_referents(inner, rinner)
+            }
+        }
+        _ => parts(ty, region)
+            .flat_map(|(ty, region)| mut_referents(ty, region))
+            .collect(),
+    }
+}
+
+/// The elements of a tuple, array or slice type and the arguments of a struct's or enum's,
+/// with their region types. An element without references has no region type of its own, but
+/// may name a type parameter.
+fn parts<'t>(ty: &'t Ty, region: &'t RegionTy) -> impl Iterator<Item = (&'t Ty, &'t RegionTy)> {
+    let types = match ty {
+        Ty::Ref(..) | Ty::Assoc(_) => &[],
+        _ => ty.parts(),
+    };
+    let regions: &[RegionTy] = match region {
+        RegionTy::Tuple(elems) | RegionTy::Adt { args: elems, .. } => elems,
+        RegionTy::Ref(..) | RegionTy::Other => &[],
+    };
+    let regions = regions.iter().chain(std::iter::repeat(&RegionTy::Other));
+    types.iter().zip(regions)
+}
+
 /// The origins of a function's own signature `sig`, whose type parameters (and associated
 /// types of them) hold no reference of its body: fresh ones for the parameters, and the
 /// return type elided by Rust's rules. A method taking `&self` or `&mut self` returns

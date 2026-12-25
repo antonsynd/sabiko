@@ -1,0 +1,7 @@
+// A lifetime inside the body asks nothing of a type parameter.
+fn O<T>(a: Option<&T>, t: T) -> &i32 {
+    loop {}
+}
+fn G<T>(t: T) -> i32 {
+    *O(Option::None, t)
+}

@@ -1,0 +1,13 @@
+// `&self` implies it for the block's parameters.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn O<T>(a: Option<&T>, t: T) -> &i32 {
+    loop {}
+}
+impl<T> R<T> {
+    fn G(&self, t: T) -> &i32 {
+        O(Option::None, t)
+    }
+}

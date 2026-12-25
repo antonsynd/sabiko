@@ -1,0 +1,23 @@
+// The type parameter is found in what the block gives for the associated type.
+trait It {
+    type Item;
+}
+fn Len<T>(x: &T) -> &i32 {
+    loop {}
+}
+fn Other<A, B>(x: &A) -> &B {
+    loop {}
+}
+struct W<T> {
+    V: T,
+}
+impl<T> It for W<T> {
+    type Item = T;
+}
+fn Item<I: It>(x: &i32) -> &I::Item {
+    loop {}
+}
+fn G<T>(t: &i32) -> &i32 {
+    Len(Item::<W<T>>(t))
+}
+fn Main() {}

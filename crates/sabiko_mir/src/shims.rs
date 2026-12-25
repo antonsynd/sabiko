@@ -256,6 +256,7 @@ impl<'a> Builder<'a> {
             locals,
             blocks: vec![BasicBlockData::default()],
             cleanups: Vec::new(),
+            ascribed: HashMap::default(),
             span,
         };
         Self {
@@ -376,7 +377,10 @@ impl<'a> Builder<'a> {
                     return self.for_each_enum_variant(*def, args, &value, f);
                 }
                 let tys = adt.all_field_tys().map(|t| adt.field_ty(t, args));
-                (AggregateKind::Adt(*def, args.clone()), fields(&value, tys))
+                (
+                    AggregateKind::Adt(*def, args.clone().into()),
+                    fields(&value, tys),
+                )
             }
             other => unreachable!("a shim over the fields of {other:?}"),
         };
@@ -405,7 +409,7 @@ impl<'a> Builder<'a> {
             let tys = variant.fields.iter().map(|x| adt.field_ty(&x.ty, args));
             f(
                 self,
-                AggregateKind::Variant(def, v, args.into()),
+                AggregateKind::Variant(def, v, Box::<[Ty]>::from(args).into()),
                 &fields(&value.clone().downcast(v), tys),
             );
             self.terminate(TerminatorKind::Goto { target: ret });
@@ -817,7 +821,7 @@ impl Builder<'_> {
                 unreachable!("an enum")
             };
             let equal = b.temp(b.ordering_ty());
-            let kind = AggregateKind::Variant(ordering, 1, args);
+            let kind = AggregateKind::Variant(ordering, 1, args.into());
             b.assign(equal, Rvalue::Aggregate(kind, Vec::new()));
             Operand::Copy(Place::local(equal))
         };
@@ -836,7 +840,7 @@ impl Builder<'_> {
     fn some(&mut self, ordering: Operand) -> Operand {
         let (option, args) = self.option_of_ordering();
         let some = self.temp(Ty::Adt(option, args.clone()));
-        let kind = AggregateKind::Variant(option, 1, args);
+        let kind = AggregateKind::Variant(option, 1, args.into());
         self.assign(some, Rvalue::Aggregate(kind, vec![ordering]));
         Operand::Copy(Place::local(some))
     }

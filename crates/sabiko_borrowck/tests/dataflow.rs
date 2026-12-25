@@ -84,6 +84,7 @@ fn one_block_body() -> (Body, Local) {
             cleanup: None,
         }],
         cleanups: Vec::new(),
+        ascribed: sabiko_span::fx::HashMap::default(),
         span: span(0),
     };
     (body, x)

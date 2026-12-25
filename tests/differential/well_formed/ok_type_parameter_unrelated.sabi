@@ -1,0 +1,10 @@
+// Unless the lifetime of the signature is not reached.
+fn O<T>(a: Option<&T>, t: T) -> &i32 {
+    loop {}
+}
+fn G<T>(t: T, b: &i32) -> &i32 {
+    let mut v = b;
+    v = O(Option::None, t);
+    let k = *v;
+    b
+}

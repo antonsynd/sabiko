@@ -368,6 +368,7 @@ impl Printer<'_> {
                     FakeReadCause::ForGuardRetest => "ForGuardRetest",
                     FakeReadCause::ForMatchedPlace => "ForMatchedPlace",
                     FakeReadCause::ForLet => "ForLet",
+                    FakeReadCause::ForAscription => "ForAscription",
                 };
                 format!("FakeRead({cause}, {})", self.place(place))
             }

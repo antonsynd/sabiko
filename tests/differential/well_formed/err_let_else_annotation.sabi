@@ -1,0 +1,15 @@
+// An annotated `let`-`else`.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = R { N: 1, V: &x };
+    let Option::Some(v): Option<&R<&i32>> = Option::Some(&y) else {
+        return 0;
+    };
+    let n = &v.N;
+    x = 5;
+    *n
+}

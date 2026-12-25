@@ -474,8 +474,9 @@ dropped as rustc drops them (edition 2024, decision 74):
   initialiser is extending, and so are the operand of an extending `&` (`let d = &&&x;`),
   the elements of an extending tuple or array (`let a = [&F(), &G()];`), the tail of an
   extending block (`let r = { &Make() };`), the branches of an extending `if`/`else` or
-  `if let` (only the temporary of the path taken is made and dropped) and the arms of an
-  extending `match`. A `break` value, a call argument (`Id({ &Make() })`) and the
+  `if let` (only the temporary of the path taken is made and dropped), the arms of an
+  extending `match` and the operand of an extending `as` (`let r = &Make() as &D;`). A
+  `break` value, a call argument (`Id({ &Make() })`) and the
   right-hand side of `x = ..;` are not extending: there the temporary dies at the end of
   the statement (E0413). A destructuring assignment, `_ = ..;` included, is a `let` in a
   block of its own followed by assignments: its right-hand side is extending, and a
@@ -1774,6 +1775,16 @@ Loans (E0408–E0413):
   the loans of the copy, not the field's, but one through a `&mut` in a field (`let s = *p.0;`)
   joins the referent's. The value of an expression is moved, not copied, into its use
   (`F(R { .. })`).
+- A type `&'a T` is well-formed only if every reference inside `T` outlives `'a`, at any
+  depth, and then the reference holds the loans inside `T` too (#305, decision 132). As in
+  rustc, this holds for the types of a call's signature, parameters and result, at the call's
+  types (`F(&r)` with `fn F<T>(a: &T) -> &i32` and `r: &'b i32` borrows what `r` borrows; a
+  `&I::Item` holds the loans of the type the `impl` block gives), also for the calls that
+  slicing with a range and `?` are; and for each type the program writes: a `let` annotation
+  (even `let v: _ = &y;`), an `as` cast, generic arguments on the path of a struct literal, of
+  a variant or of a pattern (`W::<&_> { V: &y }`; not `W::<_>`), and `Self` in their place. It
+  does not hold for a type that is only inferred: with `let v = &y;` or `W { V: &y }`,
+  `let n = &v.N;` borrows `y` and not what `y` holds.
 - A call whose type has no values (`fn Fail() -> Void` for `enum Void {}`, `(i32, Void)`, a
   struct holding one; not `&Void`, and not a type parameter) does not return, so moves, loans
   and initialisation are not checked after it (decision 129). Its type is not `!`: it does not
@@ -1832,6 +1843,16 @@ Signatures and lifetimes (E0414–E0416):
 - Inside a body, references with different elided lifetimes are unrelated: storing `y` in
   `*x` for `x: &mut &i32, y: &i32` is E0415 ("lifetime may not live long enough" in Rust).
   References in struct fields stay rejected until Phase 9.
+- Where such a type `&'a T` holds a type parameter `T` of the function or its `impl` block and
+  `'a` must outlive a lifetime of the signature, the signature must imply that `T` outlives it,
+  by a type of its own, the result's included, that has `T` inside a reference with that
+  lifetime (`t: &T`, `&self` for the block's parameters): otherwise E0415, "the parameter type
+  `T` may not live long enough" (rustc's E0309 and E0311). If `'a` must outlive several, one
+  lifetime that the signature gives `T` must outlive them all: with `a: &mut Option<&T>` and
+  `b: &mut Option<&T>`, one `n: Option<&T>` cannot be stored in both. This is checked without
+  regard to where in the body the lifetime is live. An associated type `T::Item` that no block decides is
+  asked the same. It outlives `'a` if the signature says so of it (`t: &T::Item`), or if all
+  types in its trait reference do (`t: &T`); that `T::Item` does says nothing of `T`.
 
 Patterns and `match` (#8, decision 57). A `match` evaluates its scrutinee once, into a
 temporary unless it is a place, and reads only what its arms test: a variant pattern of
@@ -1914,7 +1935,7 @@ postorder as rustc does:
 
 The two error families map onto rustc's as follows: E0406/E0407 ↔ E0382/E0507; E0408–E0412
 ↔ E0502/E0499/E0506/E0503/E0505; E0413 ↔ E0597 (E0716 for a temporary); E0414 ↔ E0515;
-E0415 ↔ the uncoded "lifetime may not live long enough"; E0416 ↔ E0106; E0417 ↔ E0204;
-E0418 ↔ E0509; E0419 ↔ E0510.
+E0415 ↔ the uncoded "lifetime may not live long enough" and E0309/E0311; E0416 ↔ E0106;
+E0417 ↔ E0204; E0418 ↔ E0509; E0419 ↔ E0510.
 The differential harness compares verdicts (accept vs borrow error), not codes. The
 mutability family maps as E0400 ↔ E0384, E0401/E0403 ↔ E0594, E0402/E0404 ↔ E0596.

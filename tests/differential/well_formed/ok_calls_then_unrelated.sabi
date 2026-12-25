@@ -1,0 +1,19 @@
+// A value passed to a call twice, and read after both.
+#[derive(Clone, Copy)]
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn Get<T>(a: &T) -> &i32 {
+    loop {}
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = R { N: 1, V: &x };
+    let v = &y;
+    let a = Get(v);
+    let k = *a;
+    let n = &v.N;
+    x = 5;
+    *n + k
+}

@@ -1,0 +1,7 @@
+// As for a type parameter: `T::Item` outlives each lifetime, not one that outlives both.
+trait It { type Item; }
+fn Reset<T: It>(a: &mut Option<&T::Item>, b: &mut Option<&T::Item>) {
+    let n: Option<&T::Item> = Option::None;
+    *a = n;
+    *b = n;
+}

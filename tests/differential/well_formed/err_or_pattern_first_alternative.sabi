@@ -1,0 +1,23 @@
+// The type written in an or-pattern's first alternative is the binding's.
+#[derive(Clone, Copy)]
+struct R<T> {
+    N: i32,
+    V: T,
+}
+enum E<T> {
+    A(T),
+    B { X: T },
+    C,
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = R { N: 1, V: &x };
+    let v = E::B { X: &y };
+    if let E::<&R<_>>::B { X: q } | E::A(q) = v {
+        let n = &q.N;
+        x = 5;
+        *n
+    } else {
+        0
+    }
+}

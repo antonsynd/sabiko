@@ -1,0 +1,11 @@
+// The reference to `T` is an array's element.
+fn F<T>(a: [&T; 2]) -> &i32 {
+    loop {}
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = &x;
+    let v = F([&y, &y]);
+    x = 5;
+    *v
+}

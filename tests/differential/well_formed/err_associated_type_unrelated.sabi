@@ -1,0 +1,15 @@
+// Nothing implies that the associated type outlives the lifetime.
+trait It {
+    type Item;
+}
+fn Len<T>(x: &T) -> &i32 {
+    loop {}
+}
+fn Other<A, B>(x: &A) -> &B {
+    loop {}
+}
+fn G<T: It>(t: &i32) -> &i32 {
+    let k: &T::Item = Other(t);
+    Len(k)
+}
+fn Main() {}

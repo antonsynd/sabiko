@@ -1,0 +1,18 @@
+// The reborrow such a coercion makes, written out.
+#[derive(Clone, Copy)]
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let r = R { N: 1, V: &x };
+    let q = &&r;
+    let k = &**q;
+    let n = &k.N;
+    x = 5;
+    *n
+}
+fn Main() {
+    M();
+}

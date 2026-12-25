@@ -40,3 +40,10 @@
     │     ──┬─  
     │       ╰─── index out of bounds: the length is 3 but the index is 3
 ────╯
+[E0601] Error: this operation will panic at runtime
+    ╭─[ tests/ui/lints/unconditional_panic.sabi:49:5 ]
+    │
+ 49 │     1 / w.D //~ ERROR E0601 this operation will panic at runtime
+    │     ───┬───  
+    │        ╰───── attempt to divide `1_i32` by zero
+────╯
