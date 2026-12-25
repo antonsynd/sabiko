@@ -1762,10 +1762,10 @@ Loans (E0408–E0413):
   types (`F(&r)` with `fn F<T>(a: &T) -> &i32` and `r: &'b i32` borrows what `r` borrows; a
   `&I::Item` holds the loans of the type the `impl` block gives), also for the calls that
   slicing with a range and `?` are; and for each type the program writes: a `let` annotation
-  (even `let v: _ = &y;`), an `as` cast, generic arguments on the path of a struct literal, of a
-  variant or of a pattern (`W::<&_> { V: &y }`; not `W::<_>`), and `Self`
-  in their place. It does not hold for a type that is only inferred: with `let v = &y;` or
-  `W { V: &y }`, `let n = &v.N;` borrows `y` and not what `y` holds.
+  (even `let v: _ = &y;`), an `as` cast, generic arguments on the path of a struct literal, of
+  a variant or of a pattern (`W::<&_> { V: &y }`; not `W::<_>`), and `Self` in their place. It
+  does not hold for a type that is only inferred: with `let v = &y;` or `W { V: &y }`,
+  `let n = &v.N;` borrows `y` and not what `y` holds.
 - A call whose type has no values (`fn Fail() -> Void` for `enum Void {}`, `(i32, Void)`, a
   struct holding one; not `&Void`, and not a type parameter) does not return, so moves, loans
   and initialisation are not checked after it (decision 129). Its type is not `!`: it does not
