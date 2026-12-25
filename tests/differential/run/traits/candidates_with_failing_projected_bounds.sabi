@@ -62,14 +62,17 @@ impl<A: Item, T: Is<A::X>> G<A, u8> for T {
     }
 }
 
-impl<A: Item> G<A, i64> for N
-where
-    A: Is<A::X>,
-{
+impl<A: Item + Is<A::X>> G<A, i64> for N {
     fn Go(&self, a: A) -> i64 {
         2
     }
 }
+
+trait Gives<T> {}
+
+impl Gives<bool> for u8 {}
+
+impl<T: Gives<bool>> Gives<(bool, bool)> for (T, T) {}
 
 // Two blocks for one type, told apart by a type that depends on another weighed block.
 trait Pick<R> {
@@ -84,10 +87,7 @@ impl<T: Item + Is<T::X>> Pick<u8> for T {
     }
 }
 
-impl<T: Item> Pick<i64> for W<T>
-where
-    N: Is<T::X>,
-{
+impl<T: Item + Gives<T::X>> Pick<i64> for W<T> {
     type P = (T::X, T);
     fn Pick(self) -> i64 {
         4
