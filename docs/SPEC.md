@@ -458,9 +458,13 @@ dropped as rustc drops them (edition 2024, decision 74):
   extending block (`let r = { &Make() };`), the branches of an extending `if`/`else` or
   `if let` (only the temporary of the path taken is made and dropped) and the arms of an
   extending `match`. A `break` value, a call argument (`Id({ &Make() })`) and the
-  right-hand side of an assignment are not extending: there the temporary dies at the end
-  of the statement (E0413). Struct literal fields would be, but need references in fields
-  (Phase 9).
+  right-hand side of `x = ..;` are not extending: there the temporary dies at the end of
+  the statement (E0413). A destructuring assignment, `_ = ..;` included, is a `let` in a
+  block of its own followed by assignments: its right-hand side is extending, and a
+  temporary extended there lives to the end of the assignment. Struct literal fields would
+  be, but need references in fields (Phase 9). Not implemented yet: the initialiser of
+  `let .. else`, and of a `let` with an or-pattern, is not extending here, so its
+  temporaries die at the end of the statement.
 - `let _ = <value>;` drops the value at once, `let _x = ..;` at the end of the block, and
   `let (_, y) = (..);` drops the unbound element at the end of the `let`; an expression
   statement drops its value at its end. `let _ = place;` does nothing (§11.4).
