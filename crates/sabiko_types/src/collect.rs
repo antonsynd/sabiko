@@ -2198,7 +2198,9 @@ fn check_supertraits(resolve: &ResolveResults, items: &ItemTypes, sink: &mut Dia
         for (sup, args) in &t.supertraits {
             let (sup, args): (DefId, Vec<Ty>) = (
                 *sup,
-                args.iter().map(|a| a.subst(&params, &subst)).collect(),
+                args.iter()
+                    .map(|a| at_block(items, &a.subst(&params, &subst), &imp.preds))
+                    .collect(),
             );
             let solution = items.implements(&imp.self_ty, sup, &args, &imp.preds);
             if solution == crate::traits::Solution::Yes {
@@ -2293,7 +2295,7 @@ fn check_impl_const(
         items.param_env(def),
     );
     let have = items.const_ty(def);
-    if want == *have || want.is_error() || have.is_error() {
+    if want == *have || want.references_error() || have.references_error() {
         return;
     }
     let name = &resolve.def(def).name;
@@ -2461,7 +2463,7 @@ fn check_impl_types(
         }
     }
     let out = at_block(items, &want.output_with(&args), env);
-    if out != have.output && !out.is_error() && !have.output.is_error() {
+    if out != have.output && !out.references_error() && !have.output.references_error() {
         let label = format!(
             "expected return type `{}`, found `{}`",
             out.display(resolve),
@@ -2479,6 +2481,9 @@ fn check_impl_types(
         let Some(k) = have_own.iter().position(|&p| pred.self_ty == Ty::Param(p)) else {
             continue;
         };
+        if pred.args.iter().any(Ty::references_error) {
+            continue;
+        }
         let implied = items.predicates(decl).iter().any(|w| {
             let w_args: Vec<Ty> = w
                 .args

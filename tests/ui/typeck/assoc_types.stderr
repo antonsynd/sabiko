@@ -85,3 +85,19 @@
     │ 
     │ Note: an `impl` block's bound asks for the trait at a type that grows each time, so proving it never ends
 ────╯
+[E0201] Error: cannot find type `Missing` in this scope
+    ╭─[ tests/ui/typeck/assoc_types.sabi:43:15 ]
+    │
+ 43 │     type X = (Missing,); //~ ERROR E0201
+    │               ───┬───  
+    │                  ╰───── not found in this scope
+────╯
+[E0341] Error: the trait bound `W<u8>: Arg<(bool, i32)>` is not satisfied
+    ╭─[ tests/ui/typeck/assoc_types.sabi:52:1 ]
+    │
+ 52 │ impl Needs for W<u8> {} //~ ERROR E0341 the trait bound `W<u8>: Arg<(bool, i32)>` is not satisfied
+    │ ──────────┬─────────  
+    │           ╰─────────── the trait `Arg<(bool, i32)>` is not implemented for `W<u8>`
+    │ 
+    │ Note: required by a bound in `Needs`: `trait Needs: Arg`
+────╯

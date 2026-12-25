@@ -2874,13 +2874,14 @@ neither new (#286, and a reference in a supertrait's arguments, which rustc repo
 E0106), and 4200 random ones (750 over trait systems with generic functions, 1150 over
 loans passed through associated types, 2300 over inference), of which six differ, all in
 one way: a block's value that borrows the block's local and is never read is accepted, as
-without traits. Tests: 104 programs in `tests/differential/assoc_types`, `tests/ui/{parse,resolve,typeck}/assoc_types.sabi`,
+without traits. Tests: 109 programs in `tests/differential/assoc_types`, `tests/ui/{parse,resolve,typeck}/assoc_types.sabi`,
 `typeck/assoc_type_paths.sabi`, the round-trip test and the generator's `GenIt` helpers.
 Not yet: `T: Trait<Item = U>` (part 5b), `<T as Trait>::Item`, bounds, `where` clauses,
 defaults and parameters on associated types, `where T::Item: Trait`, an associated type in
 an `impl` header or as a path in an expression or pattern. A nested type whose associated
 type doubles at every level takes time and memory in proportion to that type, as 20 nested
 `let a = (b, b);` do.
+
 Status (2026-12-24): bodies for the built-in and derived `Clone` (#117, second part,
 decision 122). `sabiko_mir::shims` builds the `clone` of a struct, an enum, a tuple or an
 array when monomorphisation reaches it: each field cloned through its own `clone`, in

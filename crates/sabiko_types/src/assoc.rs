@@ -104,6 +104,38 @@ fn only_one(
     }
 }
 
+/// The associated type `Self::Name` that `path` names in a trait `impl` block for
+/// `self_ty`: the only one of `found`, as [`only_one`]. For an enum with a variant `Name`
+/// it is E0342 (rustc's deny-by-default lint `ambiguous_associated_items`).
+fn only_one_of_block(
+    resolve: &ResolveResults,
+    found: Vec<AssocRef>,
+    path: &Path,
+    self_ty: &Ty,
+) -> Result<Ty, Diagnostic> {
+    let ty = only_one(resolve, found, path)?;
+    let name = &path.segments[1].name;
+    let (Ty::Assoc(one), Ty::Adt(adt, _)) = (&ty, self_ty) else {
+        return Ok(ty);
+    };
+    let mut variants = resolve.variants(*adt).iter().map(|&v| resolve.def(v));
+    let Some(variant) = variants.find(|v| v.name == *name) else {
+        return Ok(ty);
+    };
+    let mut d = Diagnostic::error(
+        ErrorCode::AMBIGUOUS_METHOD,
+        format!("ambiguous associated item `{name}`"),
+    )
+    .with_label(path.span, "an associated type or a variant");
+    if !variant.span.is_dummy() && !resolve.is_prelude(*adt) {
+        d = d.with_label(variant.span, format!("`{name}` could be this variant"));
+    }
+    Err(d.with_label(
+        resolve.def(one.0).span,
+        format!("`{name}` could also be this associated type"),
+    ))
+}
+
 /// E0212 (rustc's E0220) for the associated type `name` no bound on `base` has.
 fn not_found(name: &Ident, base: &str) -> Diagnostic {
     Diagnostic::error(
@@ -147,6 +179,7 @@ pub(crate) fn named_assoc(
             let imp = items.impl_def(d).ok_or(None)?;
             let of = (&imp.self_ty, imp.trait_, imp.trait_args.as_slice());
             add_implied(resolve, items, of, name, &mut found);
+            return only_one_of_block(resolve, found, path, &imp.self_ty).map_err(Some);
         }
         Some(_) => return Err(Some(not_through(path))),
         None => return Err(None),
@@ -407,6 +440,7 @@ impl<'a, 's> BoundPaths<'a, 's> {
                 let self_ty = self.lens.impl_self(d);
                 let args = lower_trait_args(items, tr, written, &self_ty, resolve, self.lens);
                 add_implied(resolve, items, (&self_ty, tr, &args), name, &mut found);
+                return only_one_of_block(resolve, found, path, &self_ty).map_err(Some);
             }
             Some(_) => return Err(Some(not_through(path))),
             None => return Err(None),

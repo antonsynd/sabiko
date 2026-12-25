@@ -1055,7 +1055,9 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   the type through the bounds of the parameter `T` and their supertraits, `Self::Name`
   through the trait's own or the traits of the block: E0212 (rustc's E0220) when there is
   none, E0342 (E0221) when there are several, which is also the error for a path through
-  any other type (`S::Name`, `i32::Name`, `Trait::Name`; rustc's E0223). It may be used in
+  any other type (`S::Name`, `i32::Name`, `Trait::Name`; rustc's E0223), and for
+  `Self::Name` in a block for an enum with a variant `Name` (rustc's deny-by-default lint
+  `ambiguous_associated_items`); a clash nothing names is fine. It may be used in
   signatures, bodies, a bound's arguments (`U: Sink<T::Item>`, wherever `T`'s bound is
   written) and a supertrait's arguments, but not in an `impl` header, nor as a path in an
   expression or a pattern (`Self::Name { .. }`), both E0107.

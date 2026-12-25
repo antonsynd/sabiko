@@ -291,8 +291,9 @@ fn make_instance(
     let mut own = DiagnosticSink::new();
     let Some(mut instance) = instantiate(template, params, args, resolve, typeck, shims, &mut own)
     else {
-        let name = instance_name(resolve, &typeck.items, def, args);
-        return Err(limit_error("type-length", &name, origin));
+        // The arguments of the next instance down a chain are nearly as long: not printed.
+        let name = &resolve.def(def).name;
+        return Err(limit_error("type-length", name, origin));
     };
     instance.instantiated_at = Some(origin.user_call);
     for mut d in own.into_vec() {
