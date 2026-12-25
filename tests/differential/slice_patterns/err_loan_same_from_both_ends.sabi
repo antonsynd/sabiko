@@ -1,0 +1,7 @@
+// The last but one element of `[i32; 2]` is its first.
+fn F(mut s: [i32; 2]) {
+    let [ref mut a, ..] = s;
+    let [.., ref mut b, _] = s;
+    *a = 1;
+    *b = 2;
+}

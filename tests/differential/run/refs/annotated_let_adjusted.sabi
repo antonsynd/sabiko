@@ -24,7 +24,23 @@ fn Sums(a: &&(i32, i32), m: &mut (i32, i32)) {
     PrintLine(x);
 }
 
+fn Slices(m: &mut [i32]) {
+    let ([x, .., y] | [x @ y]): &[i32] = m else { PrintLine("empty"); return; };
+    PrintLine(*x * 10 + *y);
+    let [first, rest @ ..]: &mut [i32] = &mut *m else { return; };
+    *first = 7;
+    PrintLine(rest.len());
+    PrintLine(m[0]);
+}
+
 fn Main() {
+    Slices(&mut [1, 2, 3]);
+    Slices(&mut [4]);
+    Slices(&mut []);
+    let [x, y]: &[i32; 2] = &&[8, 9];
+    PrintLine(*x + *y);
+    let _ = &Make(10);
+    let _ = (Make(11), &Make(12));
     let mut p = (1, 2);
     Sums(&&(3, 5), &mut p);
     Sums(&&(3, 6), &mut p);

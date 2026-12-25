@@ -1,0 +1,13 @@
+// Only one of the two arms ends in a call that does not return.
+struct N { V: i32 }
+fn Take<T>(x: T) {}
+enum Void {}
+fn Fail() -> Void { loop {} }
+fn F(p: [N; 3], c: bool) {
+    match p {
+        [x, ..] if c => { Take(x); Fail(); }
+        [.., x] if c => { Take(x); }
+        _ => {}
+    }
+    Take(p);
+}

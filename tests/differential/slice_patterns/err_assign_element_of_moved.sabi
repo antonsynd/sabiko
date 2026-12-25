@@ -1,0 +1,9 @@
+// Assigning to an element does not initialise an array an element was moved out of.
+struct S {
+    V: i32,
+}
+
+fn F(mut a: [S; 3]) {
+    let [x, ..] = a;
+    a[0] = S { V: 1 };
+}

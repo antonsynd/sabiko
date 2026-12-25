@@ -1,0 +1,9 @@
+// Index 1 and the last but one may be one element of a longer slice.
+fn F(s: &mut [i32]) {
+    if let [_, ref mut a, ..] = *s {
+        if let [.., ref mut b, _] = *s {
+            *a = 1;
+            *b = 2;
+        }
+    }
+}

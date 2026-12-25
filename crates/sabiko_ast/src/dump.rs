@@ -296,6 +296,14 @@ impl Dumper {
                     }
                 });
             }
+            PatKind::Slice(elems) => {
+                self.line("SlicePat");
+                self.nested(|d| {
+                    for p in elems {
+                        d.pat(p);
+                    }
+                });
+            }
             PatKind::Path(path) => self.line(&format!("PathPat {}", path_str(path))),
             PatKind::TupleStruct(path, elems) => {
                 self.line(&format!("TupleStructPat {}", path_str(path)));

@@ -2923,7 +2923,7 @@ impl<'a> Builder<'a> {
         // `let (_, None) = t;` or `(_, None) = t;` for `t: (N, Option<Void>)` (decision
         // 106): rustc switches on `t.1`, and the switch's `otherwise` edge reads `t`.
         let edges = self.unmatched_reads(&[(pat, false)], &place, init.span);
-        debug_assert!(edges.is_none(), "a `let` has no guard");
+        debug_assert!(edges.read.is_none(), "a `let` has no guard");
         self.bind_pat(pat, place, &matches::Choice::default(), BindMode::Declare);
     }
 
@@ -2962,16 +2962,12 @@ impl<'a> Builder<'a> {
                 // `let _ = place;` only mentions the place, as in rustc (#37): no read, move
                 // or initialisation check, a liveness use of its local (`let _ = p;` leaves
                 // a non-Copy `p` usable). Any other initialiser is evaluated into a
-                // temporary that dies with the statement.
-                PatKind::Wild => {
-                    if let Some(init) = &l.init {
-                        if self.is_matched_in_place(init) {
-                            let place = self.as_place(init);
-                            self.push_stmt(StatementKind::PlaceMention(place), init.span);
-                        } else {
-                            self.as_temp(init);
-                        }
-                    }
+                // temporary that dies with the statement, but a borrowed one is extended as
+                // for any pattern (`let _ = &F();`).
+                PatKind::Wild if l.init.as_ref().is_some_and(|e| self.is_matched_in_place(e)) => {
+                    let init = l.init.as_ref().expect("checked above");
+                    let place = self.as_place(init);
+                    self.push_stmt(StatementKind::PlaceMention(place), init.span);
                 }
                 _ => self.lower_let_tuple(&l.pat, l.init.as_ref()),
             },
@@ -2985,15 +2981,16 @@ impl<'a> Builder<'a> {
 
 /// Whether a `let` pattern extends the temporary holding its initialiser to the end of the
 /// enclosing block (rustc's *extending pattern*): a `ref`/`ref mut` binding, or a tuple,
-/// tuple-struct, struct or or-pattern with an extending subpattern. A binding under a
+/// tuple-struct, struct, slice or or-pattern with an extending subpattern. A binding under a
 /// default binding mode does not count, as in rustc (it borrows through a reference, not
 /// from the initialiser's temporary).
 fn is_extending_pattern(pat: &Pat) -> bool {
     match &pat.kind {
         PatKind::Ident { by_ref, .. } => *by_ref,
-        PatKind::Tuple(elems) | PatKind::TupleStruct(_, elems) | PatKind::Or(elems) => {
-            elems.iter().any(is_extending_pattern)
-        }
+        PatKind::Tuple(elems)
+        | PatKind::TupleStruct(_, elems)
+        | PatKind::Slice(elems)
+        | PatKind::Or(elems) => elems.iter().any(is_extending_pattern),
         PatKind::Struct { fields, .. } => fields.iter().any(|f| is_extending_pattern(&f.pat)),
         PatKind::Wild
         | PatKind::Rest

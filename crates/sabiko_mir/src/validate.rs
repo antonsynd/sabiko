@@ -10,7 +10,8 @@ use sabiko_types::{is_printable, ConstValue, Mutability, Ty, TypeckResults};
 
 use crate::{
     AggregateKind, BasicBlock, BinOp, Body, CleanupDrop, CleanupScope, Constant, LocalKind,
-    Operand, Place, PlaceElem, Rvalue, Statement, StatementKind, Terminator, TerminatorKind,
+    Operand, Place, PlaceElem, Rvalue, Statement, StatementKind, SubsliceKind, Terminator,
+    TerminatorKind,
 };
 
 /// Checks one body, returning every violation found.
@@ -513,6 +514,13 @@ impl Validator<'_> {
                     self.err(bb, format!("index of non-array type {other:?}"));
                     return None;
                 }
+                (PlaceElem::ConstantIndex { .. } | PlaceElem::Subslice { .. }, base) => {
+                    if !is_valid_slice_projection(elem, &base) {
+                        self.err(bb, format!("projection {elem:?} of type {base:?}"));
+                        return None;
+                    }
+                    elem.in_sequence(&base)?
+                }
             };
         }
         Some(ty)
@@ -959,5 +967,40 @@ fn rvalue_places(rvalue: &Rvalue) -> Vec<&Place> {
             .filter_map(Operand::place)
             .collect(),
         Rvalue::Ref(_, place) | Rvalue::Discriminant(place) | Rvalue::Len(place) => vec![place],
+    }
+}
+
+/// Whether a slice pattern's projection fits the type it applies to: an array's elements
+/// are counted from the front and within its length, a slice's within the length the
+/// pattern asks for.
+fn is_valid_slice_projection(elem: &PlaceElem, base: &Ty) -> bool {
+    match (elem, base) {
+        (
+            PlaceElem::ConstantIndex {
+                offset,
+                min_length,
+                from_end: false,
+            },
+            Ty::Array(_, len),
+        ) => min_length == len && offset < len,
+        (
+            PlaceElem::ConstantIndex {
+                offset,
+                min_length,
+                from_end,
+            },
+            Ty::Slice(_),
+        ) => {
+            if *from_end {
+                (1..=*min_length).contains(offset)
+            } else {
+                offset < min_length
+            }
+        }
+        (PlaceElem::Subslice { from, to, kind }, Ty::Array(_, len)) => {
+            *kind != SubsliceKind::Slice && from <= to && to <= len
+        }
+        (PlaceElem::Subslice { kind, .. }, Ty::Slice(_)) => *kind == SubsliceKind::Slice,
+        _ => false,
     }
 }

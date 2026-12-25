@@ -1,0 +1,31 @@
+// A drop of an element left in an array panics (#45): the others are dropped still.
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print(self.V);
+        Print(" ");
+        if self.V == 13 {
+            Panic("drop");
+        }
+    }
+}
+
+fn New(v: i32) -> D {
+    D { V: v }
+}
+
+fn F(c: bool) {
+    let a = [New(1), New(2), New(3), New(4), New(13), New(6)];
+    if c {
+        let [_, x, _, r @ ..] = a;
+        Print("in ");
+    }
+    Print("end ");
+}
+
+fn Main() {
+    F(false);
+}

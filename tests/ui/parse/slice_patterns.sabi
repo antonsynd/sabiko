@@ -1,6 +1,43 @@
-// Slice and array patterns (`[a, b]`, `[first, .., last]`) are valid Rust but not
-// Sabiko yet: E0107. Destructure by indexing instead (`let a = arr[0];`).
-fn F(arr: [i32; 3]) -> i32 {
-    let [a, b, c] = arr; //~ ERROR E0107 not yet supported: slice patterns
-    a + b + c
+// Slice patterns (#45): one `..` or `x @ ..` each, and `x @ ..` is an element of nothing
+// else. A half-open `X..` is unstable in Rust (E0658), as `X..` there would read like a
+// `..`; in parentheses it is a range.
+fn TwoRests(s: &[i32]) -> i32 {
+    match s {
+        [.., a, ..] => *a, //~ ERROR E0113 `..` can only be used once per slice pattern
+        _ => 0,
+    }
+}
+
+fn TwoBoundRests(s: &[i32]) -> i32 {
+    match s {
+        [a @ .., b @ ..] => 1, //~ ERROR E0113 `..` can only be used once per slice pattern
+        _ => 0,
+    }
+}
+
+fn BoundRestInTuple(t: (i32, i32)) {
+    let (a, b @ ..) = t; //~ ERROR E0100 `..` patterns are not allowed here
+}
+
+fn RestUnderRef(s: &[i32]) -> i32 {
+    match s {
+        [&..] => 1, //~ ERROR E0100 `..` patterns are not allowed here
+        _ => 0,
+    }
+}
+
+fn HalfOpen(s: &[i32]) -> i32 {
+    match s {
+        [1.., _] => 1, //~ ERROR E0107 not yet supported: `X..` patterns in slices
+        [(1..), ..] => 2,
+        [..=5, 1..=3] => 3,
+        _ => 0,
+    }
+}
+
+fn Fine(arr: [i32; 3]) -> i32 {
+    let [a, b, c] = arr;
+    let [first, rest @ ..] = arr;
+    let [ref x, .., _] = arr;
+    a + b + c + first
 }

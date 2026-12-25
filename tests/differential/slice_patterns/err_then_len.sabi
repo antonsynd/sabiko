@@ -1,0 +1,9 @@
+// The length is a read of the whole array.
+struct S {
+    V: i32,
+}
+
+fn F(a: [S; 3]) {
+    let [x, ..] = a;
+    let n = a.len();
+}

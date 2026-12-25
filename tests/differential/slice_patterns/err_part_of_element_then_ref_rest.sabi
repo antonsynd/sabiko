@@ -1,0 +1,9 @@
+// A rest that covers a partly moved element cannot be borrowed.
+struct S {
+    V: i32,
+}
+
+fn F(a: [[S; 2]; 3]) {
+    let [[x, _], ..] = a;
+    let [ref r @ .., _] = a;
+}
