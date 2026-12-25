@@ -20,6 +20,7 @@ use std::ops::Bound::{Excluded, Unbounded};
 use std::rc::Rc;
 
 use crate::collect::{self, DeriveSet, FieldDef, ItemTypes, VariantKind};
+use crate::evaluate::{Evaluator, Selected};
 use crate::infer::{Change, InferCtxt, VarKind};
 use crate::traits::{
     instantiate_pred, overflow_error, trait_ref_str, unsatisfied_error, BuiltinImpl, BuiltinTrait,
@@ -4683,129 +4684,18 @@ impl<'a> FnCtxt<'a> {
     /// variable may be any integer type an `impl` of `tr` is for, and arguments not known
     /// yet may be any that a block or a bound gives.
     fn may_implement(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> bool {
-        let ty = self.infer.resolve(ty);
-        let args: Vec<Ty> = args.iter().map(|a| self.infer.resolve(a)).collect();
-        match self.items.implements(&ty, tr, &args, &self.env) {
-            // An overflow is reported where the obligation is judged.
-            Solution::Yes | Solution::Overflow => true,
-            Solution::No => false,
-            Solution::Ambiguous => self.has_candidate(&ty, tr, &args),
-        }
+        let goal = self.resolve_goal(ty, tr, args);
+        self.evaluate(|e| e.may_hold(&goal))
     }
 
-    /// Whether anything could prove `ty: tr<args>` (resolved), whose inference variables
-    /// leave it open: a bound, an `impl` block, or a built-in impl whose own goals may
-    /// hold. A general variable may be any type.
-    fn has_candidate(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> bool {
-        if self.is_open(ty) {
-            return true;
-        }
-        let builtin = match self.builtin_candidate(ty, tr, args) {
-            Some(BuiltinImpl::Never) => return false,
-            Some(BuiltinImpl::When { nested, .. } | BuiltinImpl::Several { nested }) => nested
-                .iter()
-                .all(|goal| self.may_implement(&goal.ty, goal.trait_, &goal.args)),
-            None => false,
-        };
-        builtin
-            || !self.env_candidates(ty, tr, args).is_empty()
-            || self.impl_candidates(ty, tr, args) > 0
-    }
-
-    /// The built-in or derived impl that could prove `ty: tr<args>` (resolved, with
-    /// inference variables): [`sabiko_types::ItemTypes::builtin_impl`]'s, if it is for
-    /// types these can become. Nothing is unified.
-    fn builtin_candidate(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> Option<BuiltinImpl> {
-        let items = self.items;
-        // A trait without arguments has the same built-in impls for all the types a
-        // literal may be.
-        let literal = match ty {
-            Ty::Infer(v) if args.is_empty() => match self.infer.kind(*v) {
-                VarKind::General => return None,
-                VarKind::Int => Ty::I32,
-                VarKind::Float => Ty::F64,
-            },
-            _ => ty.clone(),
-        };
-        let infer = &mut self.infer;
-        let mut builtin =
-            items.builtin_impl(&literal, tr, args, &mut || infer.new_var(VarKind::General))?;
-        let Some(rhs) = args.first() else {
-            // The impl is the literal's own type's, which it does not decide.
-            if let BuiltinImpl::When { ty: self_ty, .. } = &mut builtin {
-                self_ty.clone_from(ty);
-            }
-            return Some(builtin);
-        };
-        let fits = match &builtin {
-            BuiltinImpl::Never => true,
-            BuiltinImpl::When {
-                ty: self_ty,
-                args: own,
-                ..
-            } => self.infer.probe(|infer| {
-                infer.unify(self_ty, ty).is_ok()
-                    && own.iter().zip(args).all(|(a, b)| infer.unify(a, b).is_ok())
-            }),
-            // Two literals compare when one primitive can be both; nothing else compares
-            // with a literal.
-            BuiltinImpl::Several { .. } if matches!(ty, Ty::Infer(_)) => {
-                self.infer.probe(|infer| infer.unify(ty, rhs).is_ok())
-            }
-            BuiltinImpl::Several { .. } => self.is_open(rhs),
-        };
-        fits.then_some(builtin)
-    }
-
-    /// How many `impl` blocks of `tr` have a header `ty: tr<args>`, with inference
-    /// variables, could match (see [`Self::impl_candidate_list`]).
-    fn impl_candidates(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> usize {
-        self.impl_candidate_list(ty, tr, args).len()
-    }
-
-    /// The `impl` blocks of `tr` (by index among them) whose header unifies with `ty:
-    /// tr<args>`, their type parameters fresh variables, tried without keeping anything
-    /// (rustc's candidate assembly in a probe): an integer (float) variable can only be an
-    /// integer (float) type, a general one anything, and a block's parameter stands for
-    /// one type everywhere (`From<T> for Option<T>` is no candidate for `Option<i32>:
-    /// From<Option<?X>>`).
-    fn impl_candidate_list(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> Vec<usize> {
-        let items = self.items;
-        let env = std::mem::take(&mut self.env);
-        let tys: Vec<&Ty> = std::iter::once(ty).chain(args).collect();
-        let out = items
-            .impls_of(tr)
-            .enumerate()
-            .filter(|(_, imp)| {
-                imp.trait_args.len() == args.len()
-                    && self.infer.probe(|infer| {
-                        let fresh: Vec<Ty> = imp
-                            .generics
-                            .iter()
-                            .map(|_| infer.new_var(VarKind::General))
-                            .collect();
-                        let unified = std::iter::once(&imp.self_ty)
-                            .chain(&imp.trait_args)
-                            .zip(&tys)
-                            .all(|(pat, t)| {
-                                infer.unify(&pat.subst(&imp.generics, &fresh), t).is_ok()
-                            });
-                        // rustc's winnowing: a block one of whose bounds already fails
-                        // at the unified types is no candidate.
-                        unified
-                            && !imp.preds.iter().any(|pred| {
-                                let (pty, pargs) = instantiate_pred(pred, &imp.generics, &fresh);
-                                let pty = infer.resolve(&pty);
-                                let pargs: Vec<Ty> =
-                                    pargs.iter().map(|a| infer.resolve(a)).collect();
-                                items.implements(&pty, pred.trait_, &pargs, &env) == Solution::No
-                            })
-                    })
-            })
-            .map(|(i, _)| i)
-            .collect();
-        self.env = env;
-        out
+    /// Asks a question about traits where the bounds in scope hold and inference has decided
+    /// what it has so far.
+    fn evaluate<R>(&mut self, question: impl FnOnce(&mut Evaluator) -> R) -> R {
+        question(&mut Evaluator::new(
+            self.items,
+            &self.env,
+            Some(&mut self.infer),
+        ))
     }
 
     /// rustc's `structurally_resolve_type`: the type `ty` of the expression at `span` must
@@ -5044,21 +4934,29 @@ impl<'a> FnCtxt<'a> {
             // An overflow, reported when the obligation is judged.
             return Some(Vec::new());
         }
-        let Goal { ty, args, .. } = self.resolved_goal(&ob);
+        let goal = self.resolved_goal(&ob);
+        let Goal { ty, args, .. } = &goal;
         let has_infer = ty.has_infer() || args.iter().any(Ty::has_infer);
-        if has_infer && !matches!(ty, Ty::Infer(v) if self.infer.kind(v) == VarKind::General) {
-            // A bound that applies leaves the impls no candidates.
-            let candidate = if self.select_from_bounds(&ty, ob.trait_, &args) {
-                None
-            } else {
-                self.only_impl(&ty, ob.trait_, &args)
-            };
-            if let Some((header, nested)) = candidate {
+        // A bound that applies leaves the impls no candidates.
+        if has_infer && !self.is_open(ty) && !self.select_from_bounds(ty, ob.trait_, args) {
+            let selected = self.evaluate(|e| e.select(&goal, ob.depth));
+            if selected == Selected::Overflow {
+                // rustc's error while it winnows the candidates, whatever is decided later.
+                let ob = self.obligations.remove(index);
+                self.report_failed(ob, goal, Solution::Overflow);
+                return None;
+            }
+            if let Some((header, nested)) = self.impl_header(&goal, selected) {
                 let unified = header
                     .iter()
-                    .zip(std::iter::once(&ty).chain(&args))
+                    .zip(std::iter::once(ty).chain(args))
                     .all(|(pat, t)| self.infer.unify(pat, t).is_ok());
-                if unified {
+                let nested: Vec<Goal> = nested
+                    .into_iter()
+                    .map(|n| self.resolve_goal(&n.ty, n.trait_, &n.args))
+                    .collect();
+                // One that grows too large is left whole to the solver.
+                if unified && !nested.iter().any(|n| goal.outgrown_by(n)) {
                     self.confirm(index, nested);
                     return None;
                 }
@@ -5075,53 +4973,59 @@ impl<'a> FnCtxt<'a> {
         Some(vars)
     }
 
-    /// The only impl that could prove `ty: tr<args>` (resolved, with inference variables),
-    /// as its header (the type, then the trait's arguments) and its bounds, a block's
-    /// parameters fresh variables: the built-in or derived impl of a language trait, or the
-    /// one block whose header unifies. A user's block for one of the program's types
-    /// (`impl PartialEq<Meters> for i32`) and a built-in impl leave the choice open between
-    /// them, as in rustc.
-    fn only_impl(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> Option<(Vec<Ty>, Vec<Goal>)> {
+    /// The impl `selected` for `goal` (resolved, with inference variables), as its header
+    /// (the type, then the trait's arguments) and its bounds.
+    fn impl_header(&mut self, goal: &Goal, selected: Selected) -> Option<(Vec<Ty>, Vec<Goal>)> {
         let items = self.items;
-        let blocks = match self.builtin_candidate(ty, tr, args) {
-            Some(BuiltinImpl::Never | BuiltinImpl::Several { .. }) => return None,
-            Some(BuiltinImpl::When {
-                ty: self_ty,
-                args: own,
-                nested,
-            }) => {
-                if self.impl_candidates(ty, tr, args) > 0 {
-                    return None;
-                }
-                let header = std::iter::once(self_ty).chain(own).collect();
-                return Some((header, nested));
+        let Goal { ty, trait_, args } = goal;
+        let only = match selected {
+            Selected::Undecided | Selected::Overflow => return None,
+            Selected::Builtin => {
+                let infer = &mut self.infer;
+                let literal = match ty {
+                    Ty::Infer(v) => Some(infer.kind(*v)),
+                    _ => None,
+                };
+                let mut fresh = || infer.new_var(VarKind::General);
+                return match items.builtin_candidate(ty, *trait_, args, literal, &mut fresh)? {
+                    BuiltinImpl::When { ty, args, nested } => {
+                        Some((std::iter::once(ty).chain(args).collect(), nested))
+                    }
+                    BuiltinImpl::Never | BuiltinImpl::Several { .. } => None,
+                };
             }
-            None => self.impl_candidate_list(ty, tr, args),
+            Selected::Block(only) => only,
         };
-        let [only] = blocks[..] else {
-            return None;
-        };
-        let imp = items.impls_of(tr).nth(only).expect("a candidate");
+        let imp = items.impls_of(*trait_).nth(only).expect("a candidate");
         if items.is_reported_impl(imp.def) {
             // Its bounds may never end (E0353, reported at the block), and nothing the
             // body leaves open is reported because of it.
             return None;
         }
-        let fresh: Vec<Ty> = imp
+        let pats = || std::iter::once(&imp.self_ty).chain(&imp.trait_args);
+        let params: Vec<Ty> = imp
             .generics
             .iter()
-            .map(|_| self.infer.new_var(VarKind::General))
+            .map(|p| {
+                // One that is all of the type or of an argument is that type, which no
+                // variable stands for when it is `!`.
+                let whole = pats().position(|pat| matches!(pat, Ty::Param(q) if q == p));
+                match whole {
+                    Some(0) => ty.clone(),
+                    Some(i) => args[i - 1].clone(),
+                    None => self.infer.new_var(VarKind::General),
+                }
+            })
             .collect();
-        let header = std::iter::once(&imp.self_ty)
-            .chain(&imp.trait_args)
-            .map(|pat| pat.subst(&imp.generics, &fresh))
+        let header = pats()
+            .map(|pat| pat.subst(&imp.generics, &params))
             .collect();
-        Some((header, imp.goals(&fresh)))
+        Some((header, imp.goals(&params)))
     }
 
     /// Replaces the obligation at `index`, confirmed with an impl, by the impl's bounds
-    /// `nested` (rustc's nested obligations). A goal the same root already led to is not
-    /// registered again: `impl<T: A + B> A for W<T>` beside `impl<T: A + B> B for W<T>`
+    /// `nested`, resolved (rustc's nested obligations). A goal the same root already led to is
+    /// not registered again: `impl<T: A + B> A for W<T>` beside `impl<T: A + B> B for W<T>`
     /// would double them at every level of a nested type. That leaves out a goal that is
     /// its own ancestor too, which proves nothing (`impl<T: A> A for T`): a cycle is found
     /// when the root is judged ([`Self::check_confirmed`]).
@@ -5129,7 +5033,6 @@ impl<'a> FnCtxt<'a> {
         let ob = self.obligations.remove(index);
         let required_for = Rc::new(self.resolved_goal(&ob));
         for goal in nested {
-            let goal = self.resolve_goal(&goal.ty, goal.trait_, &goal.args);
             if !self.nested.insert((ob.root, goal.clone())) {
                 continue;
             }
@@ -6721,13 +6624,11 @@ impl<'a> FnCtxt<'a> {
     /// (rustc's selection without a candidate).
     fn judge(&mut self, goal: &Goal, depth: usize) -> Solution {
         let Goal { ty, trait_, args } = goal;
-        match self
-            .items
-            .implements_at(ty, *trait_, args, &self.env, depth)
-        {
-            Solution::Ambiguous if !self.has_candidate(ty, *trait_, args) => Solution::No,
-            solution => solution,
+        if ty.has_infer() || args.iter().any(Ty::has_infer) {
+            return self.evaluate(|e| e.hold(std::slice::from_ref(goal), depth));
         }
+        self.items
+            .implements_at(ty, *trait_, args, &self.env, depth)
     }
 
     /// Records the obligation `ob`, `goal` as inference left it, as an ambiguity.
@@ -6794,10 +6695,11 @@ impl<'a> FnCtxt<'a> {
             return;
         }
         let mut failed = Vec::new();
-        for goal in self
-            .items
-            .nested_goals(ty, *trait_, args)
-            .unwrap_or_default()
+        let nested = self.items.nested_goals(ty, *trait_, args);
+        for goal in nested
+            .into_iter()
+            .flatten()
+            .filter(|n| !goal.outgrown_by(n))
         {
             match self.judge(&goal, ob.depth + 1) {
                 s @ (Solution::No | Solution::Overflow) => failed.push((goal, s)),

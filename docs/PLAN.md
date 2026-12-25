@@ -2910,6 +2910,25 @@ array or struct (#281, older than this change). A panic in a field's `#[track_ca
 the `&mut str`, which the MIR validator rejects with a panic
 (`run/strings/print_mut_str_through_references.sabi`).
 
+Update (2026-12-24), winnowing of impl candidates (#285, #286, decision 130), needed for
+the operators of #117. Whether a block is a candidate was judged by its header and the
+bounds known without inference; now its bounds are evaluated, however deep, in one place
+(`sabiko_types::evaluate`) for the solver, selection and the method probe. A bound that
+grows its own argument (`impl<T, U: Lp<(T, T)>> Lp<T> for U`) is E0353 instead of
+exhausting memory, and the ones that end are accepted up to rustc's recursion limit.
+Compared with rustc 1.99.1: 98 hand-written programs, where eight differ, none of them by
+this change (the first gap below, a `?` whose value nothing uses, #252, and syntax not
+supported yet), and 6800 random ones with several blocks per trait, by verdict and output,
+where one does (rustc's one E0275 is 251 errors here, printed in 15 s by a debug build);
+three more give no verdict in rustc. Tests:
+`run/traits/candidates_with_failing_bounds.sabi` and
+`comparison_blocks_with_failing_bounds.sabi`, five programs in
+`tests/differential/traits`, and arguments of 2^100 nodes in `selection_scaling.rs`. Gaps:
+a chain of 127 bounds that rustc rejects at the call is accepted, as before (#161);
+coherence still weighs a bound with a type variable left by headers (#264); a bound that
+fails under two growing ones at every level is reported once per path to it, which takes
+exponential time in rustc too.
+
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 
 Work

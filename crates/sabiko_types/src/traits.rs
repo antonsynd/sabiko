@@ -19,6 +19,8 @@ use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
 use crate::collect::{ImplDef, ItemTypes};
+use crate::evaluate::Evaluator;
+use crate::infer::VarKind;
 use crate::ty::{Mutability, Ty};
 
 /// A bound `self_ty: trait_<args>`, with the trait's arguments lowered
@@ -96,6 +98,24 @@ pub struct Goal {
     pub ty: Ty,
     pub trait_: DefId,
     pub args: Vec<Ty>,
+}
+
+/// How many type nodes a goal may have beyond which the type checker takes no step to a
+/// larger one: `impl<T, U: Lp<(T, T)>> Lp<T> for V<U>` doubles them at every level. The
+/// solver goes on from there, as it stores each distinct type once.
+const GROWN_NODES: usize = 1 << 10;
+
+impl Goal {
+    fn nodes(&self) -> usize {
+        ty_nodes(&self.ty) + self.args.iter().map(ty_nodes).sum::<usize>()
+    }
+
+    /// Whether confirming a candidate for `self` leaves `nested`, a goal too large to be
+    /// taken on its own ([`GROWN_NODES`]).
+    pub(crate) fn outgrown_by(&self, nested: &Goal) -> bool {
+        let nodes = nested.nodes();
+        nodes > GROWN_NODES && nodes > self.nodes()
+    }
 }
 
 /// A trait whose impls for the types of the language are rules of the solver
@@ -300,88 +320,6 @@ fn parts(ty: &Ty) -> &[Ty] {
         Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => std::slice::from_ref(inner),
         Ty::Adt(_, args) => args,
         _ => &[],
-    }
-}
-
-/// A question to the solver where the bounds `env` hold, with the answers found on the way
-/// by goal and depth: a block that asks for two traits of its parameter (`impl<T: A + B> A
-/// for W<T>` beside `impl<T: A + B> B for W<T>`) reaches the goals of a nested type once,
-/// not once per path to them (which doubles at every level). The answer at another depth
-/// may differ, as the recursion limit counts from the root.
-struct Proof<'a> {
-    items: &'a ItemTypes,
-    env: &'a [Predicate],
-    solved: HashMap<(Goal, usize), Solution>,
-}
-
-impl Proof<'_> {
-    /// Whether `ty: tr<args>` holds, `depth` confirmations below the root.
-    fn solve(&mut self, ty: &Ty, tr: DefId, args: &[Ty], depth: usize) -> Solution {
-        if ty.references_error() || args.iter().any(Ty::references_error) {
-            return Solution::Yes;
-        }
-        if depth >= DEPTH_LIMIT {
-            return Solution::Overflow;
-        }
-        let items = self.items;
-        if items.holds_in_env(ty, tr, args, self.env) {
-            return Solution::Yes;
-        }
-        let builtin = items.known_builtin_impl(ty, tr, args);
-        if builtin == Some(BuiltinImpl::Never) {
-            return Solution::No;
-        }
-        let nested = builtin.and_then(|b| b.goals_at(ty, args));
-        if nested.as_ref().is_some_and(Vec::is_empty) {
-            return Solution::Yes;
-        }
-        let goal = Goal {
-            ty: ty.clone(),
-            trait_: tr,
-            args: args.to_vec(),
-        };
-        let key = (goal, depth);
-        if let Some(&solution) = self.solved.get(&key) {
-            return solution;
-        }
-        let solution = if let Some(nested) = nested {
-            self.solve_all(&nested, depth + 1)
-        } else if ty.has_infer() || args.iter().any(Ty::has_infer) {
-            Solution::Ambiguous
-        } else {
-            self.solve_by_blocks(&key.0, depth)
-        };
-        self.solved.insert(key, solution);
-        solution
-    }
-
-    /// Whether an `impl` block proves `goal`. Every candidate is evaluated, so the answer
-    /// never depends on the blocks' order; an overflow is the answer whatever the others
-    /// say, so none of them is evaluated after it.
-    fn solve_by_blocks(&mut self, goal: &Goal, depth: usize) -> Solution {
-        let mut best = Solution::No;
-        for (imp, impl_args) in self.items.matching_impls(goal.trait_, &goal.ty, &goal.args) {
-            match (self.solve_all(&imp.goals(&impl_args), depth + 1), best) {
-                (Solution::Overflow, _) => return Solution::Overflow,
-                (Solution::Yes, _) => best = Solution::Yes,
-                (Solution::Ambiguous, Solution::No) => best = Solution::Ambiguous,
-                _ => {}
-            }
-        }
-        best
-    }
-
-    /// Whether all `goals` hold, `depth` confirmations below the root.
-    fn solve_all(&mut self, goals: &[Goal], depth: usize) -> Solution {
-        let mut result = Solution::Yes;
-        for goal in goals {
-            match self.solve(&goal.ty, goal.trait_, &goal.args, depth) {
-                Solution::Yes => {}
-                s @ (Solution::No | Solution::Overflow) => return s,
-                Solution::Ambiguous => result = Solution::Ambiguous,
-            }
-        }
-        result
     }
 }
 
@@ -638,16 +576,30 @@ impl ItemTypes {
         env: &[Predicate],
         depth: usize,
     ) -> Solution {
-        self.proof(env).solve(ty, tr, args, depth)
-    }
-
-    /// A question to the solver where the bounds `env` hold.
-    fn proof<'a>(&'a self, env: &'a [Predicate]) -> Proof<'a> {
-        Proof {
-            items: self,
-            env,
-            solved: HashMap::default(),
+        if ty.references_error() || args.iter().any(Ty::references_error) {
+            return Solution::Yes;
         }
+        if depth >= DEPTH_LIMIT {
+            return Solution::Overflow;
+        }
+        // Most questions end here, before anything is stored for them.
+        if self.holds_in_env(ty, tr, args, env) {
+            return Solution::Yes;
+        }
+        let builtin = self.known_builtin_impl(ty, tr, args);
+        if builtin == Some(BuiltinImpl::Never) {
+            return Solution::No;
+        }
+        let nested = builtin.and_then(|b| b.goals_at(ty, args));
+        if nested.is_some_and(|goals| goals.is_empty()) {
+            return Solution::Yes;
+        }
+        let goal = Goal {
+            ty: ty.clone(),
+            trait_: tr,
+            args: args.to_vec(),
+        };
+        Evaluator::new(self, env, None).hold(&[goal], depth)
     }
 
     /// Whether the bounds of the block `imp` hold at its arguments `impl_args`.
@@ -658,7 +610,7 @@ impl ItemTypes {
         env: &[Predicate],
         depth: usize,
     ) -> Solution {
-        self.proof(env).solve_all(&imp.goals(impl_args), depth)
+        Evaluator::new(self, env, None).hold(&imp.goals(impl_args), depth)
     }
 
     /// The blocks whose bounds overflow while proving `ty: tr<args>` through them, where
@@ -666,7 +618,8 @@ impl ItemTypes {
     /// `impl` candidates beside the where-clause itself and evaluates them, so a block
     /// asking for the trait at an ever larger type (`impl<T, U: Lp<V<T>>> Lp<T> for U`)
     /// overflows (E0275), while one that only asks for the same bound again (`impl<T:
-    /// Foo> Foo for T`) is proved by the where-clause.
+    /// Foo> Foo for T`) is proved by the where-clause. A block whose bounds only lead back to
+    /// themselves is one of them with `cycles`, for a trait reference that has to be proved.
     #[must_use]
     pub fn overflowing_impls(
         &self,
@@ -674,11 +627,18 @@ impl ItemTypes {
         tr: DefId,
         args: &[Ty],
         env: &[Predicate],
+        cycles: bool,
     ) -> Vec<DefId> {
         self.matching_impls(tr, ty, args)
             .into_iter()
             .filter(|(imp, impl_args)| {
-                self.bounds_hold(imp, impl_args, env, 1) == Solution::Overflow
+                let mut evaluator = Evaluator::new(self, env, None);
+                let goals = imp.goals(impl_args);
+                if cycles {
+                    evaluator.hold(&goals, 1) == Solution::Overflow
+                } else {
+                    evaluator.overflows(&goals, 1)
+                }
             })
             .map(|(imp, _)| imp.def)
             .collect()
@@ -776,6 +736,30 @@ impl ItemTypes {
             args: Vec::new(),
             nested,
         })
+    }
+
+    /// [`ItemTypes::builtin_impl`] where `ty` may be a literal's inference variable, of the
+    /// kind `literal`: for a trait without arguments every type it may be has the same, which
+    /// does not decide it.
+    pub(crate) fn builtin_candidate(
+        &self,
+        ty: &Ty,
+        tr: DefId,
+        args: &[Ty],
+        literal: Option<VarKind>,
+        fresh: &mut dyn FnMut() -> Ty,
+    ) -> Option<BuiltinImpl> {
+        let default = match literal {
+            Some(VarKind::General) => return None,
+            Some(VarKind::Int) if args.is_empty() => Ty::I32,
+            Some(VarKind::Float) if args.is_empty() => Ty::F64,
+            _ => return self.builtin_impl(ty, tr, args, fresh),
+        };
+        let mut builtin = self.builtin_impl(&default, tr, args, fresh)?;
+        if let BuiltinImpl::When { ty: self_ty, .. } = &mut builtin {
+            self_ty.clone_from(ty);
+        }
+        Some(builtin)
     }
 
     /// [`ItemTypes::builtin_impl`] where nothing can be inferred: a part of the impl that

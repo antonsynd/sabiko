@@ -1545,7 +1545,8 @@ fn check_concrete_bounds(
                     .with_note("a bound without type parameters must hold where it is written"),
             ),
             crate::traits::Solution::Overflow => {
-                let culprits = items.overflowing_impls(&pred.self_ty, pred.trait_, &pred.args, &[]);
+                let culprits =
+                    items.overflowing_impls(&pred.self_ty, pred.trait_, &pred.args, &[], true);
                 // Overlapping blocks were reported instead, as rustc does.
                 if !culprits.iter().any(|d| items.conflicting.contains(d)) {
                     sink.emit(crate::traits::overflow_error(pred.span, &ty, &tr));
@@ -2012,7 +2013,8 @@ fn check_bound_overflow(
             if pred.is_concrete() || !seen.insert(pred.span) {
                 continue;
             }
-            let culprits = items.overflowing_impls(&pred.self_ty, pred.trait_, &pred.args, env);
+            let culprits =
+                items.overflowing_impls(&pred.self_ty, pred.trait_, &pred.args, env, false);
             // Overlapping blocks were reported instead, as rustc does.
             if culprits.is_empty() || culprits.iter().any(|d| conflicting.contains(d)) {
                 continue;
@@ -2079,7 +2081,7 @@ fn check_supertraits(resolve: &ResolveResults, items: &ItemTypes, sink: &mut Dia
             let sup_name = items.trait_ref_for(resolve, &imp.self_ty, sup, &args);
             if solution == crate::traits::Solution::Overflow {
                 // One error per root cause: an overflowing block's own bound was reported.
-                let culprits = items.overflowing_impls(&imp.self_ty, sup, &args, &imp.preds);
+                let culprits = items.overflowing_impls(&imp.self_ty, sup, &args, &imp.preds, true);
                 if !culprits.iter().any(|&d| items.is_reported_impl(d)) {
                     sink.emit(crate::traits::overflow_error(imp.span, &ty, &sup_name));
                 }

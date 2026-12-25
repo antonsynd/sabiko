@@ -956,9 +956,12 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   with the arguments substituted: `trait Sub<T>: Sup<T>`). A trait member named through a
   type or a method call infers the trait's arguments (`c.Conv()` beside two blocks
   `Conv<i32>` and `Conv<bool>` takes them from the expected type, else E0313, rustc's
-  E0283); `Trait::<A>::Name` gives them. Of the blocks whose header matches, those whose
-  bounds fail are no candidates (rustc's winnowing), so the order of blocks never
-  matters; a chain of bounds 128 deep, rustc's recursion limit, is E0353 (rustc's E0275).
+  E0283); `Trait::<A>::Name` gives them. Of the blocks whose header matches, those with a
+  bound that can never hold, or whose own proof needs one, are no candidates (rustc's
+  winnowing, decision 130), also while a type is still inferred: `W { V: 1 }.Go()` is
+  decided by `impl G<i64> for W<i64>` beside `impl<T: M> G<u8> for W<T>` when no integer
+  type is `M`. The order of blocks never matters; a chain of bounds 128 deep, rustc's
+  recursion limit, is E0353 (rustc's E0275), also where each asks for a larger type.
   The limit counts from the bound a use requires, however late inference decides the
   innermost type. A trait whose supertraits lead back to it is E0354 (rustc's E0391),
   whatever the arguments. Where a type must be known (a unary operator's operand, a

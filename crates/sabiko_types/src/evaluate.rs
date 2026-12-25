@@ -1,0 +1,1038 @@
+//! Evaluation of trait references (#285, #286, decision 130): whether `ty: Tr<args>`, whose
+//! types may still have inference variables, holds, may hold or can never hold, and which
+//! impls are left as its candidates. Everything that asks goes through here: the solver of
+//! known types ([`ItemTypes::implements`]), the type checker's selection and its method
+//! probe.
+//!
+//! As in rustc, the candidates of a trait reference are the bounds in scope, which exclude
+//! the impls; else the built-in impl and every `impl` block whose header unifies with it.
+//! One candidate alone is taken as it is. Of several, one whose own bounds can never hold is
+//! dropped, and a bound is judged the same way, however deep. Nothing else drops one: a
+//! bound that is open, or that leads back to a trait reference being evaluated, may hold.
+//!
+//! The types of a question are *terms*, each distinct type stored once ([`Terms`]), so that
+//! `impl<T, U: Lp<(T, T)>> Lp<T> for U` reaches the recursion limit with a hundred terms and
+//! not with a type of 2^128 nodes. A type compares and hashes as its number.
+
+use sabiko_resolve::{DefId, PrimTy};
+use sabiko_span::fx::{HashMap, HashSet};
+
+use crate::collect::{ImplDef, ItemTypes};
+use crate::infer::{InferCtxt, VarKind};
+use crate::traits::{BuiltinImpl, Goal, Predicate, Solution, DEPTH_LIMIT};
+use crate::ty::{Mutability, Ty, TyVid};
+
+/// How many trait references one question may evaluate before it is an overflow. A block
+/// with two bounds that each grow the trait's argument in its own way doubles them at every
+/// level, and so does rustc's evaluation, which has no such limit: for a quarter of this
+/// many, 1.99 takes 7 s and 0.9 GB, and both double with them.
+const MAX_STEPS: usize = 1 << 22;
+
+/// The impl a question leaves for the type checker to confirm ([`Evaluator::select`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Selected {
+    /// The built-in or derived impl.
+    Builtin,
+    /// The block of this index among the trait's ([`ItemTypes::impls_of`]).
+    Block(usize),
+    /// None, or more than one may apply.
+    Undecided,
+    /// Winnowing the candidates overflows (rustc's E0275).
+    Overflow,
+}
+
+/// A type of a question: a number in [`Terms`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct TermId(u32);
+
+/// The constructor of a type, with its parts.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Term {
+    /// A type without parts.
+    Leaf(Ty),
+    /// An inference variable, by its number in [`Terms::kinds`].
+    Var(u32),
+    /// The `n`th variable of a trait reference in the form its answer is remembered by
+    /// ([`Terms::canonical`]).
+    Nth(usize, VarKind),
+    Ref(Mutability, TermId),
+    Array(TermId, u64),
+    Slice(TermId),
+    Tuple(Box<[TermId]>),
+    Adt(DefId, Box<[TermId]>),
+}
+
+impl Term {
+    fn parts(&self) -> &[TermId] {
+        match self {
+            Self::Ref(_, part) | Self::Array(part, _) | Self::Slice(part) => {
+                std::slice::from_ref(part)
+            }
+            Self::Tuple(parts) | Self::Adt(_, parts) => parts,
+            Self::Leaf(_) | Self::Var(_) | Self::Nth(..) => &[],
+        }
+    }
+
+    /// The parts of two terms of one constructor, in pairs.
+    fn paired<'t>(
+        &'t self,
+        other: &'t Self,
+    ) -> Option<impl Iterator<Item = (TermId, TermId)> + 't> {
+        let same = match (self, other) {
+            (Self::Ref(a, _), Self::Ref(b, _)) => a == b,
+            (Self::Array(_, a), Self::Array(_, b)) => a == b,
+            (Self::Slice(_), Self::Slice(_)) | (Self::Tuple(_), Self::Tuple(_)) => true,
+            (Self::Adt(a, _), Self::Adt(b, _)) => a == b,
+            _ => self == other,
+        };
+        let (own, others) = (self.parts(), other.parts());
+        (same && own.len() == others.len()).then(|| own.iter().copied().zip(others.iter().copied()))
+    }
+}
+
+/// A trait reference: the trait, and `Self` followed by the trait's arguments.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct TraitRef {
+    trait_: DefId,
+    tys: Box<[TermId]>,
+}
+
+/// The types of one question, each stored once.
+#[derive(Default)]
+struct Terms {
+    /// Each term, with whether it has an inference variable and an error type.
+    all: Vec<(Term, bool, bool)>,
+    ids: HashMap<Term, TermId>,
+    /// The kinds of the inference variables: those of the question's own types first.
+    kinds: Vec<VarKind>,
+}
+
+/// What unification bound the inference variables to.
+#[derive(Default)]
+struct Bindings {
+    vars: HashMap<u32, TermId>,
+    /// Pairs of terms already unified: two types that share their parts are walked once.
+    unified: HashSet<(TermId, TermId)>,
+}
+
+/// In the types handed to [`ItemTypes::builtin_candidate`], a part stands as a type
+/// parameter of this number plus its own ([`Terms::view`]).
+const PART: u32 = 1 << 31;
+
+impl Terms {
+    fn add(&mut self, term: Term) -> TermId {
+        if let Some(&id) = self.ids.get(&term) {
+            return id;
+        }
+        let own = (matches!(term, Term::Var(_)), term == Term::Leaf(Ty::Error));
+        let (infer, error) = term.parts().iter().fold(own, |(infer, error), p| {
+            let (_, i, e) = &self.all[p.0 as usize];
+            (infer | i, error | e)
+        });
+        let id = TermId(u32::try_from(self.all.len()).expect("too many types"));
+        debug_assert!(id.0 < PART);
+        self.all.push((term.clone(), infer, error));
+        self.ids.insert(term, id);
+        id
+    }
+
+    fn get(&self, id: TermId) -> &Term {
+        &self.all[id.0 as usize].0
+    }
+
+    fn has_infer(&self, id: TermId) -> bool {
+        self.all[id.0 as usize].1
+    }
+
+    fn has_error(&self, id: TermId) -> bool {
+        self.all[id.0 as usize].2
+    }
+
+    fn new_var(&mut self, kind: VarKind) -> u32 {
+        self.kinds.push(kind);
+        u32::try_from(self.kinds.len() - 1).expect("too many inference variables")
+    }
+
+    /// The kind of the variable `id` is, if it is one.
+    fn var_kind(&self, id: TermId) -> Option<VarKind> {
+        match self.get(id) {
+            Term::Var(v) => Some(self.kinds[*v as usize]),
+            _ => None,
+        }
+    }
+
+    /// Whether `id` is a general variable: a type nothing is known of.
+    fn is_open(&self, id: TermId) -> bool {
+        self.var_kind(id) == Some(VarKind::General)
+    }
+
+    /// `str` or a slice, which no type parameter stands for.
+    fn is_unsized(&self, id: TermId) -> bool {
+        matches!(
+            self.get(id),
+            Term::Slice(_) | Term::Leaf(Ty::Prim(PrimTy::Str))
+        )
+    }
+
+    /// The term of the type `ty`, whose parameters and inference variables `leaf` gives,
+    /// where it does not leave them as they are.
+    fn intern(
+        &mut self,
+        ty: &Ty,
+        leaf: &mut impl FnMut(&mut Self, &Ty) -> Option<TermId>,
+    ) -> TermId {
+        let term = match ty {
+            Ty::Param(_) | Ty::Infer(_) => match leaf(self, ty) {
+                Some(id) => return id,
+                None => Term::Leaf(ty.clone()),
+            },
+            Ty::Ref(m, inner) => Term::Ref(*m, self.intern(inner, leaf)),
+            Ty::Array(elem, n) => Term::Array(self.intern(elem, leaf), *n),
+            Ty::Slice(elem) => Term::Slice(self.intern(elem, leaf)),
+            Ty::Tuple(elems) => Term::Tuple(elems.iter().map(|e| self.intern(e, leaf)).collect()),
+            Ty::Adt(def, args) => {
+                Term::Adt(*def, args.iter().map(|a| self.intern(a, leaf)).collect())
+            }
+            _ => Term::Leaf(ty.clone()),
+        };
+        self.add(term)
+    }
+
+    /// `term` with `f` of each of its parts.
+    fn map_parts(&mut self, term: Term, mut f: impl FnMut(&mut Self, TermId) -> TermId) -> TermId {
+        let term = match term {
+            Term::Ref(m, inner) => Term::Ref(m, f(self, inner)),
+            Term::Array(elem, n) => Term::Array(f(self, elem), n),
+            Term::Slice(elem) => Term::Slice(f(self, elem)),
+            Term::Tuple(elems) => Term::Tuple(elems.iter().map(|&e| f(self, e)).collect()),
+            Term::Adt(def, args) => Term::Adt(def, args.iter().map(|&a| f(self, a)).collect()),
+            term => term,
+        };
+        self.add(term)
+    }
+
+    /// The outer `levels` constructors of `id` as a type, whose parts below them stand as
+    /// type parameters ([`PART`]): what the rules of the built-in impls look at.
+    fn view(&self, id: TermId, levels: usize) -> Ty {
+        let part = |t: &TermId| self.view(*t, levels - 1);
+        match self.get(id) {
+            Term::Leaf(ty) => ty.clone(),
+            Term::Var(v) => Ty::Infer(TyVid(*v)),
+            _ if levels == 0 => Ty::Param(DefId(PART + id.0)),
+            Term::Ref(m, inner) => Ty::Ref(*m, Box::new(part(inner))),
+            Term::Array(elem, n) => Ty::Array(Box::new(part(elem)), *n),
+            Term::Slice(elem) => Ty::Slice(Box::new(part(elem))),
+            Term::Tuple(elems) => Ty::Tuple(Box::new(elems.iter().map(part).collect())),
+            Term::Adt(def, args) => Ty::Adt(*def, args.iter().map(part).collect()),
+            Term::Nth(..) => unreachable!("only in the key of an answer"),
+        }
+    }
+
+    /// The term `ty`, made of [`Terms::view`]s, stands for.
+    fn term_of_view(&mut self, ty: &Ty) -> TermId {
+        self.intern(ty, &mut |terms, leaf| match leaf {
+            Ty::Param(p) if p.0 >= PART => Some(TermId(p.0 - PART)),
+            Ty::Infer(v) => Some(terms.add(Term::Var(v.0))),
+            _ => None,
+        })
+    }
+
+    /// `id`, or what its variable is bound to.
+    fn shallow(&self, mut id: TermId, bindings: &Bindings) -> TermId {
+        while let Term::Var(v) = self.get(id) {
+            match bindings.vars.get(v) {
+                Some(&bound) => id = bound,
+                None => break,
+            }
+        }
+        id
+    }
+
+    /// `id` with every bound variable replaced, `done` holding what was replaced so far.
+    fn resolve(
+        &mut self,
+        id: TermId,
+        bindings: &Bindings,
+        done: &mut HashMap<TermId, TermId>,
+    ) -> TermId {
+        if bindings.vars.is_empty() || !self.has_infer(id) {
+            return id;
+        }
+        if let Some(&resolved) = done.get(&id) {
+            return resolved;
+        }
+        let shallow = self.shallow(id, bindings);
+        let term = self.get(shallow).clone();
+        let resolved = self.map_parts(term, |terms, part| terms.resolve(part, bindings, done));
+        done.insert(id, resolved);
+        resolved
+    }
+
+    fn resolve_ref(&mut self, r: &TraitRef, bindings: &Bindings) -> TraitRef {
+        let mut done = HashMap::default();
+        TraitRef {
+            trait_: r.trait_,
+            tys: r
+                .tys
+                .iter()
+                .map(|&t| self.resolve(t, bindings, &mut done))
+                .collect(),
+        }
+    }
+
+    /// Whether the unbound variable `var` is in `id`.
+    fn occurs(
+        &self,
+        var: u32,
+        id: TermId,
+        bindings: &Bindings,
+        seen: &mut HashSet<TermId>,
+    ) -> bool {
+        let id = self.shallow(id, bindings);
+        if !self.has_infer(id) || !seen.insert(id) {
+            return false;
+        }
+        let term = self.get(id);
+        *term == Term::Var(var)
+            || term
+                .parts()
+                .iter()
+                .any(|&t| self.occurs(var, t, bindings, seen))
+    }
+
+    /// Binds the unbound variable `var` to `id`, as [`InferCtxt::unify`] does: a literal's
+    /// to a type or variable of its family, and of two general ones the newer, so that a
+    /// block's parameter never binds a variable of the question.
+    fn bind(&self, var: u32, id: TermId, bindings: &mut Bindings) -> bool {
+        let kind = self.kinds[var as usize];
+        let (from, to) = match self.get(id) {
+            Term::Var(other) => {
+                let other_kind = self.kinds[*other as usize];
+                match (kind, other_kind) {
+                    (VarKind::General, VarKind::General) if *other > var => (*other, None),
+                    (VarKind::General, _) => (var, Some(id)),
+                    (_, VarKind::General) => (*other, None),
+                    _ if kind == other_kind => (var, Some(id)),
+                    _ => return false,
+                }
+            }
+            Term::Leaf(Ty::Prim(p)) if InferCtxt::prim_fits(kind, *p) => (var, Some(id)),
+            _ if kind != VarKind::General
+                || self.occurs(var, id, bindings, &mut HashSet::default()) =>
+            {
+                return false;
+            }
+            _ => (var, Some(id)),
+        };
+        let to = to.unwrap_or_else(|| self.ids[&Term::Var(var)]);
+        bindings.vars.insert(from, to);
+        true
+    }
+
+    /// Makes `a` and `b` the same type, binding variables. A failure may leave some bound.
+    fn unify(&self, a: TermId, b: TermId, bindings: &mut Bindings) -> bool {
+        let (a, b) = (self.shallow(a, bindings), self.shallow(b, bindings));
+        if a == b || self.has_error(a) || self.has_error(b) {
+            return true;
+        }
+        if !self.has_infer(a) && !self.has_infer(b) {
+            return false;
+        }
+        let (term, other) = (self.get(a), self.get(b));
+        match (term, other) {
+            (Term::Var(v), _) => return self.bind(*v, b, bindings),
+            (_, Term::Var(v)) => return self.bind(*v, a, bindings),
+            _ => {}
+        }
+        if bindings.unified.contains(&(a, b)) {
+            return true;
+        }
+        let same = term
+            .paired(other)
+            .is_some_and(|mut parts| parts.all(|(x, y)| self.unify(x, y, bindings)));
+        if same {
+            bindings.unified.insert((a, b));
+        }
+        same
+    }
+
+    fn unify_all(&self, a: &[TermId], b: &[TermId], bindings: &mut Bindings) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(&x, &y)| self.unify(x, y, bindings))
+    }
+
+    /// Whether some types for the variables of `general` make it `id`, each occurrence of a
+    /// variable on its own (rustc's `MatchAgainstFreshVars`).
+    fn generalises(
+        &self,
+        general: TermId,
+        id: TermId,
+        seen: &mut HashSet<(TermId, TermId)>,
+    ) -> bool {
+        if general == id || !seen.insert((general, id)) {
+            return true;
+        }
+        let term = self.get(general);
+        matches!(term, Term::Var(_))
+            || term
+                .paired(self.get(id))
+                .is_some_and(|mut parts| parts.all(|(x, y)| self.generalises(x, y, seen)))
+    }
+
+    /// `r` with its variables numbered in the order they are met: the same for two trait
+    /// references that differ only in which variables they have, whose answers are the same.
+    fn canonical(&mut self, r: &TraitRef) -> TraitRef {
+        fn walk(
+            terms: &mut Terms,
+            id: TermId,
+            order: &mut Vec<u32>,
+            done: &mut HashMap<TermId, TermId>,
+        ) -> TermId {
+            if !terms.has_infer(id) {
+                return id;
+            }
+            if let Some(&t) = done.get(&id) {
+                return t;
+            }
+            let term = match terms.get(id).clone() {
+                Term::Var(v) => {
+                    order.push(v);
+                    Term::Nth(order.len() - 1, terms.kinds[v as usize])
+                }
+                term => term,
+            };
+            let out = terms.map_parts(term, |terms, part| walk(terms, part, order, done));
+            done.insert(id, out);
+            out
+        }
+        let (mut order, mut done) = (Vec::new(), HashMap::default());
+        TraitRef {
+            trait_: r.trait_,
+            tys: r
+                .tys
+                .iter()
+                .map(|&t| walk(self, t, &mut order, &mut done))
+                .collect(),
+        }
+    }
+}
+
+/// Matches the header of an `impl` block, a pattern, with a trait reference: `params` holds
+/// what each of the block's parameters stands for.
+struct Header<'a> {
+    generics: &'a [DefId],
+    params: Vec<Option<TermId>>,
+    bindings: Bindings,
+}
+
+impl Header<'_> {
+    fn param(&self, ty: &Ty) -> Option<usize> {
+        match ty {
+            Ty::Param(p) => self.generics.iter().position(|q| q == p),
+            _ => None,
+        }
+    }
+
+    fn matches(&mut self, terms: &mut Terms, pat: &Ty, id: TermId) -> bool {
+        if let Some(i) = self.param(pat) {
+            let bound = *self.params[i].get_or_insert(id);
+            return terms.unify(bound, id, &mut self.bindings);
+        }
+        let id = terms.shallow(id, &self.bindings);
+        if let Term::Var(_) = terms.get(id) {
+            let pat = self.instantiate(terms, pat, true);
+            return terms.unify(pat, id, &mut self.bindings);
+        }
+        let term = terms.get(id).clone();
+        let mut all = |pats: &[Ty], ids: &[TermId]| {
+            pats.len() == ids.len()
+                && pats
+                    .iter()
+                    .zip(ids)
+                    .all(|(p, &t)| self.matches(terms, p, t))
+        };
+        match (pat, term) {
+            (Ty::Ref(m, p), Term::Ref(n, t)) => *m == n && all(std::slice::from_ref(p), &[t]),
+            (Ty::Array(p, m), Term::Array(t, n)) => *m == n && all(std::slice::from_ref(p), &[t]),
+            (Ty::Slice(p), Term::Slice(t)) => all(std::slice::from_ref(p), &[t]),
+            (Ty::Tuple(pats), Term::Tuple(ids)) => all(pats, &ids),
+            (Ty::Adt(d, pats), Term::Adt(e, ids)) => *d == e && all(pats, &ids),
+            (pat, Term::Leaf(ty)) => *pat == ty,
+            _ => false,
+        }
+    }
+
+    /// `pat` with what the block's parameters stand for in their place. One the header has
+    /// not said yet becomes a new variable (`fresh`); one it never says, an error type (the
+    /// block was reported, rustc's E0207).
+    fn instantiate(&mut self, terms: &mut Terms, pat: &Ty, fresh: bool) -> TermId {
+        terms.intern(pat, &mut |terms, leaf| {
+            let i = self.param(leaf)?;
+            Some(*self.params[i].get_or_insert_with(|| {
+                let term = if fresh {
+                    Term::Var(terms.new_var(VarKind::General))
+                } else {
+                    Term::Leaf(Ty::Error)
+                };
+                terms.add(term)
+            }))
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Source {
+    /// A bound in scope.
+    Bound,
+    Builtin,
+    /// More than one, told apart by a type still open.
+    Several,
+    /// None: the language keeps the trait from the type.
+    Never,
+    Block(usize),
+}
+
+/// A way a trait reference may be proved.
+struct Candidate {
+    source: Source,
+    /// The trait references it needs.
+    nested: Vec<TraitRef>,
+    bindings: Bindings,
+    /// Whether it is for some of the types the question's variables may become, not for all.
+    narrows: bool,
+}
+
+/// The answer about a trait reference, from the best to the worst.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Answer {
+    /// It holds, whatever its variables become.
+    Yes,
+    /// Its variables decide.
+    Open,
+    /// Its proof leads back to itself: as a candidate's bound it may hold for rustc, but
+    /// nothing proves it (E0275).
+    Cycle,
+    /// It holds for no types its variables may become.
+    No,
+    Overflow,
+}
+
+/// An answer, and where it holds.
+#[derive(Clone, Copy, Debug)]
+struct Found {
+    answer: Answer,
+    /// The place in the stack of the outermost trait reference it depends on, because a
+    /// cycle led to that one; [`NOWHERE`] for an answer that holds anywhere.
+    head: usize,
+    /// How many confirmations below the trait reference the deepest one looked at is.
+    height: usize,
+}
+
+/// No trait reference being evaluated.
+const NOWHERE: usize = usize::MAX;
+
+impl Found {
+    fn anywhere(answer: Answer) -> Self {
+        Self {
+            answer,
+            head: NOWHERE,
+            height: 0,
+        }
+    }
+
+    /// Whether it is the answer `depth` confirmations below the root too, where it was found
+    /// at another depth: the recursion limit counts from the root.
+    fn holds_at(self, depth: usize) -> bool {
+        depth + self.height < DEPTH_LIMIT
+    }
+}
+
+/// What is known of a trait reference.
+#[derive(Clone, Copy, Debug, Default)]
+struct Solved {
+    /// Its answer, when it is no overflow.
+    found: Option<Found>,
+    /// The least depth it is known to overflow from.
+    overflows_from: Option<usize>,
+}
+
+/// One question to the solver, where the bounds `env` hold.
+pub(crate) struct Evaluator<'a> {
+    items: &'a ItemTypes,
+    env: &'a [Predicate],
+    /// The inference variables of the question's types, if they may have any.
+    infer: Option<&'a mut InferCtxt>,
+    terms: Terms,
+    /// The variables of the question's types, by their numbers in `terms`.
+    asked: HashMap<TyVid, u32>,
+    /// What the bounds `env` imply, each once, and whether it is of a bound without type
+    /// parameters; collected at the first trait reference that needs them.
+    bounds: Option<Vec<(TraitRef, bool)>>,
+    /// The answers found, by trait reference ([`Terms::canonical`]): a block that asks for
+    /// two traits of its parameter (`impl<T: A + B> A for W<T>` beside `impl<T: A + B> B for
+    /// W<T>`) reaches those of a nested type once, not once per path to them, which doubles
+    /// at every level.
+    solved: HashMap<TraitRef, Solved>,
+    /// The answers that hold only below a trait reference being evaluated.
+    provisional: HashMap<TraitRef, Found>,
+    /// The keys of `provisional`, by the place in `stack` they depend on.
+    dependents: Vec<Vec<TraitRef>>,
+    /// The trait references being evaluated, each for the one before it.
+    stack: Vec<TraitRef>,
+    steps: usize,
+}
+
+impl<'a> Evaluator<'a> {
+    pub(crate) fn new(
+        items: &'a ItemTypes,
+        env: &'a [Predicate],
+        infer: Option<&'a mut InferCtxt>,
+    ) -> Self {
+        Self {
+            items,
+            env,
+            infer,
+            terms: Terms::default(),
+            asked: HashMap::default(),
+            bounds: None,
+            solved: HashMap::default(),
+            provisional: HashMap::default(),
+            dependents: Vec::new(),
+            stack: Vec::new(),
+            steps: 0,
+        }
+    }
+
+    /// The trait reference `ty: tr<args>` of the question.
+    fn ask(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> TraitRef {
+        let tys = std::iter::once(ty).chain(args);
+        let tys = tys
+            .map(|t| {
+                self.terms.intern(t, &mut |terms, leaf| {
+                    let Ty::Infer(v) = leaf else { return None };
+                    let n = *self.asked.entry(*v).or_insert_with(|| {
+                        let infer = self.infer.as_mut();
+                        terms.new_var(infer.map_or(VarKind::General, |infer| infer.kind(*v)))
+                    });
+                    Some(terms.add(Term::Var(n)))
+                })
+            })
+            .collect();
+        TraitRef { trait_: tr, tys }
+    }
+
+    /// Whether all of `goals` hold, `depth` confirmations below the bound they prove: at known
+    /// types, or whatever their inference variables become ([`Solution::Ambiguous`] where
+    /// those decide).
+    pub(crate) fn hold(&mut self, goals: &[Goal], depth: usize) -> Solution {
+        match self.answer(goals, depth) {
+            Answer::Yes => Solution::Yes,
+            Answer::No => Solution::No,
+            Answer::Overflow => Solution::Overflow,
+            // rustc's fulfilment, which confirms one candidate after the other, meets the
+            // cycle: the same error as for an endless proof.
+            Answer::Cycle if self.asked.is_empty() => Solution::Overflow,
+            Answer::Open | Answer::Cycle => Solution::Ambiguous,
+        }
+    }
+
+    /// Whether proving `goals` is an endless proof, and not only one that leads back to
+    /// itself: rustc's well-formedness check of a bound, which evaluates it, accepts that.
+    pub(crate) fn overflows(&mut self, goals: &[Goal], depth: usize) -> bool {
+        self.answer(goals, depth) == Answer::Overflow
+    }
+
+    fn answer(&mut self, goals: &[Goal], depth: usize) -> Answer {
+        let refs: Vec<TraitRef> = goals
+            .iter()
+            .map(|goal| self.ask(&goal.ty, goal.trait_, &goal.args))
+            .collect();
+        self.evaluate_all(&refs, depth).answer
+    }
+
+    /// Whether a method probe may pick `goal`: rustc's probe evaluates it, then selects it and
+    /// what its candidates need as far as it can, each deciding variables for the others
+    /// (`impl<U: Foo, T: Mk<U>> Tr<U> for T` is none for an `S` whose one block of `Mk` gives
+    /// a `U` without `Foo`), and does not pick one whose proof leads back to itself.
+    pub(crate) fn may_hold(&mut self, goal: &Goal) -> bool {
+        let mut root = self.ask(&goal.ty, goal.trait_, &goal.args);
+        match self.evaluate(&root, 0).answer {
+            Answer::No => return false,
+            // An overflow is reported where the obligation is judged.
+            Answer::Yes | Answer::Overflow => return true,
+            Answer::Open | Answer::Cycle => {}
+        }
+        let mut seen: HashSet<TraitRef> = std::iter::once(root.clone()).collect();
+        let mut pending = vec![(root.clone(), 0)];
+        let mut next = 0;
+        while let Some((r, depth)) = pending.get(next).cloned() {
+            if depth >= DEPTH_LIMIT {
+                return true;
+            }
+            let Some(mut left) = self.winnow(&r, depth) else {
+                return true;
+            };
+            match (left.pop(), left.is_empty()) {
+                (None, _) => return false,
+                (Some(only), true) if only.source != Source::Several => {
+                    pending.remove(next);
+                    for r in pending.iter_mut().map(|(r, _)| r).chain([&mut root]) {
+                        *r = self.terms.resolve_ref(r, &only.bindings);
+                    }
+                    let nested = only.nested.into_iter().filter(|r| seen.insert(r.clone()));
+                    pending.extend(nested.map(|r| (r, depth + 1)));
+                    // What it decided may select the others.
+                    if only.narrows {
+                        next = 0;
+                    }
+                }
+                _ => next += 1,
+            }
+        }
+        // With nothing left open, a cycle is all that keeps it from holding.
+        !pending.is_empty() || self.evaluate(&root, 0).answer < Answer::Cycle
+    }
+
+    /// The impl to confirm `ty: tr<args>` with: its only candidate, or the only one whose
+    /// own bounds may hold. The caller has tried the bounds in scope.
+    pub(crate) fn select(&mut self, goal: &Goal, depth: usize) -> Selected {
+        let r = self.ask(&goal.ty, goal.trait_, &goal.args);
+        match self.winnow(&r, depth).as_deref() {
+            None => Selected::Overflow,
+            Some([only]) => match only.source {
+                Source::Builtin => Selected::Builtin,
+                Source::Block(i) => Selected::Block(i),
+                Source::Bound | Source::Several | Source::Never => Selected::Undecided,
+            },
+            Some(_) => Selected::Undecided,
+        }
+    }
+
+    /// The candidates of `r` that may prove it, `depth` confirmations below the root (rustc's
+    /// `candidate_from_obligation`); `None` for an overflow. One alone is not judged: its
+    /// bounds are obligations once it is confirmed.
+    fn winnow(&mut self, r: &TraitRef, depth: usize) -> Option<Vec<Candidate>> {
+        let candidates = self.assemble(r);
+        if candidates.len() == 1 {
+            return Some(candidates);
+        }
+        self.stack.push(r.clone());
+        let mut left = Vec::new();
+        for c in candidates {
+            match self.evaluate_all(&c.nested, depth + 1).answer {
+                Answer::Overflow => {
+                    self.leave();
+                    return None;
+                }
+                Answer::No => {}
+                _ => left.push(c),
+            }
+        }
+        self.leave();
+        Some(left)
+    }
+
+    /// Ends the evaluation of the last trait reference of the stack, and with it the answers
+    /// that hold only below it.
+    fn leave(&mut self) {
+        self.stack.pop();
+        for keys in self
+            .dependents
+            .drain(self.stack.len().min(self.dependents.len())..)
+        {
+            for key in keys {
+                self.provisional.remove(&key);
+            }
+        }
+    }
+
+    /// The answer for `r`, `depth` confirmations below the root.
+    fn evaluate(&mut self, r: &TraitRef, depth: usize) -> Found {
+        if r.tys.iter().any(|&t| self.terms.has_error(t)) {
+            return Found::anywhere(Answer::Yes);
+        }
+        self.steps += 1;
+        if depth >= DEPTH_LIMIT || self.steps > MAX_STEPS {
+            return Found::anywhere(Answer::Overflow);
+        }
+        if self.terms.is_open(r.tys[0]) {
+            return Found::anywhere(Answer::Open);
+        }
+        let key = self.terms.canonical(r);
+        let solved = self.solved.get(&key).copied().unwrap_or_default();
+        if solved.overflows_from.is_some_and(|from| depth >= from) {
+            return Found::anywhere(Answer::Overflow);
+        }
+        let found = solved.found.or_else(|| self.provisional.get(&key).copied());
+        if let Some(found) = found.filter(|f| f.holds_at(depth)) {
+            return found;
+        }
+        if let Some(head) = self.stack.iter().rposition(|s| s == r) {
+            return Found {
+                head,
+                ..Found::anywhere(Answer::Cycle)
+            };
+        }
+        // rustc gives up where an argument is a variable and an outer trait reference was at
+        // least as general: `S: Lp<?A>` needing `S: Lp<?B>` never ends.
+        if r.tys.iter().any(|&t| self.terms.var_kind(t).is_some()) {
+            let outer = self.stack.iter().rposition(|s| {
+                let mut seen = HashSet::default();
+                s.trait_ == r.trait_
+                    && s.tys
+                        .iter()
+                        .zip(&r.tys)
+                        .all(|(&s, &t)| self.terms.generalises(s, t, &mut seen))
+            });
+            if let Some(head) = outer {
+                return Found {
+                    head,
+                    ..Found::anywhere(Answer::Open)
+                };
+            }
+        }
+        let own = self.stack.len();
+        self.stack.push(r.clone());
+        let mut found = self.evaluate_candidates(r, depth);
+        self.leave();
+        if found.answer == Answer::Overflow {
+            self.solved.entry(key).or_default().overflows_from = Some(depth);
+            return Found::anywhere(Answer::Overflow);
+        }
+        // A cycle leaves an answer open, never decides it.
+        if found.head >= own || found.answer == Answer::No {
+            found.head = NOWHERE;
+            self.solved.entry(key).or_default().found = Some(found);
+            return found;
+        }
+        if self.dependents.len() <= found.head {
+            self.dependents.resize_with(found.head + 1, Vec::new);
+        }
+        self.dependents[found.head].push(key.clone());
+        self.provisional.insert(key, found);
+        found
+    }
+
+    /// The answer the candidates of `r` give. Every one is evaluated, so it never depends on
+    /// the order of the blocks; an overflow is the answer whatever the others say.
+    fn evaluate_candidates(&mut self, r: &TraitRef, depth: usize) -> Found {
+        let mut best = Found::anywhere(Answer::No);
+        for c in self.assemble(r) {
+            let found = self.evaluate_all(&c.nested, depth + 1);
+            best.head = best.head.min(found.head);
+            best.height = best.height.max(found.height);
+            let answer = match found.answer {
+                Answer::Overflow => return found,
+                Answer::Yes if c.narrows => Answer::Open,
+                answer => answer,
+            };
+            best.answer = match (best.answer, answer) {
+                (best, Answer::No) => best,
+                (Answer::Cycle, _) => Answer::Cycle,
+                (Answer::Yes, Answer::Open) => Answer::Yes,
+                (_, answer) => answer,
+            };
+        }
+        best
+    }
+
+    /// Whether all of `refs` hold, `depth` confirmations below the root: the nested ones of a
+    /// candidate, so that `height` counts from the one above them.
+    fn evaluate_all(&mut self, refs: &[TraitRef], depth: usize) -> Found {
+        let mut all = Found::anywhere(Answer::Yes);
+        for r in refs {
+            let found = self.evaluate(r, depth);
+            all.height = all.height.max(found.height + 1);
+            all.head = all.head.min(found.head);
+            all.answer = all.answer.max(found.answer);
+            if found.answer >= Answer::No {
+                all.head = NOWHERE;
+                break;
+            }
+        }
+        all
+    }
+
+    /// What could prove `r`, whose `Self` is known at least in part: the bounds in scope if
+    /// any could, else the built-in impl and the blocks (rustc's candidate assembly and its
+    /// preference for a where-clause).
+    fn assemble(&mut self, r: &TraitRef) -> Vec<Candidate> {
+        if self.terms.is_open(r.tys[0]) {
+            // Anything may prove it.
+            return vec![Candidate::new(
+                Source::Several,
+                Vec::new(),
+                Bindings::default(),
+                0,
+            )];
+        }
+        let mut out = self.bound_candidates(r, false);
+        if !out.is_empty() {
+            return out;
+        }
+        out.extend(self.builtin_candidate(r));
+        if out.iter().any(|c| c.source == Source::Never) {
+            return Vec::new();
+        }
+        let items = self.items;
+        for (i, imp) in items.impls_of(r.trait_).enumerate() {
+            out.extend(self.match_block(i, imp, r));
+        }
+        if out.is_empty() {
+            // One that no impl proves was reported where it is written.
+            out = self.bound_candidates(r, true);
+        }
+        out
+    }
+
+    /// The bounds in scope that could imply `r`: the one that is `r`, or each that unifies
+    /// with it. One without type parameters (`concrete`) that is not `r` itself is no
+    /// candidate beside the impls that prove it, as in rustc.
+    fn bound_candidates(&mut self, r: &TraitRef, concrete: bool) -> Vec<Candidate> {
+        if self.env.is_empty() {
+            return Vec::new();
+        }
+        let bounds = self.bounds.take().unwrap_or_else(|| self.elaborate());
+        let floor = self.terms.kinds.len();
+        let mut out = Vec::new();
+        for (bound, is_concrete) in &bounds {
+            if bound.trait_ != r.trait_ || (*is_concrete != concrete && bound != r) {
+                continue;
+            }
+            let mut bindings = Bindings::default();
+            if self.terms.unify_all(&bound.tys, &r.tys, &mut bindings) {
+                out.push(Candidate::new(Source::Bound, Vec::new(), bindings, floor));
+            }
+        }
+        self.bounds = Some(bounds);
+        out
+    }
+
+    /// The trait references the bounds in scope imply, through supertraits.
+    fn elaborate(&mut self) -> Vec<(TraitRef, bool)> {
+        let mut out = Vec::new();
+        let mut seen = HashSet::default();
+        for pred in self.env {
+            for (tr, args) in &*self.items.elaborate(pred.trait_, &pred.self_ty, &pred.args) {
+                let r = self.ask(&pred.self_ty, *tr, args);
+                if seen.insert(r.clone()) {
+                    out.push((r, pred.is_concrete()));
+                }
+            }
+        }
+        out
+    }
+
+    /// The built-in or derived impl that could prove `r`, or what says that nothing may
+    /// ([`Source::Never`]).
+    fn builtin_candidate(&mut self, r: &TraitRef) -> Option<Candidate> {
+        self.items.builtin_trait(r.trait_)?;
+        let floor = self.terms.kinds.len();
+        // The rules look at a type, at its parts and, behind a reference, at theirs.
+        let views: Vec<Ty> = r.tys.iter().map(|&t| self.terms.view(t, 2)).collect();
+        let (ty, args) = views.split_first()?;
+        let kind = self.terms.var_kind(r.tys[0]);
+        let terms = &mut self.terms;
+        let builtin = self
+            .items
+            .builtin_candidate(ty, r.trait_, args, kind, &mut || {
+                Ty::Infer(TyVid(terms.new_var(VarKind::General)))
+            })?;
+        let mut bindings = Bindings::default();
+        let (source, nested) = match builtin {
+            BuiltinImpl::Never => (Source::Never, Vec::new()),
+            BuiltinImpl::When { ty, args, nested } => {
+                for (own, &t) in std::iter::once(&ty).chain(&args).zip(&r.tys) {
+                    let own = self.terms.term_of_view(own);
+                    if !self.terms.unify(own, t, &mut bindings) {
+                        return None;
+                    }
+                }
+                (Source::Builtin, nested)
+            }
+            BuiltinImpl::Several { nested } => {
+                let fits = match kind {
+                    // Two literals compare when one primitive can be both; nothing else
+                    // compares with a literal.
+                    Some(_) => {
+                        self.terms
+                            .unify_all(&r.tys[..1], &r.tys[1..], &mut Bindings::default())
+                    }
+                    None => r.tys.get(1).is_some_and(|&rhs| self.terms.is_open(rhs)),
+                };
+                if !fits {
+                    return None;
+                }
+                (Source::Several, nested)
+            }
+        };
+        let nested = nested
+            .iter()
+            .map(|goal| {
+                let tys = std::iter::once(&goal.ty).chain(&goal.args);
+                let nested = TraitRef {
+                    trait_: goal.trait_,
+                    tys: tys.map(|t| self.terms.term_of_view(t)).collect(),
+                };
+                self.terms.resolve_ref(&nested, &bindings)
+            })
+            .collect();
+        Some(Candidate::new(source, nested, bindings, floor))
+    }
+
+    /// The block `imp`, the `i`th of its trait, as a candidate for `r`: when its header
+    /// unifies with `r`, a type parameter standing for one sized type everywhere.
+    fn match_block(&mut self, i: usize, imp: &ImplDef, r: &TraitRef) -> Option<Candidate> {
+        if imp.trait_args.len() + 1 != r.tys.len() {
+            return None;
+        }
+        let floor = self.terms.kinds.len();
+        let terms = &mut self.terms;
+        let mut header = Header {
+            generics: &imp.generics,
+            params: vec![None; imp.generics.len()],
+            bindings: Bindings::default(),
+        };
+        let pats = std::iter::once(&imp.self_ty).chain(&imp.trait_args);
+        for (pat, &t) in pats.zip(&r.tys) {
+            if !header.matches(terms, pat, t) {
+                return None;
+            }
+        }
+        let mut params = header.params.iter().flatten();
+        if params.any(|&p| terms.is_unsized(terms.shallow(p, &header.bindings))) {
+            return None;
+        }
+        let nested = imp
+            .preds
+            .iter()
+            .map(|pred| {
+                let tys = std::iter::once(&pred.self_ty).chain(&pred.args);
+                let nested = TraitRef {
+                    trait_: pred.trait_,
+                    tys: tys.map(|t| header.instantiate(terms, t, false)).collect(),
+                };
+                terms.resolve_ref(&nested, &header.bindings)
+            })
+            .collect();
+        Some(Candidate::new(
+            Source::Block(i),
+            nested,
+            header.bindings,
+            floor,
+        ))
+    }
+}
+
+impl Candidate {
+    /// A candidate that bound variables: those numbered from `floor` on are its own.
+    fn new(source: Source, nested: Vec<TraitRef>, bindings: Bindings, floor: usize) -> Self {
+        let narrows =
+            source == Source::Several || bindings.vars.keys().any(|&v| (v as usize) < floor);
+        Self {
+            source,
+            nested,
+            bindings,
+            narrows,
+        }
+    }
+}

@@ -16,6 +16,8 @@
 //!
 //! This module also defines the atom newtypes the Polonius engine indexes its facts with.
 
+use std::collections::BTreeSet;
+
 use polonius_engine::Atom;
 use sabiko_mir::{Mutability, PlaceElem, Ty};
 
@@ -149,6 +151,22 @@ impl RegionTy {
             })
             .collect();
         RegionTy::Adt { args, fields }
+    }
+
+    /// A reference of the origin `origin`, for relating the origin alone.
+    fn origin_only(origin: Origin) -> Self {
+        Self::Ref(Mutability::Not, origin, Box::new(Self::Other))
+    }
+
+    /// How many constructors the region type has.
+    fn nodes(&self) -> usize {
+        let sum = |parts: &[Self]| parts.iter().map(Self::nodes).sum::<usize>();
+        1 + match self {
+            Self::Ref(_, _, inner) => inner.nodes(),
+            Self::Tuple(elems) => sum(elems),
+            Self::Adt { args, fields } => sum(args) + fields.iter().map(|f| sum(f)).sum::<usize>(),
+            Self::Other => 0,
+        }
     }
 
     /// Every origin in the type, depth first, outermost first along each chain of
@@ -361,6 +379,13 @@ pub fn signature_regions(
 /// as deep as the type checker proves them, so a proof is never cut short here.
 const LINK_DEPTH: usize = sabiko_types::traits::DEPTH_LIMIT;
 
+/// How large the region types of a bound may grow while its proof is followed, unless the
+/// call's own are larger. `impl<T, U: Lp<(T, T)>> Lp<T> for V<U>` doubles them at every
+/// level; from there on every reference in them is taken to be related to every other,
+/// which is all that the rest of the proof could require: a program's block writes no
+/// reference of its own (E0107).
+const LINK_NODES: usize = 1 << 12;
+
 /// The region types a call must relate invariantly to prove the callee's bounds, as
 /// rustc's type checking of a call proves each where-clause of the callee instantiated at
 /// the call's generic arguments, regions included (decision 95). `generics` and `env`
@@ -420,6 +445,7 @@ pub fn bound_region_links(
         caller_env,
         supply,
         followed: HashSet::default(),
+        nodes: LINK_NODES,
         out: Vec::new(),
     };
     for pred in env {
@@ -429,6 +455,7 @@ pub fn bound_region_links(
         tys.extend(pred_args);
         let mut regions = vec![params.fresh(&pred.self_ty, links.supply)];
         regions.extend(pred.args.iter().map(|a| params.fresh(a, links.supply)));
+        links.nodes = LINK_NODES.max(regions.iter().map(RegionTy::nodes).sum());
         links.follow(pred.trait_, tys, regions, 0)?;
     }
     Ok(links.out)
@@ -443,6 +470,8 @@ struct Links<'a> {
     /// region types), each once: blocks asking for several traits of a parameter lead to
     /// the same one along a number of paths that doubles at every level.
     followed: HashSet<(DefId, Vec<Ty>, Vec<RegionTy>)>,
+    /// How large the region types of a trait reference may be ([`LINK_NODES`]).
+    nodes: usize,
     out: Vec<(RegionTy, RegionTy)>,
 }
 
@@ -465,6 +494,19 @@ impl Links<'_> {
                 "the proof of a bound of `{}` is deeper than the recursion limit",
                 items.trait_def(tr).map_or("?", |t| t.name.as_str())
             ));
+        }
+        // Types without references relate nothing, nor does what proves them: the bounds of a
+        // program's block name no reference (E0107).
+        if regions.iter().all(|r| *r == RegionTy::Other) {
+            return Ok(());
+        }
+        if regions.iter().map(RegionTy::nodes).sum::<usize>() > self.nodes {
+            let origins: BTreeSet<Origin> = regions.iter().flat_map(RegionTy::origins).collect();
+            let mut origins = origins.into_iter().map(RegionTy::origin_only);
+            if let Some(first) = origins.next() {
+                self.out.extend(origins.map(|o| (first.clone(), o)));
+            }
+            return Ok(());
         }
         let selected = items.select_impl(tr, self_ty, args, self.caller_env);
         if selected.is_none() && !items.proved_without_impl(self_ty, tr, args, self.caller_env) {
@@ -598,7 +640,6 @@ fn link_pattern(
     header: &mut Option<Origin>,
     out: &mut Vec<(RegionTy, RegionTy)>,
 ) {
-    let origin_only = |o: Origin| RegionTy::Ref(Mutability::Not, o, Box::new(RegionTy::Other));
     match (pat, region) {
         (Ty::Param(p), _) => {
             if let Some(i) = params.iter().position(|q| q == p) {
@@ -610,7 +651,7 @@ fn link_pattern(
         }
         (Ty::Ref(_, inner), RegionTy::Ref(_, origin, rinner)) => {
             match header {
-                Some(h) => out.push((origin_only(*h), origin_only(*origin))),
+                Some(h) => out.push((RegionTy::origin_only(*h), RegionTy::origin_only(*origin))),
                 None => *header = Some(*origin),
             }
             link_pattern(inner, rinner, params, bound, header, out);

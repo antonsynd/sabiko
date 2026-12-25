@@ -153,3 +153,61 @@ fn NeedCopy<T: Copy>(t: T) {}
         compile_within_bound(&body, src, Stage::Full, expected);
     }
 }
+
+/// Blocks whose bound doubles the trait's argument at every level (#286): the solver stores
+/// each distinct type once, so a proof that ends does, and one that does not reaches the
+/// recursion limit. As trees the arguments below have 2^100 nodes and more.
+#[test]
+fn bounds_that_double_their_argument_terminate() {
+    let items = "struct S;
+struct V<T> { X: T }
+trait Lp<T> {}
+impl<T> Lp<T> for S {}
+impl<T, U: Lp<(T, T)>> Lp<T> for V<U> {}
+struct Fails<T> { X: T }
+trait No<T> {}
+impl<T, U: No<(T, T)>> No<T> for Fails<U> {}
+trait G<U> { fn Go(&self) -> U; }
+impl<T: No<u8>> G<u8> for T { fn Go(&self) -> u8 { 1 } }
+impl<T> G<i64> for Fails<T> { fn Go(&self) -> i64 { 2 } }
+fn NeedLp<T: Lp<u8>>(t: &T) {}
+fn NeedLpOf<T: Lp<U>, U>(t: &T, u: U) {}
+fn NeedNo<T: No<U>, U>(t: &T, u: U) {}
+";
+    let nest = |name: &str, levels: usize| {
+        format!(
+            "{}S{}",
+            format!("{name} {{ X: ").repeat(levels),
+            " }".repeat(levels)
+        )
+    };
+    let cases: [(String, &[&str]); 6] = [
+        (format!("NeedLp(&{});", nest("V", 100)), &[]),
+        (format!("NeedLpOf(&{}, 1);", nest("V", 100)), &[]),
+        (
+            format!("let n = 1; NeedLpOf(&{}, &n);", nest("V", 100)),
+            &[],
+        ),
+        (format!("NeedNo(&{}, 1);", nest("Fails", 100)), &["E0341"]),
+        (format!("NeedLp(&{});", nest("V", 130)), &["E0353"]),
+        // The block that doubles it is no candidate, so the other decides the result.
+        (format!("PrintLine({}.Go());", nest("Fails", 100)), &[]),
+    ];
+    for (body, expected) in cases {
+        let src = format!("{items}fn Main() {{ {body} }}\n");
+        compile_within_bound(&body, src, Stage::Full, expected);
+    }
+    // The proof never ends: reported at both bounds, not at the call.
+    let endless = "trait Lp<T> {}
+impl<T, U: Lp<(T, T)>> Lp<T> for U {}
+struct S;
+fn Need<T: Lp<u8>>(t: T) {}
+fn Main() { Need(S); }
+";
+    compile_within_bound(
+        "a block for every type",
+        endless.to_string(),
+        Stage::Full,
+        &["E0353", "E0353"],
+    );
+}

@@ -9,6 +9,7 @@
 pub mod check;
 pub mod collect;
 pub mod consts;
+mod evaluate;
 pub mod infer;
 mod patterns;
 pub mod traits;
