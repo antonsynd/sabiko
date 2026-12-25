@@ -32,6 +32,11 @@ impl ArrayLens {
     pub(crate) fn insert(&mut self, len: NodeId, n: u64) {
         self.lens.insert(len, n);
     }
+
+    /// Sets the type `Self` names in the trait `impl` block `imp`.
+    pub(crate) fn set_impl_self(&mut self, imp: DefId, ty: Ty) {
+        self.impl_self.insert(imp, ty);
+    }
 }
 
 /// Whether `Print`/`PrintLine` accept a value of type `ty`: every integer and float
@@ -830,19 +835,8 @@ pub(crate) fn collect(
                 );
             }
             ItemKind::Const(c) => {
-                let mut ty = lower_sig_type(&c.ty, resolve, lens);
+                let ty = lower_sig_type(&c.ty, resolve, lens);
                 check_sized(&ty, c.ty.span, sink);
-                if has_array(&ty) {
-                    sink.emit(
-                        Diagnostic::error(
-                            ErrorCode::NON_CONSTANT_EXPRESSION,
-                            "arrays cannot be used in constants yet",
-                        )
-                        .with_label(c.ty.span, "a constant of array type")
-                        .with_note("constants are scalars for now; see docs/PLAN.md"),
-                    );
-                    ty = Ty::Error;
-                }
                 items.const_tys.insert(def, ty);
             }
             ItemKind::Enum(e) => {
@@ -2517,7 +2511,7 @@ fn check_recursive_structs(resolve: &ResolveResults, items: &ItemTypes, sink: &m
 }
 
 /// Whether `ty` holds an array anywhere (by value or behind a reference).
-fn has_array(ty: &Ty) -> bool {
+pub(crate) fn has_array(ty: &Ty) -> bool {
     match ty {
         Ty::Array(..) | Ty::Slice(_) => true,
         Ty::Ref(_, inner) => has_array(inner),

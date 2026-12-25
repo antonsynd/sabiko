@@ -1,0 +1,52 @@
+// Constants of array type (#45): literals, repeats, nested arrays, arrays of tuples and of
+// other constants, their elements and lengths in constants and array lengths.
+const N: usize = 3;
+const T: [usize; N] = [4; N];
+const M: usize = T.len() + T[0];
+const U: [[i32; M]; T.len()] = [[7; M]; 3];
+const L: usize = U[2].len();
+const ROWS: [[i32; 2]; 3] = [[1, 2], PAIR, [PAIR[1], PAIR[0] * 2]];
+const PAIR: [i32; 2] = [5, 6];
+const NAMED: [(i32, &str); 2] = [(1, "a"), (PAIR[0], "b")];
+const MIXED: ([i32; 2], bool) = (PAIR, NAMED[1].0 == 5);
+const EMPTY: [i32; 0] = [];
+const UNITS: [(); 3] = [(); 3];
+const HOLLOW: [[i32; 0]; 2] = [EMPTY; 2];
+const TEMPORARY: usize = [1, 2, 3].len() + [5, 6][1] + [0; 9].len();
+
+enum E {
+    A = PAIR[0] as isize,
+    B = PAIR[1] as isize,
+}
+
+struct S {
+    A: [i32; T[0]],
+}
+
+fn Length(a: [i32; L]) -> usize {
+    a.len()
+}
+
+fn First(a: &[[i32; 2]; ROWS.len()]) -> i32 {
+    a[0][0]
+}
+
+fn Main() {
+    PrintLine(Length(U[1]));
+    PrintLine(U[2][6]);
+    PrintLine(First(&ROWS));
+    PrintLine(ROWS[1][1] * 100 + ROWS[2][0] * 10 + ROWS[2][1]);
+    PrintLine(NAMED[1].1);
+    PrintLine(NAMED[1].0 + MIXED.0[1]);
+    PrintLine(MIXED.1);
+    PrintLine(EMPTY.len() + UNITS.len() * 10 + HOLLOW.len() * 100 + HOLLOW[1].len());
+    PrintLine(TEMPORARY);
+    PrintLine(E::A as i32 * 10 + E::B as i32);
+    let s = S { A: [1; 4] };
+    PrintLine(s.A.len());
+    let unit: () = UNITS[1];
+    match PAIR[1] {
+        6 => PrintLine("six"),
+        _ => PrintLine("other"),
+    }
+}

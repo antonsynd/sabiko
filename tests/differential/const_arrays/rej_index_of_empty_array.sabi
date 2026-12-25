@@ -1,0 +1,7 @@
+// No index is in range of an empty array.
+//@ rustc: E0080
+//@ sabiko: E0316
+const E: [i32; 0] = [];
+const X: i32 = E[0];
+
+fn Main() {}

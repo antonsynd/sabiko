@@ -1386,7 +1386,11 @@ impl<'a> Lints<'a> {
 fn constant(value: &ConstValue) -> Option<Value> {
     match value {
         // A generic function's trait constant has a value only in its instances.
-        ConstValue::Str(_) | ConstValue::Tuple(_) | ConstValue::Unevaluated(..) => None,
+        ConstValue::Str(_)
+        | ConstValue::Tuple(_)
+        | ConstValue::Array(_)
+        | ConstValue::Repeat(..)
+        | ConstValue::Unevaluated(..) => None,
         v => Some(Value::Scalar(v.clone())),
     }
 }

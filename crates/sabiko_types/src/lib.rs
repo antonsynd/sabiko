@@ -26,7 +26,7 @@ pub use consts::ConstValue;
 pub use sabiko_ast::SelfKind;
 use sabiko_ast::{ItemKind, SourceFile};
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
-use sabiko_resolve::{DefId, PrimTy, ResolveResults};
+use sabiko_resolve::{DefId, ResolveResults};
 use sabiko_span::fx::HashMap;
 pub use traits::Solution;
 pub use ty::{Mutability, Ty, TyVid};
@@ -59,6 +59,7 @@ impl TypeckResults {
             items: &self.items,
             bodies: &bodies,
             values: &self.consts,
+            queries: None,
         };
         consts::eval_instance(&cx, def, args, &mut self.assoc_values.borrow_mut(), sink)
     }
@@ -125,6 +126,7 @@ impl TypeckResults {
             items: &self.items,
             bodies: &const_bodies,
             values: &self.consts,
+            queries: None,
         };
         let errors_before = sink.error_count();
         let ret = self.items.fn_sig(def).output.clone();
@@ -184,12 +186,13 @@ pub fn typeck_with_prelude_bodies(
 /// Type-checks every item in `file`, the bodies of the `core` prelude's functions only
 /// with `prelude_bodies`.
 ///
-/// Array lengths in item signatures are constants, so constants come first: the
-/// signatures are collected once with every array type unknown (diagnostics discarded),
-/// which is enough to check and evaluate the `const` items and discriminants (arrays are
-/// not constants yet); then each signature length is checked and evaluated as a `usize`
-/// constant, the signatures are collected again with the lengths, and function bodies are
-/// checked against them, evaluating the lengths they write on the way.
+/// Array lengths in item signatures are constants, so they come first: the signatures are
+/// collected once with every array type unknown (diagnostics discarded), which is enough to
+/// check and evaluate each length as a `usize` constant, and on the way the constants it
+/// needs, their own types included ([`consts::ConstQueries`]). The signatures are collected
+/// again with the lengths, the other constants and the discriminants are checked against
+/// them and evaluated, and then the function bodies are checked, evaluating the lengths
+/// they write on the way.
 fn typeck_bodies(
     file: &SourceFile,
     resolve: &ResolveResults,
@@ -198,55 +201,32 @@ fn typeck_bodies(
 ) -> TypeckResults {
     let no_lens = collect::ArrayLens::new();
     let items0 = collect::collect(file, resolve, &no_lens, &mut DiagnosticSink::new());
-    // The bodies of the constants, kept apart from the functions' while the constants of
-    // traits and trait `impl` blocks are evaluated from them (#116).
-    let const_types = check_const_bodies(file, resolve, &items0, sink);
-    let mut const_bodies: HashMap<DefId, (&sabiko_ast::Expr, &BodyTypes)> = HashMap::default();
-    for item in file.all_items() {
-        match &item.kind {
-            ItemKind::Const(c) => {
-                let def = resolve.def_of_item(item.id);
-                if let (Some(value), Some(b)) = (&c.value, const_types.get(&def)) {
-                    const_bodies.insert(def, (value, b));
-                }
-            }
-            ItemKind::Enum(e) => {
-                let def = resolve.def_of_item(item.id);
-                for v in &e.variants {
-                    if let (Some(d), Some(vdef)) = (&v.discriminant, variant_def(resolve, def, v)) {
-                        if let Some(b) = const_types.get(&vdef) {
-                            const_bodies.insert(vdef, (d, b));
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    let no_values = HashMap::default();
+    let queries = consts::ConstQueries::new(file, resolve, &items0);
+    let (no_bodies, no_values) = (HashMap::default(), HashMap::default());
+    let query_cx = consts::ConstCx {
+        resolve,
+        items: &items0,
+        bodies: &no_bodies,
+        values: &no_values,
+        queries: Some(&queries),
+    };
+    signature_lens(file, &query_cx, sink);
+    let mut items = collect::collect(file, resolve, &queries.lens(), sink);
     let consts = consts::eval_all(
         &consts::ConstCx {
-            resolve,
-            items: &items0,
-            bodies: &const_bodies,
-            values: &no_values,
+            items: &items,
+            ..query_cx
         },
         sink,
     );
     // From here on, only the constants of traits and trait `impl` blocks are evaluated,
-    // at the instances their uses name.
-    const_bodies.retain(|&def, _| consts::is_assoc_const(resolve, def));
-    let lens = signature_lens(
-        file,
-        &consts::ConstCx {
-            resolve,
-            items: &items0,
-            bodies: &const_bodies,
-            values: &consts,
-        },
-        sink,
-    );
-    let mut items = collect::collect(file, resolve, &lens, sink);
+    // at the instances their uses name (#116).
+    let checked = queries.into_bodies();
+    let const_bodies: HashMap<DefId, (&sabiko_ast::Expr, &BodyTypes)> = checked
+        .iter()
+        .filter(|&(&def, _)| consts::is_assoc_const(resolve, def))
+        .map(|(&def, (expr, body))| (def, (*expr, body)))
+        .collect();
     let mut bodies = HashMap::default();
     {
         let cx = consts::ConstCx {
@@ -254,6 +234,7 @@ fn typeck_bodies(
             items: &items,
             bodies: &const_bodies,
             values: &consts,
+            queries: None,
         };
         for item in file.all_items() {
             if let ItemKind::Fn(f) = &item.kind {
@@ -274,7 +255,7 @@ fn typeck_bodies(
         .iter()
         .map(|(&def, &(expr, _))| (def, expr.clone()))
         .collect();
-    bodies.extend(const_types);
+    bodies.extend(checked.into_iter().map(|(def, (_, body))| (def, body)));
     let results = TypeckResults {
         items,
         bodies,
@@ -431,52 +412,6 @@ fn check_trait_items_lowered(
     sink.emit(unreported_error(item.span, note));
 }
 
-/// Type-checks the value of every constant and explicit discriminant.
-fn check_const_bodies(
-    file: &SourceFile,
-    resolve: &ResolveResults,
-    items0: &ItemTypes,
-    sink: &mut DiagnosticSink,
-) -> HashMap<DefId, BodyTypes> {
-    let mut const_types: HashMap<DefId, BodyTypes> = HashMap::default();
-    for item in file.all_items() {
-        let def = match &item.kind {
-            ItemKind::Const(_) | ItemKind::Enum(_) => resolve.def_of_item(item.id),
-            _ => continue,
-        };
-        match &item.kind {
-            ItemKind::Const(c) => {
-                let Some(value) = &c.value else {
-                    continue;
-                };
-                let ty = items0.const_ty(def).clone();
-                let cx = check::FnCtxt::new(resolve, items0, sink, ty).for_item(def);
-                let body = if consts::is_assoc_const(resolve, def) {
-                    cx.check_assoc_const(value, def)
-                } else {
-                    cx.check_const(value)
-                };
-                const_types.insert(def, body);
-            }
-            ItemKind::Enum(e) => {
-                // An explicit discriminant is an `isize` constant of its own.
-                for v in &e.variants {
-                    let Some(d) = &v.discriminant else {
-                        continue;
-                    };
-                    if let Some(vdef) = variant_def(resolve, def, v) {
-                        let cx = check::FnCtxt::new(resolve, items0, sink, Ty::Prim(PrimTy::Isize))
-                            .for_item(def);
-                        const_types.insert(vdef, cx.check_const(d));
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    const_types
-}
-
 /// The arguments of a generic trait named in a bound, a supertrait or an `impl` header
 /// (decision 95), whose array lengths [`signature_lens`] evaluates.
 fn trait_args(tr: &sabiko_ast::TraitRef) -> impl Iterator<Item = &sabiko_ast::Type> {
@@ -496,13 +431,10 @@ fn bound_args<'a>(
 }
 
 /// Checks and evaluates every array length written in an item signature (parameter and
-/// return types, fields, constant types, the types of `impl` blocks), in source order.
-fn signature_lens(
-    file: &SourceFile,
-    consts: &consts::ConstCx,
-    sink: &mut DiagnosticSink,
-) -> collect::ArrayLens {
-    let (resolve, items0) = (consts.resolve, consts.items);
+/// return types, fields, constant types, the types of `impl` blocks), in source order, into
+/// `consts.queries`.
+fn signature_lens(file: &SourceFile, consts: &consts::ConstCx, sink: &mut DiagnosticSink) {
+    let resolve = consts.resolve;
     let mut types: Vec<&sabiko_ast::Type> = Vec::new();
     // Where the prelude's types start in `types`: their lengths are checked with the
     // prelude's traits in scope (decision 100).
@@ -521,44 +453,9 @@ fn signature_lens(
         }
     }
     let prelude_types = prelude_types.unwrap_or(types.len());
-    let mut lens = collect::ArrayLens::new();
     for (index, &root) in types.iter().enumerate() {
-        let in_prelude = index >= prelude_types;
-        let mut stack = vec![root];
-        while let Some(ty) = stack.pop() {
-            match &ty.kind {
-                sabiko_ast::TypeKind::Array(elem, len) => {
-                    let cx = check::FnCtxt::new(resolve, items0, sink, Ty::Prim(PrimTy::Usize))
-                        .with_consts(consts)
-                        .in_prelude(in_prelude);
-                    let body = cx.check_const(len);
-                    if !body.has_errors {
-                        if let Some(n) = consts::eval_len(consts, len, &body, sink) {
-                            lens.insert(len.id, n);
-                        }
-                    }
-                    stack.push(elem);
-                }
-                sabiko_ast::TypeKind::Slice(inner) | sabiko_ast::TypeKind::Ref { inner, .. } => {
-                    stack.push(inner);
-                }
-                sabiko_ast::TypeKind::Tuple(elems) => stack.extend(elems.iter().rev()),
-                // The generic arguments of a struct or enum: `Option<[i32; 3]>` (#137).
-                sabiko_ast::TypeKind::Path(path) => {
-                    stack.extend(
-                        path.generic_args
-                            .iter()
-                            .rev()
-                            .flat_map(|a| a.args.iter().rev()),
-                    );
-                }
-                sabiko_ast::TypeKind::Unit
-                | sabiko_ast::TypeKind::Never
-                | sabiko_ast::TypeKind::Infer => {}
-            }
-        }
+        consts.eval_type_lens(root, index >= prelude_types, sink);
     }
-    lens
 }
 
 /// The types written in `item`'s signature, in source order (see [`signature_lens`]).
@@ -889,6 +786,11 @@ const M: i32 = { 1 };
                 let parts: Vec<String> = vs.iter().map(plain).collect();
                 format!("({})", parts.join(", "))
             }
+            ConstValue::Array(vs) => {
+                let parts: Vec<String> = vs.iter().map(plain).collect();
+                format!("[{}]", parts.join(", "))
+            }
+            ConstValue::Repeat(v, n) => format!("[{}; {n}]", plain(v)),
             ConstValue::Unevaluated(..) => "unevaluated".to_owned(),
         }
     }
@@ -918,6 +820,76 @@ const M: i32 = { 1 };
             msgs[0].starts_with("E0316 attempt to add with overflow"),
             "{msgs:?}"
         );
+    }
+
+    /// Array constants (#45): elements, repeats, indices and lengths, and the errors of an
+    /// index out of range and of a failing element, also one that is never read.
+    #[test]
+    fn array_constants_evaluate_elementwise() {
+        let cases = [
+            ("[i32; 2]", "[1 + 2, 4]".to_owned()),
+            ("[[i32; 2]; 3]", "[C0; 3]".to_owned()),
+            ("i32", "C1[2][0] + C0[1]".to_owned()),
+            ("usize", "C1.len() + C1[0].len() + [0; 9].len()".to_owned()),
+            ("i32", "C0[2]".to_owned()),
+            ("[u8; 0]", "[255 + 1; 0]".to_owned()),
+            ("u8", "[1, 1 / 0][0]".to_owned()),
+        ];
+        let (values, msgs) = eval_consts(&cases);
+        let expected = [
+            Some("[3, 4]"),
+            Some("[[3, 4]; 3]"),
+            Some("7"),
+            Some("14"),
+            None,
+            None,
+            None,
+        ];
+        assert_eq!(values, expected.map(|v| v.map(str::to_owned)));
+        assert_eq!(msgs.len(), 3, "{msgs:?}");
+        assert!(
+            msgs[0].starts_with("E0316 index out of bounds: the length is 2 but the index is 2"),
+            "{msgs:?}"
+        );
+        assert!(msgs[1].starts_with("E0316 attempt to add with overflow"));
+        assert!(msgs[2].starts_with("E0316 attempt to divide by zero"));
+    }
+
+    /// The limit on a constant's size (decision 124), at the last array that fits and the
+    /// first that does not, and for constants that double at each step: those fail at the
+    /// first that is too large and the others stay silent. A repeated element counts once.
+    #[test]
+    fn large_constants_hit_the_limit() {
+        let limit = consts::MAX_CONST_VALUES;
+        let literal = |n: usize| (format!("[u8; {n}]"), format!("[{}]", "1, ".repeat(n)));
+        let run = |cases: Vec<(String, String)>| {
+            let cases: Vec<(&str, String)> =
+                cases.iter().map(|(t, e)| (t.as_str(), e.clone())).collect();
+            eval_consts(&cases)
+        };
+        let error = format!("E0315 constants of more than {limit} values are not supported yet");
+        // The array itself counts as a value.
+        let (values, msgs) = run(vec![literal(limit - 1), literal(limit)]);
+        assert!(values[0].is_some() && values[1].is_none());
+        assert_eq!(msgs.len(), 1, "{msgs:?}");
+        assert!(msgs[0].starts_with(&error), "{msgs:?}");
+
+        let mut ty = "u8".to_owned();
+        let mut doubling = vec![(ty.clone(), "1".to_owned())];
+        for i in 0..40 {
+            // The type of a constant of arrays of two is as long as the nesting is deep.
+            ty = format!("[{ty}; 2]");
+            doubling.push((ty.clone(), format!("[C{i}, C{i}]")));
+        }
+        let (values, msgs) = run(doubling);
+        assert_eq!(values.iter().flatten().count(), 16);
+        assert_eq!(msgs.len(), 1, "{msgs:?}");
+        assert!(msgs[0].starts_with(&error), "{msgs:?}");
+
+        let huge = format!("{}", 1u64 << 40);
+        let (values, msgs) = run(vec![(format!("[u8; {huge}]"), format!("[7; {huge}]"))]);
+        assert!(msgs.is_empty(), "{msgs:?}");
+        assert_eq!(values, [Some(format!("[7; {huge}]"))]);
     }
 
     /// `2^127` is a valid `i128` literal only under a negation, which gives `i128::MIN`

@@ -1,0 +1,6 @@
+// `split_at` past the end panics at the call (#45).
+fn Main() {
+    let a = [1, 2, 3];
+    let n = a.len() + 1;
+    let (l, r) = a.split_at(n);
+}

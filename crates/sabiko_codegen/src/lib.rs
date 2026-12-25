@@ -33,9 +33,9 @@ mod types;
 use std::fmt::Write as _;
 
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
-use sabiko_mir::Body;
+use sabiko_mir::{Body, ConstValue};
 use sabiko_resolve::{DefId, DefKind, ResolveResults};
-use sabiko_span::fx::HashSet;
+use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::{SourceMap, Span};
 use sabiko_types::{Ty, TypeckResults};
 
@@ -120,6 +120,8 @@ pub fn emit_il(
         adt_instances_done: 0,
         ref_wrappers: [false; 2],
         slices: [false; 2],
+        const_arrays: Vec::new(),
+        const_array_ids: HashMap::default(),
     };
 
     let mut out = String::new();
@@ -157,6 +159,11 @@ pub fn emit_il(
         cx.entry_point_or_error(main, &mut out);
     }
     out.push_str("}\n");
+    let mut next = 0;
+    while let Some(constant) = cx.const_arrays.get(next).cloned() {
+        next += 1;
+        func::emit_const_array(&mut cx, &constant, &mut out);
+    }
     cx.byref_tuple_structs(&mut out);
     cx.inline_array_structs(&mut out);
     cx.ref_wrapper_structs(&mut out);
@@ -211,6 +218,22 @@ pub(crate) struct Cx<'a> {
     /// Whether the module uses the ``Slice`1`` (index 0) and ``SliceMut`1`` (index 1)
     /// views over elements that hold references (decision 77).
     slices: [bool; 2],
+    /// The constant arrays the module uses (decision 124), in order of first use.
+    pub(crate) const_arrays: Vec<ConstArray>,
+    /// Their indices, by the address of their shared elements, length and type.
+    const_array_ids: HashMap<(usize, u64, Ty), usize>,
+}
+
+/// A constant array, which has a class of its own (`func::emit_const_array`).
+#[derive(Clone)]
+pub(crate) struct ConstArray {
+    /// Keeps the elements alive, and so their address its own.
+    pub(crate) value: ConstValue,
+    pub(crate) ty: Ty,
+    /// The class's name, quoted.
+    pub(crate) class: String,
+    pub(crate) span: Span,
+    pub(crate) site: Option<Span>,
 }
 
 impl Cx<'_> {
@@ -351,6 +374,31 @@ impl Cx<'_> {
         self.inline_arrays.push((ty.clone(), name.clone()));
         types::stored_type(self, elem, span);
         Some(name)
+    }
+
+    /// The index in [`Cx::const_arrays`] of the constant array `value` of type `ty`, used
+    /// at `span`. The uses of one constant share its elements, and so its class.
+    pub(crate) fn const_array(&mut self, ty: &Ty, value: &ConstValue, span: Span) -> usize {
+        let (address, n) = match value {
+            ConstValue::Array(values) => (values.as_ptr() as usize, values.len() as u64),
+            ConstValue::Repeat(value, n) => (std::ptr::from_ref(&**value) as usize, *n),
+            _ => unreachable!("not an array"),
+        };
+        let index = self.const_arrays.len();
+        let key = (address, n, ty.clone());
+        if let Some(&index) = self.const_array_ids.get(&key) {
+            return index;
+        }
+        self.const_array_ids.insert(key, index);
+        let site = self.site_of_use(span);
+        self.const_arrays.push(ConstArray {
+            value: value.clone(),
+            ty: ty.clone(),
+            class: types::quote(&format!("const {index}")),
+            span,
+            site,
+        });
+        index
     }
 
     /// The length `n` of an array type as the `int32` the CLR counts elements with (an

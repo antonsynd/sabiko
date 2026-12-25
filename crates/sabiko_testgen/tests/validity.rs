@@ -1214,6 +1214,77 @@ fn programs_use_generic_helpers() {
     );
 }
 
+/// Whether `line` uses the constant array (#45) of one of the names in the pattern `after`
+/// follows: `TABLE[`, `TABLE.len()`.
+fn uses_table(line: &str, after: &str) -> bool {
+    !line.starts_with("const ")
+        && sabiko_testgen::program::TABLE_NAMES
+            .iter()
+            .any(|n| line.contains(&format!("{n}{after}")))
+}
+
+/// Constants of array type and the slice methods that write or split (#45, decision 124).
+#[test]
+fn programs_use_constant_arrays_and_slice_writes() {
+    let knobs = Knobs::default();
+    let table = |line: &str| {
+        line.strip_prefix("const ")
+            .is_some_and(|l| l.contains(": [") && l.contains(" = ["))
+    };
+    let mut counts = [0usize; 13];
+    for seed in coverage_seeds() {
+        let src = generate(seed, &knobs);
+        let lines = |f: &dyn Fn(&str) -> bool| src.lines().any(f);
+        let uses = [
+            lines(&table),
+            lines(&|l| {
+                table(l)
+                    && l.contains("; ")
+                    && l.contains(" = [")
+                    && l.ends_with("];")
+                    && l.split(" = ")
+                        .nth(1)
+                        .is_some_and(|init| init.contains("; "))
+            }),
+            lines(&|l| table(l) && l.contains(": [[")),
+            lines(&|l| table(l) && l.contains(": [(")),
+            lines(&|l| l.starts_with("const ") && l.contains("_AT: ")),
+            lines(&|l| l.starts_with("const ") && l.contains("_LEN: ")),
+            lines(&|l| uses_table(l, "[")),
+            lines(&|l| uses_table(l, ".len()")),
+            lines(&|l| uses_table(l, ";")),
+            src.contains(".swap("),
+            src.contains(".reverse();"),
+            src.contains(".fill("),
+            src.contains(".split_at("),
+        ];
+        for (count, used) in counts.iter_mut().zip(uses) {
+            *count += usize::from(used);
+        }
+    }
+    let names = [
+        ("constant array", 1),
+        ("repeat in a constant array", 1),
+        ("constant array of arrays", 1),
+        ("constant array of tuples", 1),
+        ("constant from an element", 1),
+        ("constant from a length", 1),
+        ("index of a constant array", 1),
+        ("length of a constant array", 1),
+        ("constant array as a value", 1),
+        ("`swap`", 1),
+        ("`reverse`", 1),
+        ("`fill`", 1),
+        ("`split_at`", 1),
+    ];
+    let rows: Vec<(&str, usize, usize)> = names
+        .iter()
+        .zip(counts)
+        .map(|((name, min), n)| (*name, n, *min))
+        .collect();
+    coverage("constant_arrays", &rows);
+}
+
 /// Whether `name` is declared a `&mut` reference on `line`: a parameter or annotated
 /// `let` (`r: &mut T`), `&mut self`, or `let r = &mut ..;`. Locals initialised from a call
 /// returning a `&mut` are not seen (a lower bound is enough for coverage).

@@ -1,0 +1,6 @@
+// `swap` checks its first index first, and panics at the call (#45).
+fn Main() {
+    let mut a = [1, 2, 3];
+    let n = a.len();
+    a.swap(n, n + 4);
+}

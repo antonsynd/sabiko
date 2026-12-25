@@ -143,51 +143,52 @@
     │                  ─────┬────  
     │                       ╰────── in this constant
 ────╯
-[E0315] Error: arrays cannot be used in constants yet
-    ╭─[ tests/ui/typeck/consts.sabi:38:11 ]
+[E0316] Error: index out of bounds: the length is 2 but the index is 2
+    ╭─[ tests/ui/typeck/consts.sabi:39:17 ]
     │
- 38 │ const AR: [i32; 2] = [1, 2]; //~ ERROR E0315 arrays cannot be used in constants yet
-    │           ────┬───  
-    │               ╰───── a constant of array type
-    │ 
-    │ Note: constants are scalars for now; see docs/PLAN.md
+ 39 │ const AX: i32 = AR[2]; //~ ERROR E0316 index out of bounds: the length is 2 but the index is 2
+    │                 ──┬──  
+    │                   ╰──── in this constant
 ────╯
-[E0315] Error: array values cannot be used in constants yet
-    ╭─[ tests/ui/typeck/consts.sabi:38:22 ]
+[E0316] Error: attempt to subtract with overflow
+    ╭─[ tests/ui/typeck/consts.sabi:40:19 ]
     │
- 38 │ const AR: [i32; 2] = [1, 2]; //~ ERROR E0315 arrays cannot be used in constants yet
-    │                      ───┬──  
-    │                         ╰──── in this constant
-────╯
-[E0315] Error: arrays cannot be used in constants yet
-    ╭─[ tests/ui/typeck/consts.sabi:40:11 ]
-    │
- 40 │ const AS: &[i32] = &[1]; //~ ERROR E0315 arrays cannot be used in constants yet
-    │           ───┬──  
-    │              ╰──── a constant of array type
-    │ 
-    │ Note: constants are scalars for now; see docs/PLAN.md
+ 40 │ const AO: usize = AR.len() - 3; //~ ERROR E0316 attempt to subtract with overflow
+    │                   ──────┬─────  
+    │                         ╰─────── in this constant
 ────╯
 [E0315] Error: references cannot be used in constants yet
-    ╭─[ tests/ui/typeck/consts.sabi:40:20 ]
+    ╭─[ tests/ui/typeck/consts.sabi:41:20 ]
     │
- 40 │ const AS: &[i32] = &[1]; //~ ERROR E0315 arrays cannot be used in constants yet
+ 41 │ const AS: &[i32] = &[1]; //~ ERROR E0315 references cannot be used in constants yet
     │                    ──┬─  
     │                      ╰─── in this constant
 ────╯
-[E0315] Error: arrays cannot be used in constants yet
-    ╭─[ tests/ui/typeck/consts.sabi:42:11 ]
+[E0315] Error: struct values cannot be used in constants yet
+    ╭─[ tests/ui/typeck/consts.sabi:42:21 ]
     │
- 42 │ const AT: (i32, [u8; 1]) = (1, [2]); //~ ERROR E0315 arrays cannot be used in constants yet
-    │           ───────┬──────  
-    │                  ╰──────── a constant of array type
-    │ 
-    │ Note: constants are scalars for now; see docs/PLAN.md
+ 42 │ const AT: [P; 1] = [P { X: 1 }]; //~ ERROR E0315 struct values cannot be used in constants yet
+    │                     ─────┬────  
+    │                          ╰────── in this constant
 ────╯
-[E0315] Error: array values cannot be used in constants yet
-    ╭─[ tests/ui/typeck/consts.sabi:42:32 ]
+[E0315] Error: slices cannot be used in constants yet
+    ╭─[ tests/ui/typeck/consts.sabi:43:19 ]
     │
- 42 │ const AT: (i32, [u8; 1]) = (1, [2]); //~ ERROR E0315 arrays cannot be used in constants yet
-    │                                ─┬─  
-    │                                 ╰─── in this constant
+ 43 │ const AU: usize = AR[1..].len(); //~ ERROR E0315 slices cannot be used in constants yet
+    │                   ───┬───  
+    │                      ╰───── in this constant
+────╯
+[E0315] Error: function calls cannot be used in constants yet
+    ╭─[ tests/ui/typeck/consts.sabi:44:18 ]
+    │
+ 44 │ const AV: bool = AR.is_empty(); //~ ERROR E0315 function calls cannot be used in constants yet
+    │                  ──────┬──────  
+    │                        ╰──────── in this constant
+────╯
+[E0316] Error: index out of bounds: the length is 4096 but the index is 4096
+    ╭─[ tests/ui/typeck/consts.sabi:47:33 ]
+    │
+ 47 │ const AY: u8 = AW[4095][4095] + AW[4096][0]; //~ ERROR E0316 index out of bounds: the length is 4096 but the index is 4096
+    │                                 ────┬───  
+    │                                     ╰───── in this constant
 ────╯

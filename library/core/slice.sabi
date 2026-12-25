@@ -70,4 +70,76 @@ impl<T> [T] {
             Some(&mut self[len - 1])
         }
     }
+
+    /// The first element and the others, or `None` when the slice is empty.
+    pub fn split_first(&self) -> Option<(&T, &[T])> {
+        if self.len() == 0 {
+            None
+        } else {
+            Some((&self[0], &self[1..]))
+        }
+    }
+
+    /// The last element and the others, or `None` when the slice is empty.
+    pub fn split_last(&self) -> Option<(&T, &[T])> {
+        let len = self.len();
+        if len == 0 {
+            None
+        } else {
+            Some((&self[len - 1], &self[..len - 1]))
+        }
+    }
+
+    /// The elements before `mid` and those from `mid` on; panics when `mid` is greater
+    /// than the length.
+    #[track_caller]
+    pub fn split_at(&self, mid: usize) -> (&[T], &[T]) {
+        if mid > self.len() {
+            Panic("mid > len");
+        }
+        (&self[..mid], &self[mid..])
+    }
+
+    /// Exchanges the elements at `a` and `b`; panics when either is out of bounds.
+    #[track_caller]
+    pub fn swap(&mut self, a: usize, b: usize) {
+        SliceSwap(self, a, b)
+    }
+
+    /// Reverses the order of the elements in place.
+    pub fn reverse(&mut self) {
+        let len = self.len();
+        let mut i = 0;
+        while i < len / 2 {
+            let j = len - 1 - i;
+            SliceSwap(self, i, j);
+            i += 1;
+        }
+    }
+
+    /// Assigns a clone of `value` to every element but the last, which takes `value`
+    /// itself; an empty slice drops it.
+    pub fn fill(&mut self, value: T)
+    where
+        T: Clone,
+    {
+        let len = self.len();
+        if len == 0 {
+            return;
+        }
+        let mut i = 0;
+        while i < len - 1 {
+            self[i] = value.clone();
+            i += 1;
+        }
+        self[len - 1] = value;
+    }
+}
+
+/// Exchanges `slice[a]` and `slice[b]`, dropping neither, after checking `a` and then `b`
+/// (decision 124). Code generation lowers each call; the body is never used.
+#[intrinsic]
+#[track_caller]
+fn SliceSwap<T>(slice: &mut [T], a: usize, b: usize) {
+    loop {}
 }

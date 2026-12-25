@@ -1,0 +1,32 @@
+// `split_at`, `split_first` and `split_last` (#45).
+fn Main() {
+    let a = [1, 2, 3];
+    let (l, r) = a.split_at(1);
+    PrintLine(l.len());
+    PrintLine(r[1]);
+    PrintLine(a.split_at(3).1.len());
+    PrintLine(a.split_at(0).0.len());
+    let n = ["a", "b"];
+    let (x, y) = n.split_at(1);
+    PrintLine(x[0]);
+    PrintLine(y[0]);
+    match a.split_first() {
+        Some((h, t)) => {
+            PrintLine(*h);
+            PrintLine(t.len());
+        }
+        None => {}
+    }
+    if let Some((h, t)) = a.split_last() {
+        PrintLine(*h);
+        PrintLine(t[1]);
+    }
+    let e: [i32; 0] = [];
+    PrintLine(e.split_first().is_none());
+    PrintLine(e.split_last().is_none());
+    let refs = [&1, &2];
+    if let Some((h, t)) = refs.split_first() {
+        PrintLine(**h);
+        PrintLine(*t[0]);
+    }
+}

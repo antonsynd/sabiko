@@ -1,0 +1,8 @@
+// A constant as a whole is not a place; its elements are places of a temporary.
+//@ rustc: E0070
+//@ sabiko: E0310
+const T: [i32; 3] = [1, 2, 3];
+
+fn Main() {
+    T = [1, 2, 3];
+}

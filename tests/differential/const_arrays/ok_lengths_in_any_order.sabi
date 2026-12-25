@@ -1,0 +1,9 @@
+// Constants and the lengths in their types are evaluated on demand.
+const A: [usize; 2] = [B[0], 2];
+const B: [usize; C] = [C; C];
+const C: usize = 1;
+const D: [i32; A[0] + A[1]] = [0; B.len() + 2];
+
+fn Main() {
+    PrintLine(D.len());
+}

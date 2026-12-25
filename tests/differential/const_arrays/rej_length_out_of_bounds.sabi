@@ -1,0 +1,8 @@
+// An index out of range in an array length.
+//@ rustc: E0080
+//@ sabiko: E0316
+const T: [usize; 3] = [1, 2, 3];
+
+fn Main() {
+    let a = [0; T[3]];
+}

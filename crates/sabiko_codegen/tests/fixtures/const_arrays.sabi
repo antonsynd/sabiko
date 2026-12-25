@@ -1,0 +1,51 @@
+// Constants of array type (#45, decision 124): one static field per constant, filled by a
+// `Build` method; a use reads the field, and copies it only where it may be written.
+const PRIMES: [i32; 3] = [2, 3, 5];
+const SAME: [i32; 3] = PRIMES;
+const ZEROS: [u8; 100] = [0; 100];
+const SEVENS: [i64; 100] = [7; 100];
+const TABLE: [[i32; 3]; 2] = [PRIMES, [1, 2, 3]];
+const PAIRS: [(i32, bool); 2] = [(1, true), (2, false)];
+const NAMES: [&str; 2] = ["a", "b"];
+
+fn At(i: usize) -> i32 {
+    PRIMES[i] + TABLE[1][i] + SAME[i]
+}
+
+fn Sum() -> i32 {
+    let t = PRIMES;
+    let mut sum = 0;
+    let mut i = 0;
+    while i < t.len() {
+        sum += t[i];
+        i += 1;
+    }
+    sum
+}
+
+fn Written() -> i32 {
+    let mut t = PRIMES;
+    t[0] = 7;
+    t[0] + PRIMES[0]
+}
+
+fn Slice(s: &[u8]) -> usize {
+    s.len()
+}
+
+fn Swapped(s: &mut [i32]) {
+    s.swap(0, 1);
+}
+
+fn Main() {
+    PrintLine(At(1));
+    PrintLine(Sum());
+    PrintLine(Written());
+    PrintLine(Slice(&ZEROS) + Slice(&ZEROS[1..]));
+    PrintLine(SEVENS[99]);
+    PrintLine(PAIRS[1].0);
+    PrintLine(NAMES[1]);
+    let mut own = PRIMES;
+    Swapped(&mut own);
+    PrintLine(own[0]);
+}

@@ -656,17 +656,9 @@ impl<'a> FnCtxt<'a> {
     /// Checks and evaluates an array length or repeat count, a `usize` constant of its
     /// own. `None` after an error, which was reported.
     fn array_len(&mut self, len: &Expr) -> Option<u64> {
-        let Some(consts) = self.consts else {
-            self.error(
-                Diagnostic::error(
-                    ErrorCode::NON_CONSTANT_EXPRESSION,
-                    "arrays cannot be used in constants yet",
-                )
-                .with_label(len.span, "an array length inside a constant")
-                .with_note("constants are scalars for now; see docs/PLAN.md"),
-            );
-            return None;
-        };
+        let consts = self
+            .consts
+            .expect("every body is checked with the constants");
         // The bounds of the function hold in it: `[0; T::N]` is reported as depending on
         // `T` (E0345), not as `T` lacking the bound.
         let mut cx = FnCtxt::new(self.resolve, self.items, self.sink, Ty::Prim(PrimTy::Usize))
@@ -679,6 +671,15 @@ impl<'a> FnCtxt<'a> {
             return None;
         }
         crate::consts::eval_len(consts, len, &body, self.sink)
+    }
+
+    /// The type of the constant `def`, which may not be known yet while a constant is
+    /// checked ([`crate::consts::ConstCx::const_ty`]).
+    fn const_ty(&mut self, def: DefId) -> Ty {
+        match self.consts {
+            Some(consts) => consts.const_ty(def, self.sink),
+            None => self.items.const_ty(def).clone(),
+        }
     }
 
     pub(crate) fn check_fn(mut self, f: &FnDecl, def: DefId) -> BodyTypes {
@@ -2773,10 +2774,18 @@ impl<'a> FnCtxt<'a> {
                     (None, Some(path)) if !self.resolve.generics(def).is_empty() => {
                         self.check_generic_const_path(pat.id, pat.span, path, def)
                     }
-                    _ => self.items.const_ty(def).clone(),
+                    _ => self.const_ty(def),
                 };
                 if self.try_coerce(&cty, ty).is_err() {
                     self.pat_type_mismatch(pat.span, ty, &cty, init_span);
+                } else if collect::has_array(&cty) {
+                    self.error(
+                        Diagnostic::error(
+                            ErrorCode::UNSUPPORTED_SYNTAX,
+                            "constants of array type cannot be used in patterns yet",
+                        )
+                        .with_label(pat.span, "a constant of array type"),
+                    );
                 }
             }
             DefKind::Struct if self.items.adt(def).is_unit => {
@@ -3156,7 +3165,7 @@ impl<'a> FnCtxt<'a> {
                     DefKind::Const if !self.resolve.generics(d).is_empty() => {
                         self.check_generic_const_path(expr.id, expr.span, path, d)
                     }
-                    DefKind::Const => self.items.const_ty(d).clone(),
+                    DefKind::Const => self.const_ty(d),
                     DefKind::Variant => {
                         let (adt, index) = self.variant_of(d);
                         let kind = self.items.adt(adt).variant(index).kind;
@@ -3332,10 +3341,7 @@ impl<'a> FnCtxt<'a> {
             depth: 0,
             seq: 0,
         });
-        let ty = self
-            .items
-            .const_ty(def)
-            .subst(self.resolve.generics(tr), &args);
+        let ty = self.const_ty(def).subst(self.resolve.generics(tr), &args);
         self.generic_args.insert(node, (args, def, span));
         ty
     }
@@ -3378,7 +3384,7 @@ impl<'a> FnCtxt<'a> {
             });
         }
         self.generic_args.insert(node, (args.clone(), def, span));
-        self.items.const_ty(def).subst(&generics, &args)
+        self.const_ty(def).subst(&generics, &args)
     }
 
     /// `e?` (decision 93): `e` is an `Option<T>` or a `Result<T, E>` of the prelude and

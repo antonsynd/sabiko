@@ -1,7 +1,7 @@
 //! Evaluation of `const` item initialisers.
 //!
-//! Phase 2 constants are literals, arithmetic, comparisons, casts and references to other
-//! constants. Evaluation follows Rust's compile-time semantics: overflow, division by zero
+//! Constants are literals, arithmetic, comparisons, casts, tuples and arrays of these, their
+//! elements and lengths, and references to other constants. Evaluation follows Rust's compile-time semantics: overflow, division by zero
 //! and over-wide shifts are errors, casts wrap or saturate like `as`.
 
 // Two's-complement bit manipulation is the point of this module.
@@ -12,14 +12,17 @@
     clippy::cast_precision_loss
 )]
 
-use sabiko_ast::{BinOp, Expr, ExprKind, Lit, UnOp};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use sabiko_ast::{BinOp, Expr, ExprKind, ItemKind, Lit, NodeId, SourceFile, Type, TypeKind, UnOp};
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
 use sabiko_resolve::{DefId, DefKind, PrimConst, PrimTy, Res, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
-use crate::check::BodyTypes;
-use crate::collect::ItemTypes;
+use crate::check::{BodyTypes, FnCtxt};
+use crate::collect::{self, ArrayLens, ItemTypes};
 use crate::ty::Ty;
 
 /// A compile-time value. Signed integers use `Int`, unsigned `Uint`; the type is carried
@@ -35,13 +38,39 @@ pub enum ConstValue {
     Unit,
     /// A tuple of constants (#50), lowered to a tuple aggregate where it is used.
     Tuple(Vec<ConstValue>),
+    /// An array of constants (#45, decision 124), shared by the uses of the constant.
+    Array(Rc<[ConstValue]>),
+    /// `[value; N]`: the element once, so that `[0; 1 << 30]` costs no more than `[0; 2]`.
+    Repeat(Rc<ConstValue>, u64),
     /// A trait's associated constant at generic arguments (its `Self`) that hold a type
     /// parameter: MIR of a generic function only; monomorphisation evaluates it at each
     /// instance (#116).
     Unevaluated(DefId, Vec<Ty>),
 }
 
+/// How many values one constant may hold, a repeated element counted once. A larger one is
+/// E0315: each value of a constant is instructions in the program, and constants of
+/// constants grow exponentially with their source.
+pub const MAX_CONST_VALUES: usize = 1 << 16;
+
 impl ConstValue {
+    /// The number of values this one is made of, itself included and a repeated element
+    /// counted once; `None` above `limit`.
+    #[must_use]
+    pub fn size_within(&self, limit: usize) -> Option<usize> {
+        let nested: &[ConstValue] = match self {
+            ConstValue::Tuple(values) => values,
+            ConstValue::Array(values) => values,
+            ConstValue::Repeat(value, _) => std::slice::from_ref(&**value),
+            _ => &[],
+        };
+        let mut left = limit.checked_sub(1)?;
+        for value in nested {
+            left -= value.size_within(left)?;
+        }
+        Some(limit - left)
+    }
+
     /// Renders the value the way the MIR printer shows constants: `1_i32`, `true`, `"s"`.
     #[must_use]
     pub fn render(&self, ty: &Ty, resolve: &ResolveResults) -> String {
@@ -83,6 +112,23 @@ impl ConstValue {
                     format!("({})", parts.join(", "))
                 }
             }
+            ConstValue::Array(_) | ConstValue::Repeat(..) => {
+                let elem_ty = match ty {
+                    Ty::Array(elem, _) => elem,
+                    _ => &Ty::Error,
+                };
+                match self {
+                    ConstValue::Repeat(value, n) => {
+                        format!("[{}; {n}]", value.render(elem_ty, resolve))
+                    }
+                    ConstValue::Array(values) => {
+                        let parts: Vec<String> =
+                            values.iter().map(|v| v.render(elem_ty, resolve)).collect();
+                        format!("[{}]", parts.join(", "))
+                    }
+                    _ => unreachable!("matched above"),
+                }
+            }
         }
     }
 }
@@ -116,15 +162,291 @@ fn failed(span: Span, message: impl Into<String>) -> ConstError {
 /// The values of the instance constants evaluated so far, `None` for one that failed.
 pub(crate) type InstanceCache = HashMap<(DefId, Vec<Ty>), Option<ConstValue>>;
 
-/// What evaluating a constant may read: the initialisers of the constants not yet
-/// evaluated (every `const` item's while `eval_all` runs; afterwards, those of the traits
-/// and trait `impl` blocks, evaluated at each instance a use names, #116), the values
-/// evaluated before, and the trait `impl` blocks that select an associated constant.
+/// What evaluating a constant may read: the initialisers of the constants of traits and
+/// trait `impl` blocks, evaluated at each instance a use names (#116), the values evaluated
+/// before, the trait `impl` blocks that select an associated constant, and, while the
+/// `const` items themselves are evaluated, those not yet evaluated.
+#[derive(Clone, Copy)]
 pub(crate) struct ConstCx<'a, 'b> {
     pub resolve: &'a ResolveResults,
     pub items: &'a ItemTypes,
     pub bodies: &'a HashMap<DefId, (&'b Expr, &'b BodyTypes)>,
     pub values: &'a HashMap<DefId, ConstValue>,
+    /// The `const` items, checked and evaluated as they are needed; `None` once they all
+    /// were (`values`), when one missing there failed.
+    pub queries: Option<&'a ConstQueries<'b>>,
+}
+
+/// A constant or explicit discriminant to check: its initialiser, and what gives its type.
+struct Pending<'b> {
+    /// `None` for a required constant of a trait.
+    value: Option<&'b Expr>,
+    /// The type a `const` item declares; `None` for a discriminant, an `isize`.
+    ty: Option<&'b Type>,
+    /// The type of the trait `impl` block it is in, which `Self` names.
+    self_ty: Option<(DefId, &'b Type)>,
+}
+
+/// The constants of a program on the way to their values, computed on demand (decision
+/// 124), since each may need any other first: the type of `const T: [i32; N]` the value of
+/// `N`, and the value of `const M: usize = T.len();` the type of `T`.
+#[derive(Default)]
+pub(crate) struct ConstQueries<'b> {
+    pending: HashMap<DefId, Pending<'b>>,
+    bodies: RefCell<HashMap<DefId, Rc<BodyTypes>>>,
+    /// The bodies being checked and the lengths being evaluated, to find cycles.
+    checking: RefCell<HashSet<DefId>>,
+    measuring: RefCell<HashSet<NodeId>>,
+    lens: RefCell<ArrayLens>,
+    /// The types of the constants whose types hold arrays.
+    tys: RefCell<HashMap<DefId, Ty>>,
+    /// The lengths evaluated so far, those that failed included.
+    measured: RefCell<HashSet<NodeId>>,
+    state: RefCell<EvalState>,
+}
+
+impl<'b> ConstQueries<'b> {
+    /// The constants and explicit discriminants of `file`, whose signatures were collected
+    /// into `items` with every array type unknown.
+    pub(crate) fn new(file: &'b SourceFile, resolve: &ResolveResults, items: &ItemTypes) -> Self {
+        let mut pending = HashMap::default();
+        for top in &file.items {
+            let (self_ty, members) = match &top.kind {
+                ItemKind::Impl(imp) => (
+                    resolve.item_def(top.id).map(|def| (def, &imp.self_ty)),
+                    &imp.items[..],
+                ),
+                ItemKind::Trait(t) => (None, &t.items[..]),
+                _ => (None, &[][..]),
+            };
+            for item in std::iter::once(top).chain(members) {
+                match &item.kind {
+                    ItemKind::Const(c) => {
+                        pending.insert(
+                            resolve.def_of_item(item.id),
+                            Pending {
+                                value: c.value.as_ref(),
+                                ty: Some(&c.ty),
+                                self_ty,
+                            },
+                        );
+                    }
+                    ItemKind::Enum(e) => {
+                        let def = resolve.def_of_item(item.id);
+                        for v in &e.variants {
+                            if let (Some(value), Some(vdef)) =
+                                (&v.discriminant, crate::variant_def(resolve, def, v))
+                            {
+                                pending.insert(
+                                    vdef,
+                                    Pending {
+                                        value: Some(value),
+                                        ty: None,
+                                        self_ty: None,
+                                    },
+                                );
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut state = EvalState::default();
+        for (def, c) in resolve.prim_consts() {
+            state.done.insert((def, Vec::new()), prim_const(c).1);
+        }
+        Self {
+            pending,
+            lens: RefCell::new(items.sig_cx.clone()),
+            state: RefCell::new(state),
+            ..Self::default()
+        }
+    }
+
+    /// The constants and discriminants, in a fixed order.
+    fn defs(&self) -> Vec<DefId> {
+        let mut defs: Vec<DefId> = self.pending.keys().copied().collect();
+        defs.sort();
+        defs
+    }
+
+    /// The evaluated lengths of the signatures' arrays.
+    pub(crate) fn lens(&self) -> ArrayLens {
+        self.lens.borrow().clone()
+    }
+
+    /// The initialisers, and the tables of the bodies checked.
+    pub(crate) fn into_bodies(self) -> HashMap<DefId, (&'b Expr, BodyTypes)> {
+        let pending = self.pending;
+        self.bodies
+            .into_inner()
+            .into_iter()
+            .filter_map(|(def, body)| {
+                Some((def, (pending[&def].value?, Rc::unwrap_or_clone(body))))
+            })
+            .collect()
+    }
+}
+
+impl<'b> ConstCx<'_, 'b> {
+    /// The initialiser of `def` and its table, checked now if it was not yet; `None` for a
+    /// constant without one, and, reported, for one whose check needs its own value.
+    fn body(
+        &self,
+        def: DefId,
+        use_span: Option<Span>,
+        sink: &mut DiagnosticSink,
+    ) -> Option<(&'b Expr, Body<'b>)> {
+        let Some(queries) = self.queries else {
+            let &(expr, body) = self.bodies.get(&def)?;
+            return Some((expr, Body::Checked(body)));
+        };
+        let pending = queries.pending.get(&def)?;
+        let value = pending.value?;
+        if let Some(body) = queries.bodies.borrow().get(&def) {
+            return Some((value, Body::Now(body.clone())));
+        }
+        if !queries.checking.borrow_mut().insert(def) {
+            let span = use_span.unwrap_or(value.span);
+            sink.emit(const_cycle(self.resolve, def, span));
+            return None;
+        }
+        let resolve = self.resolve;
+        let body = if pending.ty.is_some() {
+            let ty = self.const_ty(def, sink);
+            let cx = FnCtxt::new(resolve, self.items, sink, ty)
+                .for_item(def)
+                .with_consts(self);
+            if is_assoc_const(resolve, def) {
+                cx.check_assoc_const(value, def)
+            } else {
+                cx.check_const(value)
+            }
+        } else {
+            FnCtxt::new(resolve, self.items, sink, Ty::Prim(PrimTy::Isize))
+                .for_item(def)
+                .with_consts(self)
+                .check_const(value)
+        };
+        queries.checking.borrow_mut().remove(&def);
+        let body = Rc::new(body);
+        queries.bodies.borrow_mut().insert(def, body.clone());
+        Some((value, Body::Now(body)))
+    }
+
+    /// The type of the constant `def`. While the lengths of the signatures' arrays are being
+    /// evaluated, those of this type are evaluated first.
+    pub(crate) fn const_ty(&self, def: DefId, sink: &mut DiagnosticSink) -> Ty {
+        let known = self.items.const_ty(def);
+        let (Some(queries), true) = (self.queries, known.references_error()) else {
+            return known.clone();
+        };
+        let Some(&Pending {
+            ty: Some(ty),
+            self_ty,
+            ..
+        }) = queries.pending.get(&def)
+        else {
+            return known.clone();
+        };
+        if let Some(ty) = queries.tys.borrow().get(&def) {
+            return ty.clone();
+        }
+        let in_prelude = self.resolve.is_prelude(def);
+        let lower = |ty: &Type| collect::lower_sig_type(ty, self.resolve, &queries.lens.borrow());
+        if let Some((imp, self_ty)) = self_ty {
+            self.eval_type_lens(self_ty, in_prelude, sink);
+            let self_ty = lower(self_ty);
+            queries.lens.borrow_mut().set_impl_self(imp, self_ty);
+        }
+        self.eval_type_lens(ty, in_prelude, sink);
+        let ty = lower(ty);
+        queries.tys.borrow_mut().insert(def, ty.clone());
+        ty
+    }
+
+    /// Checks and evaluates the lengths of the arrays in the type `root` of a signature
+    /// that were not evaluated yet, in source order.
+    pub(crate) fn eval_type_lens(&self, root: &Type, in_prelude: bool, sink: &mut DiagnosticSink) {
+        let mut stack = vec![root];
+        while let Some(ty) = stack.pop() {
+            match &ty.kind {
+                TypeKind::Array(elem, len) => {
+                    self.eval_type_len(len, in_prelude, sink);
+                    stack.push(elem);
+                }
+                TypeKind::Slice(inner) | TypeKind::Ref { inner, .. } => stack.push(inner),
+                TypeKind::Tuple(elems) => stack.extend(elems.iter().rev()),
+                // The generic arguments of a struct or enum: `Option<[i32; 3]>` (#137).
+                TypeKind::Path(path) => stack.extend(
+                    path.generic_args
+                        .iter()
+                        .rev()
+                        .flat_map(|a| a.args.iter().rev()),
+                ),
+                TypeKind::Unit | TypeKind::Never | TypeKind::Infer => {}
+            }
+        }
+    }
+
+    fn eval_type_len(&self, len: &Expr, in_prelude: bool, sink: &mut DiagnosticSink) {
+        let queries = self
+            .queries
+            .expect("signatures are measured with the constants");
+        if queries.measured.borrow().contains(&len.id) {
+            return;
+        }
+        if !queries.measuring.borrow_mut().insert(len.id) {
+            sink.emit(
+                Diagnostic::error(
+                    ErrorCode::CONST_EVAL_FAILED,
+                    "cycle detected when evaluating an array length",
+                )
+                .with_label(len.span, "this length depends on itself"),
+            );
+            return;
+        }
+        let body = FnCtxt::new(self.resolve, self.items, sink, Ty::Prim(PrimTy::Usize))
+            .with_consts(self)
+            .in_prelude(in_prelude)
+            .check_const(len);
+        if !body.has_errors {
+            if let Some(n) = eval_len(self, len, &body, sink) {
+                queries.lens.borrow_mut().insert(len.id, n);
+            }
+        }
+        queries.measuring.borrow_mut().remove(&len.id);
+        queries.measured.borrow_mut().insert(len.id);
+    }
+}
+
+/// The table of a constant's body: one checked before, or one of [`ConstQueries`].
+enum Body<'b> {
+    Checked(&'b BodyTypes),
+    Now(Rc<BodyTypes>),
+}
+
+impl std::ops::Deref for Body<'_> {
+    type Target = BodyTypes;
+
+    fn deref(&self) -> &BodyTypes {
+        match self {
+            Body::Checked(body) => body,
+            Body::Now(body) => body,
+        }
+    }
+}
+
+/// The value of the constant `def`, used at `span`, depends on itself (rustc's E0391).
+fn const_cycle(resolve: &ResolveResults, def: DefId, span: Span) -> Diagnostic {
+    let name = &resolve.def(def).name;
+    Diagnostic::error(
+        ErrorCode::CONST_EVAL_FAILED,
+        format!("cycle detected when evaluating constant `{name}`"),
+    )
+    .with_label(span, "cyclic reference")
+    .with_label(resolve.def(def).span, format!("`{name}` defined here"))
 }
 
 /// Whether `def` is a constant evaluated at the instance a use names rather than once
@@ -139,25 +461,24 @@ pub fn is_assoc_const(resolve: &ResolveResults, def: DefId) -> bool {
         ) || !resolve.generics(def).is_empty())
 }
 
-/// Evaluates every constant in `cx.bodies` but those of traits and trait `impl` blocks
-/// (keyed by the `const` item's `DefId`), in dependency order, reporting failures once
-/// per constant.
+/// Checks every constant and explicit discriminant of `cx.queries` and evaluates every one
+/// but those of traits and trait `impl` blocks (keyed by the `const` item's `DefId`), in
+/// dependency order, reporting failures once per constant.
 pub(crate) fn eval_all(cx: &ConstCx, sink: &mut DiagnosticSink) -> HashMap<DefId, ConstValue> {
-    let mut ev = Evaluator::new(cx, false, sink);
-    for (def, c) in cx.resolve.prim_consts() {
-        ev.done.insert((def, Vec::new()), prim_const(c).1);
+    let queries = cx.queries.expect("the constants are not evaluated yet");
+    let defs = queries.defs();
+    for &def in &defs {
+        cx.body(def, None, sink);
     }
-    let mut defs: Vec<DefId> = cx
-        .bodies
-        .keys()
-        .copied()
-        .filter(|&d| !is_assoc_const(cx.resolve, d))
-        .collect();
-    defs.sort();
+    let local = RefCell::default();
+    let mut ev = Evaluator::new(cx, &local, sink);
     for def in defs {
-        ev.eval_const(def, Vec::new(), None);
+        if !is_assoc_const(cx.resolve, def) {
+            ev.eval_const(def, Vec::new(), None);
+        }
     }
-    ev.done
+    let mut state = queries.state.borrow_mut();
+    std::mem::take(&mut state.done)
         .into_iter()
         .filter(|((def, _), _)| !is_assoc_const(cx.resolve, *def))
         .map(|((def, _), v)| (def, v))
@@ -177,15 +498,15 @@ pub(crate) fn eval_instance(
     if let Some(v) = cache.get(&(def, args.clone())) {
         return v.clone();
     }
-    let mut ev = Evaluator::new(cx, true, sink);
+    let local = RefCell::default();
+    let mut ev = Evaluator::new(cx, &local, sink);
     let v = ev.eval_instance(def, &args, None).ok();
     cache.insert((def, args), v.clone());
     v
 }
 
 /// Evaluates an array length (or repeat count), type-checked as a `usize` constant into
-/// `body`, once every `const` item has been evaluated (`cx.values`). A constant that
-/// failed was reported with its item and fails this silently. Reports overflow and the
+/// `body`. A constant that failed was reported with its item and fails this silently. Reports overflow and the
 /// like at the length, and a length that depends on a type parameter (E0345).
 pub(crate) fn eval_len(
     cx: &ConstCx,
@@ -193,7 +514,8 @@ pub(crate) fn eval_len(
     body: &BodyTypes,
     sink: &mut DiagnosticSink,
 ) -> Option<u64> {
-    let mut ev = Evaluator::new(cx, true, sink);
+    let local = RefCell::default();
+    let mut ev = Evaluator::new(cx, &local, sink);
     match ev.eval(expr, body) {
         Ok(ConstValue::Uint(v)) => u64::try_from(v).ok(),
         Ok(_) => None,
@@ -212,13 +534,18 @@ pub(crate) fn eval_len(
 /// the generic arguments it is evaluated at (none for any other).
 type Instance = (DefId, Vec<Ty>);
 
-struct Evaluator<'a, 'b, 'c> {
-    cx: &'a ConstCx<'a, 'b>,
-    /// Every `const` item was evaluated (`cx.values`); one missing there failed.
-    after: bool,
+/// The constants evaluated, being evaluated and failed (which was reported).
+#[derive(Default)]
+struct EvalState {
     done: HashMap<Instance, ConstValue>,
     visiting: HashSet<Instance>,
     failed: HashSet<Instance>,
+}
+
+struct Evaluator<'a, 'b, 'c> {
+    cx: &'a ConstCx<'a, 'b>,
+    /// That of `cx.queries`, which the evaluations it starts share, or one of its own.
+    state: &'a RefCell<EvalState>,
     /// The type parameters of the constant being evaluated and the types they stand for.
     subst: (Vec<DefId>, Vec<Ty>),
     sink: &'c mut DiagnosticSink,
@@ -234,13 +561,15 @@ fn silent(span: Span) -> ConstError {
 }
 
 impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
-    fn new(cx: &'a ConstCx<'a, 'b>, after: bool, sink: &'c mut DiagnosticSink) -> Self {
+    /// `local` is the state of an evaluation after the `const` items'.
+    fn new(
+        cx: &'a ConstCx<'a, 'b>,
+        local: &'a RefCell<EvalState>,
+        sink: &'c mut DiagnosticSink,
+    ) -> Self {
         Evaluator {
             cx,
-            after,
-            done: HashMap::default(),
-            visiting: HashSet::default(),
-            failed: HashSet::default(),
+            state: cx.queries.map_or(local, |q| &q.state),
             subst: (Vec::new(), Vec::new()),
             sink,
         }
@@ -288,52 +617,43 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
             }
         }
         let key = (def, args);
-        if let Some(v) = self.done.get(&key) {
+        if let Some(v) = self.state.borrow().done.get(&key) {
             return Some(v.clone());
         }
-        if self.failed.contains(&key) {
+        if self.state.borrow().failed.contains(&key) {
             return None;
         }
         let assoc = is_assoc_const(self.cx.resolve, def);
-        if self.after && !assoc {
+        if self.cx.queries.is_none() && !assoc {
             // Evaluated with every `const` item: this one failed, and was reported.
             return None;
         }
-        let &(expr, body) = self.cx.bodies.get(&def)?;
+        let Some((expr, body)) = self.cx.body(def, use_span, self.sink) else {
+            self.state.borrow_mut().failed.insert(key);
+            return None;
+        };
         if body.has_errors {
-            self.failed.insert(key);
+            self.state.borrow_mut().failed.insert(key);
             return None;
         }
-        if self.visiting.contains(&key) {
-            let name = self.cx.resolve.def(def).name.clone();
+        if !self.state.borrow_mut().visiting.insert(key.clone()) {
             let span = use_span.unwrap_or(expr.span);
-            self.sink.emit(
-                Diagnostic::error(
-                    ErrorCode::CONST_EVAL_FAILED,
-                    format!("cycle detected when evaluating constant `{name}`"),
-                )
-                .with_label(span, "cyclic reference")
-                .with_label(
-                    self.cx.resolve.def(def).span,
-                    format!("`{name}` defined here"),
-                ),
-            );
-            self.failed.insert(key);
+            self.sink.emit(const_cycle(self.cx.resolve, def, span));
+            self.state.borrow_mut().failed.insert(key);
             return None;
         }
-        self.visiting.insert(key.clone());
         let generics = if assoc {
             self.cx.resolve.generics(def).to_vec()
         } else {
             Vec::new()
         };
         let outer = std::mem::replace(&mut self.subst, (generics, key.1.clone()));
-        let result = self.eval(expr, body);
+        let result = self.eval(expr, &body);
         self.subst = outer;
-        self.visiting.remove(&key);
+        self.state.borrow_mut().visiting.remove(&key);
         match result {
             Ok(v) => {
-                self.done.insert(key, v.clone());
+                self.state.borrow_mut().done.insert(key, v.clone());
                 Some(v)
             }
             Err(e) => {
@@ -348,7 +668,7 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
                     }
                     self.sink.emit(d);
                 }
-                self.failed.insert(key);
+                self.state.borrow_mut().failed.insert(key);
                 None
             }
         }
@@ -417,16 +737,6 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
             }
             return self.eval_instance(def, &args, Some(expr.span));
         }
-        if let Some(v) = self.done.get(&(def, Vec::new())) {
-            return Ok(v.clone());
-        }
-        if self.after && !self.cx.values.contains_key(&def) && !self.cx.bodies.contains_key(&def) {
-            // Evaluated with every `const` item: this one failed, and was reported.
-            return Err(silent(expr.span));
-        }
-        if !self.cx.values.contains_key(&def) && !self.cx.bodies.contains_key(&def) {
-            return Err(failed(expr.span, "referenced constant has errors"));
-        }
         self.eval_const(def, Vec::new(), Some(expr.span))
             .ok_or_else(|| silent(expr.span))
     }
@@ -436,7 +746,10 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
         let ty = body.expr_ty(expr.id).subst(&self.subst.0, &self.subst.1);
         // An error type comes from a mistake reported elsewhere, such as an unresolved
         // declared type on a constant this one reads: fail without a second diagnostic.
-        if ty.is_error() {
+        // Without such a mistake it is a signature's that is not known yet, as its array
+        // lengths are being evaluated: that of a function or a struct, whose calls and
+        // values are reported below.
+        if ty.is_error() && (self.cx.queries.is_none() || self.sink.has_errors()) {
             return Err(silent(expr.span));
         }
         let v = self.eval_kind(expr, &ty, body)?;
@@ -445,6 +758,18 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
         // (f64 has more than 2 * 24 + 2 bits) and `%` is exact in both.
         Ok(match (v, ty.as_prim()) {
             (ConstValue::Float(f), Some(PrimTy::F32)) => ConstValue::Float(f64::from(f as f32)),
+            (v @ (ConstValue::Tuple(_) | ConstValue::Array(_) | ConstValue::Repeat(..)), _)
+                if v.size_within(MAX_CONST_VALUES).is_none() =>
+            {
+                return Err(ConstError {
+                    span: expr.span,
+                    code: ErrorCode::NON_CONSTANT_EXPRESSION,
+                    message: format!(
+                        "constants of more than {MAX_CONST_VALUES} values are not supported yet"
+                    ),
+                    silent: false,
+                });
+            }
             (v, _) => v,
         })
     }
@@ -532,6 +857,16 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
             ExprKind::Match { .. } | ExprKind::Let(..) => {
                 Err(non_const(expr.span, "`match` expressions"))
             }
+            // `T.len()`; `"abc".len()` counts UTF-16 code units, as at run time.
+            ExprKind::MethodCall { receiver, .. } if body.len_calls.contains_key(&expr.id) => {
+                let len = match self.eval(receiver, body)? {
+                    ConstValue::Array(values) => values.len() as u128,
+                    ConstValue::Repeat(_, n) => u128::from(n),
+                    ConstValue::Str(s) => s.encode_utf16().count() as u128,
+                    _ => return Err(non_const(expr.span, "function calls")),
+                };
+                Ok(ConstValue::Uint(len))
+            }
             ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
                 Err(non_const(expr.span, "function calls"))
             }
@@ -542,7 +877,19 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
                     .map(|e| self.eval(e, body))
                     .collect::<Result<_, _>>()?,
             )),
-            ExprKind::Array(_) | ExprKind::Repeat(..) => Err(non_const(expr.span, "array values")),
+            ExprKind::Array(elems) => Ok(ConstValue::Array(
+                elems
+                    .iter()
+                    .map(|e| self.eval(e, body))
+                    .collect::<Result<_, _>>()?,
+            )),
+            ExprKind::Repeat(value, _) => {
+                let value = self.eval(value, body)?;
+                match body.repeat_counts.get(&expr.id) {
+                    Some(&n) => Ok(ConstValue::Repeat(Rc::new(value), n)),
+                    None => Err(silent(expr.span)),
+                }
+            }
             // `P.1` of a tuple constant; a field of a struct value cannot be reached (struct
             // values are not constants yet).
             ExprKind::Field(base, _) if matches!(body.expr_ty(base.id), Ty::Tuple(_)) => {
@@ -559,7 +906,33 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
             ExprKind::Ref { .. } => Err(non_const(expr.span, "references")),
             ExprKind::Deref(_) => Err(non_const(expr.span, "dereferences")),
             ExprKind::Try(_) => Err(non_const(expr.span, "the `?` operator")),
-            ExprKind::Index(..) | ExprKind::Range(..) => Err(non_const(expr.span, "indexing")),
+            ExprKind::Index(_, index) if matches!(index.kind, ExprKind::Range(..)) => {
+                Err(non_const(expr.span, "slices"))
+            }
+            ExprKind::Index(base, index) => {
+                let array = self.eval(base, body)?;
+                let ConstValue::Uint(i) = self.eval(index, body)? else {
+                    return Err(silent(index.span));
+                };
+                let (len, elem) = match &array {
+                    ConstValue::Array(values) => (
+                        values.len() as u128,
+                        usize::try_from(i).ok().and_then(|i| values.get(i)),
+                    ),
+                    ConstValue::Repeat(value, n) => {
+                        let n = u128::from(*n);
+                        (n, (i < n).then_some(&**value))
+                    }
+                    _ => return Err(non_const(expr.span, "indexing")),
+                };
+                elem.cloned().ok_or_else(|| {
+                    failed(
+                        expr.span,
+                        format!("index out of bounds: the length is {len} but the index is {i}"),
+                    )
+                })
+            }
+            ExprKind::Range(..) => unreachable!("a range is only parsed as the index of `e[..]`"),
             ExprKind::Assign(..) | ExprKind::AssignOp(..) | ExprKind::DestructuringAssign(..) => {
                 Err(non_const(expr.span, "assignments"))
             }
@@ -888,6 +1261,8 @@ pub fn cast(v: &ConstValue, from: Option<PrimTy>, to: PrimTy) -> Option<ConstVal
         ConstValue::Str(_)
         | ConstValue::Unit
         | ConstValue::Tuple(_)
+        | ConstValue::Array(_)
+        | ConstValue::Repeat(..)
         | ConstValue::Unevaluated(..) => return None,
     };
     Some(match (src, to) {

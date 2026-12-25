@@ -440,13 +440,13 @@ by #9. `unconditional_panic.sabi` has since landed (#44, decision 73), and
 
 | file | gap | rustc |
 | --- | --- | --- |
-| `range_indexing.sabi` | `&a[1..3]`, `&a[..2]`, `&a[3..]`, `a[..]`, `&mut a[1..]`, a slice of a slice: ranges are not expressions yet (E0107) (#45) | exit 0 |
+| `range_indexing.sabi` | landed with #10 (decision 62): `tests/differential/run/arrays/range_indexing.sabi` | exit 0 |
 | `slice_patterns.sabi` | `let [a, b, c] = arr;`, `let [x, ..] = arr;`, `[first, .., last]` parameters: E0107 (#45) | exit 0 |
 | `array_equality.sabi` | `==`, `!=`, `<` on arrays and slices, array against slice: E0107 until the Phase 6 comparison traits (#45) | exit 0 |
-| `const_array_items.sabi` | `const PRIMES: [i32; 4]`, `const SECOND: i32 = PRIMES[1]`: constants are scalars (E0315) (#45) | exit 0 |
+| `const_array_items.sabi` | landed with #45 (decision 124): `tests/differential/run/arrays/const_array_items.sabi` | exit 0 |
 | `for_loops.sabi` | `for x in a`, `in &a`, `in s`, `in 0..a.len()`: no `for` until iterators (E0107) (#45) | exit 0 |
 | `arrays_of_references.sabi` | landed with #43 (decision 77): `tests/differential/run/arrays/arrays_of_references.sabi` | exit 0 |
-| `slice_methods.sabi` | `.swap`, `.reverse`, `.contains`, `.split_at_mut`, `.fill`: E0319 (`.len()` and the prelude's `is_empty`, `get`, `first`, `last` and their `_mut` forms exist, decision 93) (#45) | exit 0 |
+| `slice_methods.sabi` | `.contains`, `.split_at_mut`: E0319 (`swap`, `reverse`, `fill` and the shared splits landed with decision 124: `tests/differential/run/prelude/slice_*.sabi`) (#45) | exit 0 |
 | `unconditional_panic.sabi` | landed with #44 (decision 73): `tests/ui/lints/unconditional_panic.sabi`, E0601 | rejected |
 
 ### Rules rustc applies (each confirmed by the program named)

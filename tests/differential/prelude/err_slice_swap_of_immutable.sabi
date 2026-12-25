@@ -1,0 +1,5 @@
+// `swap` needs a mutable array (#45).
+fn Main() {
+    let a = [1, 2];
+    a.swap(0, 1);
+}

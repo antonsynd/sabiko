@@ -335,15 +335,20 @@ pub enum Intrinsic {
     /// exponentiate with overflow" in a debug build, rustc's message for `pow`, and
     /// wraps in a release build. Code generation lowers each call to the multiplication.
     PowMul,
+    /// `fn SliceSwap<T>(slice: &mut [T], a: usize, b: usize)`: exchanges two elements,
+    /// dropping neither, after checking the index `a` and then `b` (decision 124);
+    /// `<[T]>::swap` and `reverse` are written with it.
+    SliceSwap,
 }
 
 impl Intrinsic {
-    pub const ALL: [Intrinsic; 5] = [
+    pub const ALL: [Intrinsic; 6] = [
         Self::PanicDebug,
         Self::SliceLen,
         Self::ArrayIntoTuple,
         Self::MemReplace,
         Self::PowMul,
+        Self::SliceSwap,
     ];
 
     /// The function's name in the prelude.
@@ -355,6 +360,7 @@ impl Intrinsic {
             Self::ArrayIntoTuple => "ArrayIntoTuple",
             Self::MemReplace => "MemReplace",
             Self::PowMul => "PowMul",
+            Self::SliceSwap => "SliceSwap",
         }
     }
 }
