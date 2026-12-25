@@ -1,0 +1,55 @@
+// The comparison traits (decision 126): what does not implement them, with what to do
+// about it, and calls that need one type decided.
+struct S;
+
+struct P {
+    X: i32,
+}
+
+impl PartialEq<P> for i32 {
+    fn eq(&self, other: &P) -> bool {
+        self.eq(&other.X)
+    }
+}
+
+fn NeedEq<T: Eq>(t: T) {}
+
+fn NeedPartialEq<T: PartialEq>(t: T) {}
+
+fn Same<A: PartialEq<B>, B>(a: A, b: B) -> bool {
+    a.eq(&b)
+}
+
+fn Mk<T>() -> T {
+    Panic("never called")
+}
+
+fn Bounds(x: f64, o: Option<i32>) {
+    NeedEq(x); //~ ERROR E0341 the trait bound `f64: Eq` is not satisfied
+    NeedEq([(1, x)]); //~ ERROR E0341 the trait bound `f64: Eq` is not satisfied
+    NeedPartialEq(S); //~ ERROR E0341 the trait bound `S: PartialEq` is not satisfied
+    NeedPartialEq([&S]); //~ ERROR E0341 the trait bound `S: PartialEq` is not satisfied
+    NeedPartialEq(o); //~ ERROR E0341 the trait bound `Option<i32>: PartialEq` is not satisfied
+    Same(1u8, 1i8); //~ ERROR E0300 mismatched types
+    Same(P { X: 1 }, 1); //~ ERROR E0341 the trait bound `P: PartialEq<_>` is not satisfied
+    Same([1, 2], [1, 2, 3]); //~ ERROR E0341
+}
+
+fn Methods(x: f64, a: i32) {
+    x.cmp(&x); //~ ERROR E0319 no method named `cmp` found for type `f64`
+    S.eq(&S); //~ ERROR E0319 no method named `eq` found for struct `S`
+}
+
+fn Open(a: i32, s: &str) {
+    s.eq(Mk()); //~ ERROR E0313 type annotations needed
+}
+
+fn OpenBesideABlock(a: i32) {
+    a.eq(&Mk()); //~ ERROR E0313 type annotations needed
+}
+
+impl PartialEq for i32 { //~ ERROR E0214
+    fn eq(&self, other: &i32) -> bool {
+        true
+    }
+}

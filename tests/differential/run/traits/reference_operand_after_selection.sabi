@@ -1,0 +1,68 @@
+// The operand of `&e` for a parameter `&?T` that only a pending bound decides: selection
+// runs before the operand is checked, so that its branches, elements, fields and
+// constructor arguments coerce to `?T`, for a user's trait and for the comparisons.
+trait Eqv<T> {
+    fn Same(&self, o: &T) -> bool;
+}
+
+impl<T: PartialEq> Eqv<T> for T {
+    fn Same(&self, o: &T) -> bool {
+        self.eq(o)
+    }
+}
+
+trait Tr<T> {
+    fn Go(&self, o: &T) -> i32;
+}
+
+impl<T> Tr<T> for T {
+    fn Go(&self, o: &T) -> i32 {
+        3
+    }
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: PartialEq> PartialEq for W<T> {
+    fn eq(&self, other: &W<T>) -> bool {
+        self.V.eq(&other.V)
+    }
+}
+
+fn Options(a: Option<&[i32]>) -> i32 {
+    let three = [3];
+    a.Go(&Some(&[1, 2])) + Tr::Go(&a, &if a.Go(&None) == 3 { None } else { Some(&three) })
+}
+
+fn Branches(a: &[i32], b: &[i32; 2], c: bool) {
+    PrintLine(Eqv::Same(&a, &if c { &b[..] } else { b }));
+    PrintLine(Eqv::Same(&a, &if c { b } else { &b[..] }));
+    PrintLine(PartialOrd::le(&a, &if c { b } else { a }));
+    PrintLine(PartialOrd::gt(&a, &match c { true => b, false => &a[1..] }));
+    PrintLine(PartialOrd::lt(&a, &{ b }));
+    PrintLine(PartialOrd::ge(&a, &loop { break b }));
+}
+
+// The mutable references are reborrowed for the call, and usable after it.
+fn Mutable(a: &mut i32, b: &mut i32) -> i32 {
+    let same = Tr::Go(&a, &(if *b > 1 { b } else { b }));
+    *b += same;
+    Tr::Go(&a, &{ b }) + *b + *a
+}
+
+fn Main() {
+    PrintLine(Options(Some(&[1, 2])));
+    Branches(&[1, 2], &[1, 2], true);
+    Branches(&[1, 2], &[1, 2], false);
+    Branches(&[1, 2], &[1, 3], true);
+    PrintLine(Mutable(&mut 4, &mut 5));
+    let one: [&[i32]; 1] = [&[1]];
+    PrintLine(one.lt(&[&[1, 2]]));
+    PrintLine(one.Same(&[&[1]]));
+    let v = [1, 2];
+    let w: W<&[i32]> = W { V: &v };
+    PrintLine(w.eq(&W { V: &[1, 2] }));
+    PrintLine(w.Same(&W { V: &[1, 3] }));
+}

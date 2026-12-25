@@ -1,0 +1,6 @@
+// `#[std_path]` marks what `core` exports without a `use` (decision 126); a program
+// cannot write it.
+#[std_path] //~ ERROR E0107
+struct S;
+
+fn Main() {}

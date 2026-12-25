@@ -1,0 +1,17 @@
+// The comparison traits in IL (decision 126): `core::Ordering` and the functions of `core`
+// a program reaches are emitted, and a comparison of primitives is one instruction or two.
+fn Less<T: PartialOrd>(a: T, b: T) -> bool {
+    a.lt(&b)
+}
+
+fn Total<T: Ord>(a: &T, b: &T) -> i32 {
+    a.cmp(b) as i32
+}
+
+fn Main() {
+    PrintLine(Less(1, 2));
+    PrintLine(Less(&1.5, &2.5));
+    PrintLine(Total(&1, &2));
+    PrintLine(Total(&"a", &"b"));
+    PrintLine([1, 2].eq(&[1, 2]));
+}

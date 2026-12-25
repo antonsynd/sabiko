@@ -1,0 +1,10 @@
+// The pairs of types `core` compares: arrays and slices, and references of either
+// mutability.
+fn F0(a: [i32; 2], b: &[i32]) -> bool { a.eq(b) }
+fn F1(a: [i32; 2], b: &[i32]) -> bool { a.eq(&b) }
+fn F2(a: [i32; 2], b: &[i32]) -> bool { b.eq(&a) }
+fn F3(a: [i32; 2], b: &[i32]) -> bool { PartialEq::eq(&b, &a) }
+fn F4(a: [i32; 2], b: &[i32]) -> bool { PartialEq::eq(&b, &&a) }
+fn F5(a: [i32; 2], b: &mut [i32]) -> bool { PartialEq::eq(&b, &a) }
+fn F6(a: [i32; 2], b: &mut [i32]) -> bool { PartialEq::eq(&a, &b) }
+fn F7(a: &i32, b: &mut i32) -> bool { PartialEq::eq(&a, &b) }

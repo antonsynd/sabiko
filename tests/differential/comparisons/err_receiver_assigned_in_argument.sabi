@@ -1,0 +1,2 @@
+// The receiver is borrowed until the call.
+fn F() -> bool { let mut a = 1; a.eq({ a = 2; &3 }) }
