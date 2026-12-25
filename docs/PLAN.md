@@ -2869,11 +2869,12 @@ trait, `type Item = T;` in its blocks, and `T::Item` and `Self::Item` in signatu
 bodies, the arguments of bounds and supertraits, through inference, the borrow checker
 and monomorphisation. A user-written iterator trait with adapters over it works end to end
 (`tests/differential/run/traits/associated_types.sabi`), which #45's `for` loops need.
-Compared with rustc 1.99.1: 234 hand-written programs, where Sabiko rejects ten valid ones
-that use forms not supported yet and differs on two others, neither new (#286, and a
-reference in a supertrait's arguments, which rustc reports as E0106), and 3100 random
-ones (450 over trait systems with generic functions, 750 over loans passed through
-associated types, 1900 over inference) with one kind of difference: a block's value that
+Compared with rustc 1.99.1 (accepted or rejected): 234 hand-written programs, where Sabiko
+rejects eleven valid ones that use forms not supported yet and differs on two others,
+neither new (#286, and a reference in a supertrait's arguments, which rustc reports as
+E0106), and 3700 random ones (600 over trait systems with generic functions, 950 over
+loans passed through associated types, 2150 over inference), of which six differ, all in
+one way: a block's value that
 borrows the block's local and is never read is accepted, as without traits. Tests: 104
 programs in `tests/differential/assoc_types`, `tests/ui/{parse,resolve,typeck}/assoc_types.sabi`,
 `typeck/assoc_type_paths.sabi`, the round-trip test and the generator's `GenIt` helpers.
