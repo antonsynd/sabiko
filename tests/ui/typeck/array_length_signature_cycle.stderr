@@ -1,0 +1,7 @@
+[E0316] Error: cycle detected when evaluating an array length
+    ╭─[ tests/ui/typeck/array_length_signature_cycle.sabi:13:14 ]
+    │
+ 13 │ impl Tr<[u8; S::N]> for S { //~ ERROR E0316 cycle detected when evaluating an array length
+    │              ──┬─  
+    │                ╰─── the signatures this length is evaluated from depend on it
+────╯

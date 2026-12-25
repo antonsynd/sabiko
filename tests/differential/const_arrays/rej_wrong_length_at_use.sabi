@@ -1,0 +1,8 @@
+// The length is part of the type of the constant.
+//@ rustc: E0308
+//@ sabiko: E0300
+const T: [i32; 3] = [1, 2, 3];
+
+fn Main() {
+    let a: [i32; 2] = T;
+}

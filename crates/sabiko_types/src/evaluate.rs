@@ -1132,7 +1132,11 @@ impl<'a> Evaluator<'a> {
         let Some(trait_) = self.items.trait_of_member(item) else {
             return self.terms.error();
         };
-        if out.overflow || args.iter().any(|&a| self.terms.has_error(a)) {
+        if args.iter().any(|&a| self.terms.has_error(a)) {
+            self.items.note_unknown();
+            return self.terms.error();
+        }
+        if out.overflow {
             return self.terms.error();
         }
         self.steps += 1;
@@ -1187,6 +1191,9 @@ impl<'a> Evaluator<'a> {
                 };
                 bindings.extend(only.bindings);
                 let imp = self.items.impls_of(trait_).nth(i).expect("a candidate");
+                if imp.assoc_ty(item).references_error() {
+                    self.items.note_unknown();
+                }
                 let ty = self.terms.intern(imp.assoc_ty(item), &mut |_, leaf| {
                     let Ty::Param(p) = leaf else { return None };
                     let i = imp.generics.iter().position(|q| q == p)?;
@@ -1219,6 +1226,7 @@ impl<'a> Evaluator<'a> {
     /// The answer for `r`, `depth` confirmations below the root.
     fn evaluate(&mut self, r: &TraitRef, depth: usize) -> Found {
         if r.tys.iter().any(|&t| self.terms.has_error(t)) {
+            self.items.note_unknown();
             return Found::anywhere(Answer::Yes);
         }
         self.steps += 1;
@@ -1382,6 +1390,7 @@ impl<'a> Evaluator<'a> {
         if out.iter().any(|c| c.source == Source::Never) {
             return Vec::new();
         }
+        self.read_unknown_impls(r);
         let items = self.items;
         for (i, imp) in items.impls_of(r.trait_).enumerate() {
             out.extend(self.match_block(i, imp, r));
@@ -1391,6 +1400,23 @@ impl<'a> Evaluator<'a> {
             out = self.bound_candidates(r, |_, is_concrete| is_concrete);
         }
         out
+    }
+
+    /// [`ItemTypes::read_unknown_impls`] for the blocks searched for `r`.
+    fn read_unknown_impls(&self, r: &TraitRef) {
+        if !self.items.has_unknown_impls(r.trait_) {
+            return;
+        }
+        let mut var = |v, _| Ty::Infer(TyVid(v));
+        let tys = r.tys.iter().map(|&t| self.terms.ty(t, &mut var));
+        match tys.collect::<Option<Vec<Ty>>>() {
+            Some(tys) => {
+                let header: Vec<&Ty> = tys.iter().collect();
+                self.items.read_unknown_impls(r.trait_, &header, &[]);
+            }
+            // Too large to compare.
+            None => self.items.note_unknown(),
+        }
     }
 
     /// The bounds in scope that could imply `r`: the one that is `r`, or each that unifies

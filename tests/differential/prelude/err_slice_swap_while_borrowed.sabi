@@ -1,0 +1,7 @@
+// `swap` borrows the array mutably (#45).
+fn Main() {
+    let mut a = [1, 2];
+    let r = &a[0];
+    a.swap(0, 1);
+    PrintLine(*r);
+}

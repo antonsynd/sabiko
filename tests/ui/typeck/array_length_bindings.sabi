@@ -28,11 +28,9 @@ struct Consts;
 
 impl Consts {
     const K: [i32; { let x = 3; x }] = [1, 2, 3]; //~ ERROR E0315 blocks cannot be used in constants yet
-    //~^ ERROR E0315 array values cannot be used in constants yet
 }
 
 const K: [i32; { let x = 3; x }] = [1, 2, 3]; //~ ERROR E0315 blocks cannot be used in constants yet
-//~^ ERROR E0315 array values cannot be used in constants yet
 
 impl Tr for [i32; { let x = 3; x }] {} //~ ERROR E0315 blocks cannot be used in constants yet
 

@@ -1,0 +1,7 @@
+// An element overflows.
+//@ rustc: E0080
+//@ sabiko: E0316
+const T: [i8; 2] = [-128, 127];
+const X: [i8; 1] = [-T[0]];
+
+fn Main() {}

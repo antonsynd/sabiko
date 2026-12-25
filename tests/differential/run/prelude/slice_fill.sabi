@@ -1,0 +1,57 @@
+// `fill` (#45) clones the value into every element but the last, which it is moved into,
+// dropping each old one after its clone; an empty slice drops the value.
+struct D {
+    N: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print("drop ");
+        PrintLine(self.N);
+    }
+}
+
+impl Clone for D {
+    fn clone(&self) -> D {
+        Print("clone ");
+        PrintLine(self.N);
+        D { N: self.N + 1 }
+    }
+}
+
+struct C {
+    X: i32,
+}
+
+impl Clone for C {
+    fn clone(&self) -> C {
+        PrintLine("clone of a Copy type");
+        C { X: self.X }
+    }
+}
+
+impl Copy for C {}
+
+fn Main() {
+    let mut a = [D { N: 1 }, D { N: 2 }, D { N: 3 }];
+    a.fill(D { N: 50 });
+    PrintLine(a[0].N + a[2].N);
+    let mut one = [D { N: 7 }];
+    one.fill(D { N: 8 });
+    let mut none: [D; 0] = [];
+    none.fill(D { N: 9 });
+    let mut b = [1, 2, 3];
+    b.fill(7);
+    PrintLine(b[0] + b[2]);
+    b[..2].fill(1);
+    PrintLine(b[0] + b[2]);
+    let mut s = ["a", "b"];
+    s.fill("z");
+    PrintLine(s[1]);
+    let mut u = [(), ()];
+    u.fill(());
+    let mut c = [C { X: 1 }, C { X: 2 }, C { X: 3 }];
+    c.fill(C { X: 9 });
+    PrintLine(c[1].X);
+    PrintLine("end");
+}

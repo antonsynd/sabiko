@@ -1,0 +1,7 @@
+// A constant above 128 MB has no .NET type (decision 124); rustc's limit is its memory, and
+// E0080 for the last.
+const A: [u8; 134217720] = [1; 134217720];
+const B: [u8; 134217721] = [1; 134217721]; //~ ERROR E0315 constants of more than 134217720 bytes are not supported yet
+const C: [[u64; 1 << 40]; 1 << 40] = [[1; 1 << 40]; 1 << 40]; //~ ERROR E0315 constants of more than 134217720 bytes are not supported yet
+
+fn Main() {}

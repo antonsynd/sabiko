@@ -1,0 +1,23 @@
+// An index out of range of an array in a trait's constant (#45) is found at the type the
+// constant is used at, as in rustc (its E0080 when it generates code).
+trait Q {
+    const V: usize;
+    const X: i32 = [1, 2][Self::V]; //~ ERROR E0503 index out of bounds: the length is 2 but the index is 4
+}
+
+impl Q for i32 {
+    const V: usize = 4;
+}
+
+impl Q for bool {
+    const V: usize = 1;
+}
+
+fn F<T: Q>() -> i32 {
+    T::X
+}
+
+fn Main() {
+    PrintLine(F::<bool>());
+    PrintLine(F::<i32>());
+}

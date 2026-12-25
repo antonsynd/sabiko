@@ -30,6 +30,12 @@
 //! reason a `&mut self` method call on an element of a range place is not two-phase
 //! (`a[1..][0].Bump(a[0].X)` is E0503), see `BodyGen::receiver_ref`.
 //!
+//! A constant of array type (#45, [`Program::tables`](crate::program::Program::tables)) is
+//! used as a value, indexed (`TABLE[i]`, `TABLE[1..][k]`) and measured. TODO(#106): never
+//! borrowed, since rustc promotes `&TABLE` to a `&'static` where Sabiko borrows a
+//! temporary. The slice methods that write (`swap`, `reverse`, `fill`, #45) are
+//! statements, see `BodyGen::stmt_slice_method`.
+//!
 //! Arrays of references (#43) only appear as temporaries indexed in place: a `&str` or a
 //! shared reference may be an element of an array literal of them (`["a", s][i]`, `[&x,
 //! r][i]`, now and then `[a, b, c][1..][k]`, through a slice of references), see
@@ -89,6 +95,16 @@ impl BodyGen<'_> {
         let ty = ValTy::Array(a);
         let has_calls = !self.callables(|r| r == RetTy::Val(ty)).is_empty();
         let copy = self.prog.is_copy(Ty::Val(ty));
+        let tables: Vec<&str> = self
+            .prog
+            .tables
+            .iter()
+            .filter(|t| t.array == a)
+            .map(|t| t.name.as_str())
+            .collect();
+        if !tables.is_empty() && self.rng.chance(25) {
+            return Expr::value((*self.rng.pick(&tables)).to_owned());
+        }
         let choice = if depth == 0 {
             self.rng.weighted(&[40, 30, 30, 0, 0, 0])
         } else {
@@ -181,6 +197,100 @@ impl BodyGen<'_> {
             2 => format!("{len}usize"),
             _ => (*self.rng.pick(&consts)).to_owned(),
         }
+    }
+
+    /// An element of a constant array (#45) or a scalar inside one, of type `p`:
+    /// `TABLE[i]`, `GRID[i][k]`, `TABLE[i].0`, now and then through a range
+    /// (`TABLE[1..][k]`), or for a `usize` also a length (`TABLE.len()`,
+    /// `TABLE[1..].len()`). The indices are made as those of a place are.
+    pub(super) fn table_leaf(&mut self, p: Prim) -> Option<Expr> {
+        let prog = self.prog;
+        if p == USIZE && !prog.tables.is_empty() && self.rng.chance(40) {
+            let t = self.rng.index(prog.tables.len());
+            let table = &prog.tables[t];
+            let len = prog.arrays[table.array].len;
+            if self.range_depth == 0 && self.rng.chance(30) {
+                let range = self.table_index(|gen| gen.range_index(&table.name, len, true));
+                return Some(Expr::value(format!("{}[{range}].len()", table.name)));
+            }
+            return Some(Expr::value(format!("{}.len()", table.name)));
+        }
+        // The path of an element of each table that holds a `p`: constant indices.
+        let leaves: Vec<(usize, String)> = prog
+            .tables
+            .iter()
+            .enumerate()
+            .flat_map(|(t, table)| {
+                prog.leaves(ValTy::Array(table.array))
+                    .into_iter()
+                    .filter(|&(_, leaf)| leaf == p)
+                    .map(move |(path, _)| (t, path))
+            })
+            .collect();
+        if leaves.is_empty() {
+            return None;
+        }
+        let (t, path) = self.rng.pick(&leaves).clone();
+        let table = &prog.tables[t];
+        let len = prog.arrays[table.array].len;
+        // The first index is a computed one, the others stay constant.
+        let close = path
+            .find(']')
+            .expect("an element's path starts with its index");
+        let (first, rest) = (&path[1..close], &path[close + 1..]);
+        let mut base = table.name.clone();
+        let mut base_len = len;
+        if self.range_depth == 0 && self.rng.chance(15) {
+            let range = self.table_index(|gen| gen.range_index(&base, len, true));
+            base = format!("{base}[{range}]");
+            base_len = None;
+        }
+        let index = if base_len.is_some() && self.rng.chance(40) {
+            first.to_owned()
+        } else {
+            self.table_index(|gen| gen.index_expr(&base, base_len, true))
+        };
+        Some(Expr::value(format!("{base}[{index}]{rest}")))
+    }
+
+    /// Generates an index or a range of a constant array, without ranges inside it.
+    fn table_index(&mut self, make: impl FnOnce(&mut Self) -> String) -> String {
+        self.range_depth += 1;
+        let text = make(self);
+        self.range_depth -= 1;
+        text
+    }
+
+    /// `x.swap(i, j);`, `x.reverse();` or `x.fill(v);` (#45) on an array or slice place `x`
+    /// that may be borrowed mutably; `fill` only for `Copy` elements (cloning others needs
+    /// derives, #117). An array is unsized for the receiver before the arguments are
+    /// evaluated, which is no two-phase borrow, so they must not read its root.
+    pub(super) fn stmt_slice_method(&mut self) -> bool {
+        let prog = self.prog;
+        let Some(place) = self.place_where(|t| prog.array_of(t).is_some(), Access::Borrow(true))
+        else {
+            return false;
+        };
+        let (elem, len) = prog.array_of(place.ty).expect("an array");
+        let receiver = len_receiver(&place.text);
+        let lock = [(place.root, true)];
+        self.lock(&lock);
+        let copy = prog.is_copy(Ty::Val(elem));
+        let call = match self.rng.weighted(&[40, 30, if copy { 30 } else { 0 }]) {
+            0 => {
+                let i = self.index_expr(&receiver, len, false);
+                let j = self.index_expr(&receiver, len, false);
+                format!("swap({i}, {j})")
+            }
+            1 => "reverse()".to_owned(),
+            _ => {
+                let v = self.typed_expr(elem, 1);
+                format!("fill({})", v.text)
+            }
+        };
+        self.unlock(&lock);
+        self.line(&format!("{receiver}.{call};"));
+        true
     }
 
     /// `val_expr` where the expected type is known.
@@ -708,10 +818,19 @@ impl BodyGen<'_> {
             let (_, len) = prog.array_of(place.ty).expect("an array");
             let at = self.rng.index(len.unwrap_or(2) + 2);
             let index = usize_lit(self, at);
-            let probe = match self.rng.index(4) {
+            if self.rng.chance(20) {
+                // Half of the array or slice, past the end now and then (#45).
+                let half = usize::from(self.rng.chance(50));
+                return Some(Expr::value(format!(
+                    "{receiver}.split_at({index}).{half}.len()"
+                )));
+            }
+            let probe = match self.rng.index(6) {
                 0 => format!("{receiver}.get({index}).is_some()"),
                 1 => format!("{receiver}.is_empty()"),
                 2 => format!("{receiver}.first().is_none()"),
+                3 => format!("{receiver}.split_first().is_some()"),
+                4 => format!("{receiver}.split_last().is_none()"),
                 _ => format!("{receiver}.last().is_some()"),
             };
             return Some(Expr::value(format!("({probe} as usize)")));

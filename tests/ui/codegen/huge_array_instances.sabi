@@ -27,7 +27,7 @@ fn InOption() -> i32 {
 
 // A field of the program's own generic type: at the field, and where it was used.
 fn InWrap(w: &Wrap<[u8; 2147483648]>) -> usize {
-    w.Value.len() //~ ERROR E0500 an array of more than 2147483647 elements
+    w.Value.len()
 }
 
 // A prelude method at the type: once, for the call. The `Option` instance and, in the

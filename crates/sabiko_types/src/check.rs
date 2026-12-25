@@ -527,9 +527,9 @@ pub(crate) struct FnCtxt<'a> {
     /// so it becomes an error type, and a local or an operation holding it is reported no
     /// further ([`FnCtxt::bind_ambiguous_results`]).
     ambiguous_results: Vec<(Ty, Vec<Ty>)>,
-    /// The values of the `const` items, for array lengths; `None` while the constants
-    /// themselves are checked (arrays are not constants yet).
-    consts: Option<&'a crate::consts::ConstCx<'a, 'a>>,
+    /// The constants, for array lengths and for the types of constants, which may not be
+    /// known yet while the constants themselves are checked.
+    consts: &'a crate::consts::ConstCx<'a, 'a>,
     index_derefs: HashMap<NodeId, usize>,
     len_calls: HashMap<NodeId, usize>,
     coercions: HashMap<NodeId, Ty>,
@@ -628,15 +628,14 @@ pub(crate) struct FnCtxt<'a> {
 
 impl<'a> FnCtxt<'a> {
     pub(crate) fn new(
-        resolve: &'a ResolveResults,
-        items: &'a ItemTypes,
+        consts: &'a crate::consts::ConstCx<'a, 'a>,
         sink: &'a mut DiagnosticSink,
         ret_ty: Ty,
     ) -> Self {
         let errors_before = sink.error_count();
         Self {
-            resolve,
-            items,
+            resolve: consts.resolve,
+            items: consts.items,
             sink,
             infer: InferCtxt::new(),
             expr_types: HashMap::default(),
@@ -676,7 +675,7 @@ impl<'a> FnCtxt<'a> {
             index_cursor: 0,
             never_referents: Vec::new(),
             ambiguous_results: Vec::new(),
-            consts: None,
+            consts,
             index_derefs: HashMap::default(),
             len_calls: HashMap::default(),
             coercions: HashMap::default(),
@@ -733,30 +732,12 @@ impl<'a> FnCtxt<'a> {
         self
     }
 
-    /// Gives the checker the evaluated constants, so array lengths can be evaluated.
-    pub(crate) fn with_consts(mut self, consts: &'a crate::consts::ConstCx<'a, 'a>) -> Self {
-        self.consts = Some(consts);
-        self
-    }
-
     /// Checks and evaluates an array length or repeat count, a `usize` constant of its
     /// own. `None` after an error, which was reported.
     fn array_len(&mut self, len: &Expr) -> Option<u64> {
-        let Some(consts) = self.consts else {
-            self.error(
-                Diagnostic::error(
-                    ErrorCode::NON_CONSTANT_EXPRESSION,
-                    "arrays cannot be used in constants yet",
-                )
-                .with_label(len.span, "an array length inside a constant")
-                .with_note("constants are scalars for now; see docs/PLAN.md"),
-            );
-            return None;
-        };
         // The bounds of the function hold in it: `[0; T::N]` is reported as depending on
         // `T` (E0345), not as `T` lacking the bound.
-        let mut cx = FnCtxt::new(self.resolve, self.items, self.sink, Ty::Prim(PrimTy::Usize))
-            .with_consts(consts);
+        let mut cx = FnCtxt::new(self.consts, self.sink, Ty::Prim(PrimTy::Usize));
         cx.env.clone_from(&self.env);
         cx.self_ty.clone_from(&self.self_ty);
         cx.in_prelude = self.in_prelude;
@@ -764,7 +745,13 @@ impl<'a> FnCtxt<'a> {
         if body.has_errors {
             return None;
         }
-        crate::consts::eval_len(consts, len, &body, self.sink)
+        crate::consts::eval_len(self.consts, len, &body, self.sink)
+    }
+
+    /// The type of the constant `def`, which may not be known yet while a constant is
+    /// checked ([`crate::consts::ConstCx::const_ty`]).
+    fn const_ty(&mut self, def: DefId) -> Ty {
+        self.consts.const_ty(def, self.sink)
     }
 
     pub(crate) fn check_fn(mut self, f: &FnDecl, def: DefId) -> BodyTypes {
@@ -797,15 +784,7 @@ impl<'a> FnCtxt<'a> {
         }
         if self.resolve.parent_kind(def) == Some(DefKind::Trait) {
             let tr = self.resolve.def(def).parent.expect("a trait member");
-            // `Clone` (and so `Copy`) is `Sized`, as in rustc: a subtrait's `Self` has a
-            // size.
-            let sized = self
-                .items
-                .lang_item(LangItem::Clone)
-                .is_some_and(|clone| self.items.trait_closure(tr).contains(&clone));
-            if !sized {
-                self.unsized_self = Some(self.resolve.trait_self(tr));
-            }
+            self.unsized_self = unsized_trait_self(self.resolve, self.items, tr);
         }
         let ret = self.ret_ty.clone();
         self.check_block(body, Some(&ret));
@@ -824,12 +803,21 @@ impl<'a> FnCtxt<'a> {
             let imp = self.resolve.def(def).parent.expect("a parent");
             self.self_ty = Some(self.items.impl_self_ty(imp));
         }
+        if self.resolve.parent_kind(def) == Some(DefKind::Trait) {
+            let tr = self.resolve.def(def).parent.expect("a trait member");
+            self.unsized_self = unsized_trait_self(self.resolve, self.items, tr);
+        }
         self.check_const(value)
     }
 
     pub(crate) fn check_const(mut self, value: &Expr) -> BodyTypes {
         let ty = self.ret_ty.clone();
         self.check_expr(value, Some(&ty));
+        if let Some(self_param) = self.unsized_self {
+            // The declared type may be `Self` (`check_trait_const_ty`), but no value is.
+            let unsized_value = is_unsized_self(&ty, self_param);
+            self.check_sized_values(self_param, unsized_value.then_some(value.span).into_iter());
+        }
         self.finish()
     }
 
@@ -1403,7 +1391,9 @@ impl<'a> FnCtxt<'a> {
     /// ([`Self::expectation_for_branches`]), a call at its own arguments (decision 105).
     fn check_expr_selecting(&mut self, expr: &Expr, target: &Ty) -> Ty {
         if let ExprKind::Paren(inner) = &expr.kind {
+            self.consts.nest(1);
             let ty = self.check_expr_selecting(inner, target);
+            self.consts.unnest(1);
             return self.record(expr, ty);
         }
         let ty = self.check_expr_kind(expr, Some(target));
@@ -1464,7 +1454,9 @@ impl<'a> FnCtxt<'a> {
         how: OperandExpectation,
     ) -> (Ty, bool) {
         if let ExprKind::Paren(inner) = &expr.kind {
+            self.consts.nest(1);
             let (ty, never) = self.check_operand_with(inner, expected, open, how);
+            self.consts.unnest(1);
             return (self.record(expr, ty), never);
         }
         let inner = match how {
@@ -1523,21 +1515,36 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
-    #[allow(clippy::too_many_lines)]
+    /// The type of `expr` before any coercion. Every expression but parentheses comes
+    /// through here, so here its nesting is counted.
     fn check_expr_kind(&mut self, expr: &Expr, expected: Option<&Ty>) -> Ty {
+        self.consts.nest(1);
+        let ty = self.check_expr_uncounted(expr, expected);
+        self.consts.unnest(1);
+        ty
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn check_expr_uncounted(&mut self, expr: &Expr, expected: Option<&Ty>) -> Ty {
         let unsized_place = std::mem::take(&mut self.unsized_place);
         match &expr.kind {
             ExprKind::Lit(lit) => self.check_lit(lit, expr.span, expected),
             ExprKind::Unit => Ty::Unit,
             ExprKind::Tuple(elems) => {
                 let ty = self.check_tuple(elems, expected);
-                if self.unsized_self.is_some() {
-                    self.sized_values.push((expr.span, ty.clone()));
-                }
+                self.sized_value(expr.span, &ty);
                 ty
             }
-            ExprKind::Array(elems) => self.check_array(elems, expected),
-            ExprKind::Repeat(value, count) => self.check_repeat(expr, value, count, expected),
+            ExprKind::Array(elems) => {
+                let ty = self.check_array(elems, expected);
+                self.sized_value(expr.span, &ty);
+                ty
+            }
+            ExprKind::Repeat(value, count) => {
+                let ty = self.check_repeat(expr, value, count, expected);
+                self.sized_value(expr.span, &ty);
+                ty
+            }
             ExprKind::Path(_) => self.check_path(expr, false),
             ExprKind::Paren(inner) => {
                 self.unsized_place = unsized_place;
@@ -1547,9 +1554,7 @@ impl<'a> FnCtxt<'a> {
             ExprKind::Binary(op, lhs, rhs) => self.check_binary(*op, lhs, rhs, expected, expr.span),
             ExprKind::Assign(lhs, rhs) => {
                 let lhs_ty = self.check_place(lhs);
-                if self.unsized_self.is_some() {
-                    self.sized_values.push((lhs.span, lhs_ty.clone()));
-                }
+                self.sized_value(lhs.span, &lhs_ty);
                 self.check_expr(rhs, Some(&lhs_ty));
                 Ty::Unit
             }
@@ -2991,10 +2996,18 @@ impl<'a> FnCtxt<'a> {
                     (None, Some(path)) if !self.resolve.generics(def).is_empty() => {
                         self.check_generic_const_path(pat.id, pat.span, path, def)
                     }
-                    _ => self.items.const_ty(def).clone(),
+                    _ => self.const_ty(def),
                 };
                 if self.try_coerce(&cty, ty).is_err() {
                     self.pat_type_mismatch(pat.span, ty, &cty, init_span);
+                } else if collect::has_array(&cty) {
+                    self.error(
+                        Diagnostic::error(
+                            ErrorCode::UNSUPPORTED_SYNTAX,
+                            "constants of array type cannot be used in patterns yet",
+                        )
+                        .with_label(pat.span, "a constant of array type"),
+                    );
                 }
             }
             DefKind::Struct if self.items.adt(def).is_unit => {
@@ -3382,7 +3395,7 @@ impl<'a> FnCtxt<'a> {
                     DefKind::Const if !self.resolve.generics(d).is_empty() => {
                         self.check_generic_const_path(expr.id, expr.span, path, d)
                     }
-                    DefKind::Const => self.items.const_ty(d).clone(),
+                    DefKind::Const => self.const_ty(d),
                     DefKind::Variant => {
                         let (adt, index) = self.variant_of(d);
                         let kind = self.items.adt(adt).variant(index).kind;
@@ -3554,10 +3567,7 @@ impl<'a> FnCtxt<'a> {
         let tr = self.resolve.def(def).parent.expect("a trait member");
         let (ty, trait_args) = (args[0].clone(), args[1..].to_vec());
         self.push_obligation(Obligation::new(ty, tr, trait_args, span, Cause::Bound));
-        let ty = self
-            .items
-            .const_ty(def)
-            .subst(self.resolve.generics(tr), &args);
+        let ty = self.const_ty(def).subst(self.resolve.generics(tr), &args);
         let ty = self.normalize(&ty, span);
         self.generic_args.insert(node, (args, def, span));
         ty
@@ -3593,8 +3603,12 @@ impl<'a> FnCtxt<'a> {
             let bound = Obligation::new(ty, pred.trait_, pred_args, span, Cause::Bound);
             self.push_obligation(bound);
         }
+        if self.unsized_self.is_some() {
+            self.sized_use(def, &args, std::iter::empty(), span, None);
+        }
         self.generic_args.insert(node, (args.clone(), def, span));
-        self.normalize(&items.const_ty(def).subst(&generics, &args), span)
+        let ty = self.const_ty(def).subst(&generics, &args);
+        self.normalize(&ty, span)
     }
 
     /// `e?` (decision 93): `e` is an `Option<T>` or a `Result<T, E>` of the prelude and
@@ -5702,6 +5716,13 @@ impl<'a> FnCtxt<'a> {
         sig.output
     }
 
+    /// Records that the value at `span`, of type `ty`, needs a size.
+    fn sized_value(&mut self, span: Span, ty: &Ty) {
+        if self.unsized_self.is_some() {
+            self.sized_values.push((span, ty.clone()));
+        }
+    }
+
     /// Records a struct literal's use of its type's parameters ([`Self::sized_use`]): its
     /// fields' values are the operands, with the fields' declared types.
     fn sized_literal(
@@ -7350,6 +7371,13 @@ impl<'a> FnCtxt<'a> {
         if needs(&sig.output) {
             spans.push(f.ret.as_ref().map_or(sig.name_span, |t| t.span));
         }
+        self.check_sized_values(self_param, spans.into_iter());
+    }
+
+    /// The part of [`Self::check_self_sized`] that a constant of a trait shares: what in
+    /// the body needs a sized `Self`, reported with `spans`.
+    fn check_sized_values(&mut self, self_param: DefId, spans: impl Iterator<Item = Span>) {
+        let mut spans: Vec<Span> = spans.collect();
         // A type written in a `let` with a struct or an enum of `Self` (`let w:
         // &W<Self>`), as rustc's well-formedness check.
         for (span, ty) in std::mem::take(&mut self.sized_annotations) {
@@ -7372,9 +7400,11 @@ impl<'a> FnCtxt<'a> {
                 spans.push(info.span);
             }
         }
+        let mut values: Vec<Span> = Vec::new();
         for (span, ty) in std::mem::take(&mut self.sized_values) {
-            if is_unsized_self(&self.infer.resolve(&ty), self_param) {
-                spans.push(span);
+            let ty = self.infer.resolve(&ty);
+            if is_unsized_self(&ty, self_param) || needs_sized_arg(&ty, self_param) {
+                values.push(span);
             }
         }
         // A call's `Self` result (rustc's sized return value): the obligation `Self:
@@ -7424,6 +7454,14 @@ impl<'a> FnCtxt<'a> {
                 }
             }
         }
+        // Of a tuple or an array and what it is made of, the innermost is reported, as in rustc.
+        let encloses = |a: Span, b: Span| a != b && a.start <= b.start && b.end <= a.end;
+        let inner = [spans.as_slice(), values.as_slice()].concat();
+        spans.extend(
+            values
+                .iter()
+                .filter(|&&v| !inner.iter().any(|&s| encloses(v, s))),
+        );
         if spans.is_empty() {
             // Reported by `finish`, once no other error can come.
             self.unsized_moves = moves;
@@ -8055,11 +8093,46 @@ fn pat_path(pat: &Pat) -> Option<&sabiko_ast::Path> {
     }
 }
 
-fn strip_parens(mut e: &Expr) -> &Expr {
+pub(crate) fn strip_parens(mut e: &Expr) -> &Expr {
     while let ExprKind::Paren(inner) = &e.kind {
         e = inner;
     }
     e
+}
+
+/// The `Self` of the trait `tr`, if it may be unsized: that of `Clone` (and so of `Copy`),
+/// `From` and `Into` has a size, as in rustc, and so has a subtrait's.
+fn unsized_trait_self(resolve: &ResolveResults, items: &ItemTypes, tr: DefId) -> Option<DefId> {
+    let mut closure = items.trait_closure(tr).into_iter();
+    let sized = closure.any(|t| resolve.is_sized_trait(t));
+    (!sized).then(|| resolve.trait_self(tr))
+}
+
+/// Reports the type `ty`, written at `span`, of the trait constant `def` when it is
+/// well-formed only for a sized `Self` (`[Self; 2]`), which the trait's may not be. `Self`
+/// itself is fine, as in rustc.
+pub(crate) fn check_trait_const_ty(
+    resolve: &ResolveResults,
+    items: &ItemTypes,
+    def: DefId,
+    ty: &Ty,
+    span: Span,
+    sink: &mut DiagnosticSink,
+) {
+    if resolve.parent_kind(def) != Some(DefKind::Trait) {
+        return;
+    }
+    let tr = resolve.def(def).parent.expect("a trait member");
+    if unsized_trait_self(resolve, items, tr).is_some_and(|param| needs_sized_arg(ty, param)) {
+        sink.emit(
+            Diagnostic::error(
+                ErrorCode::UNSIZED_TYPE,
+                "the size for values of type `Self` cannot be known at compilation time",
+            )
+            .with_label(span, "doesn't have a size known at compile-time")
+            .with_note("a trait's `Self` may be unsized; `Self: Sized` is not supported yet"),
+        );
+    }
 }
 
 /// Whether `ty` is unsized because of the type parameter `param`: `param` itself, or a

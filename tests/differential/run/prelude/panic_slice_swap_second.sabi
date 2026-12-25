@@ -1,0 +1,10 @@
+// The location of a `swap` panic is the method name's (#45).
+fn F(a: &mut [i32], i: usize, j: usize) {
+    a
+        .swap(i, j);
+}
+
+fn Main() {
+    let mut a = [1, 2, 3];
+    F(&mut a, 0, 7);
+}

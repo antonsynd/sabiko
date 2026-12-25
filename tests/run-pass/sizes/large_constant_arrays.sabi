@@ -1,0 +1,34 @@
+// Constants of up to 15 MB, filled in place (decision 124): a static constructor that got one
+// by value would overflow the stack. A program of rustc overflows it on an index it does not
+// know, so this is no differential test.
+const A: [i32; 2000000] = [7; 2000000];
+
+const B: [[i32; 1000000]; 4] = [[1; 1000000], [2; 1000000], [0; 1000000], [3; 1000000]];
+
+const C: [[[u8; 1000000]; 3]; 5] = [[[9; 1000000]; 3]; 5];
+
+const D: [([u8; 3000000], i32, u16); 3] = [([4; 3000000], 5, 6); 3];
+
+const E: [[(i32, u8); 5]; 200000] = [[(1, 2); 5]; 200000];
+
+const N: usize = A.len();
+
+fn At(i: usize) -> i32 {
+    A[i]
+}
+
+fn Main() {
+    PrintLine(A[1999999]);
+    PrintLine(A[0]);
+    PrintLine(At(1234567));
+    PrintLine(B[0][5] + B[1][999999] + B[2][3] + B[3][7]);
+    PrintLine(C[4][2][999999]);
+    PrintLine(C[0][0][0]);
+    PrintLine(D[2].0[2999999]);
+    PrintLine(D[2].1);
+    PrintLine(D[0].2);
+    PrintLine(E[199999][4].1);
+    PrintLine(E[199999][4].0);
+    PrintLine(N);
+    PrintLine(A.len() + B.len() + B[1].len());
+}

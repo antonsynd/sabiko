@@ -22,7 +22,7 @@ use sabiko_resolve::{DefId, LangItem, PrimTy, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
-use crate::collect::{ImplDef, ItemTypes};
+use crate::collect::{ImplDef, ItemTypes, UNKNOWN_LEN};
 use crate::evaluate::Evaluator;
 use crate::infer::VarKind;
 use crate::ty::{Mutability, Ty};
@@ -398,12 +398,6 @@ impl ItemTypes {
         out
     }
 
-    /// The number of the trait `tr`'s own parameters, after `Self`.
-    #[must_use]
-    pub fn trait_param_count(&self, tr: DefId) -> usize {
-        self.trait_def(tr).map_or(0, |t| t.params.len())
-    }
-
     /// The trait references `self_ty: tr<args>` implies: itself, then its supertraits with
     /// `Self` and the trait's parameters substituted, transitively, each once
     /// (rustc's elaboration of a where clause). It ends: a trait whose supertraits lead
@@ -476,6 +470,8 @@ impl ItemTypes {
     /// the blocks are not checked (see [`ItemTypes::select_impl`]).
     #[must_use]
     pub fn matching_impls(&self, tr: DefId, ty: &Ty, args: &[Ty]) -> Vec<(&ImplDef, Vec<Ty>)> {
+        let header: Vec<&Ty> = std::iter::once(ty).chain(args).collect();
+        self.read_unknown_impls(tr, &header, &[]);
         self.impls_of(tr)
             .filter_map(|imp| {
                 let mut bound: Vec<Option<Ty>> = vec![None; imp.generics.len()];
@@ -566,6 +562,7 @@ impl ItemTypes {
     pub fn could_have_impl(&self, tr: DefId, ty: &Ty, args: &[Ty], vars: &[DefId]) -> bool {
         let mut target = vec![ty.clone()];
         target.extend(args.iter().cloned());
+        self.read_unknown_impls(tr, &target.iter().collect::<Vec<_>>(), vars);
         self.impls_of(tr).any(|imp| {
             let mut header = vec![imp.self_ty.clone()];
             header.extend(imp.trait_args.iter().cloned());
@@ -612,6 +609,7 @@ impl ItemTypes {
         depth: usize,
     ) -> Solution {
         if ty.references_error() || args.iter().any(Ty::references_error) {
+            self.note_unknown();
             return Solution::Yes;
         }
         if depth >= DEPTH_LIMIT {
@@ -1025,6 +1023,87 @@ pub fn instantiate_pred(pred: &Predicate, params: &[DefId], args: &[Ty]) -> (Ty,
 #[must_use]
 pub fn is_unsized(ty: &Ty) -> bool {
     matches!(ty, Ty::Prim(sabiko_resolve::PrimTy::Str) | Ty::Slice(_))
+}
+
+/// Whether `a` and `b` may be the same type once the types in them that are not known yet
+/// (an error type, an inference variable, an array of [`UNKNOWN_LEN`] elements) are, for
+/// some types of the parameters `vars` holds for. `false` only when they differ whatever
+/// these are.
+pub(crate) fn may_be_same(a: &Ty, b: &Ty, vars: &impl Fn(DefId) -> bool) -> bool {
+    let any = |ty: &Ty| match ty {
+        Ty::Error | Ty::Infer(_) => true,
+        Ty::Param(p) => vars(*p),
+        _ => false,
+    };
+    let all = |a: &[Ty], b: &[Ty]| {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| may_be_same(x, y, vars))
+    };
+    if any(a) || any(b) {
+        return true;
+    }
+    match (a, b) {
+        (Ty::Ref(m1, a), Ty::Ref(m2, b)) => m1 == m2 && may_be_same(a, b, vars),
+        (Ty::Array(a, n), Ty::Array(b, m)) => {
+            (n == m || *n == UNKNOWN_LEN || *m == UNKNOWN_LEN) && may_be_same(a, b, vars)
+        }
+        (Ty::Slice(a), Ty::Slice(b)) => may_be_same(a, b, vars),
+        (Ty::Tuple(a), Ty::Tuple(b)) => all(a, b),
+        (Ty::Adt(d1, a), Ty::Adt(d2, b)) => d1 == d2 && all(a, b),
+        _ => a == b,
+    }
+}
+
+/// What comparing two types finds first ([`meet`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Meet {
+    Same,
+    Different,
+    /// An array of [`UNKNOWN_LEN`] elements, before any difference.
+    Unknown,
+}
+
+/// Compares `a` and `b`, whose parameters `vars` stand for any type (`known` is what is
+/// known of them), in the order rustc relates two types: left to right, an array's element
+/// before its length. A length is needed where it is compared, or its type bound to a
+/// parameter.
+pub(crate) fn meet(a: &Ty, b: &Ty, vars: &[DefId], known: &mut HashMap<DefId, Ty>) -> Meet {
+    let (a, b) = (walk(a, vars, known), walk(b, vars, known));
+    let mut all = |left: &[Ty], right: &[Ty]| {
+        if left.len() != right.len() {
+            return Meet::Different;
+        }
+        let mut each = left.iter().zip(right).map(|(l, r)| meet(l, r, vars, known));
+        each.find(|found| *found != Meet::Same)
+            .unwrap_or(Meet::Same)
+    };
+    match (&a, &b) {
+        (Ty::Param(p), Ty::Param(q)) if p == q => Meet::Same,
+        (Ty::Param(p), ty) | (ty, Ty::Param(p)) if vars.contains(p) => {
+            if has_unknown_len(ty) {
+                return Meet::Unknown;
+            }
+            if occurs(*p, ty, vars, known) {
+                return Meet::Different;
+            }
+            known.insert(*p, ty.clone());
+            Meet::Same
+        }
+        (Ty::Array(left, n), Ty::Array(right, m)) => match meet(left, right, vars, known) {
+            Meet::Same if *n == UNKNOWN_LEN || *m == UNKNOWN_LEN => Meet::Unknown,
+            Meet::Same if n != m => Meet::Different,
+            found => found,
+        },
+        (Ty::Ref(m1, left), Ty::Ref(m2, right)) if m1 == m2 => meet(left, right, vars, known),
+        (Ty::Slice(left), Ty::Slice(right)) => meet(left, right, vars, known),
+        (Ty::Tuple(left), Ty::Tuple(right)) => all(left, right),
+        (Ty::Adt(d1, left), Ty::Adt(d2, right)) if d1 == d2 => all(left, right),
+        _ if a == b => Meet::Same,
+        _ => Meet::Different,
+    }
+}
+
+fn has_unknown_len(ty: &Ty) -> bool {
+    matches!(ty, Ty::Array(_, UNKNOWN_LEN)) || ty.parts().iter().any(has_unknown_len)
 }
 
 /// Whether `ty` is an instance of the pattern `pat`, whose parameters `params` stand for
