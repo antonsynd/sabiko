@@ -887,7 +887,7 @@ fn field_pairs(values: &[Place; 2], tys: impl Iterator<Item = Ty>) -> Vec<FieldP
 }
 
 /// A compiler-made local.
-fn local_decl(ty: Ty, kind: LocalKind, span: Span) -> LocalDecl {
+pub(crate) fn local_decl(ty: Ty, kind: LocalKind, span: Span) -> LocalDecl {
     LocalDecl {
         ty,
         mutability: Mutability::Mut,

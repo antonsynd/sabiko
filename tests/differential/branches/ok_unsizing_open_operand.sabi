@@ -1,0 +1,15 @@
+// The same where the expected type is a variable: the operand of a trait call with several
+// fitting impls, and of a type parameter (#302).
+trait Sz<K> { fn Size(&self, k: K) -> usize; }
+impl<T> Sz<i32> for T { fn Size(&self, k: i32) -> usize { 1usize } }
+impl<T> Sz<bool> for T { fn Size(&self, k: bool) -> usize { 2usize } }
+fn Same<T>(x: &T, y: &T) {}
+fn F(a: &[i32], b: &[i32; 2], c: bool) -> usize {
+    Same(&if c { &b[..] } else { b }, &a);
+    Same(&if c { b } else { &b[..] }, &a);
+    Same(&a, &if c { b } else { &b[..] });
+    Sz::Size(&if c { &b[..] } else { b }, 1)
+        + Sz::Size(&if c { b } else { &b[..] }, 1)
+        + Sz::Size(&match c { true => b, _ => &b[..] }, true)
+        + Sz::Size(&[b, a], 1)
+}

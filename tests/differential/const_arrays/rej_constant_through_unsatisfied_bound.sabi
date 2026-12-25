@@ -1,0 +1,21 @@
+//@ sabiko: E0341
+//@ rustc: E0599
+// As `rej_length_through_unsatisfied_bound`, through a constant the length names.
+trait Mk<X> {}
+
+struct S;
+
+impl Mk<[i32; 2]> for S {}
+
+struct W<T> {
+    X: T,
+}
+
+impl<T: Mk<[i32; 3]>> W<T> {
+    const N: usize = 3;
+}
+
+const L: usize = W::<S>::N;
+const T: [i32; L] = [1; 3];
+
+fn Main() {}

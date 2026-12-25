@@ -1,0 +1,4 @@
+// A coercion never adds a reference.
+//@ rustc: E0308
+//@ sabiko: E0300
+fn F(a: &u8) { let x: &&u8 = a; }

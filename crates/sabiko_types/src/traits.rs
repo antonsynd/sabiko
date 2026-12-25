@@ -22,7 +22,9 @@ use sabiko_resolve::{DefId, LangItem, PrimTy, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
-use crate::collect::{ImplDef, ItemTypes};
+use crate::collect::{ImplDef, ItemTypes, UNKNOWN_LEN};
+use crate::evaluate::Evaluator;
+use crate::infer::VarKind;
 use crate::ty::{Mutability, Ty};
 
 /// A bound `self_ty: trait_<args>`, with the trait's arguments lowered
@@ -95,14 +97,9 @@ pub enum Stuck {
     /// Inference variables, or several blocks (reported as overlapping), leave it open.
     Ambiguous,
     /// The chain of blocks is deeper than the recursion limit, or the type it leads to
-    /// larger than [`NORMALIZED_NODES`] (rustc's E0275): an error, never a type.
+    /// larger than a type of the program may be (rustc's E0275): an error, never a type.
     Overflow,
 }
-
-/// How many type nodes the blocks' types one question takes in may have: `type Item =
-/// (T::Item, T::Item);` doubles at every level of `W<W<..>>`. Far above any type
-/// monomorphisation accepts (its limit is 65536 nodes).
-const NORMALIZED_NODES: usize = 1 << 18;
 
 /// How deep a chain of `impl` bounds may get (`impl<T: Show> Show for W<T>` at `W<W<..>>`)
 /// before solving gives up with an overflow: rustc's default recursion limit. The borrow
@@ -116,6 +113,24 @@ pub struct Goal {
     pub ty: Ty,
     pub trait_: DefId,
     pub args: Vec<Ty>,
+}
+
+/// How many type nodes a goal may have beyond which the type checker takes no step to a
+/// larger one: `impl<T, U: Lp<(T, T)>> Lp<T> for V<U>` doubles them at every level. The
+/// solver goes on from there, as it stores each distinct type once.
+const GROWN_NODES: usize = 1 << 10;
+
+impl Goal {
+    fn nodes(&self) -> usize {
+        self.ty.nodes() + self.args.iter().map(Ty::nodes).sum::<usize>()
+    }
+
+    /// Whether confirming a candidate for `self` leaves `nested`, a goal too large to be
+    /// taken on its own ([`GROWN_NODES`]).
+    pub(crate) fn outgrown_by(&self, nested: &Goal) -> bool {
+        let nodes = nested.nodes();
+        nodes > GROWN_NODES && nodes > self.nodes()
+    }
 }
 
 /// A trait whose impls for the types of the language are rules of the solver
@@ -188,7 +203,7 @@ enum BuiltinRule {
     Never,
     /// The type implements the trait whatever its parts are.
     Always,
-    /// The type does when each of its parts does ([`parts`]).
+    /// The type does when each of its parts does ([`Ty::parts`]).
     Parts,
 }
 
@@ -339,190 +354,6 @@ fn slice_elem(ty: &Ty, fresh: &mut dyn FnMut() -> Ty) -> Option<Ty> {
     }
 }
 
-/// A question to the solver where the bounds `env` hold, with the answers found on the way
-/// by goal and depth: a block that asks for two traits of its parameter (`impl<T: A + B> A
-/// for W<T>` beside `impl<T: A + B> B for W<T>`) reaches the goals of a nested type once,
-/// not once per path to them (which doubles at every level). The answer at another depth
-/// may differ, as the recursion limit counts from the root.
-struct Proof<'a> {
-    items: &'a ItemTypes,
-    env: &'a [Predicate],
-    solved: HashMap<(Goal, usize), Solution>,
-    /// What each associated type at its normalised arguments stands for, by depth.
-    projected: HashMap<(DefId, Vec<Ty>, usize), Result<Ty, Stuck>>,
-    /// The nodes of the blocks' types taken in so far ([`NORMALIZED_NODES`]).
-    nodes: usize,
-}
-
-impl Proof<'_> {
-    /// Whether `ty: tr<args>` holds, `depth` confirmations below the root.
-    fn solve(&mut self, ty: &Ty, tr: DefId, args: &[Ty], depth: usize) -> Solution {
-        if ty.references_error() || args.iter().any(Ty::references_error) {
-            return Solution::Yes;
-        }
-        if depth >= DEPTH_LIMIT {
-            return Solution::Overflow;
-        }
-        if ty.has_assoc() || args.iter().any(Ty::has_assoc) {
-            let normal = self.normalize(ty, depth).and_then(|ty| {
-                let args = args.iter().map(|a| self.normalize(a, depth));
-                Ok((ty, args.collect::<Result<Vec<Ty>, Stuck>>()?))
-            });
-            return match normal {
-                Ok((ty, args)) => self.solve_normal(&ty, tr, &args, depth),
-                Err(Stuck::Unproved) => Solution::No,
-                Err(Stuck::Ambiguous) => Solution::Ambiguous,
-                Err(Stuck::Overflow) => Solution::Overflow,
-            };
-        }
-        self.solve_normal(ty, tr, args, depth)
-    }
-
-    /// [`Self::solve`] for normalised types, below the recursion limit.
-    fn solve_normal(&mut self, ty: &Ty, tr: DefId, args: &[Ty], depth: usize) -> Solution {
-        let items = self.items;
-        if items.holds_in_env(ty, tr, args, self.env) {
-            return Solution::Yes;
-        }
-        let builtin = items.known_builtin_impl(ty, tr, args);
-        if builtin == Some(BuiltinImpl::Never) {
-            return Solution::No;
-        }
-        let nested = builtin.and_then(|b| b.goals_at(ty, args));
-        if nested.as_ref().is_some_and(Vec::is_empty) {
-            return Solution::Yes;
-        }
-        let goal = Goal {
-            ty: ty.clone(),
-            trait_: tr,
-            args: args.to_vec(),
-        };
-        let key = (goal, depth);
-        if let Some(&solution) = self.solved.get(&key) {
-            return solution;
-        }
-        let solution = if let Some(nested) = nested {
-            match self.solve_all(&nested, depth + 1) {
-                // A block may be for the type arguments a derive is not for (`impl PartialEq
-                // for W<No>`).
-                Solution::No if items.has_block_for(tr, ty) => self.solve_by_blocks(&key.0, depth),
-                solution => solution,
-            }
-        } else if ty.has_infer() || args.iter().any(Ty::has_infer) {
-            Solution::Ambiguous
-        } else {
-            self.solve_by_blocks(&key.0, depth)
-        };
-        self.solved.insert(key, solution);
-        solution
-    }
-
-    /// Whether an `impl` block proves `goal`. Every candidate is evaluated, so the answer
-    /// never depends on the blocks' order; an overflow is the answer whatever the others
-    /// say, so none of them is evaluated after it.
-    fn solve_by_blocks(&mut self, goal: &Goal, depth: usize) -> Solution {
-        let mut best = Solution::No;
-        for (imp, impl_args) in self.items.matching_impls(goal.trait_, &goal.ty, &goal.args) {
-            match (self.solve_all(&imp.goals(&impl_args), depth + 1), best) {
-                (Solution::Overflow, _) => return Solution::Overflow,
-                (Solution::Yes, _) => best = Solution::Yes,
-                (Solution::Ambiguous, Solution::No) => best = Solution::Ambiguous,
-                _ => {}
-            }
-        }
-        best
-    }
-
-    /// `ty` with every associated type in it replaced by the type its block gives, but the
-    /// rigid ones ([`ItemTypes::normalize`]), `depth` confirmations below the root.
-    fn normalize(&mut self, ty: &Ty, depth: usize) -> Result<Ty, Stuck> {
-        if !ty.has_assoc() {
-            return Ok(ty.clone());
-        }
-        match ty.try_map_parts(|t| self.normalize(t, depth))? {
-            Ty::Assoc(p) => self.project(p.0, p.1, depth),
-            ty => Ok(ty),
-        }
-    }
-
-    /// What the associated type `item` of the trait reference `args` (`Self` first, all
-    /// normalised) stands for: rustc's projection. A bound in scope that proves the
-    /// reference is preferred to the blocks and leaves the type rigid, though a blanket
-    /// block may prove it too. A bound without type parameters is none, as for rustc
-    /// (`where Self: Tr` in a block for a type that is not generic): the block that proves
-    /// it gives the type.
-    fn project(&mut self, item: DefId, args: Vec<Ty>, depth: usize) -> Result<Ty, Stuck> {
-        if args.iter().any(Ty::references_error) {
-            return Ok(Ty::Error);
-        }
-        if depth >= DEPTH_LIMIT {
-            return Err(Stuck::Overflow);
-        }
-        let Some(tr) = self.items.trait_of_member(item) else {
-            return Ok(Ty::Error);
-        };
-        let bounds = self.env.iter().filter(|pred| !pred.is_concrete());
-        if bounds
-            .into_iter()
-            .any(|pred| self.items.implied_by(pred, &args[0], tr, &args[1..]))
-        {
-            return Ok(Ty::Assoc(Box::new((item, args))));
-        }
-        if args.iter().any(Ty::has_infer) {
-            return Err(Stuck::Ambiguous);
-        }
-        let key = (item, args, depth);
-        if let Some(done) = self.projected.get(&key) {
-            return done.clone();
-        }
-        let out = self.project_by_blocks(item, tr, &key.1, depth);
-        self.projected.insert(key, out.clone());
-        out
-    }
-
-    /// [`Self::project`] through the one `impl` block that proves the trait reference.
-    fn project_by_blocks(
-        &mut self,
-        item: DefId,
-        tr: DefId,
-        args: &[Ty],
-        depth: usize,
-    ) -> Result<Ty, Stuck> {
-        let mut proving = Vec::new();
-        for (imp, impl_args) in self.items.matching_impls(tr, &args[0], &args[1..]) {
-            match self.solve_all(&imp.goals(&impl_args), depth + 1) {
-                Solution::No => {}
-                Solution::Overflow => return Err(Stuck::Overflow),
-                Solution::Yes | Solution::Ambiguous => proving.push((imp, impl_args)),
-            }
-        }
-        let (imp, impl_args) = match proving.as_slice() {
-            [] => return Err(Stuck::Unproved),
-            [one] => one,
-            _ => return Err(Stuck::Ambiguous),
-        };
-        let ty = imp.assoc_ty(item).subst(&imp.generics, impl_args);
-        self.nodes += ty.nodes();
-        if self.nodes > NORMALIZED_NODES {
-            return Err(Stuck::Overflow);
-        }
-        self.normalize(&ty, depth + 1)
-    }
-
-    /// Whether all `goals` hold, `depth` confirmations below the root.
-    fn solve_all(&mut self, goals: &[Goal], depth: usize) -> Solution {
-        let mut result = Solution::Yes;
-        for goal in goals {
-            match self.solve(&goal.ty, goal.trait_, &goal.args, depth) {
-                Solution::Yes => {}
-                s @ (Solution::No | Solution::Overflow) => return s,
-                Solution::Ambiguous => result = Solution::Ambiguous,
-            }
-        }
-        result
-    }
-}
-
 impl BuiltinImpl {
     /// What the impl asks for, if it is for the type `ty` and the trait's arguments `args`
     /// as they are.
@@ -539,6 +370,11 @@ impl BuiltinImpl {
 }
 
 impl ImplDef {
+    /// The type the block is for, then the arguments of its trait.
+    pub(crate) fn header(&self) -> impl Iterator<Item = &Ty> {
+        std::iter::once(&self.self_ty).chain(&self.trait_args)
+    }
+
     /// The type the block gives its trait's associated type `item`; an error type for one
     /// it does not define (reported, E0216).
     #[must_use]
@@ -586,12 +422,6 @@ impl ItemTypes {
             }
         }
         out
-    }
-
-    /// The number of the trait `tr`'s own parameters, after `Self`.
-    #[must_use]
-    pub fn trait_param_count(&self, tr: DefId) -> usize {
-        self.trait_def(tr).map_or(0, |t| t.params.len())
     }
 
     /// The trait references `self_ty: tr<args>` implies: itself, then its supertraits with
@@ -666,6 +496,8 @@ impl ItemTypes {
     /// the blocks are not checked (see [`ItemTypes::select_impl`]).
     #[must_use]
     pub fn matching_impls(&self, tr: DefId, ty: &Ty, args: &[Ty]) -> Vec<(&ImplDef, Vec<Ty>)> {
+        let header: Vec<&Ty> = std::iter::once(ty).chain(args).collect();
+        self.read_unknown_impls(tr, &header, &[]);
         self.impls_of(tr)
             .filter_map(|imp| {
                 let mut bound: Vec<Option<Ty>> = vec![None; imp.generics.len()];
@@ -758,11 +590,20 @@ impl ItemTypes {
     pub fn could_have_impl(&self, tr: DefId, ty: &Ty, args: &[Ty], vars: &[DefId]) -> bool {
         let mut target = vec![ty.clone()];
         target.extend(args.iter().cloned());
+        self.read_unknown_impls(tr, &target.iter().collect::<Vec<_>>(), vars);
         self.impls_of(tr).any(|imp| {
-            let mut header = vec![imp.self_ty.clone()];
-            header.extend(imp.trait_args.iter().cloned());
+            // The types may name the block's own parameters, where a bound of the block is
+            // asked about: they are others here.
+            let own = |p: DefId| DefId(u32::MAX - p.0);
+            let rename = |ty: &Ty| {
+                ty.map_params(&mut |p| imp.generics.contains(&p).then(|| Ty::Param(own(p))))
+            };
+            let header: Vec<Ty> = std::iter::once(&imp.self_ty)
+                .chain(&imp.trait_args)
+                .map(rename)
+                .collect();
             let mut all = vars.to_vec();
-            all.extend(imp.generics.iter().copied());
+            all.extend(imp.generics.iter().map(|&p| own(p)));
             unify_headers(&header, &target, &all).is_some()
         })
     }
@@ -774,6 +615,20 @@ impl ItemTypes {
     #[must_use]
     pub fn implements(&self, ty: &Ty, tr: DefId, args: &[Ty], env: &[Predicate]) -> Solution {
         self.implements_at(ty, tr, args, env, 0)
+    }
+
+    /// Whether `ty: tr<args>`, at types without variables, holds for coherence: at no crate
+    /// that this one is used in, for [`Solution::No`].
+    #[must_use]
+    pub(crate) fn holds_in_coherence(&self, ty: &Ty, tr: DefId, args: &[Ty]) -> Solution {
+        let goal = Goal {
+            ty: ty.clone(),
+            trait_: tr,
+            args: args.to_vec(),
+        };
+        Evaluator::new(self, &[], None)
+            .in_coherence()
+            .hold(&[goal], 0)
     }
 
     /// [`ItemTypes::implements`] for a goal `depth` confirmations below the bound it
@@ -789,7 +644,31 @@ impl ItemTypes {
         env: &[Predicate],
         depth: usize,
     ) -> Solution {
-        self.proof(env).solve(ty, tr, args, depth)
+        if ty.references_error() || args.iter().any(Ty::references_error) {
+            self.note_unknown();
+            return Solution::Yes;
+        }
+        if depth >= DEPTH_LIMIT {
+            return Solution::Overflow;
+        }
+        // Most questions end here, before anything is stored for them.
+        if self.holds_in_env(ty, tr, args, env) {
+            return Solution::Yes;
+        }
+        let builtin = self.known_builtin_impl(ty, tr, args);
+        if builtin == Some(BuiltinImpl::Never) {
+            return Solution::No;
+        }
+        let nested = builtin.and_then(|b| b.goals_at(ty, args));
+        if nested.is_some_and(|goals| goals.is_empty()) {
+            return Solution::Yes;
+        }
+        let goal = Goal {
+            ty: ty.clone(),
+            trait_: tr,
+            args: args.to_vec(),
+        };
+        Evaluator::new(self, env, None).hold(&[goal], depth)
     }
 
     /// `ty` with every associated type in it normalised where the bounds `env` hold: one a
@@ -806,22 +685,27 @@ impl ItemTypes {
         if !ty.has_assoc() {
             return Ok(ty.clone());
         }
-        self.proof(env).normalize(ty, depth)
+        Evaluator::new(self, env, None).normal(ty, depth)
     }
 
     /// The goals `goals` with the associated types in them normalised where the bounds
-    /// `env` hold; one that cannot be is left as it is, and solving it finds why.
-    #[must_use]
-    pub fn normalize_goals(&self, goals: Vec<Goal>, env: &[Predicate]) -> Vec<Goal> {
-        let normal = |t: &Ty| self.normalize(t, env).unwrap_or_else(|_| t.clone());
-        goals
-            .into_iter()
-            .map(|g| Goal {
-                ty: normal(&g.ty),
+    /// `env` hold. Without those with a type whose trait reference does not hold: another
+    /// of the goals is or implies that reference, and is what fails.
+    fn normalize_goals(&self, goals: Vec<Goal>, env: &[Predicate]) -> Vec<Goal> {
+        let normal = |t: &Ty| match self.normalize(t, env) {
+            Ok(t) => Some(t),
+            Err(Stuck::Unproved) => None,
+            // Solving the goal finds why.
+            Err(Stuck::Ambiguous | Stuck::Overflow) => Some(t.clone()),
+        };
+        let normal = |g: Goal| {
+            Some(Goal {
+                ty: normal(&g.ty)?,
                 trait_: g.trait_,
-                args: g.args.iter().map(normal).collect(),
+                args: g.args.iter().map(normal).collect::<Option<_>>()?,
             })
-            .collect()
+        };
+        goals.into_iter().filter_map(normal).collect()
     }
 
     /// The parameter and return types of a use of the function `def` at the generic
@@ -837,17 +721,6 @@ impl ItemTypes {
         sig
     }
 
-    /// A question to the solver where the bounds `env` hold.
-    fn proof<'a>(&'a self, env: &'a [Predicate]) -> Proof<'a> {
-        Proof {
-            items: self,
-            env,
-            solved: HashMap::default(),
-            projected: HashMap::default(),
-            nodes: 0,
-        }
-    }
-
     /// Whether the bounds of the block `imp` hold at its arguments `impl_args`.
     fn bounds_hold(
         &self,
@@ -856,7 +729,7 @@ impl ItemTypes {
         env: &[Predicate],
         depth: usize,
     ) -> Solution {
-        self.proof(env).solve_all(&imp.goals(impl_args), depth)
+        Evaluator::new(self, env, None).hold(&imp.goals(impl_args), depth)
     }
 
     /// The blocks whose bounds overflow while proving `ty: tr<args>` through them, where
@@ -864,7 +737,8 @@ impl ItemTypes {
     /// `impl` candidates beside the where-clause itself and evaluates them, so a block
     /// asking for the trait at an ever larger type (`impl<T, U: Lp<V<T>>> Lp<T> for U`)
     /// overflows (E0275), while one that only asks for the same bound again (`impl<T:
-    /// Foo> Foo for T`) is proved by the where-clause.
+    /// Foo> Foo for T`) is proved by the where-clause. A block whose bounds only lead back to
+    /// themselves is one of them with `cycles`, for a trait reference that has to be proved.
     #[must_use]
     pub fn overflowing_impls(
         &self,
@@ -872,19 +746,26 @@ impl ItemTypes {
         tr: DefId,
         args: &[Ty],
         env: &[Predicate],
+        cycles: bool,
     ) -> Vec<DefId> {
         self.matching_impls(tr, ty, args)
             .into_iter()
             .filter(|(imp, impl_args)| {
-                self.bounds_hold(imp, impl_args, env, 1) == Solution::Overflow
+                let mut evaluator = Evaluator::new(self, env, None);
+                let goals = imp.goals(impl_args);
+                if cycles {
+                    evaluator.hold(&goals, 1) == Solution::Overflow
+                } else {
+                    evaluator.overflows(&goals, 1)
+                }
             })
             .map(|(imp, _)| imp.def)
             .collect()
     }
 
     /// What the only impl that could prove `ty: tr<args>` asks for: the goals of the one
-    /// block whose header matches, or of the built-in or derived impl (a type with both is
-    /// an error, E0215, and either may have failed). `None` without a candidate or with
+    /// block whose header matches, or of the built-in or derived impl (of a type with
+    /// both, the block's: either may be the one that was meant). `None` without a candidate or with
     /// several blocks. Where `ty: tr<args>` does not hold, one of the goals fails, and an
     /// error reports that one (rustc's nested obligations).
     #[must_use]
@@ -942,14 +823,6 @@ impl ItemTypes {
         })
     }
 
-    /// Whether `ty` is a struct or enum for some instance of which a block implements `tr`,
-    /// other than one reported already, as in conflict with the derive (E0215).
-    fn has_block_for(&self, tr: DefId, ty: &Ty) -> bool {
-        matches!(ty, Ty::Adt(def, _) if self.impls_of(tr).any(|imp| {
-            matches!(&imp.self_ty, Ty::Adt(d, _) if d == def) && !self.is_reported_impl(imp.def)
-        }))
-    }
-
     /// The impl of the trait `tr` that `ty` has by a rule of the language or by its derive
     /// at the trait's arguments `args` (see [`BuiltinImpl`]); `None` for a trait without
     /// such rules, and where only the `impl` blocks or the bounds could prove it (a
@@ -996,6 +869,30 @@ impl ItemTypes {
             args: Vec::new(),
             nested,
         })
+    }
+
+    /// [`ItemTypes::builtin_impl`] where `ty` may be a literal's inference variable, of the
+    /// kind `literal`: for a trait without arguments every type it may be has the same, which
+    /// does not decide it.
+    pub(crate) fn builtin_candidate(
+        &self,
+        ty: &Ty,
+        tr: DefId,
+        args: &[Ty],
+        literal: Option<VarKind>,
+        fresh: &mut dyn FnMut() -> Ty,
+    ) -> Option<BuiltinImpl> {
+        let default = match literal {
+            Some(VarKind::General) => return None,
+            Some(VarKind::Int) if args.is_empty() => Ty::I32,
+            Some(VarKind::Float) if args.is_empty() => Ty::F64,
+            _ => return self.builtin_impl(ty, tr, args, fresh),
+        };
+        let mut builtin = self.builtin_impl(&default, tr, args, fresh)?;
+        if let BuiltinImpl::When { ty: self_ty, .. } = &mut builtin {
+            self_ty.clone_from(ty);
+        }
+        Some(builtin)
     }
 
     /// [`ItemTypes::builtin_impl`] where nothing can be inferred: a part of the impl that
@@ -1163,6 +1060,87 @@ pub fn instantiate_pred(pred: &Predicate, params: &[DefId], args: &[Ty]) -> (Ty,
 #[must_use]
 pub fn is_unsized(ty: &Ty) -> bool {
     matches!(ty, Ty::Prim(sabiko_resolve::PrimTy::Str) | Ty::Slice(_))
+}
+
+/// Whether `a` and `b` may be the same type once the types in them that are not known yet
+/// (an error type, an inference variable, an array of [`UNKNOWN_LEN`] elements) are, for
+/// some types of the parameters `vars` holds for. `false` only when they differ whatever
+/// these are.
+pub(crate) fn may_be_same(a: &Ty, b: &Ty, vars: &impl Fn(DefId) -> bool) -> bool {
+    let any = |ty: &Ty| match ty {
+        Ty::Error | Ty::Infer(_) => true,
+        Ty::Param(p) => vars(*p),
+        _ => false,
+    };
+    let all = |a: &[Ty], b: &[Ty]| {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| may_be_same(x, y, vars))
+    };
+    if any(a) || any(b) {
+        return true;
+    }
+    match (a, b) {
+        (Ty::Ref(m1, a), Ty::Ref(m2, b)) => m1 == m2 && may_be_same(a, b, vars),
+        (Ty::Array(a, n), Ty::Array(b, m)) => {
+            (n == m || *n == UNKNOWN_LEN || *m == UNKNOWN_LEN) && may_be_same(a, b, vars)
+        }
+        (Ty::Slice(a), Ty::Slice(b)) => may_be_same(a, b, vars),
+        (Ty::Tuple(a), Ty::Tuple(b)) => all(a, b),
+        (Ty::Adt(d1, a), Ty::Adt(d2, b)) => d1 == d2 && all(a, b),
+        _ => a == b,
+    }
+}
+
+/// What comparing two types finds first ([`meet`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Meet {
+    Same,
+    Different,
+    /// An array of [`UNKNOWN_LEN`] elements, before any difference.
+    Unknown,
+}
+
+/// Compares `a` and `b`, whose parameters `vars` stand for any type (`known` is what is
+/// known of them), in the order rustc relates two types: left to right, an array's element
+/// before its length. A length is needed where it is compared, or its type bound to a
+/// parameter.
+pub(crate) fn meet(a: &Ty, b: &Ty, vars: &[DefId], known: &mut HashMap<DefId, Ty>) -> Meet {
+    let (a, b) = (walk(a, vars, known), walk(b, vars, known));
+    let mut all = |left: &[Ty], right: &[Ty]| {
+        if left.len() != right.len() {
+            return Meet::Different;
+        }
+        let mut each = left.iter().zip(right).map(|(l, r)| meet(l, r, vars, known));
+        each.find(|found| *found != Meet::Same)
+            .unwrap_or(Meet::Same)
+    };
+    match (&a, &b) {
+        (Ty::Param(p), Ty::Param(q)) if p == q => Meet::Same,
+        (Ty::Param(p), ty) | (ty, Ty::Param(p)) if vars.contains(p) => {
+            if has_unknown_len(ty) {
+                return Meet::Unknown;
+            }
+            if occurs(*p, ty, vars, known) {
+                return Meet::Different;
+            }
+            known.insert(*p, ty.clone());
+            Meet::Same
+        }
+        (Ty::Array(left, n), Ty::Array(right, m)) => match meet(left, right, vars, known) {
+            Meet::Same if *n == UNKNOWN_LEN || *m == UNKNOWN_LEN => Meet::Unknown,
+            Meet::Same if n != m => Meet::Different,
+            found => found,
+        },
+        (Ty::Ref(m1, left), Ty::Ref(m2, right)) if m1 == m2 => meet(left, right, vars, known),
+        (Ty::Slice(left), Ty::Slice(right)) => meet(left, right, vars, known),
+        (Ty::Tuple(left), Ty::Tuple(right)) => all(left, right),
+        (Ty::Adt(d1, left), Ty::Adt(d2, right)) if d1 == d2 => all(left, right),
+        _ if a == b => Meet::Same,
+        _ => Meet::Different,
+    }
+}
+
+fn has_unknown_len(ty: &Ty) -> bool {
+    matches!(ty, Ty::Array(_, UNKNOWN_LEN)) || ty.parts().iter().any(has_unknown_len)
 }
 
 /// Whether `ty` is an instance of the pattern `pat`, whose parameters `params` stand for

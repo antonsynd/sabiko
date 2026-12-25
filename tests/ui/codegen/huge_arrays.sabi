@@ -19,7 +19,7 @@ fn IndexRef(q: &[u8; 2147483648], i: usize) -> u8 { //~ ERROR E0500 an array of 
 
 // The length is the type's and nothing counts to it; the type is still not lowered.
 fn LenRef(q: &[u8; 2147483648]) -> usize { //~ ERROR E0500 an array of more than 2147483647 elements
-    q.len() //~ ERROR E0500 an array of more than 2147483647 elements
+    q.len()
 }
 
 // A local: its declaration, the repeat expression that fills it, the index.
@@ -33,7 +33,7 @@ fn Local() -> i64 {
 fn LocalLen() -> usize {
     let zeros = [0u8; 2147483648]; //~ ERROR E0500 an array of more than 2147483647 elements
     //~^ ERROR E0500 an array of more than 2147483647 elements
-    zeros.len() //~ ERROR E0500 an array of more than 2147483647 elements
+    zeros.len()
 }
 
 // The first length an `int32` cannot count, one a `uint32` cannot either, and the last
@@ -79,7 +79,7 @@ fn OfReferences(q: &[&u8; 2147483648]) -> u8 { //~ ERROR E0500 an array of more 
 }
 
 fn OfUnits(q: &[(); 2147483648]) -> usize { //~ ERROR E0500 an array of more than 2147483647 elements
-    q.len() //~ ERROR E0500 an array of more than 2147483647 elements
+    q.len()
 }
 
 fn Returned() -> [u8; 2147483648] { //~ ERROR E0500 an array of more than 2147483647 elements

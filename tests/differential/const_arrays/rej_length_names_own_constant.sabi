@@ -1,0 +1,6 @@
+// The type of a constant needs its own value.
+//@ rustc: E0391
+//@ sabiko: E0316
+const A: [i32; A.len()] = [1];
+
+fn Main() {}

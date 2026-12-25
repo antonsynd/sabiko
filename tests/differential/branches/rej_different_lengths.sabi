@@ -1,0 +1,4 @@
+// Arrays of two lengths have no least upper bound: nothing names the slice.
+//@ rustc: E0308
+//@ sabiko: E0300
+fn F(c: bool, a: &[u8; 2], b: &[u8; 3]) { let x = if c { a } else { b }; }

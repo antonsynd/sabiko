@@ -1,0 +1,14 @@
+// An irrefutable pattern of a `let .. else` binds the coerced initialiser as well.
+fn Name(q: &[i32; 2]) -> i32 { let k: &[i32] = q else { return 1 }; k[0] }
+fn FromMut(q: &mut [i32; 2]) -> i32 { let k: &[i32] = q else { return 1 }; k[0] }
+fn StaysMut(q: &mut [i32; 2]) { let k: &mut [i32] = q else { return }; k[0] = 3; }
+fn Ignored(q: &[i32; 2]) -> i32 { let _: &[i32] = q else { return 1 }; q[0] }
+fn Whole(q: &[i32; 2]) -> i32 { let k @ _: &[i32] = q else { return 1 }; k[0] }
+fn Rest(q: &[i32; 2]) -> i32 { let [k @ ..]: &[i32] = q else { return 1 }; k[0] }
+fn Tupled(q: &[i32; 2]) -> i32 { let (k, _): (&[i32], i32) = (q, 1) else { return 1 }; k[0] }
+fn Deref(q: &&i32) -> i32 { let k: &i32 = q else { return 1 }; *k }
+fn Reborrow(q: &mut i32) -> i32 { let k: &mut i32 = q else { return 1 }; *k += 1; *q }
+fn Branches(c: bool, q: &[i32; 2], s: &[i32]) -> i32 {
+    let k: &[i32] = (if c { q } else { s }) else { return 1 };
+    k[0]
+}

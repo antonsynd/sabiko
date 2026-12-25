@@ -1,0 +1,16 @@
+// The length of a field or of an impl block's type comes from constants.
+trait Has { const N: usize; }
+struct Two;
+impl Has for Two { const N: usize = TABLE[0]; }
+const TABLE: [usize; 2] = [2, 3];
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct S<T> { A: [i32; TABLE[1]], B: [T; Two::N] }
+struct No;
+struct D<T> { V: T }
+#[derive(PartialEq)]
+struct W<T> { V: T }
+impl PartialEq for W<D<[No; TABLE[0]]>> { fn eq(&self, other: &W<D<[No; 2]>>) -> bool { true } }
+impl PartialEq for W<D<[No; TABLE.len() + 1]>> { fn eq(&self, other: &W<D<[No; 3]>>) -> bool { true } }
+fn Order<T: Ord>(a: &T, b: &T) -> bool { a.lt(b) }
+fn F0(a: S<u8>) -> bool { Order(&a, &a.clone()) && a.eq(&S { A: [1, 2, 3], B: [1; 2] }) }
+fn F1(a: W<D<[No; 2]>>, b: W<D<[No; Two::N + 1]>>, c: W<[i32; Two::N]>) -> bool { a.eq(&a) && b.eq(&b) && c.eq(&c) }

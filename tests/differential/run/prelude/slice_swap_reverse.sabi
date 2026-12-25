@@ -1,0 +1,61 @@
+// `swap` and `reverse` (#45): on arrays, slices and ranges, of elements that drop, take no
+// space or are references; nothing is dropped or cloned.
+struct D {
+    N: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print("drop ");
+        PrintLine(self.N);
+    }
+}
+
+const T: [i32; 2] = [1, 2];
+
+fn Main() {
+    let mut a = [D { N: 1 }, D { N: 2 }, D { N: 3 }];
+    a.swap(0, 2);
+    a.swap(1, 1);
+    PrintLine(a[0].N);
+    let s = &mut a[1..];
+    s.swap(0, 1);
+    PrintLine(s[0].N);
+    a.reverse();
+    PrintLine(a[0].N * 100 + a[1].N * 10 + a[2].N);
+    let mut b = [1u8, 2, 3];
+    b.swap(2, 0);
+    PrintLine(b[0]);
+    let mut z = [10usize, 20, 30, 40];
+    z.swap(3, 1);
+    z.reverse();
+    PrintLine(z[0] * 1000000 + z[1] * 10000 + z[2] * 100 + z[3]);
+    let mut c = ["a", "b"];
+    c.swap(0, 1);
+    PrintLine(c[0]);
+    let mut t = [(1, true), (2, false)];
+    t.swap(0, 1);
+    PrintLine(t[0].0);
+    let mut u = [(), ()];
+    u.swap(0, 1);
+    u.reverse();
+    let mut n = [1, 2, 3, 4];
+    n.reverse();
+    PrintLine(n[0] * 1000 + n[1] * 100 + n[2] * 10 + n[3]);
+    n[1..].reverse();
+    PrintLine(n[1]);
+    let mut e: [i32; 0] = [];
+    e.reverse();
+    let mut r = [&1, &2];
+    r.reverse();
+    PrintLine(*r[0]);
+    let mut one = ["x"];
+    one.reverse();
+    PrintLine(one[0]);
+    T.swap(0, 1);
+    T.reverse();
+    PrintLine(T[0]);
+    let mut own = T;
+    own.swap(0, 1);
+    PrintLine(own[0]);
+}

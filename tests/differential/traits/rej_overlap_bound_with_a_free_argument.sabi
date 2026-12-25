@@ -1,0 +1,12 @@
+// `T: A1<T>`, the second block's bound, holds at `W<W<_>>` by the first block, whose argument
+// is free, so both are for `W<W<W<_>>>` (#327).
+//@ rustc: E0119
+//@ sabiko: E0215
+struct N;
+struct W<T> {
+    V: T,
+}
+trait A1<P> {}
+impl<T, Q> A1<Q> for W<W<T>> {}
+impl<T: A1<T>> A1<N> for W<T> {}
+fn Main() {}

@@ -1,0 +1,12 @@
+// The bound `W<W<T>>: B<W<T>>` of the second block is met by that block itself, at other types
+// for its parameters, so nothing keeps the two apart.
+//@ rustc: E0119
+//@ sabiko: E0215
+struct S;
+struct W<T> {
+    V: T,
+}
+trait B<Q> {}
+impl<T: B<S>> B<T> for W<T> {}
+impl<T: B<W<T>>, Z> B<Z> for T {}
+fn Main() {}

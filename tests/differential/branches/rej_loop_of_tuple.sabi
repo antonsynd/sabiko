@@ -1,0 +1,4 @@
+// So does an element of a tuple.
+//@ rustc: E0308
+//@ sabiko: E0300
+fn F(c: bool, r: &mut u8, a: &u8) { let (x, y) = (loop { if c { break r; } break a; }, 1); }

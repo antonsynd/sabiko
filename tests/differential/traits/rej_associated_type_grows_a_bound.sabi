@@ -1,0 +1,11 @@
+// A block whose bound doubles its argument at every step overflows where its associated type
+// is that bound's (#286), and so does a type that only leads to a larger one.
+//@ rustc: E0275
+//@ sabiko: E0353
+trait A<P> {
+    type X;
+}
+
+impl<P, T: A<(P, P)>> A<P> for T {
+    type X = T::X;
+}

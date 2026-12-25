@@ -1,0 +1,25 @@
+// A length that decides which `impl` block gives its own value (decision 124): rustc's
+// E0391. The first such length is reported, not those that wait for it.
+trait Tr<X> {
+    const N: usize;
+}
+
+struct S;
+
+struct W<T> {
+    X: T,
+}
+
+impl Tr<[u8; S::N]> for S { //~ ERROR E0316 cycle detected when evaluating an array length
+    const N: usize = 2;
+}
+
+const LATER: [u8; S::N] = [1; 2];
+
+fn F(a: [u8; W::<S>::M]) {}
+
+impl<T: Tr<[u8; 2]>> W<T> {
+    const M: usize = 1;
+}
+
+fn Main() {}

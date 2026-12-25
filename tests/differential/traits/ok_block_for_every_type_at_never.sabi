@@ -1,0 +1,5 @@
+// A block for every type is one for `!` too.
+trait P<A> { fn Put(&self) -> A; }
+impl<T> P<i32> for T { fn Put(&self) -> i32 { 1 } }
+fn Call<T: P<A>, A>(t: T) {}
+fn F() { Call(return); }

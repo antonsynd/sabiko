@@ -1,0 +1,6 @@
+// A repeated element is evaluated, also zero times.
+//@ rustc: E0080
+//@ sabiko: E0316
+const E: [i32; 0] = [1 / 0; 0];
+
+fn Main() {}

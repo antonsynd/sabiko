@@ -1,0 +1,4 @@
+// So does a scrutinee without a `ref` binding.
+//@ rustc: E0308
+//@ sabiko: E0300
+fn F(c: bool, r: &mut u8, a: &u8) { match loop { if c { break r; } break a; } { _ => {} } }

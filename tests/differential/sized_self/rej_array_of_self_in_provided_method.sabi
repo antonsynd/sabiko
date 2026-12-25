@@ -1,0 +1,11 @@
+//@ sabiko: E0208
+//@ rustc: E0599
+trait Tr {
+    const X: Self;
+
+    fn F() -> usize {
+        [Self::X].len()
+    }
+}
+
+fn Main() {}

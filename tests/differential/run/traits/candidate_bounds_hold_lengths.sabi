@@ -1,0 +1,73 @@
+// Blocks chosen by bounds that hold array lengths given by constants of other traits (#285):
+// the lengths are evaluated first, also where the block that gives one is chosen this way.
+trait Size {
+    const N: usize;
+}
+
+struct S;
+
+struct W<T> {
+    V: T,
+}
+
+impl Size for S {
+    const N: usize = 2;
+}
+
+trait M {}
+
+impl M for [u8; S::N] {}
+
+impl M for [i32; 3] {}
+
+trait K<P> {}
+
+impl K<[u8; S::N]> for i64 {}
+
+trait G<R> {
+    fn Go(&self) -> R;
+}
+
+impl<T: M> G<u8> for W<T> {
+    fn Go(&self) -> u8 {
+        1
+    }
+}
+
+impl<T: K<[u8; S::N]>> G<i64> for W<T> {
+    fn Go(&self) -> i64 {
+        2
+    }
+}
+
+struct Q<T> {
+    V: T,
+}
+
+// Each length asks for a bound that only one block could prove, by a length itself.
+trait Pick {}
+
+impl<T: M> Pick for W<T> {}
+
+impl Pick for W<[i32; Q::<W<[u8; 2]>>::J]> {}
+
+impl<T: Pick> Q<T> {
+    const J: usize = 4;
+}
+
+const FOUR: [i32; Q::<W<[i32; 3]>>::J] = [5; 4];
+
+fn NeedPick<T: Pick>(t: &T, name: &str) {
+    PrintLine(name);
+}
+
+fn Main() {
+    // `[{integer}; 2]` is `M` as `[u8; 2]` only, and no array is `K`.
+    PrintLine(W { V: [1, 2] }.Go());
+    PrintLine(W { V: [1, 2, 3] }.Go());
+    // Only `i64` is `K<[u8; 2]>`, and no integer is `M`.
+    PrintLine(W { V: 1 }.Go());
+    NeedPick(&W { V: [1, 2, 3, 4] }, "four");
+    NeedPick(&W { V: [1, 2] }, "two");
+    PrintLine(FOUR[3]);
+}

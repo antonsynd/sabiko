@@ -886,8 +886,8 @@ benchmark (a sieve over `&mut [bool]`, insertion sort over `&mut [i32]`, a 64×6
 product) runs at 0.96x (release) and 0.99x (checked) of C#'s time in process and 1.24x per
 launch, allocating only for printing an `f64`. Known gaps (`tests/pending/arrays/known_gap/`):
 range indexing and slicing (ranges are not expressions yet), slice patterns, `for` loops,
-`==`/`<` on arrays and slices (Phase 6), `const` items of array type (E0315), slice
-methods other than `len()`, arrays and slices of references (E0500 then; lowered since
+`==`/`<` on arrays and slices (Phase 6), `const` items of array type (E0315; since
+decision 124 they can), slice methods other than `len()`, arrays and slices of references (E0500 then; lowered since
 #43, decision 77), and rustc's deny-by-default
 `unconditional_panic` lint for constant out-of-bounds indices, which Sabiko did not run
 (it had no constant-propagation lints, like `arithmetic_overflow`; both since #44, decision
@@ -2006,7 +2006,8 @@ E0308. The prelude's `Some(r)` moves `r` and `let o: Option<&mut u8> = Some(r);`
 reborrows it (`differential/moves/reborrow/*prelude*`). Gaps, all older than #132 and
 filed: least-upper-bound coercion goes one way only, so `match c { true => r, false => &a
 }`, `if c { r } else { &a }` and `[r, &a]` with `r: &mut u8` are E0300 where rustc
-accepts them (#144); a variant constructor's `&mut` argument is not two-phase, so `let e:
+accepts them (#144, since fixed, decision 128); a variant constructor's `&mut` argument is
+not two-phase, so `let e:
 E<&mut P> = E::V(m, m.X);` is E0411 where rustc accepts it (#145, since fixed, decision
 101); `_` in a generic
 argument of a type written in a body (`let x: Opt<_> = Wrap(300);`) lowers to `Error`
@@ -2869,9 +2870,9 @@ part by part on the others too; here each path has its own drops, and one that m
 nothing drops the array from its first element on. `if g { let [x, ..] = a; return; } if h {
 return; }` with only `h` true drops 1, 2, 3 here and 2, 3, 1 in rustc; `if let Some(y) = p
 && h && let [a, _] = y && g { .. }` with `h` false drops 1, 2 and 2, 1. Each value is
-dropped once in both. The same difference is left after a match on two enums at once with an
-arm no value reaches because of an earlier one, when the tests for it say more about the
-other enum than rustc, which does not make them. The constant-propagation
+dropped once in both. The same difference is left after a match on several values at
+once, when a later arm tests an enum that an earlier arm already tested: that test is made
+again here, and not in rustc. The constant-propagation
 lints still miss some arms rustc lints after ranges, enums and guards that leave no value
 (`Some(_)`, `None`, `_ => 1 / 0`), as before; those after slice lengths agree.
 
@@ -2882,16 +2883,14 @@ monomorphisation. The operators keep their own path until a later part. Gaps (th
 tuples, derives, `Option` and `Result` are closed by decision 131 below): `Ord::max`, `min` and `clamp`
 need `where Self: Sized`; a block for `PartialEq<str>` is E0107. Compared with rustc 1.99.1 (verdict, and output and
 exit code of the programs that run): 207 hand-written programs, where eight differ, each a
-gap above or an older one (an argument `&&T` is not coerced to `&T`; a `where` clause on a
+gap above or an older one (an argument `&&T` was not coerced to `&T`, since fixed, decision
+128; a `where` clause on a
 type other than a parameter; #285), and the bounds and the methods `eq`, `lt` and `cmp` for
 every pair of 49 types, 12103 cases, where 74 differ, all by that missing coercion. The
 operand of a reference is checked after selection, against what a pending bound decides of
 its type (54 forms of operand, each through a method and a bound, agree with rustc:
 `traits/ok_reference_operand_forms`, `run/traits/reference_operand_after_selection`,
-`ui/typeck/reference_operand_forms`). An `if` whose branches are `&[T]` and `&[T; N]` with
-nothing to decide its type (`PartialEq::eq(&a, &if c { &b[..] } else { b })`, where several
-impls fit) still panics the MIR validator, as `let r = if c { &b[..] } else { b };` did
-before. Tests:
+`ui/typeck/reference_operand_forms`). Tests:
 `tests/differential/comparisons`, `tests/differential/run/comparisons`,
 `tests/ui/typeck/comparison_traits.sabi`, a table of
 the built-in impls in `sabiko_types::traits`, MIR and IL snapshots, and comparisons through
@@ -2917,6 +2916,28 @@ locals, and that walk skipped the fields of a struct or enum without generic arg
 `D<i32>` `drop` nobody emitted (ILVerify's missing method). It now descends into them.
 Test: `tests/run-pass/structs/drop_glue_of_unbuilt_generic_field.sabi`.
 
+Update (2026-12-24), constants of array type and slice methods (#45, decision 124). `const`
+items and associated constants may be arrays: literals, repeats, nested arrays, arrays of
+tuples, strings and scalars, read with `T[i]` and `T.len()` in constants and array lengths.
+The type of a constant may need a constant whose type needs a length, so both are now
+evaluated on demand, with E0316 for a cycle; before, every length came first. The lengths in
+`impl` headers, trait arguments and bounds are known before anything is selected on them:
+they are evaluated in rounds, and everything is checked again on the final signatures
+(`signature_lens` in `sabiko_types`). `[i32; Self::N]` in an `impl` for an array was E0900 in
+a method, and a length through a bound on another array type was accepted in a field. A chain
+of constants too deep for the stack is E0316, not an abort. An inherent constant may be
+declared after an `impl` header whose length names it (#308; E0212 before). Each constant
+array is a static field, which `T[i]` reads in place; one holding strings is rebuilt at each
+use. A constant is limited to 65536 values (E0315; a repeated element counts once) and to
+128 MiB, the most a .NET field holds; a large one is filled in place. The
+prelude has `swap`, `reverse`, `fill`, `split_at`, `split_first` and `split_last`. A trait's
+constant whose type needs a sized `Self` (`[Self; 2]`, `(Self, i32)`) is E0208, as rustc's
+E0277; the tuple was accepted before, and `fn F() -> [Self; 2]` still is. Range
+indexing, also in #45, was done with #10. Known gaps: array constants in patterns (E0107),
+ranges, references, `is_empty`, structs and enums in constants (E0315), `&T` outliving its
+statement (E0413, promotion, #106), `split_at_mut` and the other `_mut` splits, `contains`,
+`==` and `for`. `fill` clones and drops in the order of rustc's `clone_from`, nested arrays
+one element at a time (`run/prelude/slice_fill_clones`).
 Update (2026-12-24), associated types (#117 part 5a, decision 125): `type Item;` in a
 trait, `type Item = T;` in its blocks, and `T::Item` and `Self::Item` in signatures,
 bodies, the arguments of bounds and supertraits, through inference, the borrow checker
@@ -2994,10 +3015,12 @@ Status (2026-12-24): derived comparisons and comparisons of tuples (#117, decisi
 `Option`, `Result` and `Ordering` derive them, and the methods of tuples run; their bodies
 are shims like `clone`'s, built when used. A derive beside a block of the same trait that no
 type shares was E0215 for `Clone` and is accepted. Compared with rustc
-1.99.1: the verdicts of 747 hand-written cases and 2500 random programs, and the output and
-exit code in debug and release of 1482 random programs whose methods print, ILVerify clean,
-without a difference. Tests:
-`tests/differential/comparisons` (14 programs), `tests/differential/run/comparisons` (7
+1.99.1: the verdicts of 747 hand-written cases and 4600 random programs, and the output and
+exit code in debug and release of 1972 random programs whose methods print, ILVerify clean,
+without a difference. With the evaluation of decision 130, the verdicts of 2250 programs with
+a derive beside a block that has nested bounds, and of 700 that keep or end a loan through a
+derived impl, agree too, but for syntax not supported yet. Tests:
+`tests/differential/comparisons` (19 programs), `tests/differential/run/comparisons` (7
 programs, whose types print each call), `tests/ui/typeck/derived_comparisons.sabi`, a table
 of types in `sabiko_driver`'s `shims`, MIR and IL snapshots, and the generator, whose types
 all derive the traits or implement them with methods that print. Gaps: `==` and `<` on
@@ -3007,6 +3030,64 @@ traits; `Ord::max`, `min` and `clamp`, and `#[derive]` of `Debug`, `Default` and
 reported too, where rustc stops at the conflict. An argument `&&&T` for an operand `&&T`
 whose type is still open is not coerced, as before. When fields may hold references (Phase
 9), `eq` has to compare a `&i32` field with the scalars, first (`is_scalar_name`).
+
+Update (2026-12-24), winnowing of impl candidates (#285, #286, decision 130), needed for the
+operators of #117. Whether a block is a candidate was judged by its header and the bounds
+known without inference; now its bounds are evaluated, however deep and with their
+associated types, in one place (`sabiko_types::evaluate`) for the solver, selection and the
+method probe, and the borrow checker follows proofs there (`evaluate/links.rs`). A bound
+that grows its own argument (`impl<T, U: Lp<(T, T)>> Lp<T> for U`, or `type X = T::X` below
+`T: A<(P, P)>`) is E0353 instead of exhausting memory, and the ones that end are accepted up
+to rustc's recursion limit, with what they decide and the loans they relate. Compared with
+rustc 1.99.1: 98 hand-written programs, where eight differ, none of them by this change (the
+first gap below, a `?` whose value nothing uses, #252, and syntax not supported yet); 6800
+random ones with several blocks per trait, by verdict and output, where none does; 2060 with
+associated types, by the verdict on each block and each of 65000 calls and by the output of
+the accepted ones, where only coherence and one cycle differ (below); and 1300 with
+operators on up to 24 nested types, where ten differ, all by types that double at every
+level (below). Tests: in `run/traits`, `candidates_with_failing_bounds.sabi`,
+`candidates_with_failing_projected_bounds.sabi`, `candidate_bounds_in_any_order.sabi`,
+`candidate_bound_names_its_own_type.sabi`, `probe_decides_a_literal_by_a_bound.sabi`,
+`growing_bounds_decide_types_and_relate_loans.sabi`, `candidate_bounds_hold_lengths.sabi`
+(lengths given by constants, decision 124) and `comparison_blocks_with_failing_bounds.sabi`;
+programs in `tests/differential/traits` and `assoc_types`,
+`ui/typeck/no_candidate_left.sabi`, and arguments of 2^100 nodes in `selection_scaling.rs`,
+with the operators of 40 nested types. Gaps: a chain of 127 bounds that rustc rejects at the
+call is accepted, as before (#161); coherence still weighs a bound with a type variable left
+by headers (#264), and as the bound's variables are fresh now, `impl<Z, T: Mul<f64>>
+Mul<W<Z>> for W<T>` beside `impl<T: Mul<W<T>>> Mul<T> for W<T>` is E0215, which rustc
+accepts; a block told apart by a bound that cannot hold is accepted in a few cases where
+rustc reports E0119; where a block takes its associated type from itself (`impl<T: A +
+K<T::X>> A for T { type X = T::X; }`), bounds that name the type can be E0353 or leave a
+method unresolved (E0342) in programs that rustc accepts, and the order of the bounds can
+decide it; two bounds that grow in different ways (`U: Lp<(T, T)> + Lp<(T,
+u8)>`) are as many trait references as paths, twice as many at every level, in rustc too, so
+that 13 levels take seconds; an associated type like `(T::O, T::O)` doubles at every level,
+and is a tree here once a program uses it, where rustc shares it (16 levels: seconds, or
+E0502).
+
+Update (2026-12-24), least upper bounds and deref coercion (#302, #144, #293, decision 128).
+`if c { &b[..] } else { b }` without an expected type was accepted without recording the
+unsizing, which the MIR validator answered with a panic; the reverse order, and a `&mut T`
+before a `&T`, were E0300, as was `&&T` for `&T`. The type checker now merges branches, arms,
+elements and `break` values as rustc's `CoerceMany` does and records a reborrow with its
+number of dereferences. Also fixed: `let x: _ = { return; };` (E0313), and an array behind
+`&` and a block, `if` or `match` where a `&[T]` is expected; an annotated `let` that coerces
+its initialiser and destructures or ignores it (`let _: &[i32] = &[1];` panicked), or binds
+it by `ref` (accepted; rustc's E0308); and the temporary of `let _ = &F();`, which was
+dropped at the end of the statement instead of the block. A by-move binding with a reference
+into the same value after the `@` was accepted when the value was a temporary (#312: two live
+`&mut`), as the move checker skipped temporaries. Pending obligations are selected
+before the elements of a tuple, array or repeat expression meet an expected type that is
+still open (`F(s, (a, 1))` with `x: (T::X, i32)`). Checked with a table of rustc
+1.99.1 verdicts and random programs; tests in `tests/differential/branches/`,
+`run/refs/branch_least_upper_bound`, `run/refs/deref_coercion` and UI
+`typeck/branch_lub_twice_adjusted`. Gaps: a `&'static` constant initialised with a `&&T`
+(E0315, references in constants), the right operand of an ordering operator (`p < q` with
+`p: &T`, `q: &&T` is E0306; the method form is accepted), and invariant lifetimes of a merged
+value that is never read (accepted; rustc reports a lifetime error); an annotated `_` does not
+read an uninitialised `&T` place; and the temporaries of a `let .. else`, or of a `let` with
+an or-pattern, are not extended (E0413, with or without an annotation).
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

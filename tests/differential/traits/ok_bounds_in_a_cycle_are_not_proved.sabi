@@ -1,0 +1,7 @@
+// The bounds of a function are not proved where it is written: a cycle among them is found
+// by the first call (`rej_cycle_of_bounds_below_tuple.sabi`), unlike an endless proof.
+trait A {}
+trait B {}
+impl<T: B> A for T {}
+impl<T: A> B for T {}
+fn F<T: A>(t: T) {}

@@ -1,0 +1,11 @@
+// The impl a derive gives relates the lifetimes of its type at every level it is used.
+#[derive(PartialEq, PartialOrd)]
+struct W<T> { V: T }
+fn Pick<A: PartialOrd<B>, B>(a: A, b: B) -> A { if a.lt(&b) { a } else { Panic("no") } }
+fn F0() -> bool {
+    let x = 1;
+    let mut y = 2;
+    let r = Pick((1, W { V: [W { V: &x }] }), (1, W { V: [W { V: &y }] }));
+    y = 3;
+    *r.1.V[0].V == 1
+}

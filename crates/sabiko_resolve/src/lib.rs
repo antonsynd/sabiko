@@ -33,7 +33,7 @@ use sabiko_ast::{
     SourceFile, Stmt, StmtKind, StructKind, Type, TypeKind, VariantData,
 };
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
-use sabiko_span::fx::HashMap;
+use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
 /// Identifies an item definition within one compilation.
@@ -393,14 +393,24 @@ pub enum Intrinsic {
     /// exponentiate with overflow" in a debug build, rustc's message for `pow`, and
     /// wraps in a release build. Code generation lowers each call to the multiplication.
     PowMul,
+    /// `fn SliceSwap<T>(slice: &mut [T], a: usize, b: usize)`: exchanges two elements,
+    /// dropping neither, after checking the index `a` and then `b` (decision 124);
+    /// `<[T]>::swap` and `reverse` are written with it.
+    SliceSwap,
+    /// `fn CloneFrom<T: Clone>(dest: &mut T, src: &T)`, Rust's `Clone::clone_from`, which
+    /// arrays, `Option` and `Result` implement (decision 124): monomorphisation makes each
+    /// call one of the prelude function for its `T`, so none reaches code generation.
+    CloneFrom,
 }
 
 impl Intrinsic {
-    pub const ALL: [Intrinsic; 4] = [
+    pub const ALL: [Intrinsic; 6] = [
         Self::PanicDebug,
         Self::SliceLen,
         Self::MemReplace,
         Self::PowMul,
+        Self::SliceSwap,
+        Self::CloneFrom,
     ];
 
     /// The function's name in the prelude.
@@ -411,6 +421,8 @@ impl Intrinsic {
             Self::SliceLen => "len",
             Self::MemReplace => "MemReplace",
             Self::PowMul => "PowMul",
+            Self::SliceSwap => "SliceSwap",
+            Self::CloneFrom => "CloneFrom",
         }
     }
 }
@@ -582,6 +594,8 @@ pub struct ResolveResults {
     required: sabiko_span::fx::HashSet<DefId>,
     /// The supertraits of each trait, as written.
     supertraits: HashMap<DefId, Vec<DefId>>,
+    /// The prelude's traits declared `: Sized`.
+    sized_traits: HashSet<DefId>,
     /// The functions and trait `impl` blocks a bound of which was dropped as not supported
     /// (E0107): what fails for lack of it is not reported again.
     incomplete_bounds: sabiko_span::fx::HashSet<DefId>,
@@ -933,6 +947,14 @@ impl ResolveResults {
     #[must_use]
     pub fn supertraits(&self, def: DefId) -> &[DefId] {
         self.supertraits.get(&def).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether only a type with a size implements the trait `def` by its own declaration:
+    /// `Clone`, or a prelude trait declared `: Sized` as in Rust's `core`. (A program's
+    /// trait takes no `: Sized` yet; it is one through its supertraits.)
+    #[must_use]
+    pub fn is_sized_trait(&self, def: DefId) -> bool {
+        self.sized_traits.contains(&def) || self.lang_of(def) == Some(LangItem::Clone)
     }
 
     /// The trait the trait `impl` block `def` implements.
@@ -2177,14 +2199,13 @@ impl Resolver<'_> {
         // The first definition of each `(struct, name)`, with the index of its block.
         let mut first: HashMap<(DefId, String), (DefId, usize)> = HashMap::default();
         for (index, item) in file.items.iter().enumerate() {
-            self.enter(index);
             let ItemKind::Impl(imp) = &item.kind else {
                 continue;
             };
-            if let Some(tr) = &imp.trait_ref {
-                self.collect_trait_impl(item, index, imp, tr);
+            if imp.trait_ref.is_some() {
                 continue;
             }
+            self.enter(index);
             if self.is_builtin_impl(index, imp) {
                 self.collect_builtin_impl(item, index, imp);
                 continue;
@@ -2248,6 +2269,16 @@ impl Resolver<'_> {
                     .with_label(primary, format!("duplicate definitions for `{name}`"))
                     .with_label(other, format!("other definition for `{name}`")),
                 );
+            }
+        }
+        // The length of an array in a trait `impl` block's header may name a constant of an
+        // inherent block, wherever that is in the file (#308).
+        for (index, item) in file.items.iter().enumerate() {
+            if let ItemKind::Impl(imp) = &item.kind {
+                if let Some(tr) = &imp.trait_ref {
+                    self.enter(index);
+                    self.collect_trait_impl(item, index, imp, tr);
+                }
             }
         }
     }
@@ -2910,11 +2941,15 @@ impl Resolver<'_> {
                         self.ty_params.push(param.clone());
                     }
                     self.ty_params.clone_from(&params);
-                    let supers: Vec<DefId> = t
-                        .supertraits
-                        .iter()
-                        .filter_map(|s| self.resolve_trait_ref(s))
-                        .collect();
+                    let mut supers = Vec::new();
+                    for s in &t.supertraits {
+                        if self.results.is_prelude(tr) && s.path.segments[0].name == "Sized" {
+                            self.results.sized_traits.insert(tr);
+                            self.results.res.insert(s.id, Res::Err);
+                        } else {
+                            supers.extend(self.resolve_trait_ref(s));
+                        }
+                    }
                     self.results.supertraits.insert(tr, supers);
                     for member in &t.items {
                         if let ItemKind::Fn(f) = &member.kind {

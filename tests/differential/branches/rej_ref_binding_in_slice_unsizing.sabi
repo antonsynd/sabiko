@@ -1,0 +1,4 @@
+// A `ref` binding inside a slice pattern keeps the initialiser from an unsizing too.
+//@ rustc: E0308
+//@ sabiko: E0300
+fn F() { let &[ref x, ..]: &[i32] = &[1, 2] else { return; }; }

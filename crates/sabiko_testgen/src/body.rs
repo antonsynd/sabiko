@@ -1135,6 +1135,11 @@ impl<'a> BodyGen<'a> {
             .filter(|c| c.ty == p)
             .map(|c| c.name.as_str())
             .collect();
+        if !prog.tables.is_empty() && self.rng.chance(8) {
+            if let Some(e) = self.table_leaf(p) {
+                return e;
+            }
+        }
         let lengths = p == Prim::Int(IntTy::Usize) && !prog.arrays.is_empty();
         match self.rng.weighted(&[
             35,
@@ -1887,6 +1892,7 @@ impl<'a> BodyGen<'a> {
             5,                           // 31 let r = { &e }; if c { &a } else { &b }
             5,                           // 32 `[&T; N]`, `(&T, U)`, `[&mut T; N]` locals
             6,                           // 33 let q = GenId(r); of a `&mut` local
+            if has_arrays { 9 } else { 0 }, // 34 a.swap(i, j); a.reverse(); a.fill(v);
         ];
         match self.rng.weighted(&weights) {
             0 => self.stmt_let(depth),
@@ -1934,6 +1940,7 @@ impl<'a> BodyGen<'a> {
             31 => self.stmt_let_extended(depth),
             32 => self.stmt_ref_aggregate(depth),
             33 => self.stmt_let_of_mut_ref_local(),
+            34 => self.stmt_slice_method(),
             _ => {
                 let c = self.prim_expr(Prim::Bool, 1);
                 self.line(&format!("if {} {{ Panic(\"generated panic\"); }}", c.text));
@@ -2082,9 +2089,32 @@ impl<'a> BodyGen<'a> {
         } else {
             format!("({})", parts.join(", "))
         };
-        self.line(&format!("let {pat} = {};", e.text));
+        // Annotated, now and then with a type the initialiser is coerced to: a `&T` for a
+        // `&mut T`, or for a reference to either, which is looked through. The loans stay
+        // those of the initialiser.
+        let mut bound_mutable = mutable;
+        let annotation = if self.rng.chance(40) {
+            if mutable && self.rng.chance(50) {
+                bound_mutable = false;
+            }
+            if !bound_mutable && self.rng.chance(30) {
+                e.text = format!("&{}", e.text);
+            }
+            let ty = Ty::Ref {
+                mutable: bound_mutable,
+                inner: ValTy::Tuple(t),
+            };
+            format!(": {}", prog.ty_name(ty))
+        } else {
+            String::new()
+        };
+        self.line(&format!("let {pat}{annotation} = {};", e.text));
         for (name, inner) in binds {
-            self.bind_ref(name, Ty::Ref { mutable, inner }, &e);
+            let ty = Ty::Ref {
+                mutable: bound_mutable,
+                inner,
+            };
+            self.bind_ref(name, ty, &e);
         }
         true
     }
@@ -2173,6 +2203,11 @@ impl<'a> BodyGen<'a> {
         } else {
             String::new()
         };
+        if annotated && self.rng.chance(6) {
+            // Evaluated, coerced and dropped.
+            self.line(&format!("let _{annotation} = {};", e.text));
+            return true;
+        }
         self.line(&format!("let {name}{annotation} = {};", e.text));
         self.bind_ref(name, ty, &e);
         true

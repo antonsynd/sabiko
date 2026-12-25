@@ -1,0 +1,43 @@
+// What a cycle of bounds counted on is forgotten once it fails, whichever other cycle it is
+// part of: the order of the bounds never decides whether a block is a candidate.
+struct S;
+
+trait H {}
+
+trait K {}
+
+trait R {}
+
+trait X {}
+
+trait Z {}
+
+trait G<U> {
+    fn Go(&self) -> U;
+}
+
+impl<T: K + R> H for T {}
+
+impl<T: X> K for T {}
+
+impl K for S {}
+
+impl<T: R + Z> X for T {}
+
+impl<T: X + H> R for T {}
+
+impl<T: H> G<u8> for T {
+    fn Go(&self) -> u8 {
+        1
+    }
+}
+
+impl G<i64> for S {
+    fn Go(&self) -> i64 {
+        2
+    }
+}
+
+fn Main() {
+    PrintLine(S.Go());
+}

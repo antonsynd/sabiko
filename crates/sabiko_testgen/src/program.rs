@@ -41,6 +41,8 @@ pub const CONST_NAMES: &[&str] = &[
 ];
 /// Names of the `usize` constants that array lengths are written with (`[i32; LEN]`).
 pub const LEN_NAMES: &[&str] = &["LEN", "SIZE", "CAP", "SLOTS", "ROWS", "COLS"];
+/// Names of the constants of array type (#45).
+pub const TABLE_NAMES: &[&str] = &["TABLE", "PRIMES", "WEIGHTS", "GRID"];
 
 /// Characters a generated `char` literal or value may hold: printable ASCII without the
 /// quote and backslash, so no escaping is ever needed.
@@ -233,6 +235,16 @@ pub struct ConstDef {
     pub init: String,
 }
 
+/// A constant of array type (#45).
+#[derive(Debug, Clone)]
+pub struct TableDef {
+    pub name: String,
+    /// Its type, an index into [`Program::arrays`]: sized, without structs and enums.
+    pub array: usize,
+    /// The initialiser as source text.
+    pub init: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct Param {
     pub name: String,
@@ -306,6 +318,8 @@ pub struct Program {
     /// same element type and length, and no element type is a slice.
     pub arrays: Vec<ArrayDef>,
     pub consts: Vec<ConstDef>,
+    /// The constants of array type (#45).
+    pub tables: Vec<TableDef>,
     pub fns: Vec<FnSig>,
     /// Whether the program has the generic helpers [`GENERIC_HELPERS`] (#114), which
     /// bodies wrap expressions in.
@@ -784,7 +798,11 @@ impl Program {
         for c in &self.consts {
             let _ = writeln!(out, "const {}: {} = {};", c.name, c.ty.name(), c.init);
         }
-        if !self.consts.is_empty() {
+        for t in &self.tables {
+            let ty = self.val_name(ValTy::Array(t.array));
+            let _ = writeln!(out, "const {}: {ty} = {};", t.name, t.init);
+        }
+        if !self.consts.is_empty() || !self.tables.is_empty() {
             out.push('\n');
         }
         if self.generics {
@@ -1705,9 +1723,130 @@ fn gen_sig(rng: &mut Rng, program: &Program, name: String, is_main: bool, method
     }
 }
 
+/// The most constants of array type in a program.
+const MAX_TABLES: usize = 3;
+
+/// Generates constants of the array types that hold no struct and no enum (#45, which
+/// cannot be constant yet), then now and then a scalar constant that is an element of one
+/// or the length of one.
+fn gen_tables(rng: &mut Rng, program: &mut Program) {
+    let arrays: Vec<usize> = (0..program.arrays.len())
+        .filter(|&a| program.arrays[a].len.is_some() && const_ty(program, ValTy::Array(a)))
+        .collect();
+    if arrays.is_empty() {
+        return;
+    }
+    let mut used = Vec::new();
+    for _ in 0..rng.index(MAX_TABLES + 1) {
+        let array = *rng.pick(&arrays);
+        let name = unique_name(rng, TABLE_NAMES, &mut used);
+        let def = &program.arrays[array];
+        let (elem, len) = (def.elem, def.len.expect("sized"));
+        let len_i = i128::try_from(len).expect("small");
+        let mut init = String::new();
+        // An element with the scalar constant it can be read into: its index and value.
+        let mut element: Option<(Prim, usize, ConstValue)> = None;
+        if len == 0 || rng.chance(30) {
+            let (x, value) = const_expr(rng, program, elem);
+            if let (ValTy::Prim(p), Some(value), 1..) = (elem, value, len) {
+                element = Some((p, rng.index(len), value));
+            }
+            let _ = write!(init, "[{x}; {}]", def.len_text);
+        } else {
+            let read = rng.index(len);
+            let mut elems = Vec::with_capacity(len);
+            for i in 0..len {
+                let (x, value) = const_expr(rng, program, elem);
+                if let (ValTy::Prim(p), Some(value), true) = (elem, value, i == read) {
+                    element = Some((p, i, value));
+                }
+                elems.push(x);
+            }
+            let _ = write!(init, "[{}]", elems.join(", "));
+        }
+        // Scalars read from the table, named after it.
+        if let Some((ty, i, value)) = element {
+            if rng.chance(40) {
+                program.consts.push(ConstDef {
+                    name: format!("{name}_AT"),
+                    ty,
+                    value,
+                    init: format!("{name}[{i}]"),
+                });
+            }
+        }
+        if rng.chance(25) {
+            program.consts.push(ConstDef {
+                name: format!("{name}_LEN"),
+                ty: Prim::Int(IntTy::Usize),
+                value: ConstValue::Int(len_i),
+                init: format!("{name}.len()"),
+            });
+        }
+        program.tables.push(TableDef { name, array, init });
+    }
+}
+
+/// Whether values of `ty` can be constants: not those with a struct or an enum.
+fn const_ty(program: &Program, ty: ValTy) -> bool {
+    match ty {
+        ValTy::Prim(_) => true,
+        ValTy::Tuple(t) => program.tuples[t].iter().all(|&e| const_ty(program, e)),
+        ValTy::Array(a) => {
+            program.arrays[a].len.is_some() && const_ty(program, program.arrays[a].elem)
+        }
+        ValTy::Struct(_) | ValTy::Enum(_) | ValTy::Str => false,
+    }
+}
+
+/// A constant expression of type `ty` ([`const_ty`]) that cannot fail: literals, earlier
+/// constants, tuples and arrays of them; with the value of a scalar.
+fn const_expr(rng: &mut Rng, program: &Program, ty: ValTy) -> (String, Option<ConstValue>) {
+    match ty {
+        ValTy::Prim(p) => {
+            let consts: Vec<&ConstDef> = program.consts.iter().filter(|c| c.ty == p).collect();
+            if !consts.is_empty() && rng.chance(35) {
+                let c = rng.pick(&consts);
+                return (c.name.clone(), Some(c.value));
+            }
+            let (text, value) = random_literal(rng, p);
+            (text, Some(value))
+        }
+        ValTy::Tuple(t) => {
+            let elems: Vec<String> = program.tuples[t]
+                .iter()
+                .map(|&e| const_expr(rng, program, e).0)
+                .collect();
+            let text = if elems.len() == 1 {
+                format!("({},)", elems[0])
+            } else {
+                format!("({})", elems.join(", "))
+            };
+            (text, None)
+        }
+        ValTy::Array(a) => {
+            let tables: Vec<&TableDef> = program.tables.iter().filter(|t| t.array == a).collect();
+            if !tables.is_empty() && rng.chance(50) {
+                return (rng.pick(&tables).name.clone(), None);
+            }
+            let def = &program.arrays[a];
+            let len = def.len.expect("sized");
+            if len == 0 || rng.chance(40) {
+                let x = const_expr(rng, program, def.elem).0;
+                return (format!("[{x}; {len}]"), None);
+            }
+            let elems: Vec<String> = (0..len)
+                .map(|_| const_expr(rng, program, def.elem).0)
+                .collect();
+            (format!("[{}]", elems.join(", ")), None)
+        }
+        ValTy::Struct(_) | ValTy::Enum(_) | ValTy::Str => unreachable!("not a constant type"),
+    }
+}
+
 /// Generates the whole skeleton: constants (array lengths may name them), tuples and arrays
 /// of primitives, structs and enums (which may hold them), more tuples and arrays over
-/// everything so far, then the signatures.
+/// everything so far, then the constants of array type and the signatures.
 pub fn gen_program(rng: &mut Rng, knobs: &Knobs) -> Program {
     let mut program = Program {
         structs: Vec::new(),
@@ -1715,6 +1854,7 @@ pub fn gen_program(rng: &mut Rng, knobs: &Knobs) -> Program {
         tuples: Vec::new(),
         arrays: Vec::new(),
         consts: Vec::new(),
+        tables: Vec::new(),
         fns: Vec::new(),
         generics: false,
         traits: false,
@@ -1730,6 +1870,7 @@ pub fn gen_program(rng: &mut Rng, knobs: &Knobs) -> Program {
     gen_tuples(rng, count, true, &mut program);
     let count = rng.index(knobs.max_arrays.saturating_sub(sized_arrays(&program)) + 1);
     gen_arrays(rng, count, true, &mut program);
+    gen_tables(rng, &mut program);
     let n_fns = rng.range(
         i64::try_from(knobs.min_fns.max(1)).expect("fits"),
         i64::try_from(knobs.max_fns.max(knobs.min_fns).max(1)).expect("fits"),

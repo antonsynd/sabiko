@@ -1,0 +1,16 @@
+//@ rustc: E0277
+//@ sabiko: E0341
+// Neither the derive nor the block holds: a nested bound of each fails.
+struct No;
+struct D<T> { V: T }
+trait Mark {}
+impl Mark for i32 {}
+trait Deep {}
+impl<T: Mark> Deep for D<T> {}
+#[derive(PartialEq, Clone)]
+struct W<T> { V: T }
+impl<U: Deep> PartialEq for W<D<U>> { fn eq(&self, other: &W<D<U>>) -> bool { true } }
+fn Needs<T: PartialEq>(a: &T) {}
+fn F0(a: W<D<D<No>>>) { Needs(&a); }
+fn F1(a: (W<W<D<i32>>>, i32)) { Needs(&a); }
+fn F2(a: W<[No; 3]>) { Needs(&a); }

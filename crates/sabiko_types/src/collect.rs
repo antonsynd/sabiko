@@ -8,7 +8,7 @@ use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
 use crate::assoc::BoundPaths;
-use crate::traits::{BuiltinTrait, Predicate};
+use crate::traits::{may_be_same, meet, BuiltinTrait, Meet, Predicate};
 use crate::ty::{Mutability, Ty};
 
 /// What lowering a type written in a signature needs besides the resolver's tables: the
@@ -21,19 +21,52 @@ pub(crate) struct ArrayLens {
     lens: HashMap<NodeId, u64>,
     impl_self: HashMap<DefId, Ty>,
     assoc: HashMap<NodeId, Ty>,
+    missing: MissingLen,
 }
 
-impl ArrayLens {
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
+/// What an array whose length is missing in [`ArrayLens`] is lowered to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum MissingLen {
+    #[default]
+    Error,
+    /// An array of [`UNKNOWN_LEN`] elements: the header of a block that may match a type once
+    /// the length is known.
+    Unknown,
+    /// The same, and so is every length but a literal: what is known of a header before any
+    /// constant is evaluated.
+    UnknownButLiterals,
+}
 
-    pub(crate) fn get(&self, len: NodeId) -> Option<&u64> {
-        self.lens.get(&len)
+/// The length that stands for one not known yet in [`Unknowns`], and only there.
+pub(crate) const UNKNOWN_LEN: u64 = u64::MAX;
+
+impl ArrayLens {
+    pub(crate) fn get(&self, len: &sabiko_ast::Expr) -> Option<u64> {
+        let literal = matches!(
+            crate::check::strip_parens(len).kind,
+            sabiko_ast::ExprKind::Lit(_)
+        );
+        match (self.missing, self.lens.get(&len.id)) {
+            (MissingLen::UnknownButLiterals, _) if !literal => Some(UNKNOWN_LEN),
+            (MissingLen::Error, None) => None,
+            (_, n) => Some(n.copied().unwrap_or(UNKNOWN_LEN)),
+        }
     }
 
     pub(crate) fn insert(&mut self, len: NodeId, n: u64) {
         self.lens.insert(len, n);
+    }
+
+    /// How many lengths there are.
+    pub(crate) fn count(&self) -> usize {
+        self.lens.len()
+    }
+
+    /// Takes from `items` the types `Self` names in the trait `impl` blocks, and what the
+    /// associated type paths name.
+    pub(crate) fn set_names(&mut self, items: &ItemTypes) {
+        self.impl_self.clone_from(&items.sig_cx.impl_self);
+        self.assoc.clone_from(&items.sig_cx.assoc);
     }
 
     pub(crate) fn has_assoc(&self, node: NodeId) -> bool {
@@ -48,6 +81,77 @@ impl ArrayLens {
     pub(crate) fn impl_self(&self, def: DefId) -> Ty {
         self.impl_self.get(&def).cloned().unwrap_or(Ty::Error)
     }
+}
+
+/// The type parameters of a trait `impl` block, then its type and its trait's arguments.
+type Header = (Vec<DefId>, Vec<Ty>);
+
+/// A trait `impl` block while lengths are unknown.
+struct Block {
+    /// Whether its header and bounds hold no unknown length.
+    known: bool,
+    generics: Vec<DefId>,
+    header: Vec<Ty>,
+    /// The header with every length unknown that is not written as a literal.
+    written: Vec<Ty>,
+}
+
+/// Whether two of `blocks`, of one trait, may overlap by a length that is not known: whether
+/// rustc's coherence check needs the length. It first compares the headers as written and,
+/// where they may be the same, relates them.
+fn overlap_is_unknown(blocks: &[Block]) -> bool {
+    // Two structs are never the same, so the blocks are compared by theirs.
+    let head = |b: &Block| match &b.header[0] {
+        Ty::Adt(def, _) => Some(*def),
+        _ => None,
+    };
+    let mut by_head: HashMap<Option<DefId>, Vec<&Block>> = HashMap::default();
+    for block in blocks {
+        by_head.entry(head(block)).or_default().push(block);
+    }
+    let of = |key| by_head.get(&key).map_or(&[][..], Vec::as_slice);
+    blocks.iter().filter(|a| !a.known).any(|a| {
+        let own = head(a);
+        let others = if own.is_none() {
+            blocks.iter().collect()
+        } else {
+            [of(own), of(None)].concat()
+        };
+        others.into_iter().any(|b| {
+            let any = |p: DefId| a.generics.contains(&p) || b.generics.contains(&p);
+            let mut written = a.written.iter().zip(&b.written);
+            if std::ptr::eq(a, b) || !written.all(|(x, y)| may_be_same(x, y, &any)) {
+                return false;
+            }
+            let vars = [a.generics.as_slice(), &b.generics].concat();
+            let mut subst = HashMap::default();
+            let each = a.header.iter().zip(&b.header);
+            let first = each
+                .map(|(x, y)| meet(x, y, &vars, &mut subst))
+                .find(|m| *m != Meet::Same);
+            first == Some(Meet::Unknown)
+        })
+    })
+}
+
+/// The signatures that hold the type of an array whose length is still to be evaluated (or
+/// failed), while [`crate::signature_lens`] evaluates the lengths, and whether an answer
+/// was drawn from one of them: it may be another once the length is known, so nothing that
+/// depends on it is kept. Empty in the signatures the program is checked against.
+#[derive(Clone, Debug, Default)]
+struct Unknowns {
+    /// The traits (defaults and supertraits), the trait `impl` blocks (their type) and the
+    /// functions and constants (the bounds in scope).
+    defs: HashSet<DefId>,
+    /// The headers of the trait `impl` blocks, by trait, an array of unknown length being
+    /// one of [`UNKNOWN_LEN`] elements.
+    impls: HashMap<DefId, Vec<Header>>,
+    /// The traits with two blocks whose headers may be the same by an unknown length:
+    /// whether they overlap is not known, so the value of none of its constants is. (rustc
+    /// checks a trait's coherence before it reads one, E0391 where that needs the value;
+    /// not before it proves a bound.)
+    incoherent: HashSet<DefId>,
+    read: std::cell::Cell<bool>,
 }
 
 /// Whether `Print`/`PrintLine` accept a value of type `ty`: every integer and float
@@ -377,6 +481,7 @@ pub struct ItemTypes {
     /// acyclic supertrait graph cannot realistically reach: reported as an internal
     /// error rather than hanging.
     pub(crate) elaboration_cut: std::cell::Cell<Option<DefId>>,
+    unknowns: Unknowns,
 }
 
 impl ItemTypes {
@@ -454,7 +559,15 @@ impl ItemTypes {
     /// The trait `def`, if it is one.
     #[must_use]
     pub fn trait_def(&self, def: DefId) -> Option<&TraitDef> {
+        self.read_unknown_def(def);
         self.traits.get(&def)
+    }
+
+    /// The number of the trait `tr`'s own parameters, after `Self`.
+    #[must_use]
+    pub fn trait_param_count(&self, tr: DefId) -> usize {
+        // Known whatever its defaults are, so no read of a type not known yet.
+        self.traits.get(&tr).map_or(0, |t| t.params.len())
     }
 
     /// Whether the block `def` was reported as overlapping or overflowing (E0215,
@@ -490,7 +603,137 @@ impl ItemTypes {
     /// did not resolve, or it is not one).
     #[must_use]
     pub fn impl_self_ty(&self, def: DefId) -> Ty {
+        self.read_unknown_def(def);
         self.sig_cx.impl_self(def)
+    }
+
+    /// Finds the signatures with types not known yet and starts to record the answers
+    /// drawn from them ([`ItemTypes::read_unknown`]).
+    pub(crate) fn track_unknowns(
+        &mut self,
+        file: &SourceFile,
+        resolve: &ResolveResults,
+        lens: &ArrayLens,
+    ) {
+        let unknown = |preds: &[Predicate]| {
+            preds
+                .iter()
+                .any(|p| p.self_ty.references_error() || p.args.iter().any(Ty::references_error))
+        };
+        let mut unknowns = Unknowns::default();
+        for (&def, tr) in &self.traits {
+            let mut args = tr.supertraits.iter().flat_map(|(_, args)| args);
+            if args.any(Ty::references_error)
+                || tr.defaults.iter().flatten().any(Ty::references_error)
+            {
+                unknowns.defs.insert(def);
+            }
+        }
+        for (&def, env) in &self.param_envs {
+            if unknown(env) {
+                unknowns.defs.insert(def);
+            }
+        }
+        let mut shapes = lens.clone();
+        shapes.missing = MissingLen::Unknown;
+        let mut written = lens.clone();
+        written.missing = MissingLen::UnknownButLiterals;
+        // Every trait `impl` block, by trait, and which of them are not known.
+        let mut blocks: HashMap<DefId, Vec<Block>> = HashMap::default();
+        for item in &file.items {
+            let (ItemKind::Impl(imp), Some(def)) = (&item.kind, resolve.item_def(item.id)) else {
+                continue;
+            };
+            let self_ty = self.sig_cx.impl_self.get(&def).unwrap_or(&Ty::Error);
+            if self_ty.references_error() {
+                unknowns.defs.insert(def);
+            }
+            let (Some(tr), Some(tr_ref)) = (resolve.impl_trait(def), &imp.trait_ref) else {
+                continue;
+            };
+            // A block with an error type may have been left out.
+            let known = self.impl_def(def).is_some_and(|imp| {
+                !imp.self_ty.references_error()
+                    && !imp.trait_args.iter().any(Ty::references_error)
+                    && !unknown(&imp.preds)
+            });
+            let header = |shapes: &mut ArrayLens| -> Vec<Ty> {
+                let self_ty = lower_sig_type(&imp.self_ty, resolve, shapes);
+                shapes.impl_self.insert(def, self_ty.clone());
+                let args = lower_trait_args(self, tr, tr_ref, &self_ty, resolve, shapes);
+                std::iter::once(self_ty).chain(args).collect()
+            };
+            blocks.entry(tr).or_default().push(Block {
+                known,
+                generics: resolve.generics(def).to_vec(),
+                header: header(&mut shapes),
+                written: header(&mut written),
+            });
+        }
+        for (tr, mut blocks) in blocks {
+            if blocks.iter().all(|b| b.known) {
+                continue;
+            }
+            if overlap_is_unknown(&blocks) {
+                unknowns.incoherent.insert(tr);
+            }
+            blocks.retain(|b| !b.known);
+            let headers = blocks.into_iter().map(|b| (b.generics, b.header));
+            unknowns.impls.insert(tr, headers.collect());
+        }
+        self.unknowns = unknowns;
+    }
+
+    /// Whether an answer was drawn from a signature not known yet since
+    /// [`ItemTypes::forget_unknown_reads`].
+    pub(crate) fn read_unknown(&self) -> bool {
+        self.unknowns.read.get()
+    }
+
+    pub(crate) fn forget_unknown_reads(&self) {
+        self.unknowns.read.set(false);
+    }
+
+    /// Records an answer drawn from a type not known yet.
+    pub(crate) fn note_unknown(&self) {
+        self.unknowns.read.set(true);
+    }
+
+    pub(crate) fn read_unknown_def(&self, def: DefId) {
+        if self.unknowns.defs.contains(&def) {
+            self.note_unknown();
+        }
+    }
+
+    /// Whether `tr` has `impl` blocks whose header or bounds are not known yet.
+    pub(crate) fn has_unknown_impls(&self, tr: DefId) -> bool {
+        self.unknowns.impls.contains_key(&tr)
+    }
+
+    /// Records that the `impl` blocks of `tr` are searched for one that matches `header`
+    /// (the type, then the trait's arguments), whose parameters `vars` stand for any type:
+    /// the answer is not known when one of them may, by what is known of its header.
+    pub(crate) fn read_unknown_impls(&self, tr: DefId, header: &[&Ty], vars: &[DefId]) {
+        let Some(blocks) = self.unknowns.impls.get(&tr) else {
+            return;
+        };
+        let may_match = |(generics, block): &Header| {
+            let any = |p: DefId| generics.contains(&p) || vars.contains(&p);
+            block
+                .iter()
+                .zip(header)
+                .all(|(a, b)| may_be_same(a, b, &any))
+        };
+        if blocks.iter().any(may_match) {
+            self.note_unknown();
+        }
+    }
+
+    /// Records that the value of a constant of the trait `tr` is read.
+    pub(crate) fn read_unknown_coherence(&self, tr: DefId) {
+        if self.unknowns.incoherent.contains(&tr) {
+            self.note_unknown();
+        }
     }
 
     /// The definitions with an associated type in the arguments of a bound in scope, in
@@ -551,6 +794,7 @@ impl ItemTypes {
     /// trait `impl` block `def` and its types.
     #[must_use]
     pub fn param_env(&self, def: DefId) -> &[Predicate] {
+        self.read_unknown_def(def);
         self.param_envs.get(&def).map_or(&[], Vec::as_slice)
     }
 
@@ -810,8 +1054,8 @@ pub(crate) fn lower_sig_type(ty: &Type, resolve: &ResolveResults, lens: &ArrayLe
         ),
         TypeKind::Array(elem, len) => {
             let elem = lower_sig_type(elem, resolve, lens);
-            match lens.get(len.id) {
-                Some(&n) if !elem.is_error() => Ty::Array(Box::new(elem), n),
+            match lens.get(len) {
+                Some(n) if !elem.is_error() => Ty::Array(Box::new(elem), n),
                 _ => Ty::Error,
             }
         }
@@ -999,20 +1243,34 @@ fn fn_sig(
     }
 }
 
-/// The tables of the items' types. The prelude's `impl` blocks are compared with each
-/// other for overlap only with `check_prelude`.
+/// Which signatures [`collect`] checks against each other.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CrossChecks {
+    /// None: a provisional round of [`crate::signature_lens`].
+    Skip,
+    /// The program's, among them and with the prelude's.
+    Program,
+    /// The prelude's `impl` blocks with each other for overlap too.
+    WithPrelude,
+}
+
+/// The signatures of `file`, its arrays' lengths being `lens`, and the `checks` of them
+/// against each other.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn collect(
     file: &SourceFile,
     resolve: &ResolveResults,
     lens: &ArrayLens,
-    check_prelude: bool,
+    checks: CrossChecks,
     sink: &mut DiagnosticSink,
 ) -> ItemTypes {
     let mut items = ItemTypes::default();
     // The types of the trait `impl` blocks (and of the prelude's `impl<T> [T]`) first:
     // `Self` names them in signatures.
-    let mut lens = lens.clone();
+    let mut lens = ArrayLens {
+        lens: lens.lens.clone(),
+        ..ArrayLens::default()
+    };
     BoundPaths::new(file, resolve, &mut lens, sink).headers();
     for item in &file.items {
         if let ItemKind::Impl(imp) = &item.kind {
@@ -1206,44 +1464,21 @@ pub(crate) fn collect(
     }
     crate::assoc::collect_block_types(file, resolve, lens, &mut items, sink);
     crate::assoc::normalize_items(resolve, &mut items, sink);
-    check_const_types(file, resolve, &mut items, sink);
     items.sig_cx = ArrayLens {
         impl_self: lens.impl_self.clone(),
+        assoc: lens.assoc.clone(),
         ..ArrayLens::default()
     };
-    check_traits(resolve, &mut items, check_prelude, sink);
+    if checks != CrossChecks::Skip {
+        let check_prelude = checks == CrossChecks::WithPrelude;
+        check_traits(resolve, &mut items, check_prelude, sink);
+    }
     check_recursive_structs(resolve, &items, sink);
     items.recursive_fields = recursive_fields(resolve, &items);
     check_unused_params(resolve, &items, sink);
     items.needs_drop = structs_needing_drop(resolve, &items);
     check_lang_impls(resolve, &items, sink);
     items
-}
-
-/// A constant is a scalar for now, whatever its type is written as.
-fn check_const_types(
-    file: &SourceFile,
-    resolve: &ResolveResults,
-    items: &mut ItemTypes,
-    sink: &mut DiagnosticSink,
-) {
-    for item in file.all_items() {
-        let ItemKind::Const(c) = &item.kind else {
-            continue;
-        };
-        let def = resolve.def_of_item(item.id);
-        if has_array(items.const_ty(def)) {
-            sink.emit(
-                Diagnostic::error(
-                    ErrorCode::NON_CONSTANT_EXPRESSION,
-                    "arrays cannot be used in constants yet",
-                )
-                .with_label(c.ty.span, "a constant of array type")
-                .with_note("constants are scalars for now; see docs/PLAN.md"),
-            );
-            items.const_tys.insert(def, Ty::Error);
-        }
-    }
 }
 
 /// The traits, the trait `impl` blocks and the bounds of each function, whose associated
@@ -1275,8 +1510,7 @@ fn check_traits(
     sink: &mut DiagnosticSink,
 ) {
     items.conflicting = check_overlap(resolve, items, check_prelude, sink);
-    let with_derives = check_derive_overlap(resolve, items, sink);
-    items.conflicting.extend(with_derives);
+    check_derive_overlap(resolve, items, sink);
     let mut overflowing = check_bound_overflow(resolve, items, &items.conflicting, sink);
     overflowing.extend(check_concrete_bounds(resolve, items, sink));
     items.conflicting.extend(overflowing);
@@ -1732,7 +1966,8 @@ fn check_concrete_bounds(
                     .with_note("a bound without type parameters must hold where it is written"),
             ),
             crate::traits::Solution::Overflow => {
-                let culprits = items.overflowing_impls(&pred.self_ty, pred.trait_, &pred.args, &[]);
+                let culprits =
+                    items.overflowing_impls(&pred.self_ty, pred.trait_, &pred.args, &[], true);
                 // Overlapping blocks were reported instead, as rustc does.
                 if !culprits.iter().any(|d| items.conflicting.contains(d)) {
                     sink.emit(crate::traits::overflow_error(pred.span, &ty, &tr));
@@ -2064,7 +2299,7 @@ fn never_holds(
     // never matters); with variables left, the bound fails when no block's header could
     // match it (`W<U>: Show` without a block for any `W<_>`).
     let fails = if concrete {
-        items.implements(&self_ty, pred.trait_, &args, &[]) == crate::traits::Solution::No
+        items.holds_in_coherence(&self_ty, pred.trait_, &args) == crate::traits::Solution::No
     } else {
         !items.could_hold(pred.trait_, &self_ty, &args, vars)
     };
@@ -2217,7 +2452,8 @@ fn check_bound_overflow(
             if pred.is_concrete() || !seen.insert(pred.span) {
                 continue;
             }
-            let culprits = items.overflowing_impls(&pred.self_ty, pred.trait_, &pred.args, env);
+            let culprits =
+                items.overflowing_impls(&pred.self_ty, pred.trait_, &pred.args, env, false);
             // Overlapping blocks were reported instead, as rustc does.
             if culprits.is_empty() || culprits.iter().any(|d| conflicting.contains(d)) {
                 continue;
@@ -2297,7 +2533,7 @@ fn check_supertraits_of(
         let sup_name = items.trait_ref_for(resolve, &imp.self_ty, sup, &args);
         if solution == crate::traits::Solution::Overflow {
             // One error per root cause: an overflowing block's own bound was reported.
-            let culprits = items.overflowing_impls(&imp.self_ty, sup, &args, &imp.preds);
+            let culprits = items.overflowing_impls(&imp.self_ty, sup, &args, &imp.preds, true);
             if !culprits.iter().any(|&d| items.is_reported_impl(d)) {
                 sink.emit(crate::traits::overflow_error(imp.span, &ty, &sup_name));
             }
@@ -2891,13 +3127,9 @@ fn derived_impl(items: &ItemTypes, def: DefId, tr: BuiltinTrait) -> Option<ImplD
 }
 
 /// A derive and an `impl` block of the program that overlap (E0215, rustc's E0119), as two
-/// blocks do ([`check_overlap`]). Returns the blocks.
-fn check_derive_overlap(
-    resolve: &ResolveResults,
-    items: &ItemTypes,
-    sink: &mut DiagnosticSink,
-) -> HashSet<DefId> {
-    let mut conflicting = HashSet::default();
+/// blocks do ([`check_overlap`]). The block is not one of `ItemTypes::conflicting`: rustc
+/// reports what overflows through it besides.
+fn check_derive_overlap(resolve: &ResolveResults, items: &ItemTypes, sink: &mut DiagnosticSink) {
     let blocks = (items.impls.iter())
         .take_while(|imp| !resolve.is_prelude(imp.def))
         .filter_map(|imp| Some((imp, items.builtin_trait(imp.trait_)?)));
@@ -2923,9 +3155,7 @@ fn check_derive_overlap(
                     format!("first implementation here, by `#[derive({name})]`"),
                 ),
         );
-        conflicting.insert(imp.def);
     }
-    conflicting
 }
 
 /// A derived method calls its trait's on each field, so each field's type implements the
@@ -3166,7 +3396,7 @@ fn recursive_fields(resolve: &ResolveResults, items: &ItemTypes) -> HashMap<DefI
 }
 
 /// Whether `ty` holds an array anywhere (by value or behind a reference).
-fn has_array(ty: &Ty) -> bool {
+pub(crate) fn has_array(ty: &Ty) -> bool {
     match ty {
         Ty::Array(..) | Ty::Slice(_) => true,
         Ty::Ref(_, inner) => has_array(inner),

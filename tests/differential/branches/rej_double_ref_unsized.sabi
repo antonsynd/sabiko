@@ -1,0 +1,4 @@
+// A reference is looked through or unsized, not both.
+//@ rustc: E0308
+//@ sabiko: E0300
+fn F(a: &&[u8; 2]) { let x: &[u8] = a; }

@@ -1,0 +1,17 @@
+// `fill` takes its value (#45).
+struct D {
+    N: i32,
+}
+
+impl Clone for D {
+    fn clone(&self) -> D {
+        D { N: self.N }
+    }
+}
+
+fn Main() {
+    let mut a = [D { N: 1 }];
+    let v = D { N: 2 };
+    a.fill(v);
+    PrintLine(v.N);
+}

@@ -1,0 +1,64 @@
+// Constants of array type (decision 124) under the comparison traits' methods (decision 126).
+const T: [i32; 3] = [1, 2, 3];
+const U: [i32; T.len()] = [1, 5, 0];
+const Z: [u8; 4] = [7; 4];
+const G: [[i32; 2]; 2] = [[1, 2], [3, 4]];
+const S: [&str; 2] = ["ab", "cd"];
+const E: [i32; 0] = [];
+
+trait Table {
+    const ROW: [i32; 2];
+
+    fn Same(&self, other: [i32; 2]) -> bool {
+        Self::ROW.eq(&other)
+    }
+}
+
+struct A;
+
+impl Table for A {
+    const ROW: [i32; 2] = [4, 5];
+}
+
+impl Table for [i32; T.len()] {
+    const ROW: [i32; 2] = [T[0], U[1]];
+}
+
+fn Equal<X: PartialEq>(a: X, b: X) -> bool {
+    a.eq(&b)
+}
+
+fn Less<X: PartialOrd>(a: &X, b: &X) -> bool {
+    a.lt(b)
+}
+
+
+fn Main() {
+    PrintLine(T.eq(&[1, 2, 3]));
+    PrintLine(T.ne(&U));
+    PrintLine(T.lt(&U));
+    PrintLine(U.le(&T));
+    PrintLine([1, 5, 0].eq(&U));
+    PrintLine(Z.eq(&[7u8; 4]));
+    PrintLine(G.eq(&[[1, 2], [3, 5]]));
+    PrintLine(G[0].lt(&G[1]));
+    PrintLine(S.eq(&["ab", "cd"]));
+    PrintLine(S[0].lt(S[1]));
+    PrintLine(E.eq(&[]));
+    PrintLine(T[2].eq(&U[1]));
+    PrintLine(Equal(T, U));
+    PrintLine(Less(&T, &U));
+    PrintLine(A.Same([4, 5]));
+    PrintLine(T.Same([1, 5]));
+    PrintLine(A::ROW.ge(&[1, 5]));
+    let mut a = T;
+    a.swap(0, 2);
+    PrintLine(a.gt(&T));
+    a.reverse();
+    PrintLine(a.eq(&T));
+    let s: &[i32] = &a;
+    PrintLine(s.eq(&T));
+    a.fill(9);
+    PrintLine(a.eq(&[9; T.len()]));
+    PrintLine(T.cmp(&U).ne(&U.cmp(&T)));
+}

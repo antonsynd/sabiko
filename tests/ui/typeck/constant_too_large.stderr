@@ -1,0 +1,14 @@
+[E0315] Error: constants of more than 134217720 bytes are not supported yet
+   ╭─[ tests/ui/typeck/constant_too_large.sabi:4:28 ]
+   │
+ 4 │ const B: [u8; 134217721] = [1; 134217721]; //~ ERROR E0315 constants of more than 134217720 bytes are not supported yet
+   │                            ───────┬──────  
+   │                                   ╰──────── in this constant
+───╯
+[E0315] Error: constants of more than 134217720 bytes are not supported yet
+   ╭─[ tests/ui/typeck/constant_too_large.sabi:5:39 ]
+   │
+ 5 │ const C: [[u64; 1 << 40]; 1 << 40] = [[1; 1 << 40]; 1 << 40]; //~ ERROR E0315 constants of more than 134217720 bytes are not supported yet
+   │                                       ──────┬─────  
+   │                                             ╰─────── in this constant
+───╯

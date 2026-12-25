@@ -34,13 +34,6 @@
     │                     ╰─────────── cannot be compiled yet
 ────╯
 [E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
-    ╭─[ tests/ui/codegen/huge_arrays.sabi:22:5 ]
-    │
- 22 │     q.len() //~ ERROR E0500 an array of more than 2147483647 elements
-    │     ┬  
-    │     ╰── cannot be compiled yet
-────╯
-[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
     ╭─[ tests/ui/codegen/huge_arrays.sabi:28:9 ]
     │
  28 │     let computed = [n; 2147483648]; //~ ERROR E0500 an array of more than 2147483647 elements
@@ -74,13 +67,6 @@
  34 │     let zeros = [0u8; 2147483648]; //~ ERROR E0500 an array of more than 2147483647 elements
     │                 ────────┬────────  
     │                         ╰────────── cannot be compiled yet
-────╯
-[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
-    ╭─[ tests/ui/codegen/huge_arrays.sabi:36:5 ]
-    │
- 36 │     zeros.len() //~ ERROR E0500 an array of more than 2147483647 elements
-    │     ──┬──  
-    │       ╰──── cannot be compiled yet
 ────╯
 [E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
     ╭─[ tests/ui/codegen/huge_arrays.sabi:41:12 ]
@@ -200,13 +186,6 @@
  81 │ fn OfUnits(q: &[(); 2147483648]) -> usize { //~ ERROR E0500 an array of more than 2147483647 elements
     │            ──────────┬─────────  
     │                      ╰─────────── cannot be compiled yet
-────╯
-[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
-    ╭─[ tests/ui/codegen/huge_arrays.sabi:82:5 ]
-    │
- 82 │     q.len() //~ ERROR E0500 an array of more than 2147483647 elements
-    │     ┬  
-    │     ╰── cannot be compiled yet
 ────╯
 [E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
     ╭─[ tests/ui/codegen/huge_arrays.sabi:85:18 ]

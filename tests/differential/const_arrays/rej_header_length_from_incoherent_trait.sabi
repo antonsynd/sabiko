@@ -1,0 +1,27 @@
+//@ sabiko: E0316
+//@ rustc: E0391
+// Whether the two blocks for a `W` overlap depends on `S::N`, a constant of their own
+// trait: rustc checks a trait's coherence before it selects through it.
+trait Tr {
+    const N: usize;
+}
+
+struct W<T> {
+    A: T,
+}
+
+struct S;
+
+impl Tr for S {
+    const N: usize = 3;
+}
+
+impl Tr for W<[i32; S::N]> {
+    const N: usize = 1;
+}
+
+impl Tr for W<[i32; 2]> {
+    const N: usize = 2;
+}
+
+fn Main() {}

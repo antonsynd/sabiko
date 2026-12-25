@@ -1,0 +1,94 @@
+// Each use of a constant array is a fresh value (#45): writes to it change a temporary, and
+// writes to a copy leave the constant and other copies alone.
+const T: [i32; 3] = [1, 2, 3];
+const U: [i32; 3] = [4, 5, 6];
+const NESTED: [[i32; 2]; 2] = [[1, 2], [3, 4]];
+
+struct Z {
+    A: [i32; 3],
+}
+
+fn Pick(c: bool) -> i32 {
+    let t;
+    if c {
+        t = T;
+    } else {
+        t = U;
+    }
+    let mut v = T;
+    if c {
+        v = U;
+    }
+    let w = if c { T } else { U };
+    t[0] + v[1] * 10 + w[2] * 100
+}
+
+fn Change(a: [i32; 3]) -> [i32; 3] {
+    let mut b = a;
+    b[0] = 9;
+    b
+}
+
+fn Early(b: bool) -> [i32; 3] {
+    if b {
+        return T;
+    }
+    let x = loop {
+        break U;
+    };
+    x
+}
+
+fn Main() {
+    T[0] = 5;
+    T[1] += 5;
+    PrintLine(T[0] + T[1]);
+    let r = &mut T;
+    r[2] = 9;
+    PrintLine(r[2] + T[2]);
+    (&mut T)[0] = 3;
+    NESTED[1][0] = 7;
+    PrintLine(NESTED[1][0]);
+    PrintLine(Pick(true));
+    PrintLine(Pick(false));
+    PrintLine(Change(T)[0] + T[0]);
+    PrintLine(Early(true)[2] + Early(false)[2]);
+    let t = T;
+    let mut u = t;
+    u[1] = 50;
+    PrintLine(t[1] + u[1] + T[1]);
+    let p = (T, 7);
+    PrintLine(p.0[1] + p.1);
+    if let Some(x) = Some(T) {
+        PrintLine(x[2]);
+    }
+    let mut z = Z { A: T };
+    z.A[0] = 70;
+    PrintLine(z.A[0] + T[0]);
+    let ref by = T;
+    PrintLine(by[0]);
+    let mut m = NESTED;
+    {
+        let ref mut row = m[0];
+        row[0] = 8;
+    }
+    PrintLine(m[0][0] + NESTED[0][0]);
+    let row = NESTED[1];
+    PrintLine(row[0] + row[1]);
+    let repeated = [T; 3];
+    PrintLine(repeated[2][1]);
+    let mut i = 0;
+    while i < T.len() {
+        let mut fresh = T;
+        fresh[i] += 10;
+        PrintLine(fresh[0] * 100 + fresh[1] * 10 + fresh[2]);
+        let s: &mut [i32] = &mut T;
+        s[i] = 0;
+        PrintLine(s[0] + s[1] + s[2]);
+        i += 1;
+    }
+    let s: &[i32] = &T;
+    PrintLine(s[1..][1]);
+    PrintLine((&T)[2]);
+    PrintLine(T[1..3][1]);
+}

@@ -1,0 +1,175 @@
+// A block whose own bounds can never hold is no candidate where another block's header fits
+// too (#285), so what is still inferred is decided by the block that is left: a bound that
+// fails outright, below another block, below a derive or a built-in impl; three blocks of
+// which one is left; the trait's argument; a call under a bound and through a path; two
+// traits with one method; a bound another one of the block decides; and a block that may
+// still hold, left to the fallback of the literal.
+struct W<T> {
+    V: T,
+}
+
+struct N;
+
+#[derive(Clone)]
+struct D<T> {
+    X: T,
+}
+
+trait M {}
+
+impl M for bool {}
+
+trait Deep {}
+
+impl<T: M> Deep for W<T> {}
+
+trait Small {}
+
+impl Small for u8 {}
+
+trait G<U> {
+    fn Go(&self) -> U;
+}
+
+impl<T: M> G<u8> for W<T> {
+    fn Go(&self) -> u8 {
+        1
+    }
+}
+
+impl<T: Small> G<u16> for W<(T, N)> {
+    fn Go(&self) -> u16 {
+        2
+    }
+}
+
+impl G<i64> for W<i64> {
+    fn Go(&self) -> i64 {
+        3
+    }
+}
+
+impl G<i32> for W<(i32, N)> {
+    fn Go(&self) -> i32 {
+        4
+    }
+}
+
+trait H<U> {
+    fn Do(&self) -> U;
+}
+
+impl<T: Deep> H<u8> for W<T> {
+    fn Do(&self) -> u8 {
+        5
+    }
+}
+
+impl H<i64> for W<W<i64>> {
+    fn Do(&self) -> i64 {
+        6
+    }
+}
+
+impl<A> H<u32> for W<D<A>> {
+    fn Do(&self) -> u32 {
+        7
+    }
+}
+
+trait C<U> {
+    fn Of(&self) -> U;
+}
+
+impl<T: Clone> C<u8> for W<T> {
+    fn Of(&self) -> u8 {
+        8
+    }
+}
+
+impl<A> C<i64> for W<(D<N>, A)> {
+    fn Of(&self) -> i64 {
+        9
+    }
+}
+
+trait P<A, R> {
+    fn Put(&self, a: A) -> R;
+}
+
+impl<T: M> P<T, u8> for N {
+    fn Put(&self, a: T) -> u8 {
+        10
+    }
+}
+
+impl P<i64, i64> for N {
+    fn Put(&self, a: i64) -> i64 {
+        a
+    }
+}
+
+trait First {
+    fn Same(&self) -> i32;
+}
+
+impl<T: Deep> First for W<T> {
+    fn Same(&self) -> i32 {
+        12
+    }
+}
+
+trait Second {
+    fn Same(&self) -> i32;
+}
+
+impl<T> Second for W<T> {
+    fn Same(&self) -> i32 {
+        13
+    }
+}
+
+trait Mk<A> {}
+
+impl Mk<i32> for N {}
+
+trait Third {
+    fn Made(&self) -> i32;
+}
+
+impl<U: M, T: Mk<U>> Third2<U> for T {
+    fn Made(&self) -> i32 {
+        14
+    }
+}
+
+trait Third2<U> {
+    fn Made(&self) -> i32;
+}
+
+impl Third for N {
+    fn Made(&self) -> i32 {
+        15
+    }
+}
+
+fn Call<T: G<U>, U>(t: &T) -> U {
+    t.Go()
+}
+
+fn Main() {
+    PrintLine(W { V: 1 }.Go());
+    PrintLine(W { V: true }.Go());
+    PrintLine(Call(&W { V: 1 }));
+    PrintLine(G::Go(&W { V: 1 }));
+    let literal = 7;
+    PrintLine(W { V: (literal, N) }.Go());
+    PrintLine(literal);
+    PrintLine(W { V: W { V: 1 } }.Do());
+    PrintLine(W { V: D { X: 1 } }.Do());
+    PrintLine(W { V: (D { X: N }, 1) }.Of());
+    PrintLine(N.Put(11));
+    PrintLine(N.Put(true));
+    PrintLine(W { V: W { V: 1 } }.Same());
+    PrintLine(N.Made());
+}

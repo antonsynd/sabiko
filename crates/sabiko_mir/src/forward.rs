@@ -29,11 +29,17 @@
 //! fixed) or a write that may alias it keeps its temporary. A temporary assigned a copy
 //! and never read is deleted too (reads have no side effects), unless the copy reads an
 //! element: its bounds check may panic, so a copy of an element is never forwarded nor
-//! deleted. The pass removes the storage markers of the temporaries it deletes, and the
+//! deleted. The length of an array is read off its type first (`fold_array_lens`).
+//! The pass removes the storage markers of the temporaries it deletes, and the
 //! `nop`s it leaves.
 
+use sabiko_resolve::PrimTy;
+use sabiko_types::ty::Ty;
+use sabiko_types::ConstValue;
+
 use crate::{
-    Body, Local, LocalKind, Operand, Place, PlaceElem, Rvalue, StatementKind, TerminatorKind,
+    Body, BorrowKind, Constant, Local, LocalKind, Operand, Place, PlaceElem, Rvalue, StatementKind,
+    TerminatorKind,
 };
 
 /// Runs copy forwarding on every body.
@@ -45,7 +51,7 @@ pub fn forward_all(bodies: &mut [Body]) {
 
 /// Runs copy forwarding on one body until no candidate is left.
 pub fn forward_body(body: &mut Body) {
-    let mut changed = false;
+    let mut changed = fold_array_lens(body);
     while let Some(candidate) = find_candidate(body) {
         apply(body, &candidate);
         changed = true;
@@ -56,6 +62,97 @@ pub fn forward_body(body: &mut Body) {
                 .retain(|s| !matches!(s.kind, StatementKind::Nop));
         }
     }
+}
+
+/// The length of an array is its type's: replaces `_t = &p; _d = Len(*_t)` by the constant,
+/// so that `T.len()` of a constant array does not build it. Whether it did.
+fn fold_array_lens(body: &mut Body) -> bool {
+    let is_array_len = |kind: &StatementKind| match kind {
+        StatementKind::Assign(_, Rvalue::Len(p)) => matches!(p.ty(body), Ty::Array(..)),
+        _ => false,
+    };
+    let mut stmts = body.blocks.iter().flat_map(|data| &data.statements);
+    if !stmts.any(|s| is_array_len(&s.kind)) {
+        return false;
+    }
+    let m = mentions(body);
+    // The borrows only a length is read through, of a place that is reached without a
+    // check of an index.
+    let mut borrows = Vec::new();
+    for data in &body.blocks {
+        for stmt in &data.statements {
+            if let StatementKind::Assign(dest, Rvalue::Ref(BorrowKind::Shared, p)) = &stmt.kind {
+                let t = &m[dest.local.index()];
+                let once = (t.defs, t.uses, t.other) == (1, 0, 1);
+                if dest.is_local()
+                    && once
+                    && !p.has_index()
+                    && body.local_decl(dest.local).kind == LocalKind::Temp
+                {
+                    borrows.push(dest.local);
+                }
+            }
+        }
+    }
+    let mut folded = Vec::new();
+    for b in 0..body.blocks.len() {
+        for i in 0..body.blocks[b].statements.len() {
+            let stmt = &body.blocks[b].statements[i];
+            let StatementKind::Assign(_, Rvalue::Len(p)) = &stmt.kind else {
+                continue;
+            };
+            let Ty::Array(_, n) = p.ty(body) else {
+                continue;
+            };
+            if p.projection != [PlaceElem::Deref] || !borrows.contains(&p.local) {
+                continue;
+            }
+            folded.push(p.local);
+            let len = Operand::Constant(Constant {
+                ty: Ty::Prim(PrimTy::Usize),
+                value: ConstValue::Uint(u128::from(n)),
+                span: stmt.span,
+            });
+            let stmt = &mut body.blocks[b].statements[i];
+            if let StatementKind::Assign(_, rvalue) = &mut stmt.kind {
+                *rvalue = Rvalue::Use(len);
+            }
+        }
+    }
+    // The borrows are gone, and so are the constants only they were of.
+    let mut unread = Vec::new();
+    for data in &mut body.blocks {
+        for stmt in &mut data.statements {
+            match &stmt.kind {
+                StatementKind::Assign(dest, Rvalue::Ref(_, p)) if folded.contains(&dest.local) => {
+                    if m[p.local.index()].other == 1 && m[p.local.index()].uses == 0 {
+                        unread.push(p.local);
+                    }
+                    stmt.kind = StatementKind::Nop;
+                }
+                StatementKind::StorageLive(l) | StatementKind::StorageDead(l)
+                    if folded.contains(l) =>
+                {
+                    stmt.kind = StatementKind::Nop;
+                }
+                _ => {}
+            }
+        }
+    }
+    for data in &mut body.blocks {
+        for stmt in &mut data.statements {
+            if let StatementKind::Assign(dest, Rvalue::Use(Operand::Constant(_))) = &stmt.kind {
+                let local = dest.local;
+                if dest.is_local()
+                    && unread.contains(&local)
+                    && body.locals[local.index()].kind == LocalKind::Temp
+                {
+                    stmt.kind = StatementKind::Nop;
+                }
+            }
+        }
+    }
+    !folded.is_empty()
 }
 
 /// How the places of a body mention each local.

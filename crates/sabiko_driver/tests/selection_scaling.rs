@@ -153,3 +153,234 @@ fn NeedCopy<T: Copy>(t: T) {}
         compile_within_bound(&body, src, Stage::Full, expected);
     }
 }
+
+/// Blocks whose bound doubles the trait's argument at every level (#286): the solver stores
+/// each distinct type once, so a proof that ends does, and one that does not reaches the
+/// recursion limit. As trees the arguments below have 2^100 nodes and more.
+#[test]
+fn bounds_that_double_their_argument_terminate() {
+    let items = "struct S;
+struct V<T> { X: T }
+trait Lp<T> {}
+impl<T> Lp<T> for S {}
+impl<T, U: Lp<(T, T)>> Lp<T> for V<U> {}
+struct Fails<T> { X: T }
+trait No<T> {}
+impl<T, U: No<(T, T)>> No<T> for Fails<U> {}
+trait G<U> { fn Go(&self) -> U; }
+impl<T: No<u8>> G<u8> for T { fn Go(&self) -> u8 { 1 } }
+impl<T> G<i64> for Fails<T> { fn Go(&self) -> i64 { 2 } }
+fn NeedLp<T: Lp<u8>>(t: &T) {}
+fn NeedLpOf<T: Lp<U>, U>(t: &T, u: U) {}
+fn NeedNo<T: No<U>, U>(t: &T, u: U) {}
+trait De<T, R> {}
+impl<T> De<T, i64> for S {}
+impl<T, R, U: De<(T, T), R>> De<T, R> for V<U> {}
+fn Decide<T: De<U, R>, U, R>(t: &T, u: U) -> Option<R> { None }
+fn Unwrap<T>(t: Option<T>) -> T { loop {} }
+fn First<T: Lp<U>, U, W>(t: &T, p: (U, W)) -> U { p.0 }
+";
+    let nest = |name: &str, levels: usize| {
+        format!(
+            "{}S{}",
+            format!("{name} {{ X: ").repeat(levels),
+            " }".repeat(levels)
+        )
+    };
+    let cases: [(String, &[&str]); 8] = [
+        (format!("NeedLp(&{});", nest("V", 100)), &[]),
+        (format!("NeedLpOf(&{}, 1);", nest("V", 100)), &[]),
+        (
+            format!("let n = 1; NeedLpOf(&{}, &n);", nest("V", 100)),
+            &[],
+        ),
+        (format!("NeedNo(&{}, 1);", nest("Fails", 100)), &["E0341"]),
+        (format!("NeedLp(&{});", nest("V", 130)), &["E0353"]),
+        // The block that doubles it is no candidate, so the other decides the result.
+        (format!("PrintLine({}.Go());", nest("Fails", 100)), &[]),
+        // The end of the proof decides `R`.
+        (
+            format!("PrintLine(Unwrap(Decide(&{}, 1)) + 1);", nest("V", 100)),
+            &[],
+        ),
+        // Nothing relates `b` to the result, whatever is around it.
+        (
+            format!(
+                "let a = 1; let kept; {{ let b = 2; kept = First(&{}, (&a, &b)); }} PrintLine(*kept);",
+                nest("V", 100)
+            ),
+            &[],
+        ),
+    ];
+    for (body, expected) in cases {
+        let src = format!("{items}fn Main() {{ {body} }}\n");
+        compile_within_bound(&body, src, Stage::Full, expected);
+    }
+    // Each bound that fails asks for others at the type of a trait reference that fails too.
+    let unproved = "trait A<P> { type Y; }
+trait B { type X; }
+trait K<P> {}
+impl<T: K<i32>> B for T { type X = T; }
+impl<T: K<i64> + K<Q::X> + A<(Q, Q)>, Q: B + A<i64>> K<Q> for T {}
+fn F<T: K<u8>>(t: T) {}
+fn Main() { F(5i64); }
+";
+    compile_within_bound(
+        "bounds at types that nothing proves",
+        unproved.to_string(),
+        Stage::Full,
+        &["E0341"; 10],
+    );
+    // The proof never ends: reported at both bounds, not at the call.
+    let endless = "trait Lp<T> {}
+impl<T, U: Lp<(T, T)>> Lp<T> for U {}
+struct S;
+fn Need<T: Lp<u8>>(t: T) {}
+fn Main() { Need(S); }
+";
+    compile_within_bound(
+        "a block for every type",
+        endless.to_string(),
+        Stage::Full,
+        &["E0353", "E0353"],
+    );
+}
+
+/// Blocks with two bounds that each lead on, for which rustc needs time and memory that
+/// double at every level: a proof that fails at the end of every path, and the confirmation of
+/// one that never ends as an associated type stays open. The errors of the first are those of
+/// the bounds looked at before the limit.
+#[test]
+fn bounds_that_lead_on_twice_terminate() {
+    let failing = format!(
+        "struct S;
+struct V<T> {{ X: T }}
+trait K<P> {{}}
+impl<T, U: K<(T, u8)> + K<(u8, T)>> K<T> for V<U> {{}}
+fn F<T: K<u8>>(t: &T) {{}}
+fn Main() {{ F(&{}S{}); }}
+",
+        "V { X: ".repeat(60),
+        " }".repeat(60)
+    );
+    compile_within_bound("two failing bounds", failing, Stage::Full, &["E0341"; 100]);
+    let open = "trait A { type X; }
+trait B { type Y; }
+trait K<P> {}
+impl<T: K<Q::Y> + B + K<Q::X>, Q: A + B + K<i64>> K<Q> for T {}
+fn F<T: A + K<T::X>>(t: T) {}
+fn Main() { F(4i32); }
+";
+    compile_within_bound(
+        "an associated type that stays open",
+        open.to_string(),
+        Stage::Full,
+        &["E0341", "E0341"],
+    );
+}
+
+/// Several blocks may match while an operand is open, and their bounds name an associated
+/// type of it (the shape of the operators, #117): the choice for an open trait reference is
+/// made once, not several times per block at every level (4^n, 55 s at ten levels).
+#[test]
+fn associated_types_of_open_operands_are_decided_once() {
+    let src = operators(
+        "impl<R, T: Add<R> + Is<T::O>> Add<W<R>> for W<T> \
+         { type O = W<T::O>; fn Plus(self, r: W<R>) -> Option<Self::O> { None } }
+impl<R, T: Is<T::O> + Add<R>> Add<(R, R)> for W<T> \
+         { type O = W<T::O>; fn Plus(self, r: (R, R)) -> Option<Self::O> { None } }",
+        40,
+    );
+    compile_within_bound("two open blocks", src, Stage::Full, &[]);
+}
+
+/// What a repeated `T::O` stands for is found once per type, by the solver (the first) and by
+/// the type checker (the second), though the type itself doubles at every level.
+#[test]
+fn a_repeated_associated_type_is_normalised_once() {
+    let solver = operators(
+        "impl<R, T: Add<R>> Add<W<W<R>>> for W<T> \
+         { type O = u8; fn Plus(self, r: W<W<R>>) -> Option<u8> { None } }
+impl<R, T: Is<W<T::O>> + Add<(R, R)>> Add<(R, R)> for W<T> \
+         { type O = (T::O, T::O); fn Plus(self, r: (R, R)) -> Option<Self::O> { None } }",
+        24,
+    );
+    compile_within_bound("doubled in the solver", solver, Stage::Full, &["E0341"]);
+    let checker = operators(
+        "impl Add<u8> for i64 { type O = u8; fn Plus(self, r: u8) -> Option<u8> { None } }
+impl<R, T: Add<W<R>> + Same<T::O>> Add<[R; 2]> for W<T> \
+         { type O = W<T::O>; fn Plus(self, r: [R; 2]) -> Option<Self::O> { None } }
+impl<R, T: Add<R>> Add<(R, R)> for W<T> \
+         { type O = (T::O, T::O); fn Plus(self, r: (R, R)) -> Option<Self::O> { None } }",
+        13,
+    );
+    compile_within_bound("doubled in the checker", checker, Stage::Full, &["E0300"]);
+}
+
+/// `w.Plus(v)` for a `w` and a `v` of `n` nested structs, with the blocks of `Add` for them.
+fn operators(blocks: &str, n: usize) -> String {
+    let nested = |inner: &str| format!("{}{inner}{}", "W { V: ".repeat(n), " }".repeat(n));
+    format!(
+        "struct W<T> {{ V: T }}
+trait Add<R> {{ type O; fn Plus(self, r: R) -> Option<Self::O>; }}
+trait Show {{}}
+impl Show for i64 {{}}
+impl<T> Show for W<T> {{}}
+trait Is<X> {{}}
+impl<X: Show, T> Is<X> for T {{}}
+trait Same<X> {{}}
+impl<T> Same<T> for T {{}}
+impl Add<i64> for i64 {{ type O = i64; fn Plus(self, r: i64) -> Option<i64> {{ None }} }}
+{blocks}
+fn Main() {{ let r = {}.Plus({}); }}
+",
+        nested("1i64"),
+        nested("2")
+    )
+}
+
+/// An associated type that is met again while the block that gives it is being chosen stays
+/// open, as in rustc's projection cache: this was looked for down to the recursion limit,
+/// twice at every level (30 s).
+#[test]
+fn an_associated_type_that_needs_itself_is_left_open() {
+    let src = "struct S;
+struct W<T> { X: T }
+trait A { fn Go(&self) -> i64; type O; }
+trait K<P> {}
+trait M {}
+impl M for i32 {}
+impl<T: A + K<T::O>> A for T { fn Go(&self) -> i64 { 11 } type O = [T; 3]; }
+impl<T: M> A for W<T> { fn Go(&self) -> i64 { 13 } type O = S; }
+fn Main() { let w = W { X: 1 }; PrintLine(w.Go()); }
+";
+    compile_within_bound("two blocks", src.to_owned(), Stage::Full, &["E0215"]);
+}
+
+/// More bounds than the type checker confirms for one use (1200), the last of which fails:
+/// the solver decides the rest, and the failure is one error.
+#[test]
+fn a_failure_past_the_confirmed_bounds_is_one_error() {
+    let bounds: Vec<String> = (0..12).map(|i| format!("B{i}<R>")).collect();
+    let bounds = bounds.join(" + ");
+    let mut items = String::new();
+    for i in 0..12 {
+        writeln!(items, "trait B{i}<R> {{}}").unwrap();
+        writeln!(items, "impl<R, T: {bounds}> B{i}<R> for V<T> {{}}").unwrap();
+        if i == 7 {
+            items.push_str("impl B7<u8> for S {}\nimpl B7<bool> for S {}\n");
+        } else {
+            writeln!(items, "impl<R> B{i}<R> for S {{}}").unwrap();
+        }
+    }
+    let src = format!(
+        "struct S;
+struct V<T> {{ X: T }}
+{items}fn F<T: B0<R>, R>(t: T) -> Option<R> {{ None }}
+fn Main() {{ let x: Option<i64> = F({}S{}); }}
+",
+        "V { X: ".repeat(110),
+        " }".repeat(110)
+    );
+    compile_within_bound("a late failure", src, Stage::Full, &["E0341"]);
+}

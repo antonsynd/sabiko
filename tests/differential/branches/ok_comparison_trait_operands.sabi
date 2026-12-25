@@ -1,0 +1,8 @@
+// Operands of the comparison traits' methods, whose type stays open while they are checked.
+fn Lt(a: &[i32], b: &[i32; 2], c: bool) -> bool {
+    PartialOrd::lt(&if c { &b[..] } else { b }, &a)
+        & PartialOrd::lt(&if c { b } else { &b[..] }, &a)
+        & a.lt(&if c { b } else { &b[..] })
+}
+fn Mut(a: &u8, m: &mut u8, c: bool) -> bool { PartialOrd::lt(&match c { true => m, _ => a }, &a) }
+fn Deref(a: &u8, m: &&u8) -> bool { u8::lt(m, a) & PartialOrd::lt(m, &a) }
