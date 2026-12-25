@@ -326,169 +326,171 @@ smallest window's count, rounded down, at least 1 (a count that is 0 in some win
 fails the script instead: that construct is barely generated). The margin lets a threshold survive the
 reshuffle any change to the generator's draws makes, since the test only counts one
 window; re-measure and update after a generator change that moves the counts. Measured on
-2026-12-25, after slice patterns (#45, decision 123) and the comparison traits (#117, decision 126):
+2026-12-25, after annotated destructuring `let`s (#302, decision 128):
 
 | test | count | min | mean | max | threshold |
 | --- | --- | --- | --- | --- | --- |
-| extended_temporaries | extend through a block | 92 | 104.3 | 113 | 69 |
-| extended_temporaries | through an `if` | 95 | 103.3 | 110 | 71 |
-| extended_temporaries | through a `match` | 47 | 55.7 | 66 | 35 |
-| unreachable_patterns | unreachable pattern (default and borrow-clean) | 108 | 122.5 | 133 | 81 |
-| mut_ref_locals_to_type_parameters | moved into a type parameter | 4 | 8.8 | 13 | 3 |
-| mut_ref_locals_to_type_parameters | reborrowed through an annotated `GenId` | 3 | 5.8 | 10 | 2 |
-| 128_bit_integers | i128 | 361 | 370.9 | 392 | 270 |
-| 128_bit_integers | u128 | 356 | 370.2 | 390 | 267 |
-| 128_bit_integers | the `i128::MIN` literal | 9 | 12.6 | 19 | 6 |
-| aggregates_of_references | `[&T; N]` local | 56 | 62.3 | 69 | 42 |
-| aggregates_of_references | `&[&T]` local | 27 | 40.6 | 54 | 20 |
-| aggregates_of_references | `(&T, U)` local | 59 | 76.1 | 88 | 44 |
-| aggregates_of_references | `[&mut T; 2]` local | 108 | 119.8 | 130 | 81 |
-| arrays | array type | 419 | 424.0 | 434 | 314 |
-| arrays | nested array type | 21 | 38.6 | 49 | 15 |
-| arrays | zero-length array | 52 | 64.7 | 76 | 39 |
-| arrays | one-element array | 115 | 127.0 | 136 | 86 |
-| arrays | length from a constant | 87 | 98.3 | 106 | 65 |
-| arrays | slice type | 147 | 163.4 | 184 | 110 |
+| extended_temporaries | extend through a block | 93 | 103.0 | 114 | 69 |
+| extended_temporaries | through an `if` | 91 | 105.2 | 115 | 68 |
+| extended_temporaries | through a `match` | 43 | 57.7 | 69 | 32 |
+| unreachable_patterns | unreachable pattern (default and borrow-clean) | 108 | 123.0 | 132 | 81 |
+| mut_ref_locals_to_type_parameters | moved into a type parameter | 4 | 8.8 | 14 | 3 |
+| mut_ref_locals_to_type_parameters | reborrowed through an annotated `GenId` | 3 | 5.8 | 11 | 2 |
+| 128_bit_integers | i128 | 354 | 369.9 | 396 | 265 |
+| 128_bit_integers | u128 | 354 | 368.5 | 387 | 265 |
+| 128_bit_integers | the `i128::MIN` literal | 9 | 12.6 | 18 | 6 |
+| aggregates_of_references | `[&T; N]` local | 55 | 62.8 | 65 | 41 |
+| aggregates_of_references | `&[&T]` local | 29 | 41.6 | 53 | 21 |
+| aggregates_of_references | `(&T, U)` local | 64 | 74.3 | 80 | 48 |
+| aggregates_of_references | `[&mut T; 2]` local | 108 | 120.3 | 127 | 81 |
+| arrays | array type | 415 | 423.8 | 433 | 311 |
+| arrays | nested array type | 22 | 39.2 | 50 | 16 |
+| arrays | zero-length array | 53 | 63.8 | 74 | 39 |
+| arrays | one-element array | 115 | 127.2 | 137 | 86 |
+| arrays | length from a constant | 87 | 98.3 | 109 | 65 |
+| arrays | slice type | 150 | 162.3 | 184 | 112 |
 | arrays | array field | 157 | 166.8 | 183 | 117 |
-| arrays | array in a tuple | 47 | 56.4 | 70 | 35 |
+| arrays | array in a tuple | 49 | 57.0 | 71 | 36 |
 | arrays | array in an enum payload | 148 | 159.7 | 173 | 111 |
-| arrays | array of an `impl Drop` type | 47 | 62.6 | 77 | 35 |
-| arrays | `.len()` | 345 | 353.1 | 366 | 258 |
-| arrays | `while i < s.len()` | 34 | 43.4 | 51 | 25 |
-| arrays | computed index | 359 | 374.3 | 386 | 269 |
-| arrays | element write | 348 | 363.5 | 378 | 261 |
-| arrays | element compound assignment | 11 | 22.0 | 28 | 8 |
-| arrays | borrow of an element | 184 | 203.8 | 225 | 138 |
-| arrays | repeat expression | 319 | 330.4 | 341 | 239 |
-| arrays | out-of-bounds-prone index | 166 | 173.5 | 186 | 124 |
-| arrays_of_references | index an array of references | 81 | 94.6 | 106 | 60 |
-| arrays_of_references | a range of one | 9 | 18.0 | 23 | 6 |
+| arrays | array of an `impl Drop` type | 46 | 62.1 | 74 | 34 |
+| arrays | `.len()` | 341 | 352.9 | 361 | 255 |
+| arrays | `while i < s.len()` | 35 | 43.0 | 50 | 26 |
+| arrays | computed index | 359 | 374.0 | 381 | 269 |
+| arrays | element write | 350 | 364.5 | 377 | 262 |
+| arrays | element compound assignment | 11 | 21.1 | 27 | 8 |
+| arrays | borrow of an element | 180 | 202.8 | 230 | 135 |
+| arrays | repeat expression | 320 | 330.8 | 341 | 240 |
+| arrays | out-of-bounds-prone index | 157 | 172.7 | 188 | 117 |
+| arrays_of_references | index an array of references | 86 | 96.3 | 104 | 64 |
+| arrays_of_references | a range of one | 10 | 18.7 | 23 | 7 |
 | drop | `impl Drop` | 218 | 233.0 | 253 | 163 |
 | enums_and_match | enum | 420 | 432.2 | 446 | 315 |
 | enums_and_match | Copy enum | 221 | 229.1 | 240 | 165 |
 | enums_and_match | `impl Drop` for an enum | 109 | 117.1 | 131 | 81 |
-| enums_and_match | explicit discriminant | 59 | 66.6 | 83 | 44 |
-| enums_and_match | `match` statement | 261 | 274.7 | 288 | 195 |
-| enums_and_match | `let` = `match` | 15 | 23.0 | 27 | 11 |
-| enums_and_match | inline `match` | 257 | 281.1 | 302 | 192 |
-| enums_and_match | `if let` | 163 | 194.5 | 218 | 122 |
-| enums_and_match | `while let` | 7 | 11.3 | 15 | 5 |
-| enums_and_match | `let`-`else` | 116 | 128.9 | 142 | 87 |
-| enums_and_match | guard | 128 | 148.1 | 162 | 96 |
-| enums_and_match | `ref` binding | 151 | 172.7 | 188 | 113 |
-| enums_and_match | `ref mut` binding | 74 | 87.7 | 94 | 55 |
-| enums_and_match | `@` binding | 104 | 117.1 | 133 | 78 |
-| enums_and_match | range pattern | 323 | 335.3 | 353 | 242 |
-| enums_and_match | or-pattern | 136 | 160.6 | 174 | 102 |
-| enums_and_match | match on a reference | 222 | 236.7 | 252 | 166 |
+| enums_and_match | explicit discriminant | 59 | 66.3 | 83 | 44 |
+| enums_and_match | `match` statement | 263 | 275.9 | 293 | 197 |
+| enums_and_match | `let` = `match` | 19 | 22.9 | 27 | 14 |
+| enums_and_match | inline `match` | 262 | 278.6 | 300 | 196 |
+| enums_and_match | `if let` | 168 | 192.4 | 213 | 126 |
+| enums_and_match | `while let` | 6 | 11.0 | 16 | 4 |
+| enums_and_match | `let`-`else` | 119 | 129.1 | 144 | 89 |
+| enums_and_match | guard | 129 | 146.1 | 162 | 96 |
+| enums_and_match | `ref` binding | 157 | 175.0 | 186 | 117 |
+| enums_and_match | `ref mut` binding | 77 | 90.6 | 104 | 57 |
+| enums_and_match | `@` binding | 107 | 117.3 | 136 | 80 |
+| enums_and_match | range pattern | 319 | 335.8 | 349 | 239 |
+| enums_and_match | or-pattern | 145 | 160.3 | 174 | 108 |
+| enums_and_match | match on a reference | 215 | 238.9 | 259 | 161 |
 | enums_and_match | `impl` block of an enum | 160 | 188.6 | 199 | 120 |
-| generic_helpers | `GenId` | 101 | 119.1 | 132 | 75 |
-| generic_helpers | `GenId::<T>` | 47 | 57.4 | 69 | 35 |
-| generic_helpers | `GenPick` | 96 | 111.1 | 124 | 72 |
-| generic_helpers | `GenFirst` | 21 | 28.2 | 42 | 15 |
-| generic_helpers | `GenOr(GenOpt::Yes(..), ..)` | 66 | 79.0 | 103 | 49 |
-| generic_helpers | `GenOr(GenOpt::No, ..)` | 43 | 52.9 | 61 | 32 |
-| generic_helpers | `GenBox` | 75 | 89.0 | 99 | 56 |
-| if_let_guards | `if let` guard | 25 | 35.2 | 45 | 18 |
-| if_let_guards | one with `&&` | 8 | 13.6 | 20 | 6 |
-| let_chains | let chain | 17 | 24.8 | 31 | 12 |
-| let_chains | led by a `bool` | 5 | 7.9 | 14 | 3 |
-| let_chains | two `let`s | 6 | 15.6 | 25 | 4 |
-| let_chains | a `bool` after a `let` | 10 | 16.2 | 21 | 7 |
+| generic_helpers | `GenId` | 103 | 119.1 | 134 | 77 |
+| generic_helpers | `GenId::<T>` | 49 | 58.2 | 66 | 36 |
+| generic_helpers | `GenPick` | 101 | 110.5 | 124 | 75 |
+| generic_helpers | `GenFirst` | 23 | 28.6 | 39 | 17 |
+| generic_helpers | `GenOr(GenOpt::Yes(..), ..)` | 67 | 79.3 | 93 | 50 |
+| generic_helpers | `GenOr(GenOpt::No, ..)` | 46 | 52.7 | 63 | 34 |
+| generic_helpers | `GenBox` | 79 | 89.1 | 96 | 59 |
+| if_let_guards | `if let` guard | 23 | 33.9 | 41 | 17 |
+| if_let_guards | one with `&&` | 8 | 13.6 | 19 | 6 |
+| let_chains | let chain | 18 | 24.8 | 34 | 13 |
+| let_chains | led by a `bool` | 3 | 7.5 | 14 | 2 |
+| let_chains | two `let`s | 8 | 15.5 | 25 | 6 |
+| let_chains | a `bool` after a `let` | 11 | 16.4 | 24 | 8 |
 | methods | impl block | 466 | 470.9 | 478 | 349 |
-| methods | method call | 297 | 308.4 | 322 | 222 |
-| methods | argument reading the receiver | 245 | 260.7 | 282 | 183 |
-| patterns | `&` pattern | 17 | 22.7 | 28 | 12 |
-| patterns | `&mut` pattern | 7 | 9.6 | 14 | 5 |
-| patterns | half-open range pattern | 23 | 41.1 | 51 | 17 |
-| patterns | float pattern | 17 | 23.3 | 29 | 12 |
+| methods | method call | 297 | 308.2 | 324 | 222 |
+| methods | argument reading the receiver | 243 | 260.3 | 282 | 182 |
+| patterns | `&` pattern | 20 | 23.4 | 30 | 15 |
+| patterns | `&mut` pattern | 6 | 9.8 | 16 | 4 |
+| patterns | half-open range pattern | 30 | 44.5 | 57 | 22 |
+| patterns | float pattern | 17 | 22.7 | 29 | 12 |
+| patterns | annotated tuple pattern on a reference | 2 | 5.6 | 8 | 1 |
+| patterns | annotated `_` | 7 | 10.5 | 12 | 5 |
 | references_to_references | `&&T` parameter | 75 | 85.7 | 107 | 56 |
 | references_to_references | `&&mut T` parameter | 15 | 24.1 | 37 | 11 |
 | references_to_references | `&mut &mut T` parameter | 18 | 23.0 | 32 | 13 |
 | references_to_references | `&&str` parameter | 18 | 23.6 | 32 | 13 |
-| references_to_references | annotated double reference local | 88 | 120.0 | 135 | 66 |
-| references_to_references | `&mut` of a reference local | 39 | 62.3 | 79 | 29 |
-| references_to_references | write through `&mut &mut` | 9 | 14.9 | 20 | 6 |
-| references_to_references | retarget through `&mut &T` | 66 | 77.9 | 97 | 49 |
-| references_to_references | `&&x` argument | 10 | 15.0 | 20 | 7 |
-| references_to_references | explicit dereferences of a double reference | 64 | 73.0 | 82 | 48 |
-| references_to_references | `let` of a borrowed borrow | 18 | 24.2 | 32 | 13 |
-| slice_patterns | slice pattern | 163 | 177.1 | 208 | 122 |
-| slice_patterns | every element | 51 | 73.2 | 99 | 38 |
-| slice_patterns | `..` at the end | 15 | 20.2 | 33 | 11 |
-| slice_patterns | `..` at the start | 9 | 14.2 | 23 | 6 |
-| slice_patterns | `..` in the middle | 8 | 12.9 | 19 | 6 |
-| slice_patterns | bound rest | 47 | 53.7 | 67 | 35 |
-| slice_patterns | `ref mut` rest | 7 | 10.7 | 14 | 5 |
-| slice_patterns | variant in a slice pattern | 6 | 7.9 | 11 | 4 |
+| references_to_references | annotated double reference local | 92 | 120.8 | 139 | 69 |
+| references_to_references | `&mut` of a reference local | 39 | 62.6 | 81 | 29 |
+| references_to_references | write through `&mut &mut` | 9 | 15.2 | 22 | 6 |
+| references_to_references | retarget through `&mut &T` | 62 | 77.5 | 98 | 46 |
+| references_to_references | `&&x` argument | 9 | 14.8 | 23 | 6 |
+| references_to_references | explicit dereferences of a double reference | 64 | 73.2 | 80 | 48 |
+| references_to_references | `let` of a borrowed borrow | 15 | 23.6 | 35 | 11 |
+| slice_patterns | slice pattern | 160 | 177.2 | 202 | 120 |
+| slice_patterns | every element | 59 | 72.9 | 86 | 44 |
+| slice_patterns | `..` at the end | 13 | 20.5 | 32 | 9 |
+| slice_patterns | `..` at the start | 10 | 13.1 | 20 | 7 |
+| slice_patterns | `..` in the middle | 10 | 12.8 | 21 | 7 |
+| slice_patterns | bound rest | 44 | 54.9 | 70 | 33 |
+| slice_patterns | `ref mut` rest | 7 | 10.6 | 14 | 5 |
+| slice_patterns | variant in a slice pattern | 5 | 8.7 | 11 | 3 |
 | strings_and_ranges | `&str` parameter | 79 | 89.0 | 108 | 59 |
 | strings_and_ranges | `-> &str` | 25 | 33.3 | 42 | 18 |
-| strings_and_ranges | `&str` local | 212 | 231.7 | 249 | 159 |
-| strings_and_ranges | escape in a string | 186 | 203.6 | 217 | 139 |
-| strings_and_ranges | `a..b` | 248 | 263.6 | 282 | 186 |
-| strings_and_ranges | `a..` | 255 | 270.6 | 282 | 191 |
-| strings_and_ranges | `..b` | 169 | 198.9 | 213 | 126 |
-| strings_and_ranges | `..` | 158 | 173.5 | 188 | 118 |
-| strings_and_ranges | `a..=b` | 186 | 204.2 | 218 | 139 |
-| strings_and_ranges | `..=b` | 164 | 171.5 | 185 | 123 |
-| strings_and_ranges | computed bound | 218 | 231.4 | 245 | 163 |
-| strings_and_ranges | bound measuring the base | 192 | 208.9 | 217 | 144 |
-| strings_and_ranges | slice of a string literal | 385 | 395.8 | 407 | 288 |
-| strings_and_ranges | range of a range | 191 | 199.0 | 209 | 143 |
-| strings_and_ranges | `.len()` of a range place | 233 | 244.4 | 256 | 174 |
-| strings_and_ranges | `&mut` of a range place | 14 | 22.7 | 31 | 10 |
-| strings_and_ranges | element of a range place | 251 | 259.8 | 278 | 188 |
-| strings_and_ranges | write through a range place | 10 | 13.3 | 17 | 7 |
-| strings_and_ranges | `while i < x[..].len()` | 7 | 12.4 | 16 | 5 |
-| strings_and_ranges | string comparison | 112 | 126.6 | 139 | 84 |
-| strings_and_ranges | `match` arm of string literals | 19 | 26.7 | 34 | 14 |
-| strings_and_ranges | string or-pattern | 71 | 86.0 | 101 | 53 |
-| strings_and_ranges | guarded binding of a string | 3 | 9.1 | 13 | 2 |
-| strings_and_ranges | `if let` on a string | 34 | 44.9 | 52 | 25 |
-| strings_and_ranges | `let`-`else` on a string | 34 | 44.9 | 53 | 25 |
-| strings_and_ranges | `while let` on a string | 2 | 4.3 | 9 | 1 |
-| strings_and_ranges | `while i < s.len()` over a string | 13 | 17.2 | 23 | 9 |
-| strings_and_ranges | shrinking a `&str` | 5 | 10.6 | 19 | 3 |
-| prelude | ).unwrap() | 99 | 135.1 | 159 | 74 |
-| prelude | ).expect("generated") | 8 | 12.2 | 16 | 6 |
-| prelude | ).unwrap_or( | 46 | 58.6 | 77 | 34 |
-| prelude | None::< | 45 | 55.9 | 71 | 33 |
-| prelude | Ok::< | 19 | 33.8 | 44 | 14 |
-| prelude | Err::< | 26 | 40.0 | 54 | 19 |
-| prelude | Some(& | 11 | 16.6 | 23 | 8 |
-| prelude | > = Some( | 7 | 10.3 | 14 | 5 |
-| prelude | > = Ok( | 5 | 9.3 | 14 | 3 |
-| trait_helpers | `.Keep()` | 54 | 68.4 | 82 | 40 |
-| trait_helpers | `GenKeep::Keep` | 45 | 52.5 | 60 | 33 |
-| trait_helpers | `GenKept` | 39 | 56.5 | 66 | 29 |
-| trait_helpers | `.KeepRef()` | 23 | 28.7 | 32 | 17 |
-| trait_helpers | `.Sign()` | 33 | 43.0 | 51 | 24 |
-| trait_helpers | `GenSigns` | 41 | 46.2 | 54 | 30 |
-| trait_helpers | a trait constant | 17 | 22.4 | 31 | 12 |
-| trait_helpers | `Copy`/`Clone` through a bound | 40 | 56.7 | 64 | 30 |
-| trait_helpers | a clone, and a `clone` that prints | 10 | 16.9 | 23 | 7 |
-| trait_helpers | `GenAs::<i32>::As` | 8 | 11.4 | 16 | 6 |
-| trait_helpers | `GenAsI32` | 5 | 8.7 | 14 | 3 |
-| trait_helpers | `GenCompare` | 79 | 90.2 | 102 | 59 |
-| trait_helpers | `GenCmp` | 21 | 26.6 | 36 | 15 |
-| try | GenTry(Some( | 8 | 14.0 | 18 | 6 |
-| try | GenTry(None::< | 7 | 11.8 | 18 | 5 |
-| try | GenTryOk(Ok::< | 4 | 8.3 | 15 | 3 |
-| try | GenTryOk(Err::< | 5 | 9.4 | 15 | 3 |
-| try | GenTryErr(Err::< | 7 | 11.7 | 17 | 5 |
-| try | GenTryKeep(Some( | 6 | 10.9 | 15 | 4 |
-| try | GenTryKeep(None::< | 2 | 9.7 | 18 | 1 |
-| try | .or(Some( | 8 | 17.3 | 26 | 6 |
-| try | .and(Some( | 7 | 9.0 | 14 | 5 |
-| try | .xor( | 12 | 15.2 | 22 | 9 |
-| try | .ok_or( | 4 | 7.3 | 10 | 3 |
-| try | .get( | 14 | 19.0 | 25 | 10 |
-| try | .is_empty() | 3 | 7.2 | 15 | 2 |
-| try | .first() | 2 | 7.6 | 13 | 1 |
-| try | .last() | 4 | 7.4 | 11 | 3 |
-| try | GenTryFrom(Ok::< | 2 | 8.3 | 12 | 1 |
-| try | GenTryWiden(Ok::< | 4 | 8.1 | 13 | 3 |
-| try | GenTryWiden(Err::< | 7 | 9.9 | 16 | 5 |
+| strings_and_ranges | `&str` local | 222 | 236.7 | 248 | 166 |
+| strings_and_ranges | escape in a string | 180 | 199.8 | 208 | 135 |
+| strings_and_ranges | `a..b` | 254 | 265.1 | 285 | 190 |
+| strings_and_ranges | `a..` | 247 | 274.8 | 288 | 185 |
+| strings_and_ranges | `..b` | 173 | 198.4 | 214 | 129 |
+| strings_and_ranges | `..` | 164 | 174.2 | 188 | 123 |
+| strings_and_ranges | `a..=b` | 182 | 205.4 | 220 | 136 |
+| strings_and_ranges | `..=b` | 159 | 171.0 | 184 | 119 |
+| strings_and_ranges | computed bound | 216 | 232.5 | 242 | 162 |
+| strings_and_ranges | bound measuring the base | 189 | 210.2 | 223 | 141 |
+| strings_and_ranges | slice of a string literal | 383 | 396.8 | 410 | 287 |
+| strings_and_ranges | range of a range | 185 | 202.0 | 219 | 138 |
+| strings_and_ranges | `.len()` of a range place | 229 | 247.2 | 258 | 171 |
+| strings_and_ranges | `&mut` of a range place | 11 | 21.6 | 29 | 8 |
+| strings_and_ranges | element of a range place | 248 | 264.3 | 288 | 186 |
+| strings_and_ranges | write through a range place | 10 | 13.4 | 18 | 7 |
+| strings_and_ranges | `while i < x[..].len()` | 8 | 12.5 | 16 | 6 |
+| strings_and_ranges | string comparison | 109 | 125.9 | 152 | 81 |
+| strings_and_ranges | `match` arm of string literals | 18 | 26.3 | 36 | 13 |
+| strings_and_ranges | string or-pattern | 76 | 83.6 | 100 | 57 |
+| strings_and_ranges | guarded binding of a string | 5 | 9.8 | 16 | 3 |
+| strings_and_ranges | `if let` on a string | 39 | 44.6 | 56 | 29 |
+| strings_and_ranges | `let`-`else` on a string | 35 | 45.7 | 57 | 26 |
+| strings_and_ranges | `while let` on a string | 1 | 4.0 | 7 | 1 |
+| strings_and_ranges | `while i < s.len()` over a string | 11 | 16.7 | 23 | 8 |
+| strings_and_ranges | shrinking a `&str` | 6 | 10.7 | 17 | 4 |
+| prelude | ).unwrap() | 95 | 134.2 | 155 | 71 |
+| prelude | ).expect("generated") | 9 | 12.7 | 16 | 6 |
+| prelude | ).unwrap_or( | 40 | 56.3 | 69 | 30 |
+| prelude | None::< | 41 | 55.5 | 69 | 30 |
+| prelude | Ok::< | 17 | 33.2 | 41 | 12 |
+| prelude | Err::< | 25 | 38.7 | 50 | 18 |
+| prelude | Some(& | 11 | 16.8 | 21 | 8 |
+| prelude | > = Some( | 6 | 9.4 | 12 | 4 |
+| prelude | > = Ok( | 1 | 9.3 | 18 | 1 |
+| trait_helpers | `.Keep()` | 54 | 68.8 | 84 | 40 |
+| trait_helpers | `GenKeep::Keep` | 42 | 52.6 | 62 | 31 |
+| trait_helpers | `GenKept` | 43 | 58.6 | 70 | 32 |
+| trait_helpers | `.KeepRef()` | 20 | 29.7 | 35 | 15 |
+| trait_helpers | `.Sign()` | 36 | 43.4 | 55 | 27 |
+| trait_helpers | `GenSigns` | 39 | 45.0 | 54 | 29 |
+| trait_helpers | a trait constant | 17 | 20.9 | 25 | 12 |
+| trait_helpers | `Copy`/`Clone` through a bound | 43 | 54.2 | 65 | 32 |
+| trait_helpers | a clone, and a `clone` that prints | 12 | 17.1 | 23 | 9 |
+| trait_helpers | `GenAs::<i32>::As` | 8 | 11.1 | 17 | 6 |
+| trait_helpers | `GenAsI32` | 6 | 9.7 | 16 | 4 |
+| trait_helpers | `GenCompare` | 76 | 90.8 | 101 | 57 |
+| trait_helpers | `GenCmp` | 18 | 26.6 | 37 | 13 |
+| try | GenTry(Some( | 6 | 13.5 | 16 | 4 |
+| try | GenTry(None::< | 6 | 11.2 | 17 | 4 |
+| try | GenTryOk(Ok::< | 4 | 8.3 | 16 | 3 |
+| try | GenTryOk(Err::< | 7 | 9.7 | 13 | 5 |
+| try | GenTryErr(Err::< | 6 | 11.1 | 17 | 4 |
+| try | GenTryKeep(Some( | 7 | 11.2 | 19 | 5 |
+| try | GenTryKeep(None::< | 2 | 9.4 | 18 | 1 |
+| try | .or(Some( | 9 | 17.0 | 26 | 6 |
+| try | .and(Some( | 7 | 8.9 | 11 | 5 |
+| try | .xor( | 11 | 14.8 | 21 | 8 |
+| try | .ok_or( | 3 | 7.2 | 10 | 2 |
+| try | .get( | 13 | 18.5 | 25 | 9 |
+| try | .is_empty() | 3 | 7.9 | 15 | 2 |
+| try | .first() | 2 | 7.3 | 12 | 1 |
+| try | .last() | 3 | 7.0 | 11 | 2 |
+| try | GenTryFrom(Ok::< | 2 | 7.8 | 12 | 1 |
+| try | GenTryWiden(Ok::< | 4 | 8.0 | 13 | 3 |
+| try | GenTryWiden(Err::< | 6 | 9.3 | 14 | 4 |
 
 ## Properties
 

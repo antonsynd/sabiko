@@ -33,7 +33,13 @@ fn Slices(m: &mut [i32]) {
     PrintLine(m[0]);
 }
 
+fn Unsized(q: &[i32; 2]) -> i32 {
+    let k: &[i32] = q else { return 1 };
+    k[0] + k[1]
+}
+
 fn Main() {
+    PrintLine(Unsized(&[20, 3]));
     Slices(&mut [1, 2, 3]);
     Slices(&mut [4]);
     Slices(&mut []);
