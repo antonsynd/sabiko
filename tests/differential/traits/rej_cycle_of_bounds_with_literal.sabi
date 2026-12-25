@@ -1,0 +1,21 @@
+// A bound proved only through itself is an overflow, also when the type is a literal's
+// while the body is checked, and below a derive.
+//@ rustc: E0275
+//@ sabiko: E0353
+trait Y1 {}
+trait Y2 {}
+
+impl<T: Y2> Y1 for T {}
+impl<T: Y1> Y2 for T {}
+
+struct R<T> { V: T }
+
+impl<T: Y1> Clone for R<T> {
+    fn clone(&self) -> Self { loop {} }
+}
+
+fn NeedY<T: Y1>(x: &T) {}
+
+fn F() {
+    NeedY(&1);
+}

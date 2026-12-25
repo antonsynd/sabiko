@@ -354,6 +354,9 @@ fn key(v: &ConstValue) -> Option<i128> {
 /// rustc's `MAX_ALLOC_LIMIT`: a local of a larger type is not propagated.
 const MAX_SIZE: u64 = 1024;
 
+/// rustc's bound on the size of a value on a 64-bit target, which no layout of its reaches.
+const OBJECT_SIZE_BOUND: u64 = 1 << 61;
+
 struct Lints<'a> {
     body: &'a Body,
     typeck: &'a TypeckResults,
@@ -553,7 +556,8 @@ impl<'a> Lints<'a> {
     }
 
     /// An estimate of the size of a value of `ty` in bytes, as rustc lays it out (fields
-    /// reordered, so only the tail is padded); `None` when unknown.
+    /// reordered, so only the tail is padded); `None` when unknown, as one that does not fit
+    /// a `u64` is (#229), and an array of elements rustc cannot lay out, however few.
     fn size(&self, ty: &Ty) -> Option<u64> {
         self.layout(ty).map(|(size, _)| size)
     }
@@ -567,7 +571,7 @@ impl<'a> Lints<'a> {
                 size = size.checked_add(s)?;
                 align = align.max(a);
             }
-            Some((size.div_ceil(align) * align, align))
+            Some((size.checked_next_multiple_of(align)?, align))
         };
         Some(match ty {
             Ty::Prim(p) => match p {
@@ -586,6 +590,9 @@ impl<'a> Lints<'a> {
             Ty::Tuple(tys) => fields(&mut tys.iter())?,
             Ty::Array(elem, n) => {
                 let (s, a) = self.layout(elem)?;
+                if s >= OBJECT_SIZE_BOUND {
+                    return None;
+                }
                 (s.checked_mul(*n)?, a)
             }
             Ty::Adt(def, args) => {
@@ -602,7 +609,8 @@ impl<'a> Lints<'a> {
                         align = align.max(a);
                     }
                     let align = align.max(tag.1);
-                    ((size + tag.0).div_ceil(align) * align, align)
+                    let size = size.checked_add(tag.0)?;
+                    (size.checked_next_multiple_of(align)?, align)
                 } else {
                     let tys: Vec<Ty> = adt
                         .fields

@@ -26,7 +26,7 @@ trait Tr {
 
     fn MoveThenBound(&self) -> i32 {
         self.Get();
-        G(1); //~ ERROR E0341 the trait bound `i32: Show` is not satisfied
+        G(1); //~ ERROR E0341 the trait bound `{integer}: Show` is not satisfied
         1
     }
 

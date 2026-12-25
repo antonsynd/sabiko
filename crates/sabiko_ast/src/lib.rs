@@ -117,6 +117,8 @@ pub struct Attribute {
     pub path: Path,
     /// Everything after the path inside the brackets, trimmed, e.g. `(name = "x")`.
     pub args: String,
+    /// The place of `args`, empty where there are none.
+    pub args_span: Span,
     pub span: Span,
 }
 

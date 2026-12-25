@@ -533,7 +533,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/clone_shims.sabi
     ldc.i4.2
     conv.u
     ldloc.3
-    ldstr "clone_shims.sabi:47:13"
+    ldstr "library/core/option.sabi:8:16"
     call void [Sabiko.Runtime]Sabiko.Runtime.Checks::IndexOutOfBounds(native uint, native uint, string)
     ldnull
     throw
@@ -563,7 +563,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/clone_shims.sabi
     ldc.i4.2
     conv.u
     ldloc.s 4
-    ldstr "clone_shims.sabi:47:13"
+    ldstr "library/core/option.sabi:8:16"
     call void [Sabiko.Runtime]Sabiko.Runtime.Checks::IndexOutOfBounds(native uint, native uint, string)
     ldnull
     throw

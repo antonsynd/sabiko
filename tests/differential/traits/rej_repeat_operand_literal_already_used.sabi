@@ -1,0 +1,13 @@
+// The `Copy` of a repeat operand is required when the whole body is checked, so it does not
+// decide a literal another use has made an `i32` (#250).
+//@ rustc: E0277
+//@ sabiko: E0334
+#[derive(Clone)]
+struct C<T> { X: T }
+
+impl Copy for C<i64> {}
+
+fn F() {
+    let a = [C { X: 5 }; 2];
+    let b: i32 = a[0].X;
+}

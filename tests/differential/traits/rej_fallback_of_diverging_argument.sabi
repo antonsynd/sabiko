@@ -1,0 +1,15 @@
+// A diverging variable falls back to `!` with the literals: the impl the fallback selects
+// does not decide it (#206).
+//@ rustc: E0308
+//@ sabiko: E0341
+struct W<T> { X: T }
+
+trait Tr<U> { fn Go(&self) -> U; }
+
+impl Tr<u8> for W<i32> { fn Go(&self) -> u8 { 1 } }
+impl Tr<u16> for W<i64> { fn Go(&self) -> u16 { 2 } }
+
+fn F() {
+    let mut x = return;
+    x = W { X: 1 }.Go();
+}

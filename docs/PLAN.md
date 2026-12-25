@@ -1636,12 +1636,12 @@ built-in or derived `clone` of a `Copy` type into a copy; that of a type that is
 compile-time programs
 `traits/ok_copy_bound_parameter_used_twice`, `ok_clone_then_move` and
 `err_clone_bound_parameter_moved_twice`, UI tests `typeck/copy_clone_drop_impls` and
-`codegen/clone_not_copy` (gone with decision 122; the `Drop` UI tests now go through the trait machinery;
-`drop_duplicate_impl` moved to `typeck/`), and the generator's `GenCopied<T: Copy>`,
+`codegen/clone_not_copy` (gone with decision 122; the `Drop` UI tests now go through the
+trait machinery; `drop_duplicate_impl` moved to `typeck/`), and the generator's `GenCopied<T: Copy>`,
 `GenCloned<T: Clone>` and `.clone()` of `Copy` values. Not yet, after #116: generic traits
 (#117), associated types, blocks for types holding references or unsized types, `where`
-clauses on types other than parameters, `where Self: Sized`, bounds on struct and enum
-parameters, `<T as Trait>::` paths.
+clauses on types other than parameters (`Self` in an inherent block came with decision
+120), `where Self: Sized`, bounds on struct and enum parameters, `<T as Trait>::` paths.
 
 Status (2026-11-11): the `core` prelude, first part (#13, decision 90). `library/core/`
 holds `option.sabi`, `result.sabi` and `fmt.sabi`, compiled into `sabikoc`
@@ -1945,8 +1945,8 @@ redundant code, removed or rewritten: `tied_to_reported_impl` with its two helpe
 pins at rustc's recursion limit. One was a fix: a `Copy` or `Clone` block is confirmed in
 selection like any other block (decision 114), so its bound decides a literal as in
 rustc; a block reached through a built-in rule (a tuple, an array, a derive, the
-prelude's `Option` and `Result`) or required by a repeat operand still does not, as
-before (#250). No exclusion was added and the stale `check_if` one is gone; the
+prelude's `Option` and `Result`) or required by a repeat operand still did not (#250,
+done in decision 121). No exclusion was added and the stale `check_if` one is gone; the
 threshold stays at 98. All 129 mutants of the functions touched are caught or unviable.
 The crate stays below its minimum until the other parts of #166 land (103 of the 145 are
 theirs). Found on the way: a generic argument naming `&[Self]`, `&W<Self>` or `&(Self, i32)` in a
@@ -2806,6 +2806,56 @@ resolver reports (a free function, `Trait::Name`) can add an E0313 that rustc do
 give (#159). A block's member of the wrong kind (a constant for a required method) is not
 also reported as missing, where rustc gives E0323 and E0046 (#213).
 
+Update (2026-12-24), `Self` in `impl` headers and recursive generic types (#224, #199,
+decision 120). `Self` in the type of a header is one error per header, in the trait's
+arguments it is the block's type (both were wrong: E0900, and E0201 on valid Rust), and in
+an inherent block's bounds it is the block's type too, where it was an unreported error
+type. `where Self: Trait` on an inherent block or its functions was dropped, so that
+Sabiko accepted `impl S where Self: Copy` without `S: Copy`; it is now a bound like a type
+parameter's. `enum L<T> { A(L<W<T>>) }` was reported as E0206 but its drop glue was then
+expanded without end, and now passes over the fields of a cycle. Type arguments on `Self`
+(`Self<i32>`) were dropped and are E0223. About 220 small programs were compared with
+rustc. Tests: `tests/ui/resolve/self_in_impl_header.sabi`, `self_with_arguments.sabi`, `tests/ui/typeck/self_bounds.sabi`,
+`recursive_generic_types.sabi` and `unused_parameter_beside_errors.sabi`, 13 programs in
+`tests/differential` (`traits`, `where_clauses`, `generics`) and
+`tests/differential/run/traits/self_bounds.sabi`. Not yet: a `where` clause on another type
+(`W<T>: Copy`, `Option<Self>: Copy`) or on `Self` in a trait's `impl` block, and `Self:
+Sized` (E0107); `Self` in a struct's own fields is E0201 where rustc has E0072.
+
+Update (2026-12-24), selection of built-in impls and after the fallback (#250, #206,
+decision 121), the groundwork for the comparison traits and derives of #117. Built-in and
+derived `Copy` and `Clone` impls are confirmed in selection and register the trait of
+their parts as nested obligations, a repeat operand's `Copy` is an obligation, and the
+literals' and never-type fallback is followed by another selection before ambiguities are
+reported. A trait joins with an arm in `ItemTypes::builtin_impl`. Nested bounds that
+doubled at every level of a type, which hung the compiler at 20 levels, are proved once.
+Compared with rustc 1.99.1: 232 hand-written programs, with three verdicts that differ,
+none new (`v = 1u8 + v` with `v` open, #207; a tuple comparison, not supported yet; a
+repeat operand's `Copy` block that relates two loans, which the borrow checker does not
+follow), and 21400 random ones over trait systems with literals, derives, tuples, arrays,
+repeats and diverging values, with no inferred type of a local that differs and one
+verdict, a comparison of two `Option`s (#117); mainline differs on 71 verdicts of the
+first 3500. The number of errors differs on about 3% of the random programs (it was 23%),
+mostly where rustc reports a method call once (E0599) and Sabiko each bound that fails
+(#159). Tests: twelve programs in
+`tests/differential/traits`, `run/traits/selection_after_fallback.sabi`,
+`tests/ui/typeck/builtin_impl_nested_bounds.sabi` and 40-level types in
+`selection_scaling.rs`. A block whose bounds ask for two different instances at each level
+(`impl<T, U: Lp<V<T>> + Lp<W<T>>> Lp<T> for D<U>`) stays exponential, as in rustc.
+
+Update (2026-12-24), three ways input made the compiler or ilasm fail (#270, #229, #203,
+decision 119). A binding in an array length outside a function panicked the resolver
+(#270): it is now the E0315 the same length gets in a function. The lints' size estimate
+overflowed on types of almost 2^64 bytes (#229): such a size is unknown, and so is that of
+an array of elements too big for rustc to lay out, which also ends a false E0600 beside an
+empty one. Instance names over 1023 bytes failed in ilasm (#203): they are shortened with a
+hash, and names under the limit do not change. Tests:
+`tests/ui/typeck/array_length_bindings.sabi`, `tests/ui/codegen/huge_type_sizes.sabi`,
+`tests/differential/run/arrays/no_lint_beside_huge_elements.sabi`,
+`run/generics/long_instance_names.sabi`, and a fixed case in `no_panic`. Still open: values
+of 2^61 bytes or more, which rustc rejects, compile (#230), and #223 (types over the CLR's
+134,217,720 bytes) is unchanged.
+
 Update (2026-12-24), drop glue of a non-generic type (#274). Monomorphisation instantiates
 the generic `impl Drop`s a type's drop glue calls by walking the types of every body's
 locals, and that walk skipped the fields of a struct or enum without generic arguments:
@@ -2828,9 +2878,11 @@ programs in `differential/traits` and two in `differential/loans`, UI tests
 `clone_shims` (the validator and the borrow checker over the shims of a table of types),
 MIR and IL snapshots, and the generator, whose types now all have `Clone`, some with a
 `clone` that prints. Gaps: the `clone` of an array of more than 32 elements that does more
-than copy (E0500; a loop needs a cleanup that drops the first `n` elements); a `drop` that
-panics while unwinding aborts at once, where rustc first drops the rest of the array or
-struct (older than this change).
+than copy (E0500, #288; a loop needs a cleanup that drops the first `n` elements); a
+`drop` that panics while unwinding aborts at once, where rustc first drops the rest of the
+array or struct (#281, older than this change). A panic in a field's `#[track_caller]`
+`clone` is located at the derive, or in the prelude for a tuple or an array
+(`run/clone/location_*`).
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

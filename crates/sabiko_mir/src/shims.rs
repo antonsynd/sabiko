@@ -20,9 +20,10 @@
 use std::cell::RefCell;
 
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
-use sabiko_resolve::{DefId, LangItem, PrimTy, ResolveResults};
+use sabiko_resolve::{CoreItem, DefId, LangItem, PrimTy, ResolveResults};
 use sabiko_span::fx::HashMap;
 use sabiko_span::Span;
+use sabiko_types::traits::BuiltinImpl;
 use sabiko_types::{AdtDef, ConstValue, Mutability, Ty, TypeckResults};
 
 use crate::{
@@ -34,6 +35,7 @@ use crate::{
 /// The most elements an array may have for a shim to clone them one by one: the shim calls
 /// each element's `clone` in turn rather than in a loop, so that each clone made is a value
 /// drop elaboration tracks.
+/// TODO(#288): a loop, which needs a cleanup that drops the first `n` elements.
 pub const MAX_ARRAY_ELEMENTS: u64 = 32;
 
 /// A trait method shims implement.
@@ -83,50 +85,69 @@ impl<'a> Shims<'a> {
     /// it, as in rustc.
     #[must_use]
     pub fn clone_copies(&self, ty: &Ty) -> bool {
-        match ty {
-            Ty::Prim(p) => *p != PrimTy::Str,
-            Ty::Unit | Ty::Never | Ty::FnDef(_) | Ty::Ref(Mutability::Not, _) => true,
-            Ty::Tuple(elems) => elems.iter().all(|t| self.clone_copies(t)),
-            Ty::Array(elem, _) => self.clone_copies(elem),
-            Ty::Adt(def, args) => {
-                let adt = self.typeck.items.adt(*def);
-                if !adt.derives.contains(LangItem::Clone) || !self.typeck.items.is_copy(ty) {
-                    return false;
-                }
-                if adt.derives.clone_copies() {
-                    return true;
-                }
-                if let Some(&known) = self.clone_copies.borrow().get(ty) {
-                    return known;
-                }
-                let copies = adt
-                    .all_field_tys()
-                    .all(|t| self.clone_copies(&adt.field_ty(t, args)));
-                self.clone_copies.borrow_mut().insert(ty.clone(), copies);
-                copies
-            }
-            Ty::Ref(Mutability::Mut, _)
-            | Ty::Slice(_)
-            | Ty::Param(_)
-            | Ty::Infer(_)
-            | Ty::Error => false,
+        let items = &self.typeck.items;
+        // The same impl the type checker selects; `None` is a hand-written one.
+        let built_in = items
+            .lang_item(LangItem::Clone)
+            .and_then(|clone| items.builtin_impl(ty, clone));
+        let Some(BuiltinImpl::When { nested, .. }) = built_in else {
+            return false;
+        };
+        // What the impl of a type of the language needs is what its `clone` clones; a
+        // derive needs its type arguments, and clones the fields.
+        let Ty::Adt(def, args) = ty else {
+            return nested.iter().all(|goal| self.clone_copies(&goal.ty));
+        };
+        let adt = items.adt(*def);
+        if !items.is_copy(ty) {
+            return false;
         }
+        if adt.derives.clone_copies() {
+            return true;
+        }
+        if let Some(&known) = self.clone_copies.borrow().get(ty) {
+            return known;
+        }
+        let copies = adt
+            .all_field_tys()
+            .all(|t| self.clone_copies(&adt.field_ty(t, args)));
+        self.clone_copies.borrow_mut().insert(ty.clone(), copies);
+        copies
+    }
+
+    /// Where the code of the `clone` of `ty` is: a `#[track_caller]` `clone` it calls
+    /// reports this place when it panics. A derived one is at the name `Clone` in the
+    /// derive, as in rustc, so that of `Option` and `Result` is in the prelude. Tuples and
+    /// arrays have no source: rustc reports a place in its `core`, and Sabiko one in its
+    /// own, the derive of `Option`. Never the call: one shim serves every call of it, and
+    /// the first may be in a function that never runs.
+    fn clone_location(&self, ty: &Ty) -> Span {
+        let derive = |def| self.typeck.items.adt(def).derives.clone_span();
+        let own = match ty {
+            Ty::Adt(def, _) => derive(*def),
+            _ => None,
+        };
+        own.or_else(|| self.resolve.core_item(CoreItem::Option).and_then(derive))
+            .unwrap_or_else(Span::dummy)
     }
 
     /// The body of the trait method `func` ([`Shims::is_shim`]) at the concrete generic
-    /// arguments `args`, called at `span`, which everything in it is located at. `None`
+    /// arguments `args`, first called at `call`, where an error in it is reported. `None`
     /// when it cannot be built, which is reported.
     pub fn build(
         &self,
         func: DefId,
         args: &[Ty],
-        span: Span,
+        call: Span,
         sink: &mut DiagnosticSink,
     ) -> Option<Body> {
         let kind = self.kind(func)?;
-        let mut b = Builder::new(self, func, args, span);
+        let span = match kind {
+            ShimKind::Clone => self.clone_location(&args[0]),
+        };
+        let mut b = Builder::new(self, func, args, span, call);
         match kind {
-            ShimKind::Clone => b.clone_value(&args[0], sink)?,
+            ShimKind::Clone => b.clone_value(&args[0], call, sink)?,
         }
         Some(b.body)
     }
@@ -148,8 +169,9 @@ struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
-    /// The method `func` at `args`, with its parameters and an empty first block.
-    fn new(shims: &'a Shims<'a>, func: DefId, args: &[Ty], span: Span) -> Self {
+    /// The method `func` at `args`, with its parameters and an empty first block, all of it
+    /// located at `span`, for the call at `call`.
+    fn new(shims: &'a Shims<'a>, func: DefId, args: &[Ty], span: Span, call: Span) -> Self {
         let items = &shims.typeck.items;
         let sig = items.fn_sig(func);
         let mut locals = vec![local_decl(sig.output_with(args), LocalKind::Return, span)];
@@ -165,7 +187,7 @@ impl<'a> Builder<'a> {
             def: func,
             name: crate::mono::instance_name(shims.resolve, items, func, args),
             instance: args.to_vec(),
-            instantiated_at: Some(span),
+            instantiated_at: Some(call),
             arg_count: locals.len() - 1,
             locals,
             blocks: vec![BasicBlockData::default()],
@@ -340,9 +362,9 @@ impl<'a> Builder<'a> {
     // ----- Clone -----
 
     /// The body of `<ty as Clone>::clone`.
-    fn clone_value(&mut self, ty: &Ty, sink: &mut DiagnosticSink) -> Option<()> {
+    fn clone_value(&mut self, ty: &Ty, call: Span, sink: &mut DiagnosticSink) -> Option<()> {
         if let Ty::Array(elem, n) = ty {
-            return self.clone_array(elem, *n, sink);
+            return self.clone_array(elem, *n, call, sink);
         }
         self.for_each_variant(ty, |b, kind, fields| {
             let clones: Vec<Operand> = fields
@@ -376,7 +398,13 @@ impl<'a> Builder<'a> {
     /// The body of `<[elem; n] as Clone>::clone`. The clones' cleanup scopes are all open
     /// from the start, the first element's innermost, so a panic drops the clones made so
     /// far in the elements' order; a drop flag tells which were made.
-    fn clone_array(&mut self, elem: &Ty, n: u64, sink: &mut DiagnosticSink) -> Option<()> {
+    fn clone_array(
+        &mut self,
+        elem: &Ty,
+        n: u64,
+        call: Span,
+        sink: &mut DiagnosticSink,
+    ) -> Option<()> {
         if n > MAX_ARRAY_ELEMENTS {
             sink.emit(
                 Diagnostic::error(
@@ -387,7 +415,7 @@ impl<'a> Builder<'a> {
                         elem.display(self.shims.resolve)
                     ),
                 )
-                .with_label(self.body.span, "cloned here")
+                .with_label(call, "cloned here")
                 .with_note(format!(
                     "arrays of more than {MAX_ARRAY_ELEMENTS} elements can be cloned only when \
                      that copies them; see docs/PLAN.md"

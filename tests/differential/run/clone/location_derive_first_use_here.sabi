@@ -1,0 +1,42 @@
+// As `location_derive_first_use_elsewhere`, with the call that panics before the one that
+// never runs; the derive is of a generic enum, in an attribute of several lines, and its
+// `clone` is called through another derive's and a `#[track_caller]` function.
+struct N {
+    Id: i32,
+}
+
+impl Clone for N {
+    #[track_caller]
+    fn clone(&self) -> N {
+        if self.Id == 2 {
+            Panic("cannot clone 2");
+        }
+        N { Id: self.Id }
+    }
+}
+
+#[derive( Copy ,
+    Clone  )]
+enum Tree<T> {
+    Leaf,
+    Node(i32, T),
+}
+
+#[derive(Clone)]
+struct Outer {
+    Inner: Tree<N>,
+}
+
+#[track_caller]
+fn Dup<T: Clone>(x: &T) -> T {
+    x.clone()
+}
+
+fn Main() {
+    PrintLine("start");
+    let b = Dup(&Outer { Inner: Tree::Node(1, N { Id: 2 }) });
+}
+
+fn Never(s: &Tree<N>) {
+    let t = s.clone();
+}

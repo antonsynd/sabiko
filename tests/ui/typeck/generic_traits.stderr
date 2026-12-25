@@ -69,9 +69,9 @@
     │                ╰───── the trait `Conv<i64>` is not implemented for `S`
 ────╯
 [E0341] Error: the trait bound `u64: From<i32>` is not satisfied
-    ╭─[ tests/ui/typeck/generic_traits.sabi:73:13 ]
+    ╭─[ tests/ui/typeck/generic_traits.sabi:78:13 ]
     │
- 73 │     let e = u64::from(1); //~ ERROR E0341 the trait bound `u64: From<i32>` is not satisfied
+ 78 │     let e = u64::from(1); //~ ERROR E0341 the trait bound `u64: From<i32>` is not satisfied
     │             ────┬────  
     │                 ╰────── the trait `From<i32>` is not implemented for `u64`
 ────╯

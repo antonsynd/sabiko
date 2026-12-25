@@ -1,0 +1,6 @@
+// `Self` in the type a header defines, once per header (#224).
+//@ rustc: "`Self` is not valid in the self type of an impl block"
+//@ sabiko: E0201
+trait Tr<T> { fn M(&self) -> i32; }
+impl Tr<Self> for (Self, bool) { fn M(&self) -> i32 { 1 } }
+impl Self { }

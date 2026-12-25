@@ -1,0 +1,5 @@
+// A parameter only the recursion mentions has an error of its own (#199).
+//@ rustc: E0072 "type parameter `T` is only used recursively"
+//@ sabiko: E0206 E0340
+struct W<T> { X: T }
+enum L<T> { A(L<W<T>>), B(L<W<T>>) }

@@ -1,0 +1,21 @@
+// `Self` in the trait's arguments of a header, in a parameter's bound and as a bounded type
+// of an inherent block (#224): each is the block's type.
+trait Tr { fn M(&self) -> i32; }
+trait Conv<T> { fn C(&self) -> T; }
+struct S;
+struct W<T> { A: T }
+impl S { const N: usize = 2; }
+impl Conv<[i32; Self::N]> for S { fn C(&self) -> [i32; Self::N] { [1, 2] } }
+impl Conv<[i32; Self::MIN]> for usize { fn C(&self) -> [i32; Self::MIN] { [] } }
+impl<T: Copy> Conv<Option<Self>> for W<T> { fn C(&self) -> Option<Self> { None } }
+impl<T: Into<Self>> W<T> { fn Get(self) -> Self { self.A.into() } }
+impl<T> W<T> where T: From<Self> { fn Back(self) -> T { T::from(self) } }
+impl<T> W<T> { fn To<U: From<(Self, i32)>>(self) -> U { U::from((self, 2)) } }
+impl<T> W<T> where Self: Copy {
+    fn Two(self) -> (Self, W<T>) { (self, self) }
+    fn Fill(&self) -> [Self; 3] { [*self; 3] }
+}
+impl<T> W<T> where Self: Tr + Conv<i32> {
+    fn Both(&self) -> i32 { let c = self.C(); self.M() + Self::M(self) + c }
+}
+impl<T> W<T> { fn Dup(&self) -> (Self, Self) where Self: Clone { (self.clone(), self.clone()) } }
