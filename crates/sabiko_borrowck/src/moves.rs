@@ -139,7 +139,8 @@ impl MovePaths {
         }
     }
 
-    /// The parts of the array `array` that `range` covers any of.
+    /// The parts of the array `array` that `range` covers any of: none when it is empty
+    /// (`[a, rest @ .., b]` of two elements), wherever it lies.
     fn parts_in(
         &self,
         array: MovePathIndex,
@@ -149,7 +150,7 @@ impl MovePaths {
         let first = parts.partition_point(|(part, _)| part.end <= range.start);
         parts[first..]
             .iter()
-            .take_while(move |(part, _)| part.start < range.end)
+            .take_while(move |(part, _)| !range.is_empty() && part.start < range.end)
             .map(|(_, path)| *path)
     }
 
