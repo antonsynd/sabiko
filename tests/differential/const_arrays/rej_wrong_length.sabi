@@ -1,0 +1,6 @@
+// Fewer elements than the type says.
+//@ rustc: E0308
+//@ sabiko: E0300
+const T: [i32; 3] = [1, 2];
+
+fn Main() {}

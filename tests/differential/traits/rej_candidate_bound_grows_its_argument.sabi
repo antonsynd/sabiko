@@ -1,0 +1,13 @@
+// A bound that doubles its own argument at every step is an overflow (#286), asked for at a
+// call, at a literal, and while candidates are weighed.
+//@ rustc: E0275
+//@ sabiko: E0353
+trait Lp<T> {}
+impl<T, U: Lp<(T, T)>> Lp<T> for U {}
+struct S;
+fn N<T: Lp<U>, U>(t: T, u: U) {}
+trait G<U> { fn Go(&self) -> U; }
+impl<T: Lp<u8>> G<u8> for T { fn Go(&self) -> u8 { 1 } }
+impl G<i64> for S { fn Go(&self) -> i64 { 2 } }
+fn F() { N(S, 3u8); N(S, 3); }
+fn H() { PrintLine(S.Go()); }

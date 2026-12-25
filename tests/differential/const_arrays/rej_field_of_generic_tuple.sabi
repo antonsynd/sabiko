@@ -1,0 +1,9 @@
+//@ sabiko: E0315
+//@ rustc: E0493
+// Moving the only part with a destructor out of the tuple does not help, as in rustc.
+trait Tr: Clone {
+    const X: Self;
+    const Y: Self = (Self::X, 1).0;
+}
+
+fn Main() {}

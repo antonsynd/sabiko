@@ -1,0 +1,60 @@
+// A block whose bounds need the associated type it would give is no candidate, in whichever
+// order they are written: the type is open while the block is chosen, and nothing is `K`.
+struct S;
+
+struct W<T> {
+    V: T,
+}
+
+trait M {}
+
+impl M for i32 {}
+
+trait L {}
+
+impl L for S {}
+
+trait K<P> {}
+
+trait A {
+    type O;
+    fn Go(&self) -> i64;
+}
+
+impl<T: A + K<T::O> + L> A for T {
+    type O = [T; 3];
+    fn Go(&self) -> i64 {
+        1
+    }
+}
+
+impl<T: M> A for W<T> {
+    type O = S;
+    fn Go(&self) -> i64 {
+        2
+    }
+}
+
+trait B {
+    type O;
+    fn By(&self) -> i64;
+}
+
+impl<T: L + B + K<T::O>> B for T {
+    type O = [T; 3];
+    fn By(&self) -> i64 {
+        3
+    }
+}
+
+impl<T: M> B for W<T> {
+    type O = S;
+    fn By(&self) -> i64 {
+        4
+    }
+}
+
+fn Main() {
+    PrintLine(W { V: 1 }.Go());
+    PrintLine(W { V: 1 }.By());
+}

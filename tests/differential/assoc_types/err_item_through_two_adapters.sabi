@@ -1,0 +1,40 @@
+// The loan passes through two levels of blocks.
+
+trait It {
+    type Item;
+    fn G(&self) -> Self::Item;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: Copy> It for W<T> {
+    type Item = T;
+    fn G(&self) -> T {
+        self.V
+    }
+}
+
+struct M<I> {
+    I: I,
+}
+
+impl<I: It> It for M<I> {
+    type Item = (I::Item, i32);
+    fn G(&self) -> (I::Item, i32) {
+        (self.I.G(), 1)
+    }
+}
+
+fn F() {
+    let r;
+    {
+        let y = 1;
+        r = M {
+            I: M { I: W { V: &y } },
+        }
+        .G();
+    }
+    r.0;
+}

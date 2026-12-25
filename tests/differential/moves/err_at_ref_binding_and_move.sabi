@@ -1,0 +1,4 @@
+// Borrowed as a whole and moved in part, though the reference is never used.
+struct N { I: i32 }
+fn Mk() -> (N, N) { loop {} }
+fn F() { let ref z @ (w, _) = Mk(); }

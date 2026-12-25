@@ -1,5 +1,5 @@
-// What `impl` blocks do not support yet (`?Sized` bounds, associated types, explicit
-// `self` types and lifetimes), and a `self` parameter that
+// What `impl` blocks do not support yet (`?Sized` bounds, associated types in inherent
+// blocks, explicit `self` types and lifetimes), and a `self` parameter that
 // is not first (rustc: "unexpected `self` parameter in function").
 struct P { X: i32 }
 
@@ -9,7 +9,7 @@ impl<T: ?Sized> Clone for P { } //~ ERROR E0107 not yet supported: `?Sized` boun
 
 impl P {
     const C: i32 = 1;
-    type T = i32; //~ ERROR E0107 not yet supported: associated types
+    type T = i32; //~ ERROR E0107 not yet supported: associated types in inherent `impl` blocks
     fn A(x: i32, self) { } //~ ERROR E0110 unexpected `self` parameter in function
     fn B(self: P) { } //~ ERROR E0107 not yet supported: explicit `self` types
     fn C(&'a self) { } //~ ERROR E0107 not yet supported: explicit lifetimes

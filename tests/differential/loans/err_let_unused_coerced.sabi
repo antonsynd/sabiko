@@ -1,0 +1,4 @@
+// The annotated `let` holds the coerced reference: the loan is live through the unsizing.
+fn F() {
+    let v: &[i32] = { let a = [1, 2, 3]; &a };
+}

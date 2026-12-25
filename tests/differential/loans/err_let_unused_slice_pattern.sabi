@@ -1,0 +1,4 @@
+// A slice pattern that binds nothing still mentions the value.
+fn F() {
+    let [..] = { let a = 1; [&a, &a] };
+}

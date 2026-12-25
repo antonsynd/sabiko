@@ -1,0 +1,102 @@
+// The comparison traits at associated types: a bound `T: PartialEq<I::Item>`, a supertrait
+// `PartialEq<Self::X>`, and comparisons of what a generic function returns.
+trait It {
+    type Item;
+    fn Next(&mut self) -> Option<Self::Item>;
+}
+
+struct Count {
+    N: i32,
+}
+
+impl It for Count {
+    type Item = i32;
+    fn Next(&mut self) -> Option<Self::Item> {
+        self.N += 1;
+        if self.N < 5 { Some(self.N) } else { None }
+    }
+}
+
+struct Pairs<I> {
+    I: I,
+}
+
+impl<I: It> It for Pairs<I> {
+    type Item = [I::Item; 2];
+    fn Next(&mut self) -> Option<Self::Item> {
+        let a = self.I.Next()?;
+        let b = self.I.Next()?;
+        Some([a, b])
+    }
+}
+
+fn Has<I: It, T: PartialEq<I::Item>>(mut i: I, t: T) -> i32 {
+    let mut at = 0;
+    while let Some(x) = i.Next() {
+        if t.eq(&x) {
+            return at;
+        }
+        at += 1;
+    }
+    -1
+}
+
+struct Meters {
+    V: i32,
+}
+
+impl PartialEq<i32> for Meters {
+    fn eq(&self, other: &i32) -> bool {
+        PrintLine("Meters == i32");
+        self.V == *other
+    }
+}
+
+trait Unit: PartialEq<Self::Raw> {
+    type Raw;
+    fn Raw(&self) -> Self::Raw;
+}
+
+impl Unit for Meters {
+    type Raw = i32;
+    fn Raw(&self) -> i32 {
+        self.V
+    }
+}
+
+fn Same<U: Unit>(u: U) -> bool {
+    u.eq(&u.Raw())
+}
+
+fn First<I: It>(i: I, first: I::Item) -> I::Item {
+    first
+}
+
+struct Held<T> {
+    V: T,
+}
+
+trait Give {
+    type X;
+    fn Give(self) -> Self::X;
+}
+
+impl<T> Give for Held<T> {
+    type X = T;
+    fn Give(self) -> T {
+        self.V
+    }
+}
+
+fn Main() {
+    PrintLine(Has(Count { N: 0 }, 3));
+    PrintLine(Has(Count { N: 0 }, 9));
+    PrintLine(Has(Count { N: 0 }, Meters { V: 2 }));
+    PrintLine(Has(Pairs { I: Count { N: 0 } }, [3, 4]));
+    PrintLine(Has(Pairs { I: Count { N: 0 } }, [Meters { V: 3 }, Meters { V: 5 }]));
+    PrintLine(Same(Meters { V: 4 }));
+    PrintLine(Held { V: "a" }.Give().cmp("b") as i32);
+    PrintLine(Held { V: &[1, 2][..] }.Give().lt(&[1, 3][..]));
+    PrintLine(Held { V: 1.5 }.Give().partial_cmp(&2.0).is_some());
+    PrintLine(First(Count { N: 0 }, 7).ge(&7));
+}

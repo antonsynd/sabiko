@@ -1,0 +1,6 @@
+// The merged value borrows what every site borrows.
+fn F(c: bool, r: &mut u8, a: &u8) -> u8 {
+    let x = match c { true => r, _ => a };
+    *r = 1;
+    *x
+}

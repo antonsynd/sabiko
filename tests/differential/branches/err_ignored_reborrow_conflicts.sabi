@@ -1,0 +1,8 @@
+// A `&mut` place is reborrowed for an annotated `_`; without an annotation it is only
+// mentioned.
+fn F(m: &mut i32) {
+    let q = &mut *m;
+    let _ = m;
+    let _: &mut i32 = m;
+    *q = 1;
+}

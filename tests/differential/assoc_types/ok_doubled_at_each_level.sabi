@@ -1,0 +1,34 @@
+// The associated type doubles at every level of the nested type.
+
+trait A {
+    type X;
+    fn G(&self) -> Self::X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl A for i32 {
+    type X = i32;
+    fn G(&self) -> i32 {
+        1
+    }
+}
+
+impl<T: A> A for W<T> {
+    type X = (T::X, T::X);
+    fn G(&self) -> (T::X, T::X) {
+        (self.V.G(), self.V.G())
+    }
+}
+
+fn F() {
+    let x = W {
+        V: W {
+            V: W { V: W { V: 1 } },
+        },
+    }
+    .G();
+    let y: i32 = x.0 .0 .0 .0;
+}

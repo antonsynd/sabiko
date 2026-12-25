@@ -1,0 +1,26 @@
+// The item is `i32` whatever the source holds.
+
+trait It {
+    type Item;
+    fn G(&self) -> Self::Item;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> It for W<T> {
+    type Item = i32;
+    fn G(&self) -> i32 {
+        1
+    }
+}
+
+fn F() {
+    let r;
+    {
+        let x = 1;
+        r = W { V: &x }.G();
+    }
+    r;
+}

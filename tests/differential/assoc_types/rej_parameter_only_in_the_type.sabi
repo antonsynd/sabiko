@@ -1,0 +1,13 @@
+// A parameter that only the associated type names is not constrained.
+//@ rustc: E0207
+//@ sabiko: E0352
+
+trait T {
+    type X;
+}
+
+struct S;
+
+impl<U> T for S {
+    type X = U;
+}

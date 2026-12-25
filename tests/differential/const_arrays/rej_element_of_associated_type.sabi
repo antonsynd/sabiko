@@ -1,0 +1,18 @@
+//@ sabiko: E0315
+//@ rustc: E0493
+// `T::X` may have a destructor.
+trait Tr {
+    type X;
+    const C: Self::X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: Tr> W<T> {
+    const E: [T::X; 2] = [T::C, T::C];
+    const F: T::X = Self::E[0];
+}
+
+fn Main() {}

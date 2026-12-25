@@ -1,0 +1,14 @@
+//@ sabiko: E0316
+//@ rustc: E0391
+// The block that gives `S::N` is known once `S::N` is.
+trait Tr<X> {
+    const N: usize;
+}
+
+struct S;
+
+impl Tr<[u8; S::N]> for S {
+    const N: usize = 2;
+}
+
+fn Main() {}

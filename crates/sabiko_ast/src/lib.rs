@@ -174,6 +174,8 @@ pub enum ItemKind {
     Enum(EnumDecl),
     /// `trait Name: Super { fn Required(&self); fn Provided(&self) { .. } }`
     Trait(TraitDecl),
+    /// `type Item;` in a trait, `type Item = i32;` in a trait `impl` block (#117).
+    AssocType(AssocTypeDecl),
     /// `use Option::{None, Some};`: only library files (the `core` prelude, decision 90)
     /// may contain one until modules arrive (Phase 9).
     Use(UseDecl),
@@ -201,9 +203,19 @@ impl Item {
             ItemKind::Const(c) => Some(&c.name),
             ItemKind::Enum(e) => Some(&e.name),
             ItemKind::Trait(t) => Some(&t.name),
+            ItemKind::AssocType(a) => Some(&a.name),
             ItemKind::Impl(_) | ItemKind::Use(_) => None,
         }
     }
+}
+
+/// An associated type: `type Name;` declares it in a trait, `type Name = Type;` gives it in
+/// a trait `impl` block. The parser lets each stand only where it belongs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssocTypeDecl {
+    pub name: Ident,
+    /// The type a block gives; `None` for a trait's declaration.
+    pub ty: Option<Type>,
 }
 
 /// `impl Type { ... }`, or `impl Drop for Type { ... }`. Its members are items of their
@@ -223,13 +235,14 @@ pub struct ImplDecl {
     pub self_ty: Type,
     /// `where T: Show`.
     pub where_clause: Vec<WherePredicate>,
-    /// The associated items: functions ([`ItemKind::Fn`]) and constants
-    /// ([`ItemKind::Const`], #48).
+    /// The associated items: functions ([`ItemKind::Fn`]), constants ([`ItemKind::Const`],
+    /// #48) and, for a trait's block, types ([`ItemKind::AssocType`], #117).
     pub items: Vec<Item>,
 }
 
 /// `trait Name: Super { .. }`. Its members are functions ([`ItemKind::Fn`]), with a body
-/// (a provided method) or without (a required one).
+/// (a provided method) or without (a required one), constants ([`ItemKind::Const`]) and
+/// associated types ([`ItemKind::AssocType`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TraitDecl {
     pub name: Ident,

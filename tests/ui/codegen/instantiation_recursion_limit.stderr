@@ -25,3 +25,10 @@
     │ 
     │ Note: each call instantiates the function at a larger type, without end
 ────╯
+[E0502] Error: reached the type-length limit while instantiating `Again`
+    ╭─[ tests/ui/codegen/instantiation_recursion_limit.sabi:43:9 ]
+    │
+ 43 │         Again(x.Make(), n - 1); //~ ERROR E0502 reached the type-length limit while instantiating `Again`
+    │         ───────────┬──────────  
+    │                    ╰──────────── instantiated here
+────╯

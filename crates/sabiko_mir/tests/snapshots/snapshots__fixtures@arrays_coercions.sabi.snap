@@ -147,10 +147,11 @@ fn Fill(_1: &mut [i32], _2: i32) -> i32 {
     let _9: &[i32];                      // h
     let mut _10: &mut [i32];
     let mut _11: &mut [i32];
-    let mut _12: i32;
+    let mut _12: &[i32];
     let mut _13: i32;
-    let mut _14: &[i32];
+    let mut _14: i32;
     let mut _15: &[i32];
+    let mut _16: &[i32];
 
     bb0: {
         StorageLive(_3);
@@ -183,29 +184,32 @@ fn Fill(_1: &mut [i32], _2: i32) -> i32 {
     }
 
     bb2: {
-        _9 = move _10 as &[i32] (pointer coercion);
+        StorageLive(_12);
+        _12 = &(*_10);
+        _9 = copy _12;
         FakeRead(ForLet, _9);
+        StorageDead(_12);
         StorageDead(_11);
         StorageDead(_10);
-        StorageLive(_12);
-        _12 = copy _7;
         StorageLive(_13);
+        _13 = copy _7;
         StorageLive(_14);
         StorageLive(_15);
-        _15 = copy _9;
-        _14 = Same(copy _15) -> bb3;
+        StorageLive(_16);
+        _16 = copy _9;
+        _15 = Same(copy _16) -> bb3;
     }
 
     bb3: {
-        _13 = Twice(copy _14) -> bb4;
+        _14 = Twice(copy _15) -> bb4;
     }
 
     bb4: {
-        _0 = Add(copy _12, copy _13);
+        _0 = Add(copy _13, copy _14);
+        StorageDead(_16);
         StorageDead(_15);
         StorageDead(_14);
         StorageDead(_13);
-        StorageDead(_12);
         StorageDead(_9);
         StorageDead(_7);
         StorageDead(_5);

@@ -20,11 +20,11 @@
     │             ╰── expected `&mut P`, found `&P`
 ────╯
 [E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/receiver_type_mismatch.sabi:19:21 ]
+    ╭─[ tests/ui/typeck/receiver_type_mismatch.sabi:19:20 ]
     │
  19 │     let c = P::Get(&q); //~ ERROR E0300 mismatched types
-    │                     ┬  
-    │                     ╰── expected `P`, found `Q`
+    │                    ─┬  
+    │                     ╰── expected `&P`, found `&Q`
 ────╯
 [E0300] Error: mismatched types
     ╭─[ tests/ui/typeck/receiver_type_mismatch.sabi:20:24 ]

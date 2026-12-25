@@ -1,0 +1,25 @@
+// The associated type of `W<T>` is `W<..>` of the inner one.
+
+trait A {
+    type X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: A> A for W<T> {
+    type X = W<T::X>;
+}
+
+impl A for i32 {
+    type X = i32;
+}
+
+fn G<T: A>(t: T) -> T::X {
+    loop {}
+}
+
+fn F() {
+    let s: W<W<i32>> = G(W { V: W { V: 1 } });
+}

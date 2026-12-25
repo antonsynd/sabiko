@@ -1,0 +1,32 @@
+//@ rustc: E0308
+//@ sabiko: E0300
+
+trait A {
+    type X;
+}
+
+trait V<R> {
+    type Q;
+}
+
+fn G<T: A, U: V<T::X>, Z: V<U::Q>>(z: Z, q: Z::Q) -> Z::Q {
+    q
+}
+
+struct S;
+
+impl A for S {
+    type X = i32;
+}
+
+impl V<i32> for S {
+    type Q = u8;
+}
+
+impl V<u8> for S {
+    type Q = bool;
+}
+
+fn Main() {
+    PrintLine(G::<S, S, S>(S, 5));
+}

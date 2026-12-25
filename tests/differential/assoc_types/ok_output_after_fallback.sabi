@@ -1,0 +1,26 @@
+// The literal falls back to `i32`, which selects the block.
+
+trait A<R> {
+    type X;
+    fn Do(&self, r: R) -> Self::X;
+}
+
+struct S;
+
+impl A<i32> for S {
+    type X = bool;
+    fn Do(&self, r: i32) -> bool {
+        r > 0
+    }
+}
+
+impl A<u8> for S {
+    type X = char;
+    fn Do(&self, r: u8) -> char {
+        'c'
+    }
+}
+
+fn Main() {
+    PrintLine(S.Do(1));
+}

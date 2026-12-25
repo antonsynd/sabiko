@@ -1,0 +1,21 @@
+// A block's associated type names those of both its parameters.
+
+trait It {
+    type Item;
+    fn Next(&mut self) -> Option<Self::Item>;
+}
+
+struct Pair<A, B> {
+    X: A,
+    Y: B,
+}
+
+impl<A: It, B: It> It for Pair<A, B> {
+    type Item = (A::Item, B::Item);
+    fn Next(&mut self) -> Option<(A::Item, B::Item)> {
+        match (self.X.Next(), self.Y.Next()) {
+            (Some(a), Some(b)) => Some((a, b)),
+            _ => None,
+        }
+    }
+}

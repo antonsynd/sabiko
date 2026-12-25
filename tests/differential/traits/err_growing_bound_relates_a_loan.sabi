@@ -1,0 +1,27 @@
+// The proof of a bound whose arguments double at every level relates the references of the
+// two at its end: `a` holds the loan of `b` too.
+struct S;
+
+struct V<U> {
+    X: U,
+}
+
+trait Same<A, B> {}
+
+impl<T> Same<T, T> for S {}
+
+impl<A, B, U: Same<(A, A), (B, B)>> Same<A, B> for V<U> {}
+
+fn First<T: Same<A, B>, A, B>(t: T, a: A, b: B) -> A {
+    a
+}
+
+fn Main() {
+    let a = 1;
+    let kept;
+    {
+        let b = 2;
+        kept = First(V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: S } } } } } } } } } } } } }, &a, &b);
+    }
+    PrintLine(*kept);
+}

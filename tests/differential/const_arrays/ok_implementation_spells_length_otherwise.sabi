@@ -1,0 +1,16 @@
+// Lengths are compared by value.
+trait Tr {
+    const N: usize;
+    const T: [i32; 2];
+}
+
+struct S;
+
+impl Tr for S {
+    const N: usize = 2;
+    const T: [i32; Self::N] = [1; Self::N];
+}
+
+fn Main() {
+    PrintLine(S::T[1]);
+}

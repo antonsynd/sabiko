@@ -1,0 +1,190 @@
+// Associated types (#117, decision 125): iterators written in the program with adapters
+// over them, outputs chosen by a trait's argument, types built level by level, and the
+// drops of values whose type is an associated type.
+trait It {
+    type Item;
+    fn Next(&mut self) -> Option<Self::Item>;
+    fn Count(&mut self) -> i32 {
+        let mut n = 0;
+        while let Some(_) = self.Next() {
+            n += 1;
+        }
+        n
+    }
+    fn Pair(&mut self) -> (Option<Self::Item>, Option<Self::Item>) {
+        let first: Option<Self::Item> = self.Next();
+        (first, self.Next())
+    }
+}
+
+trait Func<A> {
+    type Out;
+    fn Call(&mut self, a: A) -> Self::Out;
+}
+
+struct Range { At: i32, End: i32 }
+
+impl It for Range {
+    type Item = i32;
+    fn Next(&mut self) -> Option<i32> {
+        if self.At == self.End {
+            return None;
+        }
+        self.At += 1;
+        Some(self.At - 1)
+    }
+}
+
+struct Map<I, G> { Inner: I, Fun: G }
+
+impl<I: It, G: Func<I::Item>> It for Map<I, G> {
+    type Item = G::Out;
+    fn Next(&mut self) -> Option<Self::Item> {
+        match self.Inner.Next() {
+            Some(x) => Some(self.Fun.Call(x)),
+            None => None,
+        }
+    }
+}
+
+struct Zip<A, B> { Left: A, Right: B }
+
+impl<A: It, B: It> It for Zip<A, B> {
+    type Item = (A::Item, B::Item);
+    fn Next(&mut self) -> Option<(A::Item, B::Item)> {
+        Some((self.Left.Next()?, self.Right.Next()?))
+    }
+}
+
+struct Peek<I> { Inner: I }
+
+impl<I: It> It for Peek<I> {
+    type Item = Option<I::Item>;
+    fn Next(&mut self) -> Option<Option<I::Item>> {
+        match self.Inner.Next() {
+            None => None,
+            some => Some(some),
+        }
+    }
+}
+
+struct Once<T> { V: Option<T> }
+
+impl<T> It for Once<T> {
+    type Item = T;
+    fn Next(&mut self) -> Option<T> { self.V.take() }
+}
+
+struct Scale { By: i64 }
+
+impl Func<i32> for Scale {
+    type Out = i64;
+    fn Call(&mut self, a: i32) -> i64 { a as i64 * self.By }
+}
+
+impl Func<i64> for Scale {
+    type Out = bool;
+    fn Call(&mut self, a: i64) -> bool {
+        self.By += 1;
+        a % self.By == 0
+    }
+}
+
+struct Swap;
+
+impl<A, B> Func<(A, B)> for Swap {
+    type Out = (B, A);
+    fn Call(&mut self, a: (A, B)) -> Self::Out { (a.1, a.0) }
+}
+
+struct Noisy { Id: i32 }
+
+impl Drop for Noisy {
+    fn drop(&mut self) { Print("drop "); PrintLine(self.Id); }
+}
+
+struct Wake;
+
+impl Func<i32> for Wake {
+    type Out = Noisy;
+    fn Call(&mut self, a: i32) -> Noisy { Noisy { Id: a } }
+}
+
+fn Last<I: It>(mut i: I) -> Option<I::Item> {
+    let mut last = None;
+    while let Some(x) = i.Next() {
+        last = Some(x);
+    }
+    last
+}
+
+fn Compose<A, F: Func<A>, G: Func<F::Out>>(a: A, mut f: F, mut g: G) -> G::Out {
+    let mid: F::Out = f.Call(a);
+    g.Call(mid)
+}
+
+trait Nest { const DEPTH: i32; type Tree; fn Grow(&self) -> Self::Tree; }
+
+impl Nest for u8 {
+    const DEPTH: i32 = 0;
+    type Tree = u8;
+    fn Grow(&self) -> u8 { *self }
+}
+
+impl<T: Nest> Nest for Once<T> {
+    const DEPTH: i32 = T::DEPTH + 1;
+    type Tree = Option<(T::Tree, T::Tree)>;
+    fn Grow(&self) -> Self::Tree {
+        match &self.V {
+            Some(v) => Some((v.Grow(), v.Grow())),
+            None => None,
+        }
+    }
+}
+
+trait Zero { type Num; const ZERO: Self::Num; }
+impl Zero for bool { type Num = u8; const ZERO: u8 = 200; }
+impl Zero for char { type Num = i64; const ZERO: Self::Num = -5000000000; }
+
+fn ZeroOf<T: Zero>() -> T::Num { T::ZERO }
+
+fn DepthOf<T: Nest>() -> i32 { T::DEPTH }
+
+fn R(at: i32, end: i32) -> Range { Range { At: at, End: end } }
+
+fn Main() {
+    let mut tens = Map { Inner: R(1, 4), Fun: Scale { By: 10 } };
+    while let Some(x) = tens.Next() {
+        PrintLine(x + 5000000000);
+    }
+    let mut flags = Map { Inner: Map { Inner: R(3, 6), Fun: Scale { By: 2 } }, Fun: Scale { By: 1 } };
+    while let Some(b) = flags.Next() {
+        PrintLine(b);
+    }
+    let mut zip = Map { Inner: Zip { Left: R(0, 9), Right: Map { Inner: R(7, 9), Fun: Scale { By: 3 } } }, Fun: Swap };
+    while let Some((l, r)) = zip.Next() {
+        PrintLine(l + 1);
+        PrintLine(r);
+    }
+    PrintLine(Peek { Inner: R(2, 8) }.Count());
+    if let (Some(Some(a)), Some(None) | None) = (Peek { Inner: R(4, 5) }).Pair() {
+        PrintLine(a);
+    }
+    if let Some(n) = Last(Map { Inner: R(1, 4), Fun: Wake }) {
+        PrintLine(n.Id);
+    }
+    let word = "kept";
+    match Last(Zip { Left: Once { V: Some(word) }, Right: Once { V: Some(&7) } }) {
+        Some((w, n)) => { PrintLine(w); PrintLine(*n); }
+        None => PrintLine("none"),
+    }
+    PrintLine(Compose(6, Scale { By: 7 }, Scale { By: 1 }));
+    let gone = Compose((1, 'x'), Swap, Swap);
+    PrintLine(gone.1);
+    if let Some((Some((a, _)), _)) = (Once { V: Some(Once { V: Some(250u8) }) }).Grow() {
+        PrintLine(a + 5);
+    }
+    PrintLine(DepthOf::<Once<Once<u8>>>());
+    PrintLine(ZeroOf::<bool>());
+    PrintLine(ZeroOf::<char>());
+}

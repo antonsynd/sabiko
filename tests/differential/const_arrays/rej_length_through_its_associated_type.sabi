@@ -1,0 +1,32 @@
+//@ sabiko: E0316
+//@ rustc: E0391
+// The associated type needs the length, whose bound needs the associated type.
+trait Tr {
+    type X;
+    const N: usize;
+}
+
+trait Q<A> {
+    const M: usize;
+}
+
+struct S;
+
+impl Tr for S {
+    type X = [u8; W::<S>::J];
+    const N: usize = 1;
+}
+
+impl Q<[u8; 2]> for S {
+    const M: usize = 4;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: Tr + Q<T::X>> W<T> {
+    const J: usize = T::M;
+}
+
+fn Main() {}

@@ -9,9 +9,8 @@ use sabiko_resolve::{Builtin, PrimTy};
 use sabiko_types::{is_printable, ConstValue, Mutability, Ty, TypeckResults};
 
 use crate::{
-    AggregateKind, BasicBlock, BinOp, Body, CleanupDrop, CleanupScope, Constant, LocalKind,
-    Operand, Place, PlaceElem, Rvalue, Statement, StatementKind, SubsliceKind, Terminator,
-    TerminatorKind,
+    AggregateKind, BasicBlock, BinOp, Body, CleanupDrop, CleanupScope, LocalKind, Operand, Place,
+    PlaceElem, Rvalue, Statement, StatementKind, SubsliceKind, Terminator, TerminatorKind,
 };
 
 /// Checks one body, returning every violation found.
@@ -94,8 +93,8 @@ fn compatible(from: &Ty, to: &Ty) -> bool {
     }
 }
 
-fn constant_matches(c: &Constant) -> bool {
-    match (&c.value, &c.ty) {
+fn constant_matches(value: &ConstValue, ty: &Ty) -> bool {
+    match (value, ty) {
         (ConstValue::Int(_), Ty::Prim(p)) => p.is_signed_int(),
         (ConstValue::Uint(_), Ty::Prim(p)) => p.is_unsigned_int(),
         (ConstValue::Float(_), Ty::Prim(p)) => p.is_float(),
@@ -107,13 +106,16 @@ fn constant_matches(c: &Constant) -> bool {
         (ConstValue::Str(_), Ty::Ref(Mutability::Not, inner)) => **inner == Ty::Prim(PrimTy::Str),
         (ConstValue::Tuple(values), Ty::Tuple(tys)) => {
             values.len() == tys.len()
-                && values.iter().zip(tys.iter()).all(|(value, ty)| {
-                    constant_matches(&Constant {
-                        ty: ty.clone(),
-                        value: value.clone(),
-                        span: c.span,
-                    })
-                })
+                && values
+                    .iter()
+                    .zip(tys.iter())
+                    .all(|(value, ty)| constant_matches(value, ty))
+        }
+        (ConstValue::Array(values), Ty::Array(elem, n)) => {
+            values.len() as u64 == *n && values.iter().all(|v| constant_matches(v, elem))
+        }
+        (ConstValue::Repeat(value, count), Ty::Array(elem, n)) => {
+            count == n && constant_matches(value, elem)
         }
         _ => false,
     }
@@ -140,6 +142,16 @@ impl Validator<'_> {
                 self.body.locals.len(),
                 self.body.arg_count
             ));
+        }
+        // An instance's types are concrete (decisions 82 and 125): code generation could
+        // not name another.
+        let generic = self.body.instance.is_empty();
+        for (i, decl) in self.body.locals.iter().enumerate() {
+            if !generic && (decl.ty.has_param() || decl.ty.has_assoc()) {
+                let ty = &decl.ty;
+                self.errors
+                    .push(format!("_{i} of an instance has the generic type {ty:?}"));
+            }
         }
         for bb in self.body.block_ids() {
             let data = self.body.block(bb);
@@ -549,7 +561,7 @@ impl Validator<'_> {
                 Some(ty)
             }
             Operand::Constant(c) => {
-                if !constant_matches(c) {
+                if !constant_matches(&c.value, &c.ty) {
                     self.err(
                         bb,
                         format!("constant {:?} does not match its type {:?}", c.value, c.ty),
@@ -820,7 +832,8 @@ impl Validator<'_> {
                     self.print_call(bb, builtin, args, destination, *target);
                     return;
                 }
-                let mut sig = self.typeck.items.fn_sig(*func).clone();
+                let items = &self.typeck.items;
+                let sig = items.fn_sig(*func);
                 if generic_args.len() != sig.generics.len() {
                     self.err(
                         bb,
@@ -832,8 +845,7 @@ impl Validator<'_> {
                     );
                     return;
                 }
-                sig.inputs = sig.inputs_with(generic_args);
-                sig.output = sig.output_with(generic_args);
+                let sig = items.sig_at(*func, generic_args, items.param_env(self.body.def));
                 if sig.inputs.len() != args.len() {
                     self.err(
                         bb,

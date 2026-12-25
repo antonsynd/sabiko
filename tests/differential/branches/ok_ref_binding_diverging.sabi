@@ -1,0 +1,16 @@
+// The value of a diverging block, `if` or `match` fits any annotation, also with an explicit
+// `ref` binding; that of a bare `return` fits only a `_`.
+struct N { I: i32 }
+fn A1() { let ref z: i32 = { return }; }
+fn A2() { let ref mut z: i32 = ({ return }); }
+fn A3() { let ref z @ _: i32 = { loop {} }; }
+fn A4() { let (ref a, b): (i32, u8) = { Panic("x") }; }
+fn A5() { let N { I: ref a }: N = { { return } }; }
+fn A6(c: bool) { let ref z: &i32 = if c { return } else { return }; }
+fn A7(c: bool) { let ref z: i32 = match c { true => return, _ => return }; }
+fn A8(c: bool) { let ref z: i32 = if c { return; } else { loop {} }; }
+fn A9() { let Some(ref a): Option<u8> = ({ return }) else { return; }; }
+fn B1() { let ref z: _ = return; }
+fn B2() { let ref z: _ = loop {}; }
+fn B3() { let ref z: _ = Panic("x"); }
+fn B4() { let ref z: _ = { return; }; }

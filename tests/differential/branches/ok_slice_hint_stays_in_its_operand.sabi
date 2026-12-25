@@ -1,0 +1,8 @@
+// The element type a `&[T]` expectation gives an array reaches no array after the operand.
+fn F(d: bool) {
+    let p: &[i64] = &if d { [1, 2] } else { return; };
+    [1u8, 2u8];
+    let q: &[i64] = &match d { true => [1, 2], _ => { return; } };
+    let ref y = [1u8, 2u8];
+    let r: &[i64] = &{ [1u8]; [2] };
+}

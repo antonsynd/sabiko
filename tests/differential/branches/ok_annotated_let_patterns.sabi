@@ -1,0 +1,105 @@
+// An annotated `let` whose initialiser is reborrowed (`&mut T` as `&T`) or looked through
+// (`&&T` as `&T`): every kind of pattern matches the adjusted value, not the place or the
+// value it was made from. (A temporary of a `let .. else` or of a `let` with an or-pattern
+// is not extended yet, whatever the annotation: those take no literal here.)
+fn Rm(m: &mut (i32, i32)) -> &mut (i32, i32) { m }
+fn F1(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (x, y): &(i32, i32) = &mut *m; *x + *y }
+fn F2(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (x, y): &(i32, i32) = m; *x + *y }
+fn F3(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (x, y): &(i32, i32) = { m }; *x + *y }
+fn F4(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (x, y): &(i32, i32) = Rm(m); *x + *y }
+fn F5(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (x, y): &(i32, i32) = &mut (1, 2); *x + *y }
+fn F6(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (x, y): &(i32, i32) = a; *x + *y }
+fn F7(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (x, y): &(i32, i32) = &&(1, 2); *x + *y }
+fn F8(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (x, y): &(i32, i32) = if c { m } else { &(1, 2) }; *x + *y }
+fn F9(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (x, y): &(i32, i32) = match c { true => a, _ => &(1, 2) }; *x + *y }
+fn F10(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (x, y): &(i32, i32) = loop { break m; }; *x + *y }
+fn F11(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (x, y): &(i32, i32) = *mm; *x + *y }
+fn F12(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (x, y): &(i32, i32) = mm; *x + *y }
+fn F13(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_, y): &(i32, i32) = &mut *m; *y }
+fn F14(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_, y): &(i32, i32) = m; *y }
+fn F15(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_, y): &(i32, i32) = { m }; *y }
+fn F16(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_, y): &(i32, i32) = Rm(m); *y }
+fn F17(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_, y): &(i32, i32) = &mut (1, 2); *y }
+fn F18(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_, y): &(i32, i32) = a; *y }
+fn F19(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_, y): &(i32, i32) = &&(1, 2); *y }
+fn F20(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_, y): &(i32, i32) = if c { m } else { &(1, 2) }; *y }
+fn F21(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_, y): &(i32, i32) = match c { true => a, _ => &(1, 2) }; *y }
+fn F22(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_, y): &(i32, i32) = loop { break m; }; *y }
+fn F23(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_, y): &(i32, i32) = *mm; *y }
+fn F24(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_, y): &(i32, i32) = mm; *y }
+fn F25(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let _: &(i32, i32) = &mut *m; 0 }
+fn F26(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let _: &(i32, i32) = m; 0 }
+fn F27(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let _: &(i32, i32) = { m }; 0 }
+fn F28(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let _: &(i32, i32) = Rm(m); 0 }
+fn F29(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let _: &(i32, i32) = &mut (1, 2); 0 }
+fn F30(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let _: &(i32, i32) = a; 0 }
+fn F31(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let _: &(i32, i32) = &&(1, 2); 0 }
+fn F32(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let _: &(i32, i32) = if c { m } else { &(1, 2) }; 0 }
+fn F33(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let _: &(i32, i32) = match c { true => a, _ => &(1, 2) }; 0 }
+fn F34(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let _: &(i32, i32) = loop { break m; }; 0 }
+fn F35(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let _: &(i32, i32) = *mm; 0 }
+fn F36(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let _: &(i32, i32) = mm; 0 }
+fn F37(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_): &(i32, i32) = &mut *m; 0 }
+fn F38(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_): &(i32, i32) = m; 0 }
+fn F39(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_): &(i32, i32) = { m }; 0 }
+fn F40(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_): &(i32, i32) = Rm(m); 0 }
+fn F41(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_): &(i32, i32) = &mut (1, 2); 0 }
+fn F42(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_): &(i32, i32) = a; 0 }
+fn F43(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_): &(i32, i32) = &&(1, 2); 0 }
+fn F44(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_): &(i32, i32) = if c { m } else { &(1, 2) }; 0 }
+fn F45(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_): &(i32, i32) = match c { true => a, _ => &(1, 2) }; 0 }
+fn F46(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_): &(i32, i32) = loop { break m; }; 0 }
+fn F47(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_): &(i32, i32) = *mm; 0 }
+fn F48(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let (_): &(i32, i32) = mm; 0 }
+fn F49(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x: &(i32, i32) = &mut *m; x.0 }
+fn F50(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x: &(i32, i32) = m; x.0 }
+fn F51(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x: &(i32, i32) = { m }; x.0 }
+fn F52(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x: &(i32, i32) = Rm(m); x.0 }
+fn F53(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x: &(i32, i32) = &mut (1, 2); x.0 }
+fn F54(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x: &(i32, i32) = a; x.0 }
+fn F55(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x: &(i32, i32) = &&(1, 2); x.0 }
+fn F56(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x: &(i32, i32) = if c { m } else { &(1, 2) }; x.0 }
+fn F57(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x: &(i32, i32) = match c { true => a, _ => &(1, 2) }; x.0 }
+fn F58(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x: &(i32, i32) = loop { break m; }; x.0 }
+fn F59(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x: &(i32, i32) = *mm; x.0 }
+fn F60(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x: &(i32, i32) = mm; x.0 }
+fn F61(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x @ y: &(i32, i32) = &mut *m; x.0 + y.1 }
+fn F62(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x @ y: &(i32, i32) = m; x.0 + y.1 }
+fn F63(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x @ y: &(i32, i32) = { m }; x.0 + y.1 }
+fn F64(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x @ y: &(i32, i32) = Rm(m); x.0 + y.1 }
+fn F65(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x @ y: &(i32, i32) = &mut (1, 2); x.0 + y.1 }
+fn F66(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x @ y: &(i32, i32) = a; x.0 + y.1 }
+fn F67(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x @ y: &(i32, i32) = &&(1, 2); x.0 + y.1 }
+fn F68(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x @ y: &(i32, i32) = if c { m } else { &(1, 2) }; x.0 + y.1 }
+fn F69(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x @ y: &(i32, i32) = match c { true => a, _ => &(1, 2) }; x.0 + y.1 }
+fn F70(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x @ y: &(i32, i32) = loop { break m; }; x.0 + y.1 }
+fn F71(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x @ y: &(i32, i32) = *mm; x.0 + y.1 }
+fn F72(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let x @ y: &(i32, i32) = mm; x.0 + y.1 }
+fn F73(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(x, _): &(i32, i32) = &mut *m; x }
+fn F74(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(x, _): &(i32, i32) = m; x }
+fn F75(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(x, _): &(i32, i32) = { m }; x }
+fn F76(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(x, _): &(i32, i32) = Rm(m); x }
+fn F77(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(x, _): &(i32, i32) = &mut (1, 2); x }
+fn F78(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(x, _): &(i32, i32) = a; x }
+fn F79(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(x, _): &(i32, i32) = &&(1, 2); x }
+fn F80(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(x, _): &(i32, i32) = if c { m } else { &(1, 2) }; x }
+fn F81(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(x, _): &(i32, i32) = match c { true => a, _ => &(1, 2) }; x }
+fn F82(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(x, _): &(i32, i32) = loop { break m; }; x }
+fn F83(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(x, _): &(i32, i32) = *mm; x }
+fn F84(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(x, _): &(i32, i32) = mm; x }
+fn F85(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let ((1, x) | (x, _)): &(i32, i32) = &mut *m; *x }
+fn F86(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let ((1, x) | (x, _)): &(i32, i32) = m; *x }
+fn F87(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let ((1, x) | (x, _)): &(i32, i32) = { m }; *x }
+fn F88(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let ((1, x) | (x, _)): &(i32, i32) = Rm(m); *x }
+fn F90(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let ((1, x) | (x, _)): &(i32, i32) = a; *x }
+fn F94(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let ((1, x) | (x, _)): &(i32, i32) = loop { break m; }; *x }
+fn F95(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let ((1, x) | (x, _)): &(i32, i32) = *mm; *x }
+fn F96(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let ((1, x) | (x, _)): &(i32, i32) = mm; *x }
+fn F97(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(1, x): &(i32, i32) = &mut *m else { return 0; }; x }
+fn F98(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(1, x): &(i32, i32) = m else { return 0; }; x }
+fn F99(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(1, x): &(i32, i32) = ({ m }) else { return 0; }; x }
+fn F100(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(1, x): &(i32, i32) = Rm(m) else { return 0; }; x }
+fn F102(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(1, x): &(i32, i32) = a else { return 0; }; x }
+fn F106(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(1, x): &(i32, i32) = (loop { break m; }) else { return 0; }; x }
+fn F107(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(1, x): &(i32, i32) = *mm else { return 0; }; x }
+fn F108(c: bool, a: &&(i32, i32), m: &mut (i32, i32), mm: &mut &mut (i32, i32)) -> i32 { let &(1, x): &(i32, i32) = mm else { return 0; }; x }

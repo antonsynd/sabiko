@@ -118,6 +118,15 @@ pub(super) struct TestCache {
     value_span: Option<Span>,
 }
 
+/// Which bindings [`Builder::bind_pat`] makes: below an `@`, the copies are made before the
+/// binding of the whole and the others after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BindPart {
+    All,
+    Copies,
+    Others,
+}
+
 /// How a candidate's bindings are made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum BindMode {
@@ -779,13 +788,10 @@ impl Builder<'_> {
     /// Binds the names of `pat` (under `choice`) to the parts of `place`.
     pub(super) fn bind_pat(&mut self, pat: &Pat, place: Place, choice: &Choice, mode: BindMode) {
         match &pat.kind {
-            PatKind::Ident { sub, .. } => {
+            PatKind::Ident { sub: Some(sub), .. } => self.bind_at(pat, sub, place, choice, mode),
+            PatKind::Ident { sub: None, .. } | PatKind::Assignee(_) => {
                 self.bind_local(pat, &place, mode);
-                if let Some(sub) = sub {
-                    self.bind_pat(sub, place, choice, mode);
-                }
             }
-            PatKind::Assignee(_) => self.bind_local(pat, &place, mode),
             PatKind::Wild
             | PatKind::Rest
             | PatKind::Path(_)
@@ -809,6 +815,40 @@ impl Builder<'_> {
         }
     }
 
+    /// `pat @ sub`. In `z @ (N { I: x }, _)` the copies come first: moving the value to `z`
+    /// does not invalidate them. What is bound by reference or moved after the `@` comes
+    /// after `z`, so that it is a use of a moved value, which rustc rejects from the pattern
+    /// alone (#312).
+    fn bind_at(&mut self, pat: &Pat, sub: &Pat, place: Place, choice: &Choice, mode: BindMode) {
+        let (outer, under_move) = (self.bind_part, self.under_move);
+        if outer == BindPart::All {
+            self.bind_part = BindPart::Copies;
+            self.bind_pat(sub, place.clone(), choice, mode);
+            self.bind_part = BindPart::All;
+            self.bind_local(pat, &place, mode);
+            self.bind_part = BindPart::Others;
+        } else {
+            self.bind_local(pat, &place, mode);
+        }
+        self.under_move |= !self.types.ref_bindings.contains_key(&pat.id)
+            && matches!(self.place_operand(place.clone()), Operand::Move(_));
+        self.bind_pat(sub, place, choice, mode);
+        (self.bind_part, self.under_move) = (outer, under_move);
+        if outer != BindPart::Copies && self.types.ref_bindings.contains_key(&pat.id) {
+            // `ref z @ (w, _)` is a conflict whether or not `z` is used later.
+            let mut binds = false;
+            sub.walk_idents(&mut |_| binds = true);
+            if binds {
+                let id = self.resolve.local_of_pat(pat.id).expect("a binding");
+                let local = Place::local(self.mir_local(id));
+                self.push_stmt(
+                    StatementKind::FakeRead(FakeReadCause::ForMatchedPlace, local),
+                    pat.span,
+                );
+            }
+        }
+    }
+
     /// Binds the local of the identifier pattern or assignee `pat` to `place`.
     fn bind_local(&mut self, pat: &Pat, place: &Place, mode: BindMode) {
         let id = self
@@ -820,6 +860,12 @@ impl Builder<'_> {
             Some(&m) => Rvalue::Ref(BorrowKind::new(m), place.clone()),
             None => Rvalue::Use(self.place_operand(place.clone())),
         };
+        let is_copy = matches!(rvalue, Rvalue::Use(Operand::Copy(_)));
+        match self.bind_part {
+            BindPart::Copies if !is_copy => return,
+            BindPart::Others if is_copy => return,
+            _ => {}
+        }
         match mode {
             BindMode::Declare => {
                 let local = self.declare_user_local(id, pat.span);
@@ -828,6 +874,13 @@ impl Builder<'_> {
             BindMode::Prepared => {
                 let local = self.mir_local(id);
                 if self.bound_for_guard.contains(&local) {
+                    if self.under_move {
+                        // Borrowed for the guard from a value moved since.
+                        self.push_stmt(
+                            StatementKind::FakeRead(FakeReadCause::ForMatchedPlace, place.clone()),
+                            pat.span,
+                        );
+                    }
                     return;
                 }
                 if by_value {
@@ -951,11 +1004,11 @@ impl Builder<'_> {
 
     // ----- candidates -----
 
-    /// The place a scrutinee denotes: itself if it is a place, else a temporary holding
+    /// The place a scrutinee denotes: itself if it is a place that is not adjusted, else a temporary holding
     /// its value. Mentioned, as rustc does for a `match`. A place that `pats` bind by
     /// `ref mut` is used mutably (see `place_mutability`).
     fn scrutinee_place(&mut self, scrutinee: &Expr, pats: &[&Pat]) -> Place {
-        let place = if is_place_expr(self.resolve, scrutinee) {
+        let place = if self.is_matched_in_place(scrutinee) {
             let m = Mutability::from_bool(pats.iter().any(|p| binds_ref_mut(p)));
             self.as_place_mut(scrutinee, m)
         } else {
@@ -1583,7 +1636,7 @@ impl Builder<'_> {
         self.enter(then_block);
         self.with_bindings(&locals, then.span, |this| {
             this.in_temp_scope(then.span, |this| match dest {
-                Some(dest) => this.lower_block_into(dest.place, then, dest.extending),
+                Some(dest) => this.lower_then_into(dest, then),
                 None => this.lower_block_discard(then),
             });
         });
@@ -1665,7 +1718,7 @@ impl Builder<'_> {
         });
         if reachable {
             self.in_temp_scope(then.span, |this| match dest {
-                Some(dest) => this.lower_block_into(dest.place, then, dest.extending),
+                Some(dest) => this.lower_then_into(dest, then),
                 None => this.lower_block_discard(then),
             });
         }
@@ -1777,8 +1830,8 @@ impl Builder<'_> {
             self.declare_pattern_locals(pat);
             return;
         }
-        let (place, extended) = if is_extending_pattern(pat) && !is_place_expr(self.resolve, init) {
-            let ty = self.ty(init).clone();
+        let (place, extended) = if is_extending_pattern(pat) && !self.is_matched_in_place(init) {
+            let ty = self.value_ty(init);
             let temp = self.new_temp_in_block_scope(ty, init.span);
             if !writes_once(init) {
                 self.open_pending(temp);

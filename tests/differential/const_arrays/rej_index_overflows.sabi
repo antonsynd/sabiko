@@ -1,0 +1,7 @@
+// The arithmetic of an index overflows in a constant.
+//@ rustc: E0080
+//@ sabiko: E0316
+const T: [i32; 3] = [1, 2, 3];
+const X: i32 = T[1 - 2];
+
+fn Main() {}

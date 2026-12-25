@@ -1,0 +1,29 @@
+// `&A: PartialEq<&B>` relates no lifetimes: the first operand does not hold the second's loan.
+
+trait It {
+    type X;
+    fn Get(self) -> Self::X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> It for W<T> {
+    type X = T;
+    fn Get(self) -> T {
+        self.V
+    }
+}
+
+fn F<T: PartialEq<U::X>, U: It>(t: T, u: U) -> T {
+    t
+}
+
+fn Main() {
+    let mut a = 1;
+    let b = 2;
+    let r = F(&b, W { V: &a });
+    a = 3;
+    PrintLine(*r);
+}

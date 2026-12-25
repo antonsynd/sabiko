@@ -1,0 +1,25 @@
+// `&&T` to `&T`, `&mut &mut T` to `&mut T` and `&&str` to `&str` at arguments and annotated
+// `let`s (#293).
+fn Id(r: &i32) -> &i32 { r }
+
+fn Add(m: &mut i32, k: i32) { *m += k; }
+
+fn Len(s: &str) -> usize { s.len() }
+
+fn Main() {
+    let x = 5;
+    let r = &x;
+    let rr = &r;
+    PrintLine(*Id(rr));
+    let back: &i32 = rr;
+    PrintLine(*back);
+    let mut y = 1;
+    let mut m = &mut y;
+    let mm = &mut m;
+    Add(mm, 2);
+    PrintLine(**mm);
+    let s: &str = "abc";
+    let ss = &s;
+    PrintLine(Len(ss));
+    PrintLine(Len(&ss));
+}

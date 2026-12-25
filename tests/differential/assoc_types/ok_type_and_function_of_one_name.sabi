@@ -1,0 +1,13 @@
+// A trait's associated type and function may share a name: types and values are two namespaces.
+
+trait T {
+    type X;
+    fn X();
+}
+
+struct S;
+
+impl T for S {
+    type X = i32;
+    fn X() {}
+}

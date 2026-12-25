@@ -1,0 +1,20 @@
+// `Self::Item` could be the variant: a deny-by-default lint of rustc.
+//@ rustc: "ambiguous associated item"
+//@ sabiko: E0342
+
+trait It {
+    type Item;
+    fn Get(self) -> Self::Item;
+}
+
+enum E {
+    Item,
+    B,
+}
+
+impl It for E {
+    type Item = i32;
+    fn Get(self) -> Self::Item {
+        3
+    }
+}

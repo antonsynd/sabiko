@@ -1,0 +1,65 @@
+// The least upper bound of branches, elements and `break` values, in both orders (#144,
+// #302): what each site points at, and the `&mut` places written again afterwards.
+struct Noisy { N: i32 }
+
+impl Drop for Noisy {
+    fn drop(&mut self) { PrintLine(self.N); }
+}
+
+fn Make(n: i32) -> Noisy { PrintLine("make"); Noisy { N: n } }
+
+fn Sum(s: &[i32]) -> i32 {
+    let mut i = 0;
+    let mut t = 0;
+    while i < s.len() { t += s[i]; i += 1; }
+    t
+}
+
+fn Slices(c: i32, a: &[i32; 2], m: &mut [i32; 3], s: &[i32]) {
+    let x = if c == 0 { a } else if c == 1 { &mut *m } else { s };
+    PrintLine(Sum(x));
+    let y = match c { 0 => a, 1 => { a } 2 => s, _ => &*m };
+    PrintLine(Sum(y));
+    m[0] += 1;
+    let z = [a, &s[1..], m];
+    PrintLine(Sum(z[0]) + 10 * Sum(z[1]) + 100 * Sum(z[2]));
+    m[0] += 1;
+    PrintLine(Sum(loop { if c == 0 { break a; } break s; }));
+}
+
+fn Refs(c: i32, r: &mut i32, q: &mut i32, d: &&i32, a: &i32) {
+    let x = match c { 0 => r, 1 => q, _ => a };
+    PrintLine(*x);
+    *r += 1;
+    *q += 10;
+    let y = match c { 0 => d, 1 => &7, _ => a };
+    PrintLine(*y);
+    let z = [r, q, a];
+    PrintLine(*z[0] + *z[1] + *z[2]);
+    *r += 1;
+    let w = if c == 0 { r } else { a };
+    PrintLine(*w);
+}
+
+fn Extended(c: bool, n: &Noisy) {
+    let x = if c { &&Make(1) } else { n };
+    PrintLine("extended");
+    PrintLine(x.N);
+}
+
+fn Main() {
+    let mut c = 0;
+    while c < 4 {
+        let mut m = [4, 5, 6];
+        Slices(c, &[1, 2], &mut m, &[7, 8, 9, 10]);
+        PrintLine(m[0]);
+        let mut r = 1;
+        let mut q = 2;
+        Refs(c, &mut r, &mut q, &&3, &4);
+        PrintLine(r + q);
+        c += 1;
+    }
+    let n = Make(2);
+    Extended(true, &n);
+    Extended(false, &n);
+}

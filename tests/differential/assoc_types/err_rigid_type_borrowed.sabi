@@ -1,0 +1,17 @@
+// A move while a struct borrows it.
+
+trait It {
+    type Item;
+    fn G(&self) -> Self::Item;
+}
+
+struct R<T> {
+    V: T,
+}
+
+fn F<I: It>(i: I) {
+    let a = i.G();
+    let r = R { V: &a };
+    let b = a;
+    r.V;
+}

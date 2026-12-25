@@ -1,0 +1,12 @@
+//@ rustc: E0308
+//@ sabiko: E0300
+
+trait A {
+    type X;
+    fn G(&self) -> Self::X;
+    fn H(&self, x: Self::X);
+}
+
+fn F<T: A, U: A>(t: T, u: U) {
+    t.H(u.G());
+}

@@ -1,0 +1,4 @@
+// Nothing makes a `&mut T` of a `& &mut T`.
+//@ rustc: E0308
+//@ sabiko: E0300
+fn F(a: &&mut u8) { let x: &mut u8 = a; }

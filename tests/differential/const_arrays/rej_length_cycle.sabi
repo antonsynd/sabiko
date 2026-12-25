@@ -1,0 +1,7 @@
+// The length needs a constant that needs the array.
+//@ rustc: E0391
+//@ sabiko: E0316
+const A: [i32; B] = [1];
+const B: usize = A.len();
+
+fn Main() {}

@@ -1,0 +1,26 @@
+// A trait's constant may be a `Self`, or an array of a `Self` that has a size (#45).
+trait Tr {
+    const A: Self;
+    const B: (i32, Self);
+}
+
+impl Tr for i32 {
+    const A: Self = 1;
+    const B: (i32, Self) = (2, 3);
+}
+
+trait Pair: Clone {
+    const C: [Self; 2];
+}
+
+impl Pair for i32 {
+    const C: [Self; 2] = [4, 5];
+}
+
+fn Second<T: Pair>() -> T {
+    T::C[1].clone()
+}
+
+fn Main() {
+    PrintLine(i32::A + i32::B.1 + Second::<i32>());
+}

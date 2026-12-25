@@ -1,0 +1,11 @@
+// `fill` needs `T: Clone` (#45).
+//@ rustc: E0277
+//@ sabiko: E0341
+struct C {
+    X: i32,
+}
+
+fn Main() {
+    let mut a = [C { X: 1 }];
+    a.fill(C { X: 9 });
+}

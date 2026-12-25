@@ -1,0 +1,25 @@
+// Each half of the swapped pair keeps its own loan.
+
+trait Sw {
+    type Out;
+    fn S(self) -> Self::Out;
+}
+
+impl<A, B> Sw for (A, B) {
+    type Out = (B, A);
+    fn S(self) -> (B, A) {
+        let (a, b) = self;
+        (b, a)
+    }
+}
+
+fn F() {
+    let x = 1;
+    let r;
+    {
+        let y = 2;
+        let t = (&x, &y).S();
+        r = t.1;
+    }
+    r;
+}

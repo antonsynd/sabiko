@@ -1,0 +1,19 @@
+// `T::X` is not `Copy`, so a slice pattern moves the element.
+
+trait It {
+    type X;
+    fn Two(self) -> [Self::X; 2];
+}
+
+fn Twice<T: It>(a: [T::X; 2]) -> (T::X, T::X) {
+    let [x, _] = a;
+    let [y, _] = a;
+    (x, y)
+}
+
+fn Whole<T: It>(a: [T::X; 2]) -> [T::X; 2] {
+    let [_x, ..] = a;
+    a
+}
+
+fn Main() {}

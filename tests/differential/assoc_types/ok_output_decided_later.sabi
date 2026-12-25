@@ -1,0 +1,28 @@
+// The output is the literal's type, which the last use decides.
+
+trait A {
+    type X;
+    fn Get(&self) -> Self::X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: Copy> A for W<T> {
+    type X = T;
+    fn Get(&self) -> T {
+        self.V
+    }
+}
+
+fn G<T: A>(t: &T) -> T::X {
+    t.Get()
+}
+
+fn Main() {
+    let w = W { V: 5 };
+    let y = G(&w);
+    let z: u8 = y;
+    PrintLine(z);
+}
