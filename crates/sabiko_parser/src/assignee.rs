@@ -1,9 +1,9 @@
 //! The left side of a destructuring assignment (`(a, b) = (b, a)`), read as a pattern.
 //!
 //! The parser reads the left side of `=` as an expression, as rustc does; when that
-//! expression destructures (a tuple, a struct literal, a tuple-variant call, `_`), it
-//! becomes the pattern of an [`ExprKind::DestructuringAssign`]: tuples, struct literals
-//! and variant calls become the matching patterns, `_` a wildcard, a lone `..` element a
+//! expression destructures (a tuple, an array, a struct literal, a tuple-variant call, `_`), it
+//! becomes the pattern of an [`ExprKind::DestructuringAssign`]: tuples, arrays, struct
+//! literals and variant calls become the matching patterns, `_` a wildcard, a lone `..` element a
 //! rest pattern, and every other expression a [`PatKind::Assignee`], a place to assign.
 //! Whether an assignee path names a unit struct (a pattern, as in rustc) is the
 //! resolver's call.
@@ -86,19 +86,9 @@ impl Parser<'_, '_> {
                 PatKind::Struct { path, fields, rest }
             }
             ExprKind::Array(elems) => {
-                // Its `_` and `..` are part of the unsupported pattern, not misplaced.
-                let _ = self.assignee_list(elems);
-                self.sink.emit(
-                    Diagnostic::error(
-                        ErrorCode::UNSUPPORTED_SYNTAX,
-                        "not yet supported: destructuring assignment of an array",
-                    )
-                    .with_label(span, "not supported in this version of Sabiko")
-                    .with_note(
-                        "slice patterns are not planned yet; see docs/PLAN.md. Assign each element (`a[0] = ...`) instead",
-                    ),
-                );
-                PatKind::Wild
+                let pats = self.assignee_list(elems);
+                self.check_single_rest(&pats, "slice");
+                PatKind::Slice(pats)
             }
             kind => {
                 let e = Expr { id, kind, span };
@@ -145,10 +135,10 @@ impl Parser<'_, '_> {
         }
     }
 
-    /// A tuple or tuple-variant pattern has at most one `..` (rustc: "`..` can only be used
-    /// once per tuple pattern").
+    /// A tuple, tuple-variant or slice pattern has at most one `..` (rustc: "`..` can only be used
+    /// once per tuple pattern"); `x @ ..` counts, as only a slice pattern holds it.
     pub(crate) fn check_single_rest(&mut self, pats: &[Pat], what: &str) {
-        let mut rests = pats.iter().filter(|p| matches!(p.kind, PatKind::Rest));
+        let mut rests = pats.iter().filter(|p| p.is_slice_rest());
         let Some(first) = rests.next() else {
             return;
         };

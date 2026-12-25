@@ -1345,20 +1345,76 @@ impl Parser<'_, '_> {
         })
     }
 
-    /// An element of a tuple or tuple-struct pattern: `..` alone (a rest pattern, the one
-    /// place it is allowed), or a pattern that may be an or-pattern.
+    /// An element of a tuple or tuple-struct pattern: `..` alone (a rest pattern), or a
+    /// pattern that may be an or-pattern.
     fn parse_pat_elem(&mut self) -> PResult<Pat> {
         if self.at(TokenKind::DotDot)
             && matches!(self.nth_kind(1), TokenKind::Comma | TokenKind::RParen)
         {
-            let tok = self.bump();
-            return Ok(Pat {
-                id: self.new_id(),
-                kind: PatKind::Rest,
-                span: tok.span,
-            });
+            return Ok(self.parse_rest_pat());
         }
         self.parse_pat_or()
+    }
+
+    /// The rest pattern at `..`.
+    fn parse_rest_pat(&mut self) -> Pat {
+        let tok = self.bump();
+        Pat {
+            id: self.new_id(),
+            kind: PatKind::Rest,
+            span: tok.span,
+        }
+    }
+
+    /// An element of a slice pattern: `..`, a binding of the rest (`x @ ..`, also `ref x`
+    /// and `mut x`; allowed nowhere else), or a pattern that may be an or-pattern.
+    fn parse_slice_pat_elem(&mut self) -> PResult<Pat> {
+        if self.at(TokenKind::DotDot)
+            && matches!(self.nth_kind(1), TokenKind::Comma | TokenKind::RBracket)
+        {
+            return Ok(self.parse_rest_pat());
+        }
+        let start = self.peek().span;
+        self.slice_elem = Some(start);
+        let pat = self.parse_pat_or();
+        self.slice_elem = None;
+        let pat = pat?;
+        if let PatKind::Or(alts) = &pat.kind {
+            // `[x @ .. | y]`.
+            if let Some(rest) = alts.iter().find(|p| p.is_slice_rest()) {
+                return Err(self.error_misplaced_rest(rest.span));
+            }
+        }
+        // rustc's gate looks through a binding (`x @ 1..`), not through parentheses
+        // (`x @ (1..)`), after which the last token is their end and not the `..`.
+        let range = match &pat.kind {
+            PatKind::Ident { sub: Some(sub), .. } => sub,
+            _ => &pat,
+        };
+        let parenthesised = self.tokens[self.pos - 1].kind == TokenKind::RParen;
+        if !parenthesised && matches!(range.kind, PatKind::Range(Some(_), None, _)) {
+            let d = Diagnostic::error(
+                ErrorCode::UNSUPPORTED_SYNTAX,
+                "not yet supported: `X..` patterns in slices",
+            )
+            .with_label(range.span, "not supported in this version of Sabiko")
+            .with_note("rustc calls them experimental (E0658); write `(X..)`");
+            return Err(self.emit(d));
+        }
+        Ok(pat)
+    }
+
+    /// A rest pattern that is not an element of a tuple, tuple-struct or slice pattern.
+    fn error_misplaced_rest(&mut self, span: Span) -> crate::ParseError {
+        let d = Diagnostic::error(
+            ErrorCode::UNEXPECTED_TOKEN,
+            "`..` patterns are not allowed here",
+        )
+        .with_label(
+            span,
+            "only allowed in tuple, tuple struct, and slice patterns",
+        );
+        self.emit(d)
     }
 
     /// One alternative of a pattern: everything but a top-level `|`.
@@ -1370,6 +1426,8 @@ impl Parser<'_, '_> {
     fn parse_pat_inner(&mut self) -> PResult<Pat> {
         let start = self.peek().span;
         let id = self.new_id();
+        // Only the element's own binding may be `x @ ..`, not one inside it.
+        self.slice_elem = self.slice_elem.filter(|s| *s == start);
         let kind = match self.peek_kind() {
             TokenKind::Underscore => {
                 self.bump();
@@ -1378,14 +1436,9 @@ impl Parser<'_, '_> {
             TokenKind::DotDot => {
                 self.bump();
                 if !self.at_range_bound() {
-                    // A rest pattern is only an element of a tuple or tuple-struct pattern
-                    // (`parse_pat_elem`), as in rustc.
-                    let d = Diagnostic::error(
-                        ErrorCode::UNEXPECTED_TOKEN,
-                        "`..` patterns are not allowed here",
-                    )
-                    .with_label(start, "only allowed in tuple and tuple struct patterns");
-                    return Err(self.emit(d));
+                    // A rest pattern is only an element of a tuple, tuple-struct or slice
+                    // pattern (`parse_pat_elem`, `parse_slice_pat_elem`), as in rustc.
+                    return Err(self.error_misplaced_rest(start));
                 }
                 // `..hi`: a half-open range (#49).
                 let hi = self.parse_range_bound()?;
@@ -1488,7 +1541,12 @@ impl Parser<'_, '_> {
                 unreachable!("parse_ident fails on keywords")
             }
             TokenKind::LBracket => {
-                return Err(self.error_unsupported("slice patterns", start, "not yet planned"));
+                self.bump();
+                let (elems, _) = self.nested(|p| {
+                    p.parse_comma_list(TokenKind::RBracket, Self::parse_slice_pat_elem)
+                })?;
+                self.check_single_rest(&elems, "slice");
+                PatKind::Slice(elems)
             }
             _ => {
                 let d = Diagnostic::error(
@@ -1514,7 +1572,17 @@ impl Parser<'_, '_> {
 
     fn binding_rest(&mut self, by_ref: bool, mutable: bool, name: Ident) -> PResult<PatKind> {
         let sub = if self.eat(TokenKind::At).is_some() {
-            Some(Box::new(self.parse_pat()?))
+            let rest = self.slice_elem.is_some()
+                && self.at(TokenKind::DotDot)
+                && matches!(
+                    self.nth_kind(1),
+                    TokenKind::Comma | TokenKind::RBracket | TokenKind::Pipe
+                );
+            Some(Box::new(if rest {
+                self.parse_rest_pat()
+            } else {
+                self.parse_pat()?
+            }))
         } else {
             None
         };

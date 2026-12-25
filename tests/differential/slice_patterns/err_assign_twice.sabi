@@ -1,0 +1,5 @@
+// A destructuring assignment assigns.
+fn F() {
+    let x: i32 = 1;
+    [x, _] = [1, 2];
+}

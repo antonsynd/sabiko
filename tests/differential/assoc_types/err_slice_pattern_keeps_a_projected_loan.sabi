@@ -1,0 +1,32 @@
+// `r` is part of a `&[T::X]`, whose elements hold the loan of `a`.
+
+trait It {
+    type X;
+    fn See(&self) -> &[Self::X];
+}
+
+struct Id<T> {
+    V: [T; 2],
+}
+
+impl<T> It for Id<T> {
+    type X = T;
+    fn See(&self) -> &[T] {
+        &self.V
+    }
+}
+
+fn See<T: It>(t: &T) -> &[T::X] {
+    t.See()
+}
+
+fn Main() {
+    let mut a = 1;
+    let t = Id { V: [&a, &a] };
+    let x = match See(&t) {
+        [_, r @ ..] => r[0],
+        _ => return,
+    };
+    a = 2;
+    PrintLine(*x);
+}

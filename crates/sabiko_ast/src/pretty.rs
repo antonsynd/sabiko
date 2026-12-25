@@ -357,6 +357,49 @@ impl Printer {
         }
     }
 
+    fn struct_pat(&mut self, path: &Path, fields: &[FieldPat], rest: bool) {
+        self.out.push_str(&path_str(path));
+        self.out.push_str(" {");
+        for (i, f) in fields.iter().enumerate() {
+            self.out.push_str(if i > 0 { ", " } else { " " });
+            if f.shorthand {
+                self.pat(&f.pat);
+            } else {
+                let _ = write!(self.out, "{}: ", f.name.name);
+                self.pat(&f.pat);
+            }
+        }
+        if rest {
+            self.out
+                .push_str(if fields.is_empty() { " .." } else { ", .." });
+        }
+        self.out.push_str(if fields.is_empty() && !rest {
+            "}"
+        } else {
+            " }"
+        });
+    }
+
+    /// The elements of a slice pattern: a range without an end needs parentheses there.
+    fn slice_pats(&mut self, elems: &[Pat]) {
+        for (i, p) in elems.iter().enumerate() {
+            if i > 0 {
+                self.out.push_str(", ");
+            }
+            let range = match &p.kind {
+                PatKind::Ident { sub: Some(sub), .. } => sub,
+                _ => p,
+            };
+            if matches!(range.kind, PatKind::Range(Some(_), None, _)) {
+                self.out.push('(');
+                self.pat(p);
+                self.out.push(')');
+            } else {
+                self.pat(p);
+            }
+        }
+    }
+
     /// A pattern; an or-pattern is parenthesised, so this is right in every position but
     /// the top of a `match` arm or an `if let`/`while let` (see [`Self::top_pat`]).
     fn pat(&mut self, pat: &Pat) {
@@ -399,6 +442,11 @@ impl Printer {
                 }
                 self.out.push(')');
             }
+            PatKind::Slice(elems) => {
+                self.out.push('[');
+                self.slice_pats(elems);
+                self.out.push(']');
+            }
             PatKind::Path(path) => self.out.push_str(&path_str(path)),
             PatKind::TupleStruct(path, elems) => {
                 self.out.push_str(&path_str(path));
@@ -407,26 +455,7 @@ impl Printer {
                 self.out.push(')');
             }
             PatKind::Struct { path, fields, rest } => {
-                self.out.push_str(&path_str(path));
-                self.out.push_str(" {");
-                for (i, f) in fields.iter().enumerate() {
-                    self.out.push_str(if i > 0 { ", " } else { " " });
-                    if f.shorthand {
-                        self.pat(&f.pat);
-                    } else {
-                        let _ = write!(self.out, "{}: ", f.name.name);
-                        self.pat(&f.pat);
-                    }
-                }
-                if rest.is_some() {
-                    self.out
-                        .push_str(if fields.is_empty() { " .." } else { ", .." });
-                }
-                self.out.push_str(if fields.is_empty() && rest.is_none() {
-                    "}"
-                } else {
-                    " }"
-                });
+                self.struct_pat(path, fields, rest.is_some());
             }
             PatKind::Lit(e) | PatKind::Assignee(e) => self.expr(e, 0),
             PatKind::Range(lo, hi, end) => {

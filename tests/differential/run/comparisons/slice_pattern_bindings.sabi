@@ -1,0 +1,65 @@
+// The comparison traits' methods on what slice patterns bind (#45, #117): elements by value
+// and by reference, the rest of an array and of a slice, and under a bound.
+struct N { V: i32 }
+impl PartialEq for N { fn eq(&self, o: &N) -> bool { Print("eq "); self.V.eq(&o.V) } }
+
+fn Ends<T: PartialOrd>(s: &[T]) -> bool {
+    match s {
+        [a, .., z] => a.lt(z),
+        [a] => a.le(a),
+        [] => false,
+    }
+}
+
+fn Sorted<T: Ord>(s: &[T]) -> bool {
+    match s {
+        [a, rest @ ..] => match rest {
+            [b, ..] => a.cmp(b).ne(&Ordering::Greater) && Sorted(rest),
+            [] => true,
+        },
+        [] => true,
+    }
+}
+
+fn Palindrome<T: PartialEq>(s: &[T]) -> bool {
+    match s {
+        [a, mid @ .., z] => a.eq(z) && Palindrome(mid),
+        _ => true,
+    }
+}
+
+fn Prefix(s: &[i32], t: &[i32]) -> bool {
+    match (s, t) {
+        ([a, b, ..], [c, d, ..]) if a.eq(c) => b.ge(d),
+        ([x @ .., _], [y @ .., _]) => x.eq(y),
+        _ => s.cmp(t).eq(&Ordering::Less),
+    }
+}
+
+fn Main() {
+    PrintLine(Ends(&[1, 5, 2]));
+    PrintLine(Ends(&[2.5, 1.0]));
+    PrintLine(Ends(&["b"]));
+    PrintLine(Ends::<u8>(&[]));
+    PrintLine(Sorted(&[1, 2, 2, 9]));
+    PrintLine(Sorted(&["a", "c", "b"]));
+    PrintLine(Palindrome(&[1u8, 2, 1]));
+    PrintLine(Palindrome(&[N { V: 1 }, N { V: 2 }, N { V: 3 }, N { V: 1 }]));
+    PrintLine(Prefix(&[1, 2, 3], &[1, 2]));
+    PrintLine(Prefix(&[1, 2, 3], &[4, 2, 5]));
+    PrintLine(Prefix(&[7], &[8]));
+
+    let [a, ref b, rest @ ..] = [3, 4, 5, 6];
+    PrintLine(a.lt(b));
+    PrintLine(rest.eq(&[5, 6]));
+    PrintLine(rest.lt(&[5, 5]));
+    PrintLine([a, *b].le(&rest));
+    let [x, middle @ .., y] = [N { V: 1 }, N { V: 2 }, N { V: 1 }];
+    PrintLine(x.eq(&y));
+    PrintLine(middle.ne(&[y]));
+    if let [first, tail @ ..] = &[[1, 2], [1, 3], [0, 9]][..] {
+        PrintLine(tail[0].gt(first));
+        PrintLine(first.cmp(&tail[1]).eq(&Ordering::Greater));
+        PrintLine(tail.eq(&[[1, 3], [0, 9]]));
+    }
+}

@@ -1,0 +1,9 @@
+// An index may name any element, so none may be moved.
+struct S {
+    V: i32,
+}
+
+fn F(a: [[S; 2]; 3]) {
+    let [r @ .., _] = a;
+    let x = &a[2];
+}

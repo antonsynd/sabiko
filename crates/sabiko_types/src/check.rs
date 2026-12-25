@@ -6,8 +6,8 @@
 //! `&mut T` to `&T`.
 
 use sabiko_ast::{
-    Arm, BinOp, Block, Expr, ExprKind, FnDecl, Lit, NodeId, Pat, PatKind, Stmt, StmtKind, Type,
-    TypeKind, UnOp,
+    split_slice_pat, Arm, BinOp, Block, Expr, ExprKind, FnDecl, Lit, NodeId, Pat, PatKind, Stmt,
+    StmtKind, Type, TypeKind, UnOp,
 };
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
 use sabiko_resolve::{
@@ -462,6 +462,11 @@ pub(crate) struct FnCtxt<'a> {
     /// Set while checking the pattern of a destructuring assignment, which has no default
     /// binding modes (rustc: `(a, b) = &t` is a mismatch, not a look through `&`).
     in_assignee: bool,
+    /// Whether a slice pattern without `..` makes a value of unknown type an array of its
+    /// length: only where the pattern must be irrefutable (a plain `let`, a parameter, a
+    /// destructuring assignment), as in rustc, not in a `match`, a `let`-`else` or a
+    /// condition's `let`.
+    pat_decides_array: bool,
     ret_ty: Ty,
     loops: Vec<LoopCtxt>,
     diverges: bool,
@@ -635,6 +640,7 @@ impl<'a> FnCtxt<'a> {
             variant_exprs: HashMap::default(),
             or_bindings: HashSet::default(),
             in_assignee: false,
+            pat_decides_array: true,
             ret_ty,
             loops: Vec::new(),
             diverges: false,
@@ -1124,8 +1130,10 @@ impl<'a> FnCtxt<'a> {
                     }
                     self.diverges = before;
                 }
+                self.pat_decides_array = l.els.is_none();
                 self.check_pat(&l.pat, &ty, init_span);
-                self.check_sized_bindings(&l.pat, &ty);
+                self.pat_decides_array = true;
+                self.check_sized_bindings(&l.pat);
             }
             StmtKind::Expr { expr, semi } => {
                 if *semi {
@@ -1772,8 +1780,10 @@ impl<'a> FnCtxt<'a> {
                 self.unsized_place = true;
                 let ty = self.check_expr(scrutinee, None);
                 let ty = self.scrutinee_ty(ty, [&**pat]);
+                self.pat_decides_array = false;
                 self.check_pat(pat, &ty, Some(scrutinee.span));
-                self.check_sized_bindings(pat, &ty);
+                self.pat_decides_array = true;
+                self.check_sized_bindings(pat);
                 Ty::BOOL
             }
         }
@@ -2442,6 +2452,18 @@ impl<'a> FnCtxt<'a> {
                 };
                 self.check_subpats(elems, &elem_tys, by_ref, init_span);
             }
+            PatKind::Slice(elems) => {
+                let (ty, by_ref) = self.peel_pat_refs(pat, ty, by_ref);
+                let (elem_ty, rest_ty) = self.check_slice_pat(pat, elems, &ty, init_span);
+                let (before, rest, after) = split_slice_pat(elems);
+                for p in before.iter().chain(after) {
+                    self.check_pat_in_mode(p, &elem_ty, by_ref, init_span);
+                }
+                // A lone `..` binds nothing, so it needs no type.
+                if let Some(rest) = rest.filter(|r| !matches!(r.kind, PatKind::Rest)) {
+                    self.check_pat_in_mode(rest, &rest_ty, by_ref, init_span);
+                }
+            }
             PatKind::Path(path) => {
                 let res = self.resolve.pat_res(pat.id).unwrap_or(Res::Err);
                 let (res, trait_args) = self.select_pat_trait_member(pat, path, res);
@@ -2732,6 +2754,95 @@ impl<'a> FnCtxt<'a> {
         inner
     }
 
+    /// The types of the elements and of the rest element of the slice pattern `pat`
+    /// against a value of `ty` (references already peeled): `T` and `[T; N - n]` for an
+    /// array `[T; N]` matched by `n` elements and a rest, `T` and `[T]` for a slice.
+    fn check_slice_pat(
+        &mut self,
+        pat: &Pat,
+        elems: &[Pat],
+        ty: &Ty,
+        init_span: Option<Span>,
+    ) -> (Ty, Ty) {
+        let (before, rest, after) = split_slice_pat(elems);
+        let count = (before.len() + after.len()) as u64;
+        match ty {
+            Ty::Array(elem, len) => {
+                let rest_ty = match len.checked_sub(count) {
+                    Some(left) if rest.is_some() => Ty::Array(elem.clone(), left),
+                    Some(0) => Ty::Error,
+                    _ => {
+                        self.array_pat_length(pat, count, rest.is_some(), *len);
+                        Ty::Error
+                    }
+                };
+                ((**elem).clone(), rest_ty)
+            }
+            Ty::Slice(elem) => ((**elem).clone(), ty.clone()),
+            Ty::Error => (Ty::Error, Ty::Error),
+            Ty::Infer(v) if self.infer.kind(*v) == VarKind::General => {
+                if rest.is_none() && self.pat_decides_array {
+                    let elem = self.infer.new_var(VarKind::General);
+                    let array = Ty::Array(Box::new(elem.clone()), count);
+                    let _ = self.infer.unify(ty, &array);
+                    return (elem, Ty::Error);
+                }
+                self.error(
+                    Diagnostic::error(
+                        ErrorCode::TYPE_ANNOTATIONS_NEEDED,
+                        "type annotations needed",
+                    )
+                    .with_label(
+                        pat.span,
+                        "the type must be known to match it with this slice pattern",
+                    ),
+                );
+                self.infer.bind_error(ty);
+                (Ty::Error, Ty::Error)
+            }
+            other => {
+                let f = self.ty_str(other);
+                let mut d = Diagnostic::error(
+                    ErrorCode::NOT_A_SLICE,
+                    format!("expected an array or slice, found `{f}`"),
+                )
+                .with_label(
+                    pat.span,
+                    format!("pattern cannot match with input type `{f}`"),
+                );
+                if let Some(span) = init_span {
+                    d = d.with_label(span, "in the pattern of this value");
+                }
+                self.error(d);
+                (Ty::Error, Ty::Error)
+            }
+        }
+    }
+
+    /// An array pattern of `count` elements, or at least as many with a `..`, for an array
+    /// of `len` (rustc's E0527 and E0528).
+    fn array_pat_length(&mut self, pat: &Pat, count: u64, has_rest: bool, len: u64) {
+        let s = |n: u64| if n == 1 { "" } else { "s" };
+        let (at_least, label) = if has_rest {
+            (
+                "at least ",
+                format!("pattern cannot match array of {len} element{}", s(len)),
+            )
+        } else {
+            ("", format!("expected {len} element{}", s(len)))
+        };
+        self.error(
+            Diagnostic::error(
+                ErrorCode::ARRAY_PATTERN_LENGTH,
+                format!(
+                    "pattern requires {at_least}{count} element{} but array has {len}",
+                    s(count)
+                ),
+            )
+            .with_label(pat.span, label),
+        );
+    }
+
     /// Checks `pats` (with at most one `..`) against `tys`, the types of the elements or
     /// fields; `..` stands for the ones in the middle.
     fn check_subpats(
@@ -3015,10 +3126,9 @@ impl<'a> FnCtxt<'a> {
     /// obligation, once per binding), so a pattern binding nothing, or binding by `ref`,
     /// leaves `*s` or `s[1..]` a place that is only mentioned (`let _ = *s;`, `match *s {
     /// _ => {} }`; #170). The scrutinee itself is checked with an unsized place allowed.
-    fn check_sized_bindings(&mut self, pat: &Pat, ty: &Ty) {
-        if !crate::traits::is_unsized(&self.shallow(ty)) {
-            return;
-        }
+    /// A pattern under a `&` may bind an unsized place of a sized scrutinee (`&[x, rest @
+    /// ..]`).
+    fn check_sized_bindings(&mut self, pat: &Pat) {
         let mut bindings = Vec::new();
         crate::patterns::walk_all_idents(pat, &mut |p| {
             if let Some(local) = self.resolve.local_of_pat(p.id) {
@@ -3027,8 +3137,11 @@ impl<'a> FnCtxt<'a> {
         });
         for (span, local) in bindings {
             if let Some(t) = self.local_types.get(&local).cloned() {
-                let t = self.infer.resolve(&t);
-                collect::check_sized(&t, span, self.sink);
+                // The rest of the type was checked where it was written.
+                if crate::traits::is_unsized(&self.shallow(&t)) {
+                    let t = self.infer.resolve(&t);
+                    collect::check_sized(&t, span, self.sink);
+                }
             }
         }
     }
@@ -3061,8 +3174,10 @@ impl<'a> FnCtxt<'a> {
         let mut all_diverge = true;
         for arm in arms {
             self.diverges = false;
+            self.pat_decides_array = false;
             self.check_pat(&arm.pat, &scrut_ty, Some(scrutinee.span));
-            self.check_sized_bindings(&arm.pat, &scrut_ty);
+            self.pat_decides_array = true;
+            self.check_sized_bindings(&arm.pat);
             if let Some(g) = &arm.guard {
                 self.check_expr(g, Some(&Ty::BOOL));
             }
@@ -4433,7 +4548,7 @@ impl<'a> FnCtxt<'a> {
         let saved = std::mem::replace(&mut self.in_assignee, true);
         self.check_pat(pat, &ty, Some(rhs.span));
         self.in_assignee = saved;
-        self.check_sized_bindings(pat, &ty);
+        self.check_sized_bindings(pat);
         let mut assignees = Vec::new();
         pat.walk_assignees(&mut |p, place| assignees.push((p, place)));
         for (p, place) in assignees {

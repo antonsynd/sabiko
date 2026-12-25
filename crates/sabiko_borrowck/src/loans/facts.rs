@@ -505,23 +505,16 @@ impl Generator<'_> {
             // of its scrutinee where no pattern matched (decision 106): rustc's
             // `FakeRead(ForMatchedPlace)` checks moves and initialisation only.
             StatementKind::PlaceMention(place)
-            | StatementKind::FakeRead(FakeReadCause::ForMatchedPlace, place) => {
+            | StatementKind::FakeRead(
+                FakeReadCause::ForMatchedPlace | FakeReadCause::ForGuardRetest,
+                place,
+            ) => {
                 self.use_local(place.local, location);
             }
             // An index's bounds check (decision 96): only a slice's length is read, an
             // array's is known, and rustc's `FakeRead(ForIndex, a)` conflicts with no loan.
             StatementKind::FakeRead(FakeReadCause::ForIndex, base) => {
-                self.use_local(base.local, location);
-                let read = index_base_read(base, self.body);
-                match read.kind {
-                    BaseRead::Array => {}
-                    BaseRead::SharedSliceRef => {
-                        self.access(&read.place, AccessKind::Read, location);
-                    }
-                    BaseRead::SliceFakeBorrow => {
-                        self.access(&read.place, AccessKind::SliceLen, location);
-                    }
-                }
+                self.read_length(base, location);
             }
             // A match test reusing an earlier test's copy reads the place again in rustc.
             StatementKind::FakeRead(FakeReadCause::ForMatchTest, place) => {
@@ -885,11 +878,27 @@ impl Generator<'_> {
                 }]),
             },
             Rvalue::Ref(kind, place) => self.borrow(kind.mutability(), place, location),
-            Rvalue::Discriminant(place) | Rvalue::Len(place) => {
+            Rvalue::Discriminant(place) => {
                 self.use_local(place.local, location);
                 self.access(place, AccessKind::Read, location);
                 RegionTy::Other
             }
+            Rvalue::Len(place) => {
+                self.read_length(place, location);
+                RegionTy::Other
+            }
+        }
+    }
+
+    /// The read of the length of `base` for an index's bounds check, a slice pattern's test
+    /// or `.len()`: only a slice's is read, an array's is part of its type.
+    fn read_length(&mut self, base: &Place, location: Location) {
+        self.use_local(base.local, location);
+        let read = index_base_read(base, self.body);
+        match read.kind {
+            BaseRead::Array => {}
+            BaseRead::SharedSliceRef => self.access(&read.place, AccessKind::Read, location),
+            BaseRead::SliceFakeBorrow => self.access(&read.place, AccessKind::SliceLen, location),
         }
     }
 
@@ -1206,6 +1215,58 @@ fn is_behind_shared_ref(body: &Body, place: &Place) -> bool {
     })
 }
 
+/// Whether two projections of slice patterns into the same array or slice cannot share an
+/// element, by rustc's `place_projection_conflict`: `s[0]` and `s[1]`; `s[0]` and the last
+/// element when a pattern showed that there are two; an element and an `x @ ..` that
+/// leaves it out. An index `s[i]` may be any element, a constant one included.
+fn are_disjoint_elements(a: &PlaceElem, b: &PlaceElem) -> bool {
+    use PlaceElem::{ConstantIndex, Subslice};
+    if let (Some(a), Some(b)) = (a.array_range(), b.array_range()) {
+        return a.end <= b.start || b.end <= a.start;
+    }
+    match (a, b) {
+        (
+            &ConstantIndex {
+                offset: a,
+                min_length: a_length,
+                from_end: a_from_end,
+            },
+            &ConstantIndex {
+                offset: b,
+                min_length: b_length,
+                from_end: b_from_end,
+            },
+        ) => {
+            let length = a_length.max(b_length);
+            match (a_from_end, b_from_end) {
+                (true, false) => b < length - a,
+                (false, true) => a < length - b,
+                _ => a != b,
+            }
+        }
+        // An `x @ ..` of a slice leaves out the first `from` and the last `to` elements.
+        (
+            ConstantIndex {
+                offset, from_end, ..
+            },
+            Subslice { from, to, .. },
+        )
+        | (
+            Subslice { from, to, .. },
+            ConstantIndex {
+                offset, from_end, ..
+            },
+        ) => {
+            if *from_end {
+                offset <= to
+            } else {
+                offset < from
+            }
+        }
+        _ => false,
+    }
+}
+
 /// Whether an access of `access` with `kind` conflicts with a loan of `borrowed`.
 ///
 /// Two places rooted at different locals never conflict, nor do two that reach different
@@ -1228,6 +1289,7 @@ pub fn places_conflict(
             (PlaceElem::Field(fa, _), PlaceElem::Field(fb, _)) if fa != fb => return false,
             // Two variants of one enum never hold values at the same time.
             (PlaceElem::Downcast(va), PlaceElem::Downcast(vb)) if va != vb => return false,
+            _ if are_disjoint_elements(a, b) => return false,
             _ => {}
         }
     }

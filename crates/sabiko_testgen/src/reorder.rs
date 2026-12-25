@@ -410,7 +410,10 @@ impl FnCx<'_, '_> {
                 if l.els.is_some()
                     || !matches!(
                         l.pat.kind,
-                        PatKind::Ident { .. } | PatKind::Tuple(_) | PatKind::Wild
+                        PatKind::Ident { .. }
+                            | PatKind::Tuple(_)
+                            | PatKind::Slice(_)
+                            | PatKind::Wild
                     )
                 {
                     s.control = true;

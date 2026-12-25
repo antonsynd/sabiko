@@ -1,0 +1,6 @@
+// A rest that covers a borrowed element reads it.
+fn F(mut a: [i32; 4]) {
+    let [ref mut x, ..] = a;
+    let [r @ .., _] = a;
+    *x = r[0];
+}
