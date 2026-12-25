@@ -1,0 +1,38 @@
+//@ sabiko: E0316
+//@ rustc: E0391
+// `T` stands for `[u8; CY]`, which needs the length, before the second lengths differ.
+trait Q<A> {
+    const M: usize;
+}
+
+struct S;
+
+struct T0;
+
+struct R<T> {
+    V: T,
+}
+
+impl<T: Q<i32>> R<T> {
+    const M: usize = T::M;
+}
+
+impl Q<i32> for T0 {
+    const M: usize = 1;
+}
+
+const CY: usize = R::<T0>::M;
+
+const TWO: usize = 2;
+
+const THREE: usize = 3;
+
+impl<T> Q<(T, [u8; TWO])> for S {
+    const M: usize = 1;
+}
+
+impl Q<([u8; CY], [u8; THREE])> for S {
+    const M: usize = 1;
+}
+
+fn Main() {}

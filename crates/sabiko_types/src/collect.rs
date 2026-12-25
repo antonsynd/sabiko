@@ -8,7 +8,7 @@ use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
 use crate::assoc::BoundPaths;
-use crate::traits::{may_be_same, meet_unknown_len, BuiltinTrait, Predicate};
+use crate::traits::{may_be_same, meet, BuiltinTrait, Meet, Predicate};
 use crate::ty::{Mutability, Ty};
 
 /// What lowering a type written in a signature needs besides the resolver's tables: the
@@ -21,19 +21,36 @@ pub(crate) struct ArrayLens {
     lens: HashMap<NodeId, u64>,
     impl_self: HashMap<DefId, Ty>,
     assoc: HashMap<NodeId, Ty>,
-    /// Lowers an array whose length is missing to one of [`UNKNOWN_LEN`] elements, not to
-    /// an error type: the header of a block that may match a type once it is known.
-    unknown_len: bool,
+    missing: MissingLen,
+}
+
+/// What an array whose length is missing in [`ArrayLens`] is lowered to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum MissingLen {
+    #[default]
+    Error,
+    /// An array of [`UNKNOWN_LEN`] elements: the header of a block that may match a type once
+    /// the length is known.
+    Unknown,
+    /// The same, and so is every length but a literal: what is known of a header before any
+    /// constant is evaluated.
+    UnknownButLiterals,
 }
 
 /// The length that stands for one not known yet in [`Unknowns`], and only there.
 pub(crate) const UNKNOWN_LEN: u64 = u64::MAX;
 
 impl ArrayLens {
-    pub(crate) fn get(&self, len: NodeId) -> Option<&u64> {
-        self.lens
-            .get(&len)
-            .or(self.unknown_len.then_some(&UNKNOWN_LEN))
+    pub(crate) fn get(&self, len: &sabiko_ast::Expr) -> Option<u64> {
+        let literal = matches!(
+            crate::check::strip_parens(len).kind,
+            sabiko_ast::ExprKind::Lit(_)
+        );
+        match (self.missing, self.lens.get(&len.id)) {
+            (MissingLen::UnknownButLiterals, _) if !literal => Some(UNKNOWN_LEN),
+            (MissingLen::Error, None) => None,
+            (_, n) => Some(n.copied().unwrap_or(UNKNOWN_LEN)),
+        }
     }
 
     pub(crate) fn insert(&mut self, len: NodeId, n: u64) {
@@ -68,6 +85,54 @@ impl ArrayLens {
 
 /// The type parameters of a trait `impl` block, then its type and its trait's arguments.
 type Header = (Vec<DefId>, Vec<Ty>);
+
+/// A trait `impl` block while lengths are unknown.
+struct Block {
+    /// Whether its header and bounds hold no unknown length.
+    known: bool,
+    generics: Vec<DefId>,
+    header: Vec<Ty>,
+    /// The header with every length unknown that is not written as a literal.
+    written: Vec<Ty>,
+}
+
+/// Whether two of `blocks`, of one trait, may overlap by a length that is not known: whether
+/// rustc's coherence check needs the length. It first compares the headers as written and,
+/// where they may be the same, relates them.
+fn overlap_is_unknown(blocks: &[Block]) -> bool {
+    // Two structs are never the same, so the blocks are compared by theirs.
+    let head = |b: &Block| match &b.header[0] {
+        Ty::Adt(def, _) => Some(*def),
+        _ => None,
+    };
+    let mut by_head: HashMap<Option<DefId>, Vec<&Block>> = HashMap::default();
+    for block in blocks {
+        by_head.entry(head(block)).or_default().push(block);
+    }
+    let of = |key| by_head.get(&key).map_or(&[][..], Vec::as_slice);
+    blocks.iter().filter(|a| !a.known).any(|a| {
+        let own = head(a);
+        let others = if own.is_none() {
+            blocks.iter().collect()
+        } else {
+            [of(own), of(None)].concat()
+        };
+        others.into_iter().any(|b| {
+            let any = |p: DefId| a.generics.contains(&p) || b.generics.contains(&p);
+            let mut written = a.written.iter().zip(&b.written);
+            if std::ptr::eq(a, b) || !written.all(|(x, y)| may_be_same(x, y, &any)) {
+                return false;
+            }
+            let vars = [a.generics.as_slice(), &b.generics].concat();
+            let mut subst = HashMap::default();
+            let each = a.header.iter().zip(&b.header);
+            let first = each
+                .map(|(x, y)| meet(x, y, &vars, &mut subst))
+                .find(|m| *m != Meet::Same);
+            first == Some(Meet::Unknown)
+        })
+    })
+}
 
 /// The signatures that hold the type of an array whose length is still to be evaluated (or
 /// failed), while [`crate::signature_lens`] evaluates the lengths, and whether an answer
@@ -563,7 +628,11 @@ impl ItemTypes {
             }
         }
         let mut shapes = lens.clone();
-        shapes.unknown_len = true;
+        shapes.missing = MissingLen::Unknown;
+        let mut written = lens.clone();
+        written.missing = MissingLen::UnknownButLiterals;
+        // Every trait `impl` block, by trait, and which of them are not known.
+        let mut blocks: HashMap<DefId, Vec<Block>> = HashMap::default();
         for item in &file.items {
             let (ItemKind::Impl(imp), Some(def)) = (&item.kind, resolve.item_def(item.id)) else {
                 continue;
@@ -581,58 +650,31 @@ impl ItemTypes {
                     && !imp.trait_args.iter().any(Ty::references_error)
                     && !unknown(&imp.preds)
             });
-            if !known {
-                let self_ty = lower_sig_type(&imp.self_ty, resolve, &shapes);
+            let header = |shapes: &mut ArrayLens| -> Vec<Ty> {
+                let self_ty = lower_sig_type(&imp.self_ty, resolve, shapes);
                 shapes.impl_self.insert(def, self_ty.clone());
-                let args = lower_trait_args(self, tr, tr_ref, &self_ty, resolve, &shapes);
-                let header = std::iter::once(self_ty).chain(args).collect();
-                let block = (resolve.generics(def).to_vec(), header);
-                unknowns.impls.entry(tr).or_default().push(block);
-            }
+                let args = lower_trait_args(self, tr, tr_ref, &self_ty, resolve, shapes);
+                std::iter::once(self_ty).chain(args).collect()
+            };
+            blocks.entry(tr).or_default().push(Block {
+                known,
+                generics: resolve.generics(def).to_vec(),
+                header: header(&mut shapes),
+                written: header(&mut written),
+            });
         }
-        for (&tr, blocks) in &unknowns.impls {
-            if self.overlap_is_unknown(tr, blocks) {
+        for (tr, mut blocks) in blocks {
+            if blocks.iter().all(|b| b.known) {
+                continue;
+            }
+            if overlap_is_unknown(&blocks) {
                 unknowns.incoherent.insert(tr);
             }
+            blocks.retain(|b| !b.known);
+            let headers = blocks.into_iter().map(|b| (b.generics, b.header));
+            unknowns.impls.insert(tr, headers.collect());
         }
         self.unknowns = unknowns;
-    }
-
-    /// Whether the headers of two blocks of `tr` may be the same, one of them among
-    /// `unknown` and by the length of an array in it.
-    fn overlap_is_unknown(&self, tr: DefId, unknown: &[Header]) -> bool {
-        // Two structs are never the same, so the blocks are compared by theirs.
-        let head = |ty: &Ty| match ty {
-            Ty::Adt(def, _) => Some(*def),
-            _ => None,
-        };
-        let known = self.impls_of(tr).map(|imp| {
-            let header = std::iter::once(&imp.self_ty).chain(&imp.trait_args);
-            (imp.generics.clone(), header.cloned().collect::<Vec<_>>())
-        });
-        let known: Vec<Header> = known
-            .filter(|(_, header)| !header.iter().any(Ty::references_error))
-            .collect();
-        let mut by_head: HashMap<Option<DefId>, Vec<&Header>> = HashMap::default();
-        for block in unknown.iter().chain(&known) {
-            by_head.entry(head(&block.1[0])).or_default().push(block);
-        }
-        let of = |key| by_head.get(&key).map_or(&[][..], Vec::as_slice);
-        unknown.iter().any(|a| {
-            let own = head(&a.1[0]);
-            let others = if own.is_none() {
-                by_head.values().flatten().copied().collect()
-            } else {
-                [of(own), of(None)].concat()
-            };
-            others.into_iter().any(|b| {
-                let any = |p: DefId| a.0.contains(&p) || b.0.contains(&p);
-                let mut pairs = a.1.iter().zip(&b.1);
-                !std::ptr::eq(a, b)
-                    && pairs.clone().all(|(x, y)| may_be_same(x, y, &any))
-                    && pairs.any(|(x, y)| meet_unknown_len(x, y))
-            })
-        })
     }
 
     /// Whether an answer was drawn from a signature not known yet since
@@ -981,8 +1023,8 @@ pub(crate) fn lower_sig_type(ty: &Type, resolve: &ResolveResults, lens: &ArrayLe
         ),
         TypeKind::Array(elem, len) => {
             let elem = lower_sig_type(elem, resolve, lens);
-            match lens.get(len.id) {
-                Some(&n) if !elem.is_error() => Ty::Array(Box::new(elem), n),
+            match lens.get(len) {
+                Some(n) if !elem.is_error() => Ty::Array(Box::new(elem), n),
                 _ => Ty::Error,
             }
         }

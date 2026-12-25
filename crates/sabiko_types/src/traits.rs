@@ -1153,19 +1153,57 @@ pub(crate) fn may_be_same(a: &Ty, b: &Ty, vars: &impl Fn(DefId) -> bool) -> bool
     }
 }
 
-/// Whether comparing `a` and `b`, which may be the same type ([`may_be_same`]), compares the
-/// length of an array of [`UNKNOWN_LEN`] elements.
-pub(crate) fn meet_unknown_len(a: &Ty, b: &Ty) -> bool {
-    let any = |a: &[Ty], b: &[Ty]| a.iter().zip(b).any(|(x, y)| meet_unknown_len(x, y));
-    match (a, b) {
-        (Ty::Array(a, n), Ty::Array(b, m)) => {
-            *n == UNKNOWN_LEN || *m == UNKNOWN_LEN || meet_unknown_len(a, b)
+/// What comparing two types finds first ([`meet`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Meet {
+    Same,
+    Different,
+    /// An array of [`UNKNOWN_LEN`] elements, before any difference.
+    Unknown,
+}
+
+/// Compares `a` and `b`, whose parameters `vars` stand for any type (`known` is what is
+/// known of them), in the order rustc relates two types: left to right, an array's element
+/// before its length. A length is needed where it is compared, or its type bound to a
+/// parameter.
+pub(crate) fn meet(a: &Ty, b: &Ty, vars: &[DefId], known: &mut HashMap<DefId, Ty>) -> Meet {
+    let (a, b) = (walk(a, vars, known), walk(b, vars, known));
+    let mut all = |left: &[Ty], right: &[Ty]| {
+        if left.len() != right.len() {
+            return Meet::Different;
         }
-        (Ty::Ref(_, a), Ty::Ref(_, b)) | (Ty::Slice(a), Ty::Slice(b)) => meet_unknown_len(a, b),
-        (Ty::Tuple(a), Ty::Tuple(b)) => any(a, b),
-        (Ty::Adt(_, a), Ty::Adt(_, b)) => any(a, b),
-        _ => false,
+        let mut each = left.iter().zip(right).map(|(l, r)| meet(l, r, vars, known));
+        each.find(|found| *found != Meet::Same)
+            .unwrap_or(Meet::Same)
+    };
+    match (&a, &b) {
+        (Ty::Param(p), Ty::Param(q)) if p == q => Meet::Same,
+        (Ty::Param(p), ty) | (ty, Ty::Param(p)) if vars.contains(p) => {
+            if has_unknown_len(ty) {
+                return Meet::Unknown;
+            }
+            if occurs(*p, ty, vars, known) {
+                return Meet::Different;
+            }
+            known.insert(*p, ty.clone());
+            Meet::Same
+        }
+        (Ty::Array(left, n), Ty::Array(right, m)) => match meet(left, right, vars, known) {
+            Meet::Same if *n == UNKNOWN_LEN || *m == UNKNOWN_LEN => Meet::Unknown,
+            Meet::Same if n != m => Meet::Different,
+            found => found,
+        },
+        (Ty::Ref(m1, left), Ty::Ref(m2, right)) if m1 == m2 => meet(left, right, vars, known),
+        (Ty::Slice(left), Ty::Slice(right)) => meet(left, right, vars, known),
+        (Ty::Tuple(left), Ty::Tuple(right)) => all(left, right),
+        (Ty::Adt(d1, left), Ty::Adt(d2, right)) if d1 == d2 => all(left, right),
+        _ if a == b => Meet::Same,
+        _ => Meet::Different,
     }
+}
+
+fn has_unknown_len(ty: &Ty) -> bool {
+    matches!(ty, Ty::Array(_, UNKNOWN_LEN)) || ty.parts().iter().any(has_unknown_len)
 }
 
 /// Whether `ty` is an instance of the pattern `pat`, whose parameters `params` stand for

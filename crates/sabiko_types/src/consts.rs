@@ -508,7 +508,7 @@ impl<'b> ConstCx<'_, 'b> {
         }
         let is_cyclic = !queries.measured.borrow_mut().insert(len.id);
         let value = value.filter(|_| !is_cyclic);
-        let known = queries.lens.borrow().get(len.id).copied();
+        let known = queries.lens.borrow().get(len);
         if !queries.provisional && (value.is_none() || value != known) {
             queries.unsettled.borrow_mut().push(len.span);
         }
