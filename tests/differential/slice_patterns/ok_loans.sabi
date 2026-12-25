@@ -1,0 +1,263 @@
+// Elements at different positions, and disjoint ranges, are borrowed at once.
+fn F1(a: &mut [i32]) {
+    if let [x, y, ..] = a {
+        let t = *x;
+        *x = *y;
+        *y = t;
+    }
+    a[0] = 1;
+}
+
+fn F2(a: &mut [i32]) -> &mut i32 {
+    match a {
+        [x, ..] => x,
+        [] => Panic("a"),
+    }
+}
+
+fn F3(a: &mut [i32]) {
+    let [x, r @ ..] = a else {
+        return;
+    };
+    r[0] = 1;
+    *x = 2;
+}
+
+fn F4(a: &mut [i32; 4]) {
+    let [x, r @ ..] = a;
+    r[0] = 1;
+    *x = 2;
+    a[0] = 1;
+}
+
+fn F5(mut a: [i32; 4]) {
+    let [ref mut x, ..] = a;
+    let [_, y, ..] = a;
+    *x = y;
+}
+
+fn F6(mut a: [i32; 4]) {
+    let [ref mut x, ..] = a;
+    let [_, r @ ..] = a;
+    *x = r[0];
+}
+
+fn F7(mut a: [i32; 4]) {
+    let [_, _, ref mut r @ ..] = a;
+    let [ref mut q @ .., _, _] = a;
+    r[0] = 1;
+    q[0] = 1;
+}
+
+fn F8(a: &mut [i32]) {
+    match *a {
+        [ref mut x, .., 5] => {
+            *x = 1;
+        },
+        _ => {
+            a[0] = 1;
+        },
+    }
+}
+
+fn F9(a: &mut [i32]) {
+    match *a {
+        [_, ..] if {
+            a[0] = 1;
+            true
+        } => {},
+        _ => {},
+    }
+}
+
+fn F10(a: &[i32; 3]) -> &[i32] {
+    let [_, r @ ..] = a;
+    r
+}
+
+fn F11(a: &mut [[i32; 2]]) {
+    if let [[x, _], [_, y], ..] = a {
+        *x = *y;
+    }
+}
+
+fn F12(a: &mut [[i32; 2]; 2]) {
+    let [[x, _], _] = a;
+    let [[_, y], z] = a;
+    *x = 1;
+}
+
+fn F13(mut a: [[i32; 2]; 2]) {
+    let [[ref mut x, _], _] = a;
+    let [[_, ref mut y], ref mut z] = a;
+    *x = 1;
+    *y = 2;
+    z[0] = 1;
+}
+
+fn F14(mut a: [(i32, i32); 2]) {
+    let [(ref mut x, _), _] = a;
+    let [(_, ref mut y), _] = a;
+    *x = 1;
+    *y = 2;
+}
+
+fn F15(a: &mut [(i32, i32)]) {
+    if let [(x, _), ..] = a {
+        if let [(_, y), ..] = a {
+            *x = 1;
+            *y = 2;
+        }
+    }
+}
+
+fn F16(a: &mut [(i32, i32)]) {
+    match *a {
+        [(ref mut x, _), ..] => match *a {
+            [.., (_, ref mut y)] => {
+                *x = 1;
+                *y = 2;
+            },
+            _ => {},
+        },
+        _ => {},
+    }
+}
+
+fn F17(a: &mut [i32]) {
+    match *a {
+        [ref mut x, _, ..] => match *a {
+            [_, .., ref mut y] => {
+                *x = 1;
+                *y = 2;
+            },
+            _ => {},
+        },
+        _ => {},
+    }
+}
+
+fn F18(a: &mut [i32]) {
+    match *a {
+        [ref mut x, ..] => match *a {
+            [_, .., ref mut y] => {
+                *x = 1;
+                *y = 2;
+            },
+            _ => {},
+        },
+        _ => {},
+    }
+}
+
+fn F19(a: &mut [i32]) {
+    match *a {
+        [_, ref mut x, _] => match *a {
+            [.., ref mut y] => {
+                *x = 1;
+                *y = 2;
+            },
+            _ => {},
+        },
+        _ => {},
+    }
+}
+
+fn F20(a: &mut [i32]) {
+    match *a {
+        [_, ref mut x @ .., _] => match *a {
+            [.., ref mut y] => {
+                x[0] = 1;
+                *y = 2;
+            },
+            _ => {},
+        },
+        _ => {},
+    }
+}
+
+fn F21(s: &mut [i32]) {
+    if let [a, rest @ ..] = s {
+        rest[0] = 1;
+        let q = &mut s[0];
+        *q = 1;
+    }
+}
+
+fn F22(s: &mut [i32]) {
+    if let [ref mut a, ..] = *s {
+        if let [_, ref mut b, ..] = *s {
+            *a = 1;
+            *b = 2;
+        }
+    }
+}
+
+fn F23(mut s: [i32; 4]) {
+    let [ref mut r @ .., _, _] = s;
+    let [_, _, ref mut b @ ..] = s;
+    r[0] = 1;
+    b[0] = 2;
+}
+
+fn F24(mut s: [i32; 2]) {
+    let [ref mut a, ..] = s;
+    let [.., ref mut b] = s;
+    *a = 1;
+    *b = 2;
+}
+
+fn F25(a: &mut [i32]) {
+    if let [x, .., y] = a {
+        *x = 1;
+        *y = 2;
+        let t = *x;
+        *x = *y;
+        *y = t;
+    }
+}
+
+fn F26(a: &mut [i32]) {
+    if let [x, r @ ..] = a {
+        *x = 1;
+        r[0] = 2;
+        *x = 3;
+        let q: &mut [i32] = r;
+    }
+}
+
+fn F27(s: &mut [i32]) {
+    if let [ref mut r @ .., _] = *s {
+        if let [.., ref mut b] = *s {
+            r[0] = 1;
+            *b = 2;
+        }
+    }
+}
+
+fn F28(s: &mut [i32]) {
+    if let [ref mut a, _, ..] = *s {
+        if let [.., ref mut b] = *s {
+            *a = 1;
+            *b = 2;
+        }
+    }
+}
+
+fn F29(s: &mut [i32]) {
+    if let [.., ref mut a] = *s {
+        if let [.., ref mut b, _] = *s {
+            *a = 1;
+            *b = 2;
+        }
+    }
+}
+
+fn F30(s: &mut [i32]) {
+    if let [_, ref mut r @ ..] = *s {
+        if let [ref mut b, ..] = *s {
+            r[0] = 1;
+            *b = 2;
+        }
+    }
+}

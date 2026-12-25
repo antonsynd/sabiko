@@ -1,0 +1,4 @@
+// A `&mut` element is not copied out of an array behind a reference.
+fn F(a: &mut [&mut i32; 2]) {
+    let [x, y] = *a;
+}

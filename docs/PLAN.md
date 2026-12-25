@@ -1408,8 +1408,8 @@ against drops rather than retrofitted.
   (x, y) = e; a = x; b = y; }`, so every later pass sees an ordinary `let` and ordinary
   assignments. New codes: E0111 (`_` outside an assignee), E0112 (a struct literal's `..`
   without a base, rustc's E0797), E0113 (a second `..` in a tuple pattern, which `let`
-  and `match` patterns had accepted). Not done: slice patterns on the left (`[a, b] =
-  ..`, E0107 with slice patterns); E0418 on a destructuring `let` or assignment still
+  and `match` patterns had accepted). Slice patterns on the left (`[a, b] = ..`) came with
+  #45 (decision 123). Not done: E0418 on a destructuring `let` or assignment still
   points at the binding and names the right side's temporary (`_1.X`), where rustc points
   at the right side as it does for `match` (#71 did only `match`). The generator
   produces `(p, q) = (e, f);` over any two writable places (a place the rules forbid by
@@ -1431,8 +1431,8 @@ against drops rather than retrofitted.
   decision 72) done; `&p` patterns, half-open and float ranges done (#49, decision 89).
 - `[T; N]` (via `InlineArrayAttribute`), `&[T]` / `&mut [T]` as spans, indexing, `.len()`.
   Done (#9, decision 61; see the status note above), range slicing with #10, and arrays
-  and slices of references (#43, decision 77); slice patterns, `for` loops and slice
-  methods other than `len()` remain (#45).
+  and slices of references (#43, decision 77), slice patterns (#45, decision 123); `for`
+  loops and slice methods other than `len()` remain (#45).
 - `&str` as `ReadOnlySpan<char>`, string literals (`ldstr` + `AsSpan`, or RVA data),
   basic slicing. No owned string yet; `Gc<System::String>` moves to Phase 7 (decision 48).
   Done (#10, decision 62: slicing with ranges in index position, also of arrays and
@@ -2074,19 +2074,17 @@ generic arguments and relates their regions as the block proving it requires
 `&Option<T>`/`&mut Option<T>` to `Option<&T>`/`Option<&mut T>` (prelude blocks may hold
 references in their headers; a program's still may not, E0107), the 64 lossless
 primitive conversions, and arrays of up to 12 `T`s to tuples and back (an array into a
-tuple needs array patterns: its body is the intrinsic `ArrayIntoTuple`, which
-monomorphisation reports as E0500 at the program's call that reaches it). `e?` on a `Result` requires `To: From<E>` and lowers the early
+tuple was E0500 until array patterns, decision 123). `e?` on a `Result` requires `To: From<E>` and lowers the early
 return as `Err(From::from(e))`, a real call (the same concrete type moves as it is; see the
 update below); decision
 93's table (`conversion_sources`, `select_try_conversions`, E0107 for std's conversions) is
 gone. Tests: `try_conversions.rs` now expects rustc's split exactly (the 77 pairs rustc
-accepts are accepted, and all but the two arrays into tuples compile to IL, those being
-E0500; the other 1329 are E0351); run-time programs
+accepts are accepted, and compile to IL; the other 1329 are E0351); run-time programs
 `run/traits/generic_traits`, `run/prelude/from_into` and `run/prelude/try_from_conversions`
 (user error types with `Drop`, the drops on the early return); compile-time programs on
 loans through `From`, `Into`, `?` and a user generic trait (`prelude/*from*`,
 `*into*`, `*try_converted*`, `traits/*generic_trait_impl*`); UI tests
-`resolve/generic_traits`, `typeck/generic_traits` and `codegen/array_into_tuple`; unit tests of the solver in
+`resolve/generic_traits` and `typeck/generic_traits`; unit tests of the solver in
 `sabiko_types::traits` (selection by arguments, defaults, elaboration, coherence with the
 occurs check and negative reasoning, inference); updated MIR and IL fixtures
 (`try_operator`); the generator's `GenAs<T>` (two blocks for `bool`, `GenAs::<i32>::As`
@@ -2094,8 +2092,7 @@ and the bounded `GenAsI32`) and `GenTryFrom`/`GenTryWiden` (`?` into a user erro
 into `i64`). Cost: the prelude's 93 blocks are type-checked and built to MIR on every
 compilation (not validated: like their borrow checking, `check_core_prelude` does that
 once); a hello-world goes from about 12.3 to 30.1 million instructions (3.8 to 6.8 ms best
-of 200 runs, release build, development machine). Not yet: `<T as Trait>::` paths (E0107),
-arrays into tuples (array patterns), bounds on a trait's
+of 200 runs, release build, development machine). Not yet: `<T as Trait>::` paths (E0107), bounds on a trait's
 parameters, `where` clauses on traits, associated types, the operator and comparison
 traits themselves (#117).
 
@@ -2139,7 +2136,7 @@ Update (2026-11-11), after review of #154. Fixed, each with tests checked agains
   reflexive block); generic bodies keep the call. E0500 for an array into a tuple names
   the instance. Impls are indexed by trait and by definition, and the probe no longer
   clones the bounds in scope.
-Gaps left: `?` and other uses of an array into a tuple (E0500, array patterns); `<T as
+Gaps left: `<T as
 Trait>::` paths (now E0107, not a parse error); `where` clauses on types other than
 parameters (E0107, now without follow-on errors); static promotion of `&Some(4)` (the
 reviewer's `(&Some(4)).into()` is E0413 where rustc promotes the temporary, as for any
@@ -2843,6 +2840,37 @@ mostly where rustc reports a method call once (E0599) and Sabiko each bound that
 `selection_scaling.rs`. A block whose bounds ask for two different instances at each level
 (`impl<T, U: Lp<V<T>> + Lp<W<T>>> Lp<T> for D<U>`) stays exponential, as in rustc.
 
+Status (2026-12-24): array and slice patterns (#45, decision 123): `[a, b]`, `[a, .., z]`,
+`[first, rest @ ..]` in every pattern position, destructuring assignment included, with
+all binding modes; exhaustiveness and reachability by length; loans of elements and
+ranges; moves out of arrays with the drops of what is left in rustc's order; and
+`From<[T; N]>` for tuples. Compared with rustc 1.99.1: a table of 315 small programs,
+and random functions: 10800 for exhaustiveness, 20800 for borrow checking, 5000 for the
+output and drop order of patterns that move, and 5000 for arrays moved in the arms of any
+`match` or `if let` (the review had found arms wrongly kept or dropped there), and 3000
+for arrays in the payloads of enums, moved on the one way out of a function or loop (one
+difference, the last of the gaps on drop order), with 900 small matches on `Option` and
+`Result`; and 6500 for copies that relate loans (decision 127). The
+differences known are the gaps below. Tests: `tests/differential/slice_patterns/`,
+`tests/differential/run/arrays/slice_pattern*`, UI tests `slice_pattern*`, unit tests
+of `usefulness` and `match_tree`, and the generator (`programs_use_slice_patterns`).
+Gaps: after a guard that moves the scrutinee reference, `[false, ..]` following `[true,
+..]` is E0406 where rustc accepts it, as for enums; a move out of a slice is reported at
+each binding, not once at the scrutinee; `[1.., a]` is E0107. Drop order where several
+paths leave the same scopes for the same place (#307): all `return`s of a function (`?` is
+one), all `break`s or all `continue`s of a loop, and all ways a condition or a guard with
+`let`s and `&&` can fail. rustc builds the drops of such paths once, so what one of them has
+moved out of an array, or a match on it has told about an enum, makes the shared drops go
+part by part on the others too; here each path has its own drops, and one that moved
+nothing drops the array from its first element on. `if g { let [x, ..] = a; return; } if h {
+return; }` with only `h` true drops 1, 2, 3 here and 2, 3, 1 in rustc; `if let Some(y) = p
+&& h && let [a, _] = y && g { .. }` with `h` false drops 1, 2 and 2, 1. Each value is
+dropped once in both. The same difference is left after a match on two enums at once with an
+arm no value reaches because of an earlier one, when the tests for it say more about the
+other enum than rustc, which does not make them. The constant-propagation
+lints still miss some arms rustc lints after ranges, enums and guards that leave no value
+(`Some(_)`, `None`, `_ => 1 / 0`), as before; those after slice lengths agree.
+
 Update (2026-12-24), the comparison traits in method form (#117, decision 126):
 `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Ordering` in `library/core/cmp.sabi`, their
 impls for the language's types as rules of the solver, and their calls lowered at
@@ -2907,19 +2935,18 @@ as in rustc, so moves, loans and uninitialised uses after it are no longer repor
 closes the gap named in the entries on matched places above. Tests: seven programs in
 `tests/differential/never` and four in `tests/differential/run/panics`.
 
-Update (2026-12-25), variables that nothing reads (#301,
-decision 133). rustc's MIR uses the variable of a
-`let` at the end of its initialiser (`FakeRead(ForLet)`), and mentions the place a pattern is
-matched against; Sabiko did so only for `let _ = place;`, so a loan held by a variable nothing
-reads was not live there, and `let v = { let a = 1; &a };` or two `&mut` parameters joined in
-an unused `let x = if c { p } else { q };` were accepted. MIR building now emits
-`FakeRead(ForLet, place)` for every `let` and destructuring assignment whose value has a
-reference in its type; it is removed before code generation. Of the programs compared with
-rustc 1.99.1, what still differs is what `-Zpolonius=legacy` accepts too (decision 23), and its
-form with a parameter, `fn C(mut p: &&i32, q: &i32) { let mut v = p; p = v; v = &q; }`: each
-mode rejects that with a check that ignores locations (`next` in its region errors, `legacy`
-in what a `return` ends), and they agree on no error. Tests: 20 programs in
-`tests/differential/loans`.
+Update (2026-12-25), variables that nothing reads (#301, decision 133). rustc's MIR uses the
+variable of a `let` at the end of its initialiser (`FakeRead(ForLet)`), and mentions the
+place a pattern is matched against; Sabiko did so only for `let _ = place;`, so a loan held
+by a variable nothing reads was not live there, and `let v = { let a = 1; &a };` or two
+`&mut` parameters joined in an unused `let x = if c { p } else { q };` were accepted. MIR
+building now emits `FakeRead(ForLet, place)` for every `let` and destructuring assignment
+whose value has a reference in its type; it is removed before code generation. Of the
+programs compared with rustc 1.99.1, what still differs is what `-Zpolonius=legacy` accepts
+too (decision 23), and its form with a parameter, `fn C(mut p: &&i32, q: &i32) { let mut v =
+p; p = v; v = &q; }`: each mode rejects that with a check that ignores locations (`next` in
+its region errors, `legacy` in what a `return` ends), and they agree on no error. Tests: 20
+programs in `tests/differential/loans`.
 
 Status (2026-12-24): bodies for the built-in and derived `Clone` (#117, second part,
 decision 122). `sabiko_mir::shims` builds the `clone` of a struct, an enum, a tuple or an

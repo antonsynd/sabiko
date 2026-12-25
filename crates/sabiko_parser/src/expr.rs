@@ -554,11 +554,14 @@ impl Parser<'_, '_> {
         })
     }
 
-    /// An element of a tuple or an argument list: an expression, or a lone `..`, which
+    /// An element of a tuple, an array or an argument list: an expression, or a lone `..`, which
     /// only the left side of a destructuring assignment may contain (`(a, ..) = t`).
     fn parse_list_elem(&mut self, elem: impl FnOnce(&mut Self) -> PResult<Expr>) -> PResult<Expr> {
         if self.at(TokenKind::DotDot)
-            && matches!(self.nth_kind(1), TokenKind::Comma | TokenKind::RParen)
+            && matches!(
+                self.nth_kind(1),
+                TokenKind::Comma | TokenKind::RParen | TokenKind::RBracket
+            )
         {
             let start = self.bump().span;
             let e = self.mk(ExprKind::Range(None, None, RangeEnd::Excluded), start);
@@ -735,7 +738,7 @@ impl Parser<'_, '_> {
                     if p.eat(TokenKind::RBracket).is_some() {
                         return Ok(ExprKind::Array(Vec::new()));
                     }
-                    let first = p.parse_expr()?;
+                    let first = p.parse_list_elem(Self::parse_expr)?;
                     if p.eat(TokenKind::Semi).is_some() {
                         let count = p.parse_expr()?;
                         p.expect(TokenKind::RBracket)?;
@@ -743,8 +746,9 @@ impl Parser<'_, '_> {
                     }
                     let mut elems = vec![first];
                     if p.eat(TokenKind::Comma).is_some() {
-                        let (rest, _) =
-                            p.parse_comma_list(TokenKind::RBracket, Self::parse_expr)?;
+                        let (rest, _) = p.parse_comma_list(TokenKind::RBracket, |p| {
+                            p.parse_list_elem(Self::parse_expr)
+                        })?;
                         elems.extend(rest);
                     } else {
                         p.expect(TokenKind::RBracket)?;

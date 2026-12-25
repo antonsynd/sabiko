@@ -39,9 +39,10 @@ use std::collections::VecDeque;
 use sabiko_ast::NodeId;
 use sabiko_resolve::PrimTy;
 use sabiko_span::fx::HashMap;
+use sabiko_span::Span;
 use sabiko_types::{ConstValue, Ty};
 
-use crate::Place;
+use crate::{Place, PlaceElem};
 
 /// What a refutable pattern asks of its place (rustc's `TestCase`).
 #[derive(Clone, Debug)]
@@ -52,6 +53,8 @@ pub(super) enum TestCase {
     Constant(ConstValue),
     /// The value is in the range; a missing bound is the type's end.
     Range(Range),
+    /// The slice has `len` elements, or with `or_more` at least that many.
+    Slice { len: u64, or_more: bool },
     /// One of the alternatives of the or-pattern `id` matches.
     Or { id: NodeId, alts: Vec<FlatPat> },
 }
@@ -73,6 +76,8 @@ pub(super) struct MatchPair {
     pub(super) ty: Ty,
     pub(super) case: TestCase,
     pub(super) subpairs: Vec<MatchPair>,
+    /// The pattern.
+    pub(super) span: Span,
 }
 
 /// The tests of a pattern outside its or-patterns' alternatives (rustc's `FlatPat`).
@@ -101,6 +106,14 @@ pub(super) struct Leaf {
     pub(super) pre_binding: bool,
     /// From the guard's failure.
     pub(super) guard_fails: bool,
+    /// Whether rustc's tree has a way from the start of the match to this leaf. Without
+    /// one (`_` after `true` and `false`, or a pattern an earlier arm's test sorted under
+    /// itself), the arm is there for the borrow checker alone: rustc drops its blocks
+    /// with the false edges, before drop elaboration and the constant-propagation lints.
+    pub(super) live: bool,
+    /// The slice tests rustc makes again where the guard failed, as an index into
+    /// [`Reads::retests`]; `None` when there are none.
+    pub(super) retests: Option<usize>,
 }
 
 /// The leaf candidates of one arm, by the alternatives of its or-patterns.
@@ -134,6 +147,13 @@ pub(super) struct Reads {
     pub(super) start: bool,
     /// Per arm, from its leaf candidates.
     pub(super) arms: Vec<Leaves>,
+    /// Whether the tree has a way from the start of the match to the `otherwise` block, as
+    /// [`Leaf::live`] for an arm: not after `true | false`.
+    pub(super) otherwise_live: bool,
+    /// For each guard failure that has any: the places in slice patterns that tests read
+    /// again on the way on from it, with the pattern that asks (#45). A slice stands for
+    /// its length.
+    pub(super) retests: Vec<Vec<(Place, Span)>>,
 }
 
 /// Builds rustc's decision tree for the arms of an exhaustive match (each arm's tests and
@@ -147,20 +167,30 @@ pub(super) fn reads(arms: Vec<(FlatPat, bool)>) -> Reads {
     let start = tree.block();
     let otherwise = tree.match_candidates(start, candidates.iter_mut().collect());
     let reaches = tree.reaching(otherwise);
+    let live = tree.reached_from(start, &candidates);
     // The false edges: each leaf's pre-binding block and guard failure go on,
     // imaginarily, to the start of the next leaf. A match's last leaf has none.
     let mut next_start = None;
+    let mut retests = Retests::default();
     let mut arms: Vec<Leaves> = candidates
         .iter()
         .rev()
-        .map(|candidate| candidate.leaves(&reaches, &mut next_start))
+        .map(|candidate| {
+            candidate.leaves(&mut tree, &reaches, &live, &mut retests, &mut next_start)
+        })
         .collect();
     arms.reverse();
     Reads {
         start: reaches[start],
         arms,
+        otherwise_live: live[otherwise],
+        retests: retests.0,
     }
 }
+
+/// [`Reads::retests`] being collected.
+#[derive(Default)]
+struct Retests(Vec<Vec<(Place, Span)>>);
 
 /// One arm, or one alternative of an or-pattern of it (rustc's `Candidate`).
 #[derive(Debug)]
@@ -220,27 +250,66 @@ impl Candidate {
         }
     }
 
+    /// Adds to `out` the ways a failed guard goes on by, one per guarded leaf.
+    fn guard_failures(&self, out: &mut Vec<(usize, usize)>) {
+        if let (true, Some(from), Some(to)) = (
+            self.has_guard && self.subcandidates.is_empty(),
+            self.pre_binding,
+            self.otherwise,
+        ) {
+            out.push((from, to));
+        }
+        for sub in &self.subcandidates {
+            sub.guard_failures(out);
+        }
+    }
+
     /// The leaves of this candidate, visited last to first as rustc sets up its false
     /// edges: `next_start` is the start of the leaf after the one visited, where its
-    /// false edges go, and `reaches` says which blocks reach the `otherwise` block.
-    fn leaves(&self, reaches: &[bool], next_start: &mut Option<usize>) -> Leaves {
+    /// false edges go, `reaches` says which blocks reach the `otherwise` block, and
+    /// `live` which are reached from the start ([`Tree::reached_from`]). The
+    /// false edges are added to `tree` on the way: a guard's failure is followed by the
+    /// leaves after it, whose edges are there by then.
+    fn leaves(
+        &self,
+        tree: &mut Tree,
+        reaches: &[bool],
+        live: &[bool],
+        retests: &mut Retests,
+        next_start: &mut Option<usize>,
+    ) -> Leaves {
         if let (Some(id), false) = (self.or, self.subcandidates.is_empty()) {
             let mut alts: Vec<Leaves> = self
                 .subcandidates
                 .iter()
                 .rev()
-                .map(|sub| sub.leaves(reaches, next_start))
+                .map(|sub| sub.leaves(tree, reaches, live, retests, next_start))
                 .collect();
             alts.reverse();
             return Leaves::Or(id, alts);
         }
         let through_false_edge = next_start.is_some_and(|block| reaches[block]);
         let after_guard = self.otherwise.is_some_and(|block| reaches[block]);
-        *next_start = self.false_edge_start;
-        Leaves::Leaf(Leaf {
+        let mut leaf = Leaf {
             pre_binding: through_false_edge,
             guard_fails: self.has_guard && (after_guard || through_false_edge),
-        })
+            live: self.pre_binding.is_some_and(|block| live[block]),
+            retests: None,
+        };
+        if !tree.slice_tests.is_empty() {
+            if self.has_guard {
+                let again = tree.slice_tests_from(self.otherwise.into_iter().chain(*next_start));
+                if !again.is_empty() {
+                    leaf.retests = Some(retests.0.len());
+                    retests.0.push(again);
+                }
+            }
+            if let (Some(pre_binding), Some(next)) = (self.pre_binding, *next_start) {
+                tree.goto(pre_binding, next);
+            }
+        }
+        *next_start = self.false_edge_start;
+        Leaves::Leaf(leaf)
     }
 }
 
@@ -256,6 +325,11 @@ enum Test {
     /// A comparison with a constant of another type (a float, a string).
     Eq(ConstValue),
     Range(Range),
+    /// A comparison of a slice's length: equal, or with `or_more` at least.
+    Len {
+        len: u64,
+        or_more: bool,
+    },
 }
 
 /// An outcome of a test that candidates are sorted under (rustc's `TestBranch`).
@@ -284,6 +358,9 @@ struct Sorted {
 #[derive(Default)]
 struct Tree {
     successors: Vec<Vec<usize>>,
+    /// The tests that slice patterns ask for, of a slice's length or an element, by the
+    /// block that makes them: the place read and the pattern.
+    slice_tests: HashMap<usize, (Place, Span)>,
 }
 
 impl Tree {
@@ -294,6 +371,46 @@ impl Tree {
 
     fn goto(&mut self, from: usize, to: usize) {
         self.successors[from].push(to);
+    }
+
+    /// The slice tests reached from `starts`, each place once, in the order of the walk.
+    fn slice_tests_from(&self, starts: impl Iterator<Item = usize>) -> Vec<(Place, Span)> {
+        let mut seen = vec![false; self.successors.len()];
+        let mut work: VecDeque<usize> = starts.collect();
+        let mut out: Vec<(Place, Span)> = Vec::new();
+        while let Some(block) = work.pop_front() {
+            if std::mem::replace(&mut seen[block], true) {
+                continue;
+            }
+            if let Some(test) = self.slice_tests.get(&block) {
+                if !out.iter().any(|(place, _)| *place == test.0) {
+                    out.push(test.clone());
+                }
+            }
+            work.extend(&self.successors[block]);
+        }
+        out
+    }
+
+    /// Which blocks are reached from `start` in the tree, or through the failure of a
+    /// guard of `candidates`.
+    fn reached_from(&self, start: usize, candidates: &[Candidate]) -> Vec<bool> {
+        let mut failures = Vec::new();
+        for candidate in candidates {
+            candidate.guard_failures(&mut failures);
+        }
+        let failures: HashMap<usize, usize> = failures.into_iter().collect();
+        let mut reached = vec![false; self.successors.len()];
+        reached[start] = true;
+        let mut work = vec![start];
+        while let Some(block) = work.pop() {
+            for &to in self.successors[block].iter().chain(failures.get(&block)) {
+                if !std::mem::replace(&mut reached[to], true) {
+                    work.push(to);
+                }
+            }
+        }
+        reached
     }
 
     /// Which blocks `target` is reachable from.
@@ -482,8 +599,13 @@ impl Tree {
             TestCase::Constant(_) if is_switch_ty(&first.ty) => Test::SwitchInt,
             TestCase::Constant(value) => Test::Eq(value.clone()),
             TestCase::Range(range) => Test::Range(range.clone()),
+            &TestCase::Slice { len, or_more } => Test::Len { len, or_more },
             TestCase::Or { .. } => unreachable!("or-patterns are expanded before any test"),
         };
+        let in_slice = |elem: &PlaceElem| matches!(elem, PlaceElem::ConstantIndex { .. });
+        if matches!(test, Test::Len { .. }) || place.projection.iter().any(in_slice) {
+            self.slice_tests.insert(start, (place.clone(), first.span));
+        }
         let sorted = sort_candidates(&place, &test, candidates.make_contiguous());
         let mut groups: Vec<(usize, VecDeque<&mut Candidate>)> = sorted
             .branches
@@ -503,7 +625,7 @@ impl Tree {
         let to_remainder = match test {
             Test::Switch => true,
             Test::SwitchInt => !taken(Branch::Failure),
-            Test::If | Test::Eq(_) | Test::Range(_) => {
+            Test::If | Test::Eq(_) | Test::Range(_) | Test::Len { .. } => {
                 !(taken(Branch::Success) && taken(Branch::Failure))
             }
         };
@@ -617,6 +739,13 @@ fn sort_candidate(
                 (false, Some(Branch::Failure))
             }
         }
+        (
+            &Test::Len { len, or_more },
+            &TestCase::Slice {
+                len: pat,
+                or_more: pat_or_more,
+            },
+        ) => sort_length((len, or_more), (pat, pat_or_more)),
         _ => (false, None),
     };
     if fully_matched {
@@ -625,6 +754,28 @@ fn sort_candidate(
         candidate.sort_pairs();
     }
     branch
+}
+
+/// Where a slice pattern goes under a test of the length, each a length and whether a
+/// longer slice passes too: whether the outcome settles the pattern's length, and the
+/// outcome.
+fn sort_length(test: (u64, bool), pat: (u64, bool)) -> (bool, Option<Branch>) {
+    let ((test_len, test_or_more), (pat_len, pat_or_more)) = (test, pat);
+    if test == pat {
+        return (true, Some(Branch::Success));
+    }
+    let branch = if test_or_more {
+        // A slice that is too short for the test may match a pattern asking for less.
+        match (pat_len < test_len, pat_or_more) {
+            (false, _) => Some(Branch::Success),
+            (true, false) => Some(Branch::Failure),
+            (true, true) => None,
+        }
+    } else {
+        // Exactly `test_len` elements do not match another length, or a longer pattern.
+        (!pat_or_more || test_len < pat_len).then_some(Branch::Failure)
+    };
+    (false, branch)
 }
 
 /// Whether rustc switches on a value of type `ty`: an integer or a `char`.
@@ -737,9 +888,26 @@ mod tests {
     use super::*;
     use crate::Local;
 
+    const SPAN: Span = Span::point(sabiko_span::FileId(0), 0);
+
+    /// [`super::reads`] without [`Leaf::live`], which the tests of it alone look at.
+    fn reads(arms: Vec<(FlatPat, bool)>) -> Reads {
+        fn forget(leaves: &mut Leaves) {
+            match leaves {
+                Leaves::Leaf(leaf) => leaf.live = false,
+                Leaves::Or(_, alts) => alts.iter_mut().for_each(forget),
+            }
+        }
+        let mut reads = super::reads(arms);
+        reads.arms.iter_mut().for_each(forget);
+        reads
+    }
+
     const NO: Leaf = Leaf {
         pre_binding: false,
         guard_fails: false,
+        live: false,
+        retests: None,
     };
 
     /// Field `index` of the scrutinee, a tuple.
@@ -753,6 +921,7 @@ mod tests {
             ty: ty.clone(),
             case,
             subpairs: Vec::new(),
+            span: SPAN,
         }
     }
 
@@ -829,6 +998,8 @@ mod tests {
         Leaves::Leaf(Leaf {
             pre_binding,
             guard_fails,
+            live: false,
+            retests: None,
         })
     }
 
@@ -847,7 +1018,7 @@ mod tests {
         assert!(!reads.start);
         assert_eq!(reads.arms, [Leaves::Leaf(NO)]);
         // match t { (_, x) => 1, _ => 2 }: the second arm is unreachable, not unmatched.
-        let reads = super::reads(vec![(binding(Vec::new()), false), arm(Vec::new())]);
+        let reads = self::reads(vec![(binding(Vec::new()), false), arm(Vec::new())]);
         assert!(!reads.start);
         assert_eq!(reads.arms, [Leaves::Leaf(NO), Leaves::Leaf(NO)]);
     }
@@ -895,14 +1066,14 @@ mod tests {
         assert_eq!(reads.arms, [leaf(false, true)]);
         // match t { (_, true) if c => 1, (_, false) => 2 }: nothing matches `true` after
         // the guard failed, though the match is exhaustive only with a later arm.
-        let reads = super::reads(vec![
+        let reads = self::reads(vec![
             guarded(vec![boolean(1, true)]),
             arm(vec![boolean(1, false)]),
         ]);
         assert!(!reads.start);
         assert_eq!(reads.arms, [leaf(false, true), Leaves::Leaf(NO)]);
         // match t { (_, true) if c => 1, (_, true) => 2, (_, false) => 3 }
-        let reads = super::reads(vec![
+        let reads = self::reads(vec![
             guarded(vec![boolean(1, true)]),
             arm(vec![boolean(1, true)]),
             arm(vec![boolean(1, false)]),
@@ -941,7 +1112,7 @@ mod tests {
         ]);
         assert!(reads.start);
         // match t { (_, 0..=9) if c => 1, (_, 0..=9) => 2, (_, 10..=255) => 3 }
-        let reads = super::reads(vec![
+        let reads = self::reads(vec![
             guarded(vec![range(1, Some(0), Some(9), true)]),
             arm(vec![range(1, Some(0), Some(9), true)]),
             arm(vec![range(1, Some(10), Some(255), true)]),
@@ -1077,7 +1248,7 @@ mod tests {
         );
         // match t { (_, 0) => 1, (_, 1..=9) => 2, (_, 0) => 3, (_, 10..) => 4 }: 0 is
         // outside the range, so the third arm is sorted under the first one's outcome.
-        let reads = super::reads(vec![
+        let reads = self::reads(vec![
             arm(vec![int(1, 0)]),
             arm(vec![range(1, Some(1), Some(9), true)]),
             arm(vec![int(1, 0)]),
@@ -1110,7 +1281,7 @@ mod tests {
         );
         // match t { (_, "a") if c => 1, _ => 2, (_, "a") => 3 }: the unreachable third
         // arm compares again, and nothing takes the failure.
-        let reads = super::reads(vec![
+        let reads = self::reads(vec![
             guarded(vec![string(1, "a")]),
             arm(Vec::new()),
             arm(vec![string(1, "a")]),
@@ -1195,9 +1366,160 @@ mod tests {
             leaf,
             Leaf {
                 pre_binding: false,
-                guard_fails: true
+                guard_fails: true,
+                live: false,
+                retests: None,
             }
         );
+    }
+
+    /// The scrutinee, a slice of `bool`s, has `len` elements, or with `or_more` at least;
+    /// `first` is what its first one must be.
+    fn slice(len: u64, or_more: bool, first: Option<bool>) -> MatchPair {
+        let ty = Ty::Slice(Box::new(Ty::BOOL));
+        let place = Place::local(Local(1)).deref();
+        let element = place.clone().elem(PlaceElem::ConstantIndex {
+            offset: 0,
+            min_length: len,
+            from_end: false,
+        });
+        let case = |value| TestCase::Constant(ConstValue::Bool(value));
+        MatchPair {
+            subpairs: first
+                .map(|value| pair(element, &Ty::BOOL, case(value)))
+                .into_iter()
+                .collect(),
+            ..pair(place, &ty, TestCase::Slice { len, or_more })
+        }
+    }
+
+    /// What is read again where the guard of the first arm fails: `None` for the length,
+    /// else the length whose pattern asks for the first element.
+    fn retested(arms: Vec<(FlatPat, bool)>) -> Vec<Option<u64>> {
+        let reads = reads(arms);
+        let Leaves::Leaf(leaf) = reads.arms[0] else {
+            panic!("the first arm has no alternatives")
+        };
+        let retests = leaf.retests.map_or(&[][..], |at| &reads.retests[at]);
+        retests
+            .iter()
+            .map(|(place, _)| match place.projection.last() {
+                Some(PlaceElem::ConstantIndex { min_length, .. }) => Some(*min_length),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_length_test_settles_the_same_length_only() {
+        let any = || arm(Vec::new());
+        // match *s { [_] if g => 1, [_] => 2, _ => 3 }: one test for both arms.
+        let same = vec![
+            guarded(vec![slice(1, false, None)]),
+            arm(vec![slice(1, false, None)]),
+            any(),
+        ];
+        assert_eq!(retested(same), []);
+        // match *s { [_] if g => 1, [_, _] => 2, _ => 3 }: a slice of one element goes on
+        // from the guard to the last arm.
+        let other = vec![
+            guarded(vec![slice(1, false, None)]),
+            arm(vec![slice(2, false, None)]),
+            any(),
+        ];
+        assert_eq!(retested(other), [None]);
+        // match *s { [_] if g => 1, [_, ..] => 2, _ => 3 }: whether the length is 1 does
+        // not tell whether it is at least 1, so it is asked after the guard.
+        let longer = vec![
+            guarded(vec![slice(1, false, None)]),
+            arm(vec![slice(1, true, None)]),
+            any(),
+        ];
+        assert_eq!(retested(longer), [None]);
+        // match *s { [] if g => 1, _ => 2 }: nothing left to ask.
+        assert_eq!(
+            retested(vec![guarded(vec![slice(0, false, None)]), any()]),
+            []
+        );
+    }
+
+    #[test]
+    fn an_element_is_tested_again_through_another_length() {
+        // match *s { [true, ..] if g => 1, [false, ..] => 2, _ => 3 }
+        let same = vec![
+            guarded(vec![slice(1, true, Some(true))]),
+            arm(vec![slice(1, true, Some(false))]),
+            arm(Vec::new()),
+        ];
+        assert_eq!(retested(same), []);
+        // match *s { [true, ..] if g => 1, [true, _, ..] => 2, _ => 3 }: the element of a
+        // pattern of another length is another place, whose test comes after the length's.
+        let longer = vec![
+            guarded(vec![slice(1, true, Some(true))]),
+            arm(vec![slice(2, true, Some(true))]),
+            arm(Vec::new()),
+        ];
+        assert_eq!(retested(longer), [None, Some(2)]);
+    }
+
+    /// Whether rustc's tree has a way to each arm, none of which has an or-pattern.
+    fn live(arms: Vec<(FlatPat, bool)>) -> Vec<bool> {
+        let leaves = super::reads(arms).arms;
+        leaves.iter().map(|arm| arm.leaf(|_| 0).live).collect()
+    }
+
+    #[test]
+    fn an_arm_is_live_where_a_test_or_a_guard_leads_to_it() {
+        let any = || arm(Vec::new());
+        // match t { (_, true) => 1, (_, false) => 2, _ => 3 }: no outcome is left.
+        let bools = vec![
+            arm(vec![boolean(1, true)]),
+            arm(vec![boolean(1, false)]),
+            any(),
+        ];
+        assert_eq!(live(bools), [true, true, false]);
+        // match t { (_, 1) => 1, (_, 1) => 2, _ => 3 } and with a guard on the first arm.
+        let same = |first: (FlatPat, bool)| vec![first, arm(vec![int(1, 1)]), any()];
+        assert_eq!(live(same(arm(vec![int(1, 1)]))), [true, false, true]);
+        assert_eq!(live(same(guarded(vec![int(1, 1)]))), [true, true, true]);
+        // match t { (_, 0..=5) => 1, (_, 6..=255) => 2, _ => 3 }: two tests, which rustc
+        // does not add up; nor these of a slice's length: { [_, ..] => 1, [] => 2, _ => 3 }.
+        let ranges = vec![
+            arm(vec![range(1, Some(0), Some(5), true)]),
+            arm(vec![range(1, Some(6), Some(255), true)]),
+            any(),
+        ];
+        assert_eq!(live(ranges), [true, true, true]);
+        let lengths = vec![
+            arm(vec![slice(1, true, None)]),
+            arm(vec![slice(0, false, None)]),
+            any(),
+        ];
+        assert_eq!(live(lengths), [true, true, true]);
+    }
+
+    #[test]
+    fn slice_patterns_sort_under_a_length_test_as_in_rustc() {
+        let (success, failure) = (Some(Branch::Success), Some(Branch::Failure));
+        // The test and the pattern, each a length and whether a longer slice passes.
+        for (test, pat, expected) in [
+            // Exactly two elements.
+            ((2, false), (2, false), (true, success)),
+            ((2, false), (3, false), (false, failure)),
+            ((2, false), (1, false), (false, failure)),
+            ((2, false), (3, true), (false, failure)),
+            ((2, false), (2, true), (false, None)),
+            ((2, false), (1, true), (false, None)),
+            // At least two.
+            ((2, true), (2, true), (true, success)),
+            ((2, true), (2, false), (false, success)),
+            ((2, true), (3, false), (false, success)),
+            ((2, true), (3, true), (false, success)),
+            ((2, true), (1, false), (false, failure)),
+            ((2, true), (1, true), (false, None)),
+        ] {
+            assert_eq!(sort_length(test, pat), expected, "{test:?} {pat:?}");
+        }
     }
 
     #[test]

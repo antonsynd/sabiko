@@ -1,0 +1,31 @@
+// Drops of what slice patterns leave in an array (#45): its parts from the last to the
+// first, a part of several elements forwards unless some path moved it (then its elements
+// from the last to the first).
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {}
+}
+
+fn Moved(a: [D; 5], c: bool) {
+    if c {
+        let [_, x, ..] = a;
+    }
+}
+
+fn Rest(a: [D; 3]) -> [D; 2] {
+    let [_, rest @ ..] = a;
+    rest
+}
+
+fn MaybeRest(a: [D; 3], c: bool) {
+    if c {
+        let [_, rest @ ..] = a;
+    }
+}
+
+fn InElement(a: [(D, D); 2]) {
+    let [(_, x), _] = a;
+}

@@ -1,0 +1,12 @@
+// A test of a moved element reads it.
+struct S {
+    V: i32,
+}
+
+fn F(a: [S; 3]) {
+    let [_, x, _] = a;
+    match a {
+        [_, S { V: 1 }, _] => {},
+        _ => {},
+    }
+}

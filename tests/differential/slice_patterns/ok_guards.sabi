@@ -1,0 +1,51 @@
+// What is tested again after a guard is not what the guard moved.
+struct S {
+    V: i32,
+}
+
+fn Take<T>(x: T) {}
+
+fn F1(s: [S; 2]) {
+    match s {
+        [S { V: 1 }, _] if {
+            Take(s);
+            false
+        } => {},
+        [S { V: 2 }, _] => {},
+        _ => {},
+    }
+}
+
+fn F2(s: [S; 2]) {
+    match s {
+        [S { V: 1 }, _] if {
+            Take(s);
+            false
+        } => {},
+        [S { V: 1 }, _] => {},
+        _ => {},
+    }
+}
+
+fn F3(s: [Option<S>; 2]) {
+    match s {
+        [Some(_), _] if {
+            Take(s);
+            false
+        } => {},
+        [None, _] => {},
+        _ => {},
+    }
+}
+
+fn F4(s: [bool; 2]) {
+    let k = S { V: 1 };
+    match s {
+        [true, _] if {
+            Take(k);
+            false
+        } => {},
+        [_, true] => {},
+        _ => {},
+    }
+}

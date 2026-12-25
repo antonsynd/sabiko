@@ -1,0 +1,16 @@
+// Slice patterns (#45): the length read once and compared, elements from either end, the
+// rest as a place.
+fn Lengths(s: &[i32]) -> i32 {
+    match s {
+        [] => 0,
+        [1, x] => *x,
+        [x, .., 2] => *x,
+        [_, rest @ ..] => Lengths(rest),
+    }
+}
+
+fn Mutable(s: &mut [i32; 4]) {
+    let [first, middle @ .., last] = s;
+    *first = *last;
+    middle[0] = 1;
+}

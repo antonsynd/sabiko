@@ -1,0 +1,6 @@
+// The rest of a local array does not outlive it.
+fn F(p: &i32) -> &[i32] {
+    let a = [1, 2, 3];
+    let [_, ref r @ ..] = a;
+    r
+}
