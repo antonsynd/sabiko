@@ -1,0 +1,7 @@
+[E0107] Error: the `#[std_path]` attribute is reserved for the `core` library
+   ╭─[ tests/ui/resolve/std_path_attribute.sabi:3:1 ]
+   │
+ 3 │ #[std_path] //~ ERROR E0107
+   │ ─────┬─────  
+   │      ╰─────── not an attribute of the language
+───╯

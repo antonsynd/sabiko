@@ -1,0 +1,19 @@
+// `impl<T> PartialEq for W<T>` has one `T`, and so one lifetime, for both operands.
+struct W<T> { V: T }
+
+impl<T> PartialEq for W<T> {
+    fn eq(&self, other: &W<T>) -> bool { true }
+}
+
+fn Pick<A: PartialEq<B>, B>(a: A, b: B) -> A {
+    if a.eq(&b) { a } else { Panic("different") }
+}
+
+fn F() -> bool {
+    let x = 1;
+    let r = {
+        let y = 2;
+        Pick(W { V: &x }, W { V: &y })
+    };
+    *r.V == 1
+}

@@ -1,0 +1,140 @@
+// A program's own impls: the provided methods go through the required one, an override
+// is called, and a block for one of the program's types works beside the built-in impls.
+struct V {
+    Major: i32,
+    Minor: i32,
+}
+
+impl PartialEq for V {
+    fn eq(&self, other: &Self) -> bool {
+        self.Major.eq(&other.Major) && self.Minor.eq(&other.Minor)
+    }
+}
+
+impl Eq for V {}
+
+impl PartialOrd for V {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for V {
+    fn cmp(&self, other: &Self) -> Ordering {
+        match self.Major.cmp(&other.Major) {
+            Ordering::Equal => self.Minor.cmp(&other.Minor),
+            o => o,
+        }
+    }
+}
+
+struct Meters {
+    V: f64,
+}
+
+impl PartialEq<f64> for Meters {
+    fn eq(&self, other: &f64) -> bool {
+        self.V.eq(other)
+    }
+}
+
+impl PartialOrd<f64> for Meters {
+    fn partial_cmp(&self, other: &f64) -> Option<Ordering> {
+        self.V.partial_cmp(other)
+    }
+}
+
+impl PartialEq<Meters> for f64 {
+    fn eq(&self, other: &Meters) -> bool {
+        self.eq(&other.V)
+    }
+}
+
+impl PartialEq<Meters> for [f64; 2] {
+    fn eq(&self, other: &Meters) -> bool {
+        self[0].eq(other) || self[1].eq(other)
+    }
+}
+
+struct Wrap<T> {
+    X: T,
+}
+
+impl<T: PartialEq<U>, U> PartialEq<Wrap<U>> for Wrap<T> {
+    fn eq(&self, other: &Wrap<U>) -> bool {
+        self.X.eq(&other.X)
+    }
+}
+
+impl<T: PartialOrd> PartialOrd for Wrap<T> {
+    fn partial_cmp(&self, other: &Wrap<T>) -> Option<Ordering> {
+        self.X.partial_cmp(&other.X)
+    }
+}
+
+fn Largest<T: Ord + Copy>(xs: &[T]) -> Option<T> {
+    if xs.len() == 0 {
+        return None;
+    }
+    let mut best = xs[0];
+    let mut i = 1;
+    while i < xs.len() {
+        if xs[i].gt(&best) {
+            best = xs[i];
+        }
+        i += 1;
+    }
+    Some(best)
+}
+
+fn Sorted<T: PartialOrd>(xs: &[T]) -> bool {
+    let mut i = 1;
+    while i < xs.len() {
+        if !xs[i - 1].le(&xs[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn Main() {
+    let a = V { Major: 1, Minor: 2 };
+    let b = V { Major: 1, Minor: 3 };
+    PrintLine(a.eq(&b));
+    PrintLine(a.ne(&b));
+    PrintLine(a.lt(&b));
+    PrintLine(a.le(&a));
+    PrintLine(a.gt(&b));
+    PrintLine(b.ge(&a));
+    PrintLine(a.cmp(&b) as i32);
+    PrintLine([a, b].cmp(&[V { Major: 1, Minor: 2 }, V { Major: 0, Minor: 9 }]) as i32);
+
+    let m = Meters { V: 2.5 };
+    PrintLine(m.eq(&2.5));
+    PrintLine(m.lt(&3.0));
+    PrintLine(m.ge(&f64::NAN));
+    PrintLine(2.5.eq(&m));
+    PrintLine(2.5.ne(&m));
+    PrintLine([1.0, 2.5].eq(&m));
+    PrintLine([1.0, 2.5].eq(&[1.0, 2.5]));
+    PrintLine((&2.5).eq(&m));
+
+    PrintLine(Wrap { X: 1 }.eq(&Wrap { X: 1 }));
+    PrintLine(Wrap { X: m }.eq(&Wrap { X: 2.5 }));
+    PrintLine(Wrap { X: "a" }.lt(&Wrap { X: "b" }));
+    PrintLine(Wrap { X: Wrap { X: f64::NAN } }.ge(&Wrap { X: Wrap { X: 1.0 } }));
+    PrintLine(Wrap { X: [1, 2] }.eq(&Wrap { X: &[1, 2][..] }));
+
+    match Largest(&[3, 9, 4]) {
+        Some(x) => PrintLine(x),
+        None => PrintLine("none"),
+    }
+    match Largest(&["pear", "zebra", "apple"]) {
+        Some(x) => PrintLine(x),
+        None => PrintLine("none"),
+    }
+    PrintLine(Sorted(&['a', 'b', 'b']));
+    PrintLine(Sorted(&[1.0, f64::NAN]));
+    PrintLine(Sorted(&[Ordering::Less, Ordering::Equal, Ordering::Greater]));
+}

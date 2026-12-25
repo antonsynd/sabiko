@@ -18,6 +18,7 @@ pub mod usefulness;
 use std::cell::RefCell;
 
 pub use check::{rest_positions, BodyTypes, FieldAccess, MethodCallee, PatConst};
+use collect::CrossChecks;
 pub use collect::{
     is_printable, print_derefs, AdtDef, DeriveSet, FieldDef, FnSig, ImplDef, ItemTypes, TraitDef,
     VariantDef, VariantKind,
@@ -159,8 +160,9 @@ impl TypeckResults {
 /// (decision 98): those are checked only where monomorphisation reaches them
 /// ([`TypeckResults::check_deferred_body`]), so what a compilation costs does not grow
 /// with the prelude. The prelude's signatures, and every `impl` block's header and
-/// coherence, are checked as any other item's. [`typeck_with_prelude_bodies`] checks the
-/// prelude's bodies as well.
+/// coherence, are checked as any other item's, except that two blocks of the prelude are
+/// not compared with each other (decision 126), which no program changes the answer of.
+/// [`typeck_with_prelude_bodies`] checks both.
 #[must_use]
 pub fn typeck(
     file: &SourceFile,
@@ -170,7 +172,8 @@ pub fn typeck(
     typeck_bodies(file, resolve, false, sink)
 }
 
-/// [`typeck`], checking the bodies of the `core` prelude's functions as well: what
+/// [`typeck`], checking the bodies of the `core` prelude's functions, and that its `impl`
+/// blocks do not overlap, as well: what
 /// `sabiko_driver::check_core_prelude` runs to check the prelude once, in a test.
 #[must_use]
 pub fn typeck_with_prelude_bodies(
@@ -181,8 +184,8 @@ pub fn typeck_with_prelude_bodies(
     typeck_bodies(file, resolve, true, sink)
 }
 
-/// Type-checks every item in `file`, the bodies of the `core` prelude's functions only
-/// with `prelude_bodies`.
+/// Type-checks every item in `file`, the bodies of the `core` prelude's functions and the
+/// overlap of its own `impl` blocks with each other only with `check_prelude`.
 ///
 /// Array lengths in item signatures are constants, so they come first ([`signature_lens`]),
 /// with nothing reported and only the lengths kept. The signatures are then collected with
@@ -193,12 +196,17 @@ pub fn typeck_with_prelude_bodies(
 fn typeck_bodies(
     file: &SourceFile,
     resolve: &ResolveResults,
-    prelude_bodies: bool,
+    check_prelude: bool,
     sink: &mut DiagnosticSink,
 ) -> TypeckResults {
     let written = written_lens(file, resolve);
     let (lens, cyclic) = signature_lens(file, resolve, &written);
-    let mut items = collect::collect(file, resolve, &lens, false, sink);
+    let checks = if check_prelude {
+        CrossChecks::WithPrelude
+    } else {
+        CrossChecks::Program
+    };
+    let mut items = collect::collect(file, resolve, &lens, checks, sink);
     let queries = consts::ConstQueries::new(file, resolve, false);
     queries.set_lens(lens, &items);
     queries.reject_lens(&cyclic, sink);
@@ -237,7 +245,7 @@ fn typeck_bodies(
         for item in file.all_items() {
             if let ItemKind::Fn(f) = &item.kind {
                 let def = resolve.def_of_item(item.id);
-                if !prelude_bodies && resolve.is_prelude(def) {
+                if !check_prelude && resolve.is_prelude(def) {
                     continue;
                 }
                 let ret = items.fn_sig(def).output.clone();
@@ -475,7 +483,13 @@ fn signature_lens<'a>(
     while !left.is_empty() {
         let lens = queries.lens();
         let known = lens.count();
-        let mut items = collect::collect(file, resolve, &lens, true, &mut DiagnosticSink::new());
+        let mut items = collect::collect(
+            file,
+            resolve,
+            &lens,
+            CrossChecks::Skip,
+            &mut DiagnosticSink::new(),
+        );
         items.track_unknowns(file, resolve, &lens);
         queries.set_lens(lens, &items);
         let cx = consts::ConstCx {

@@ -1,0 +1,14 @@
+// `[T; N]: PartialOrd` has one element type, so both operands have one lifetime (unlike
+// `PartialEq`, whose impl has two).
+fn Pick<A: PartialOrd<B>, B>(a: A, b: B) -> A {
+    if a.le(&b) { a } else { Panic("greater") }
+}
+
+fn F() -> bool {
+    let x = 1;
+    let r = {
+        let y = 2;
+        Pick([&x], [&y])
+    };
+    *r[0] == 1
+}

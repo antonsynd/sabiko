@@ -1,0 +1,9 @@
+// `Ord` implies the other three traits, and `Eq` gives `PartialEq`'s methods.
+fn F<T: Eq>(a: T, b: T) -> bool { a.eq(&b) }
+fn G<T: Ord>(a: T, b: T) -> bool { a.eq(&b) || a.lt(&b) || match a.cmp(&b) { Ordering::Less => true, _ => a.partial_cmp(&b).is_some() } }
+fn H<T: PartialEq<U>, U>(a: T, b: U) -> bool { a.eq(&b) }
+fn I<T: PartialEq>(a: [T; 2], b: [T; 2]) -> bool { a.eq(&b) }
+fn J<T: PartialOrd>(a: &[T], b: &[T]) -> bool { a.lt(b) }
+fn K<T: PartialOrd>(a: &T, b: &T) -> bool { a.lt(b) && PartialOrd::lt(&a, &b) }
+fn L<T: PartialEq<str>>(a: T) -> bool { a.eq("x") }
+fn M<T: PartialEq<i32>>(a: T) -> bool { a.eq(&1) }

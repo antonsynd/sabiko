@@ -21,7 +21,6 @@ use sabiko_mir::{Mutability, PlaceElem, Ty};
 
 use sabiko_resolve::DefId;
 use sabiko_span::fx::HashSet;
-use sabiko_types::traits::BuiltinImpl;
 use sabiko_types::{FnSig, ImplDef, ItemTypes, SelfKind};
 
 macro_rules! atom {
@@ -485,7 +484,7 @@ impl Links<'_> {
             // Proved by a bound in scope (a where-clause's types carry no region of the
             // call), by a built-in or derived impl, or for a type that holds an error
             // (reported).
-            None => self.follow_builtin(tr, &tys[0], regions, depth)?,
+            None => self.follow_builtin(tr, tys, regions, depth)?,
         }
         self.followed.insert(key);
         Ok(())
@@ -531,29 +530,53 @@ impl Links<'_> {
         Ok(())
     }
 
-    /// Follows the goals of the built-in or derived impl of `ty: tr<..>`, if it has one, at
-    /// the region types `regions`: a tuple's elements or a derive's arguments may be
-    /// `Clone` by blocks that relate theirs. The trait's own arguments are `Self`.
+    /// Follows the goals of the built-in or derived impl of the trait reference of `tr` at
+    /// `tys` (`Self` first), if it has one, at the region types `regions`: a tuple's
+    /// elements or a derive's arguments may be `Clone` by blocks that relate theirs. An
+    /// impl for `Self` alone (`(A, B): PartialEq`) relates the argument to it; one for
+    /// two types (`&A: PartialEq<&B>`) only through its goals.
     fn follow_builtin(
         &mut self,
         tr: DefId,
-        ty: &Ty,
+        tys: &[Ty],
         regions: &[RegionTy],
         depth: usize,
     ) -> Result<(), String> {
-        let Some(BuiltinImpl::When { nested, .. }) = self.items.builtin_impl(ty, tr) else {
+        let (Some((ty, args)), Some((region, arg_regions))) =
+            (tys.split_first(), regions.split_first())
+        else {
             return Ok(());
         };
-        let Some((region, args)) = regions.split_first() else {
+        let Some(nested) = self.items.builtin_goals(ty, tr, args) else {
             return Ok(());
         };
+        let heterogeneous = self.items.builtin_impl_is_heterogeneous(ty, tr);
+        let parts = |region: &RegionTy| match region {
+            RegionTy::Tuple(elems) | RegionTy::Adt { args: elems, .. } => elems.clone(),
+            RegionTy::Ref(_, _, inner) => vec![(**inner).clone()],
+            RegionTy::Other => Vec::new(),
+        };
+        if heterogeneous {
+            // One goal, about the referents of two references, or about the elements of
+            // two arrays or slices, either possibly behind a reference of its own.
+            let both_refs = matches!((ty, args), (Ty::Ref(..), [Ty::Ref(..)]));
+            let part = |ty: &Ty, region: &RegionTy| {
+                let region = match (ty, region) {
+                    (Ty::Ref(..), RegionTy::Ref(_, _, inner)) if !both_refs => inner,
+                    _ => region,
+                };
+                parts(region).pop().unwrap_or(RegionTy::Other)
+            };
+            let regions: Vec<RegionTy> = tys.iter().zip(regions).map(|(t, r)| part(t, r)).collect();
+            for goal in nested {
+                let tys = std::iter::once(goal.ty).chain(goal.args).collect();
+                self.follow(goal.trait_, tys, regions.clone(), depth + 1)?;
+            }
+            return Ok(());
+        }
         self.out
-            .extend(args.iter().map(|arg| (region.clone(), arg.clone())));
-        let elems: &[RegionTy] = match region {
-            RegionTy::Tuple(elems) | RegionTy::Adt { args: elems, .. } => elems,
-            RegionTy::Ref(_, _, inner) => std::slice::from_ref(inner),
-            RegionTy::Other => &[],
-        };
+            .extend(arg_regions.iter().map(|arg| (region.clone(), arg.clone())));
+        let elems = parts(region);
         for (i, goal) in nested.into_iter().enumerate() {
             let elem = elems.get(i).unwrap_or(&RegionTy::Other);
             let regions = vec![elem.clone(); 1 + goal.args.len()];

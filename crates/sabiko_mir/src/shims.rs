@@ -23,7 +23,6 @@ use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
 use sabiko_resolve::{CoreItem, DefId, LangItem, PrimTy, ResolveResults};
 use sabiko_span::fx::HashMap;
 use sabiko_span::Span;
-use sabiko_types::traits::BuiltinImpl;
 use sabiko_types::{AdtDef, ConstValue, Mutability, Ty, TypeckResults};
 
 use crate::{
@@ -89,8 +88,8 @@ impl<'a> Shims<'a> {
         // The same impl the type checker selects; `None` is a hand-written one.
         let built_in = items
             .lang_item(LangItem::Clone)
-            .and_then(|clone| items.builtin_impl(ty, clone));
-        let Some(BuiltinImpl::When { nested, .. }) = built_in else {
+            .and_then(|clone| items.builtin_goals(ty, clone, &[]));
+        let Some(nested) = built_in else {
             return false;
         };
         // What the impl of a type of the language needs is what its `clone` clones; a

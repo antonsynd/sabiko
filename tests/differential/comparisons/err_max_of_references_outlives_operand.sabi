@@ -1,0 +1,16 @@
+// Both operands of `Ord::cmp` have one type, and so one lifetime.
+fn Max<T: Ord>(a: T, b: T) -> T {
+    match a.cmp(&b) {
+        Ordering::Less => b,
+        _ => a,
+    }
+}
+
+fn F() -> i32 {
+    let x = 1;
+    let r = {
+        let y = 2;
+        Max(&x, &y)
+    };
+    *r
+}

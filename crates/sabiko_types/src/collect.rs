@@ -3,11 +3,11 @@
 
 use sabiko_ast::{ItemKind, NodeId, SelfKind, SourceFile, StructKind, Type, TypeKind, VariantData};
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
-use sabiko_resolve::{Builtin, DefId, DefKind, LangItem, PrimTy, Res, ResolveResults};
+use sabiko_resolve::{Builtin, CoreItem, DefId, DefKind, LangItem, PrimTy, Res, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
-use crate::traits::{may_be_same, meet_unknown_len, BuiltinImpl, Predicate};
+use crate::traits::{may_be_same, meet_unknown_len, BuiltinTrait, Predicate};
 use crate::ty::{Mutability, Ty};
 
 /// What lowering a type written in a signature needs besides the resolver's tables: the
@@ -360,6 +360,8 @@ pub struct ItemTypes {
     trait_impls: HashMap<DefId, Vec<usize>>,
     /// The language traits (decision 86).
     lang: HashMap<LangItem, DefId>,
+    /// The traits with impls that are rules of the solver.
+    builtin_traits: HashMap<DefId, BuiltinTrait>,
     /// The bounds that hold in each function's signature and body: its own, its block's,
     /// and for a trait's member `Self: Trait<P..>`. Absent when there are none.
     param_envs: HashMap<DefId, Vec<Predicate>>,
@@ -710,6 +712,12 @@ impl ItemTypes {
     #[must_use]
     pub fn lang_item(&self, item: LangItem) -> Option<DefId> {
         self.lang.get(&item).copied()
+    }
+
+    /// Which of the traits with built-in impls `def` is, if any.
+    #[must_use]
+    pub fn builtin_trait(&self, def: DefId) -> Option<BuiltinTrait> {
+        self.builtin_traits.get(&def).copied()
     }
 
     /// Which language trait `def` is, if any.
@@ -1066,14 +1074,25 @@ fn fn_sig(
     }
 }
 
-/// The signatures of `file`, its arrays' lengths being `lens`. Those of a `provisional` round
-/// of [`crate::signature_lens`] are not checked against each other.
+/// Which signatures [`collect`] checks against each other.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CrossChecks {
+    /// None: a provisional round of [`crate::signature_lens`].
+    Skip,
+    /// The program's, among them and with the prelude's.
+    Program,
+    /// The prelude's `impl` blocks with each other for overlap too.
+    WithPrelude,
+}
+
+/// The signatures of `file`, its arrays' lengths being `lens`, and the `checks` of them
+/// against each other.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn collect(
     file: &SourceFile,
     resolve: &ResolveResults,
     lens: &ArrayLens,
-    provisional: bool,
+    checks: CrossChecks,
     sink: &mut DiagnosticSink,
 ) -> ItemTypes {
     let mut items = ItemTypes::default();
@@ -1205,11 +1224,27 @@ pub(crate) fn collect(
             }
         }
     }
+    for (item, builtin) in [
+        (CoreItem::PartialEq, BuiltinTrait::PartialEq),
+        (CoreItem::Eq, BuiltinTrait::Eq),
+        (CoreItem::PartialOrd, BuiltinTrait::PartialOrd),
+        (CoreItem::Ord, BuiltinTrait::Ord),
+    ] {
+        if let Some(tr) = resolve.core_item(item) {
+            items.builtin_traits.insert(tr, builtin);
+        }
+    }
     for item in LangItem::ALL {
         let Some(tr) = resolve.lang_item(item) else {
             continue;
         };
         items.lang.insert(item, tr);
+        let builtin = match item {
+            LangItem::Copy => Some(BuiltinTrait::Copy),
+            LangItem::Clone => Some(BuiltinTrait::Clone),
+            LangItem::Drop => None,
+        };
+        items.builtin_traits.extend(builtin.map(|b| (tr, b)));
         let Some((_, mutable)) = item.method() else {
             continue;
         };
@@ -1254,8 +1289,9 @@ pub(crate) fn collect(
         impl_self: lens.impl_self.clone(),
         unknown_len: false,
     };
-    if !provisional {
-        check_traits(resolve, &mut items, sink);
+    if checks != CrossChecks::Skip {
+        let check_prelude = checks == CrossChecks::WithPrelude;
+        check_traits(resolve, &mut items, check_prelude, sink);
     }
     check_recursive_structs(resolve, &items, sink);
     items.recursive_fields = recursive_fields(resolve, &items);
@@ -1287,8 +1323,13 @@ fn collect_traits(
 /// one trait overlap (E0215, E0119), that no bound's proof overflows, each block's
 /// supertraits (E0277), and its methods' signatures against its trait's (E0053, E0050,
 /// E0049, E0185/E0186, E0276).
-fn check_traits(resolve: &ResolveResults, items: &mut ItemTypes, sink: &mut DiagnosticSink) {
-    items.conflicting = check_overlap(resolve, items, sink);
+fn check_traits(
+    resolve: &ResolveResults,
+    items: &mut ItemTypes,
+    check_prelude: bool,
+    sink: &mut DiagnosticSink,
+) {
+    items.conflicting = check_overlap(resolve, items, check_prelude, sink);
     let mut overflowing = check_bound_overflow(resolve, items, &items.conflicting, sink);
     overflowing.extend(check_concrete_bounds(resolve, items, sink));
     items.conflicting.extend(overflowing);
@@ -1691,7 +1732,7 @@ fn check_concrete_bounds(
             continue;
         }
         let ty = pred.self_ty.display(resolve);
-        let tr = crate::traits::trait_ref_str(resolve, pred.trait_, &pred.args);
+        let tr = items.trait_ref_for(resolve, &pred.self_ty, pred.trait_, &pred.args);
         match items.implements(&pred.self_ty, pred.trait_, &pred.args, &[]) {
             crate::traits::Solution::Yes | crate::traits::Solution::Ambiguous => {}
             crate::traits::Solution::No => sink.emit(
@@ -1996,19 +2037,61 @@ fn impl_trait_subst(items: &ItemTypes, imp: &ImplDef) -> (Vec<DefId>, Vec<Ty>) {
     (params, args)
 }
 
+/// Whether a bound of one of `blocks`, whose headers unify by `subst` with their parameters
+/// `vars`, fails at the unified types where only this file could make it hold.
+fn bounds_exclude(
+    resolve: &ResolveResults,
+    items: &ItemTypes,
+    blocks: [&ImplDef; 2],
+    vars: &[DefId],
+    subst: &HashMap<DefId, Ty>,
+) -> bool {
+    blocks.iter().flat_map(|imp| &imp.preds).any(|pred| {
+        let self_ty = crate::traits::apply(&pred.self_ty, vars, subst);
+        let args: Vec<Ty> = pred
+            .args
+            .iter()
+            .map(|a| crate::traits::apply(a, vars, subst))
+            .collect();
+        let concrete = !std::iter::once(&self_ty)
+            .chain(&args)
+            .any(|t| vars.iter().any(|&v| t.mentions(v)));
+        // The bound fails at every type the unified header stands for: at concrete
+        // types, by the solver (every candidate weighed, so the blocks' order never
+        // matters); with variables left, when no block's header could match it
+        // (`W<U>: Show` without a block for any `W<_>`).
+        let fails = if concrete {
+            items.implements(&self_ty, pred.trait_, &args, &[]) == crate::traits::Solution::No
+        } else {
+            !items.could_hold(pred.trait_, &self_ty, &args, vars)
+        };
+        fails && knowable(resolve, pred.trait_, &self_ty, &args, vars)
+    })
+}
+
 /// Two `impl` blocks of one trait whose headers some trait reference matches both
 /// (E0215, rustc's E0119), reported at the later one: their types and trait arguments
 /// unify, and no bound of either fails at the unified types where only this file could
 /// make it hold (rustc's negative reasoning in coherence: `impl<T, U: From<T>> Into<U>
 /// for T` does not overlap `impl Into<i32> for S` without `impl From<S> for i32`).
+///
+/// Two blocks of the prelude are compared only with `check_prelude`: a program cannot make
+/// them overlap, as the prelude is a crate of its own, so checking them once, in a test, is
+/// enough.
 fn check_overlap(
     resolve: &ResolveResults,
     items: &ItemTypes,
+    check_prelude: bool,
     sink: &mut DiagnosticSink,
 ) -> HashSet<DefId> {
     let mut conflicting = HashSet::default();
+    // The program's blocks come before the prelude's.
+    let own = (items.impls.iter())
+        .position(|imp| resolve.is_prelude(imp.def))
+        .unwrap_or(items.impls.len());
     for (j, later) in items.impls.iter().enumerate() {
-        for earlier in &items.impls[..j] {
+        let compared = if check_prelude { j } else { j.min(own) };
+        for earlier in &items.impls[..compared] {
             // A block whose bound was dropped (E0107) may look wider than it is.
             if earlier.trait_ != later.trait_
                 || resolve.has_incomplete_bounds(earlier.def)
@@ -2045,29 +2128,7 @@ fn check_overlap(
             else {
                 continue;
             };
-            let disjoint = earlier.preds.iter().chain(&later.preds).any(|pred| {
-                let self_ty = crate::traits::apply(&pred.self_ty, &vars, &subst);
-                let args: Vec<Ty> = pred
-                    .args
-                    .iter()
-                    .map(|a| crate::traits::apply(a, &vars, &subst))
-                    .collect();
-                let concrete = !std::iter::once(&self_ty)
-                    .chain(&args)
-                    .any(|t| vars.iter().any(|&v| t.mentions(v)));
-                // The bound fails at every type the unified header stands for: at concrete
-                // types, by the solver (every candidate weighed, so the blocks' order never
-                // matters); with variables left, when no block's header could match it
-                // (`W<U>: Show` without a block for any `W<_>`).
-                let fails = if concrete {
-                    items.implements(&self_ty, pred.trait_, &args, &[])
-                        == crate::traits::Solution::No
-                } else {
-                    !items.could_hold(pred.trait_, &self_ty, &args, &vars)
-                };
-                fails && knowable(resolve, pred.trait_, &self_ty, &args, &vars)
-            });
-            if disjoint {
+            if bounds_exclude(resolve, items, [earlier, later], &vars, &subst) {
                 continue;
             }
             let self_ty = crate::traits::apply(&later.self_ty, &vars, &subst);
@@ -2210,7 +2271,7 @@ fn check_supertraits(resolve: &ResolveResults, items: &ItemTypes, sink: &mut Dia
                 continue;
             }
             let ty = imp.self_ty.display(resolve);
-            let sup_name = crate::traits::trait_ref_str(resolve, sup, &args);
+            let sup_name = items.trait_ref_for(resolve, &imp.self_ty, sup, &args);
             if solution == crate::traits::Solution::Overflow {
                 // One error per root cause: an overflowing block's own bound was reported.
                 let culprits = items.overflowing_impls(&imp.self_ty, sup, &args, &imp.preds);
@@ -2768,16 +2829,13 @@ fn check_lang_impls(resolve: &ResolveResults, items: &ItemTypes, sink: &mut Diag
 }
 
 /// The bounds under which the derived `impl` of the trait `item` for `own`, the struct or
-/// enum `adt` at its own parameters, holds: what [`ItemTypes::builtin_impl`] asks of the
+/// enum `adt` at its own parameters, holds: what [`ItemTypes::builtin_goals`] asks of the
 /// parameters wherever the impl is used.
 fn derive_env(items: &ItemTypes, adt: &AdtDef, own: &Ty, item: LangItem) -> Vec<Predicate> {
-    let derived = items
+    items
         .lang_item(item)
-        .and_then(|tr| items.builtin_impl(own, tr));
-    let Some(BuiltinImpl::When { nested, .. }) = derived else {
-        return Vec::new();
-    };
-    nested
+        .and_then(|tr| items.builtin_goals(own, tr, &[]))
+        .unwrap_or_default()
         .into_iter()
         .map(|goal| Predicate {
             self_ty: goal.ty,

@@ -1,0 +1,5 @@
+// A type of the program as the other operand makes the block its own.
+struct S;
+impl PartialEq<S> for [i32; 2] { fn eq(&self, o: &S) -> bool { true } }
+impl PartialEq<S> for (i32, u8) { fn eq(&self, o: &S) -> bool { true } }
+impl PartialEq<S> for f64 { fn eq(&self, o: &S) -> bool { true } }

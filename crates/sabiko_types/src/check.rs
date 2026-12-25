@@ -22,8 +22,8 @@ use std::rc::Rc;
 use crate::collect::{self, DeriveSet, FieldDef, ItemTypes, VariantKind};
 use crate::infer::{Change, InferCtxt, VarKind};
 use crate::traits::{
-    instantiate_pred, overflow_error, trait_ref_str, unsatisfied_error, BuiltinImpl, Goal,
-    Predicate, Solution, DEPTH_LIMIT,
+    instantiate_pred, overflow_error, trait_ref_str, unsatisfied_error, BuiltinImpl, BuiltinTrait,
+    Goal, Predicate, Solution, DEPTH_LIMIT,
 };
 use crate::ty::{Mutability, Ty, TyVid};
 
@@ -1554,7 +1554,19 @@ impl<'a> FnCtxt<'a> {
                 expr: inner,
             } => {
                 let m = Mutability::from_bool(*mutable);
-                let inner_expected = match expected.map(|e| self.shallow(e)) {
+                // What is pending may decide the referent (`a.Same(&Some(&[1, 2]))`, for an
+                // `impl<T> Eqv<T> for T`), and the operand is then checked against that.
+                let expected = expected.map(|e| self.shallow(e));
+                if let Some(Ty::Ref(_, t)) = &expected {
+                    self.select_for(t);
+                }
+                let inner_expected = match expected {
+                    // Nothing is known of the referent yet, so the operand cannot fail
+                    // against it, and must not decide it: what is pending may, once the
+                    // operand's type is known, before the reference is coerced
+                    // (`s.lt(&[1, 2])` for a slice `s`, whose `PartialOrd<_>` can only be
+                    // the slice's).
+                    Some(Ty::Ref(_, t)) if self.is_open(&t) => None,
                     // Only a diverging operand fits `&!`; checking against `!` would
                     // report the operand rather than the reference (rustc: "expected
                     // `&!`, found `&{integer}`"). Where a `&[T]` is expected the operand
@@ -3515,7 +3527,7 @@ impl<'a> FnCtxt<'a> {
                         ),
                         "this function returns a `Result`",
                     ),
-                    CoreItem::Result | CoreItem::From => (
+                    _ => (
                         "the `?` operator can only be used on `Option`s, not `Result`s, in a function that returns `Option`",
                         "use `.ok()?` if you want to discard the error information".to_owned(),
                         "this function returns an `Option`",
@@ -4539,7 +4551,17 @@ impl<'a> FnCtxt<'a> {
             let written = path.args_of(0).filter(|a| by_trait && a.args.len() <= n);
             let mut args = vec![self_ty];
             if let Some(written) = written {
-                args.extend(written.args.iter().map(|t| self.lower_type(t)));
+                let params = self.resolve.generics(def).iter().skip(1);
+                for (t, &param) in written.args.iter().zip(params) {
+                    // `PartialEq::<str>::eq("a", "b")`: a comparison's `Rhs` may be unsized.
+                    args.push(if self.resolve.may_be_unsized(param) {
+                        let ty = self.lower_type_unchecked(t);
+                        collect::check_well_formed(&ty, t.span, self.sink);
+                        ty
+                    } else {
+                        self.lower_type(t)
+                    });
+                }
             }
             // Pads to `Self` and the trait's `n` parameters. No loop: a mutated `while`
             // condition pushed inference variables until the runner ran out of memory
@@ -4661,26 +4683,64 @@ impl<'a> FnCtxt<'a> {
     /// leave it open: a bound, an `impl` block, or a built-in impl whose own goals may
     /// hold. A general variable may be any type.
     fn has_candidate(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> bool {
-        // A literal's variable has the built-in impls of every type it may be: they are
-        // the same for all integer types, and for all float types.
+        if self.is_open(ty) {
+            return true;
+        }
+        let builtin = match self.builtin_candidate(ty, tr, args) {
+            Some(BuiltinImpl::Never) => return false,
+            Some(BuiltinImpl::When { nested, .. } | BuiltinImpl::Several { nested }) => nested
+                .iter()
+                .all(|goal| self.may_implement(&goal.ty, goal.trait_, &goal.args)),
+            None => false,
+        };
+        builtin
+            || !self.env_candidates(ty, tr, args).is_empty()
+            || self.impl_candidates(ty, tr, args) > 0
+    }
+
+    /// The built-in or derived impl that could prove `ty: tr<args>` (resolved, with
+    /// inference variables): [`sabiko_types::ItemTypes::builtin_impl`]'s, if it is for
+    /// types these can become. Nothing is unified.
+    fn builtin_candidate(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> Option<BuiltinImpl> {
+        let items = self.items;
+        // A trait without arguments has the same built-in impls for all the types a
+        // literal may be.
         let literal = match ty {
-            Ty::Infer(v) => match self.infer.kind(*v) {
-                VarKind::General => return true,
+            Ty::Infer(v) if args.is_empty() => match self.infer.kind(*v) {
+                VarKind::General => return None,
                 VarKind::Int => Ty::I32,
                 VarKind::Float => Ty::F64,
             },
             _ => ty.clone(),
         };
-        match self.items.builtin_impl(&literal, tr) {
-            Some(BuiltinImpl::Never) => false,
-            Some(BuiltinImpl::When { nested, .. }) => nested
-                .iter()
-                .all(|goal| self.may_implement(&goal.ty, goal.trait_, &goal.args)),
-            None => {
-                !self.env_candidates(ty, tr, args).is_empty()
-                    || self.impl_candidates(ty, tr, args) > 0
+        let infer = &mut self.infer;
+        let mut builtin =
+            items.builtin_impl(&literal, tr, args, &mut || infer.new_var(VarKind::General))?;
+        let Some(rhs) = args.first() else {
+            // The impl is the literal's own type's, which it does not decide.
+            if let BuiltinImpl::When { ty: self_ty, .. } = &mut builtin {
+                self_ty.clone_from(ty);
             }
-        }
+            return Some(builtin);
+        };
+        let fits = match &builtin {
+            BuiltinImpl::Never => true,
+            BuiltinImpl::When {
+                ty: self_ty,
+                args: own,
+                ..
+            } => self.infer.probe(|infer| {
+                infer.unify(self_ty, ty).is_ok()
+                    && own.iter().zip(args).all(|(a, b)| infer.unify(a, b).is_ok())
+            }),
+            // Two literals compare when one primitive can be both; nothing else compares
+            // with a literal.
+            BuiltinImpl::Several { .. } if matches!(ty, Ty::Infer(_)) => {
+                self.infer.probe(|infer| infer.unify(ty, rhs).is_ok())
+            }
+            BuiltinImpl::Several { .. } => self.is_open(rhs),
+        };
+        fits.then_some(builtin)
     }
 
     /// How many `impl` blocks of `tr` have a header `ty: tr<args>`, with inference
@@ -5005,18 +5065,27 @@ impl<'a> FnCtxt<'a> {
     /// The only impl that could prove `ty: tr<args>` (resolved, with inference variables),
     /// as its header (the type, then the trait's arguments) and its bounds, a block's
     /// parameters fresh variables: the built-in or derived impl of a language trait, or the
-    /// one block whose header unifies.
+    /// one block whose header unifies. A user's block for one of the program's types
+    /// (`impl PartialEq<Meters> for i32`) and a built-in impl leave the choice open between
+    /// them, as in rustc.
     fn only_impl(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> Option<(Vec<Ty>, Vec<Goal>)> {
         let items = self.items;
-        match items.builtin_impl(ty, tr) {
-            Some(BuiltinImpl::Never) => return None,
-            Some(BuiltinImpl::When { args, nested }) => {
-                let header = std::iter::once(ty.clone()).chain(args).collect();
+        let blocks = match self.builtin_candidate(ty, tr, args) {
+            Some(BuiltinImpl::Never | BuiltinImpl::Several { .. }) => return None,
+            Some(BuiltinImpl::When {
+                ty: self_ty,
+                args: own,
+                nested,
+            }) => {
+                if self.impl_candidates(ty, tr, args) > 0 {
+                    return None;
+                }
+                let header = std::iter::once(self_ty).chain(own).collect();
                 return Some((header, nested));
             }
-            None => {}
-        }
-        let [only] = self.impl_candidate_list(ty, tr, args)[..] else {
+            None => self.impl_candidate_list(ty, tr, args),
+        };
+        let [only] = blocks[..] else {
             return None;
         };
         let imp = items.impls_of(tr).nth(only).expect("a candidate");
@@ -5380,7 +5449,8 @@ impl<'a> FnCtxt<'a> {
     }
 
     /// Records a use of `def`'s generic parameters at `args` in a trait's provided method
-    /// (see [`SizedUse`]); a trait member's `Self` is left out.
+    /// (see [`SizedUse`]); a trait member's `Self`, and the `Rhs` of a comparison, which may
+    /// be unsized, are left out.
     fn sized_use(
         &mut self,
         def: DefId,
@@ -5389,13 +5459,12 @@ impl<'a> FnCtxt<'a> {
         at: Span,
         result: Option<(Span, Ty)>,
     ) {
-        let trait_member = self.resolve.parent_kind(def) == Some(DefKind::Trait);
         let params = self
             .resolve
             .generics(def)
             .iter()
             .zip(args)
-            .skip(usize::from(trait_member))
+            .filter(|(p, _)| !self.resolve.may_be_unsized(**p))
             .map(|(p, a)| (*p, a.clone()))
             .collect();
         self.sized_uses.push(SizedUse {
@@ -6546,10 +6615,10 @@ impl<'a> FnCtxt<'a> {
                     self.infer.bind_error(&t);
                     t = Ty::Error;
                 }
-                // Every type parameter but a trait's `Self` is `Sized` (rustc's E0277).
-                let trait_self = i == 0 && self.resolve.parent_kind(def) == Some(DefKind::Trait);
-                if crate::traits::is_unsized(&t) && !trait_self {
-                    let param = self.resolve.generics(def)[i];
+                // Every type parameter but a trait's `Self` and the `Rhs` of a comparison
+                // is `Sized` (rustc's E0277).
+                let param = self.resolve.generics(def)[i];
+                if crate::traits::is_unsized(&t) && !self.resolve.may_be_unsized(param) {
                     let param_name = self.resolve.def(param).name.clone();
                     let shown = self.ty_str(&t);
                     self.error(
@@ -6764,10 +6833,17 @@ impl<'a> FnCtxt<'a> {
             || (self.resolve.is_prelude(tr) && self.resolve.def(tr).name == "Into")
     }
 
+    /// Whether `tr` is `PartialEq`, `Eq`, `PartialOrd` or `Ord`.
+    fn is_comparison_trait(&self, tr: DefId) -> bool {
+        self.items
+            .builtin_trait(tr)
+            .is_some_and(BuiltinTrait::is_comparison)
+    }
+
     /// Reports the obligation `ob`, `goal` as inference has decided it, as not satisfied.
     fn unsatisfied(&mut self, ob: &Obligation, goal: &Goal) {
         let Goal { ty, trait_, args } = goal;
-        let trait_name = trait_ref_str(self.resolve, *trait_, args);
+        let trait_name = self.items.trait_ref_for(self.resolve, ty, *trait_, args);
         let shown = self.ty_str(ty);
         if let Cause::Try { operand } = ob.cause {
             // The root `To: From<E>`, whose error type the operand's label shows; a
@@ -6830,6 +6906,30 @@ impl<'a> FnCtxt<'a> {
                 "a bound cannot name `{}` yet: it is not in the prelude, and paths to other modules arrive with Phase 9",
                 self.resolve.def(ob.trait_).name
             ));
+        } else if self.is_comparison_trait(ob.trait_) {
+            // `core` has every impl for the language's types (decision 126).
+            let to_implement = match ty {
+                Ty::Adt(adt, _) if !self.resolve.is_prelude(*adt) => true,
+                Ty::Adt(..) => false,
+                _ => args
+                    .iter()
+                    .any(|a| matches!(a, Ty::Adt(adt, _) if !self.resolve.is_prelude(*adt))),
+            };
+            if to_implement {
+                let block = if args.iter().any(Ty::has_infer) {
+                    format!("implement it for `{shown}`")
+                } else {
+                    format!("write `impl {trait_name} for {shown}`")
+                };
+                d = d.with_note(format!(
+                    "{block}: deriving the comparison traits is not supported yet (#117)"
+                ));
+            } else if let Ty::Adt(adt, _) = ty {
+                d = d.with_note(format!(
+                    "`{}` does not implement the comparison traits yet (#117)",
+                    self.resolve.def(*adt).name
+                ));
+            }
         } else if prelude && !self.is_convert_trait(ob.trait_) {
             // rustc's standard library implements its traits for more types than
             // Sabiko's `core` prelude does so far (decision 90); `From` and `Into` have
@@ -6855,7 +6955,7 @@ impl<'a> FnCtxt<'a> {
         format!(
             "`{}` to implement `{}`",
             self.ty_str(&ty),
-            trait_ref_str(self.resolve, r.trait_, &args)
+            self.items.trait_ref_for(self.resolve, &ty, r.trait_, &args)
         )
     }
 
