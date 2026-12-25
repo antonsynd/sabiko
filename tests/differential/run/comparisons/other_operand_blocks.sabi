@@ -1,0 +1,98 @@
+// The provided methods of a program's `impl PartialEq<M>` and `PartialOrd<M>` are the
+// traits', which call its `eq` and `partial_cmp`: a tuple's own, field by field, are for the
+// comparison with its own type alone.
+struct M { V: i32 }
+
+impl PartialEq<M> for (i32,) {
+    fn eq(&self, o: &M) -> bool {
+        PrintLine("eq (i32,) M");
+        self.0 == o.V * 100
+    }
+}
+
+impl PartialOrd<M> for (i32,) {
+    fn partial_cmp(&self, o: &M) -> Option<Ordering> {
+        PrintLine("partial_cmp (i32,) M");
+        self.0.partial_cmp(&(o.V * 100))
+    }
+}
+
+// Generic, with fewer fields than the tuple, and the same shape with an order reversed.
+#[derive(PartialEq, PartialOrd)]
+struct One<T> { V: T }
+
+impl<T: PartialEq> PartialEq<One<T>> for (T, T) {
+    fn eq(&self, o: &One<T>) -> bool { self.0.eq(&o.V) && self.1.eq(&o.V) }
+}
+
+impl<T: PartialOrd> PartialOrd<One<T>> for (T, T) {
+    fn partial_cmp(&self, o: &One<T>) -> Option<Ordering> { self.1.partial_cmp(&o.V) }
+    fn ge(&self, o: &One<T>) -> bool { PrintLine("ge"); false }
+}
+
+struct Two<T, U> { A: T, B: U }
+
+impl<T: PartialEq, U: PartialEq> PartialEq<Two<T, U>> for (T, U) {
+    fn eq(&self, o: &Two<T, U>) -> bool { !self.0.eq(&o.A) || !self.1.eq(&o.B) }
+}
+
+impl<T: PartialOrd, U: PartialOrd> PartialOrd<Two<T, U>> for (T, U) {
+    fn partial_cmp(&self, o: &Two<T, U>) -> Option<Ordering> {
+        match o.A.partial_cmp(&self.0) {
+            Some(Ordering::Equal) => o.B.partial_cmp(&self.1),
+            other => other,
+        }
+    }
+}
+
+// A derive is for the type with itself, and the block for another operand.
+#[derive(PartialEq, PartialOrd)]
+struct S { V: i32 }
+
+impl PartialEq<M> for S {
+    fn eq(&self, o: &M) -> bool { self.V == -o.V }
+}
+
+impl PartialOrd<M> for S {
+    fn partial_cmp(&self, o: &M) -> Option<Ordering> { self.V.partial_cmp(&-o.V) }
+}
+
+impl PartialEq<(i32,)> for S {
+    fn eq(&self, o: &(i32,)) -> bool { self.V == o.0 + 1 }
+}
+
+impl PartialOrd<(i32,)> for S {
+    fn partial_cmp(&self, o: &(i32,)) -> Option<Ordering> { self.V.partial_cmp(&(o.0 + 1)) }
+}
+
+fn All<T: PartialOrd<U>, U>(name: &str, a: T, b: U) {
+    PrintLine(name);
+    PrintLine(a.eq(&b));
+    PrintLine(a.ne(&b));
+    PrintLine(a.lt(&b));
+    PrintLine(a.le(&b));
+    PrintLine(a.gt(&b));
+    PrintLine(a.ge(&b));
+    PrintLine(a.partial_cmp(&b).is_some());
+}
+
+fn Main() {
+    PrintLine((300,).ne(&M { V: 3 }));
+    PrintLine((300,).le(&M { V: 3 }));
+    PrintLine((1, 2).lt(&One { V: 2 }));
+    PrintLine((1, 2).gt(&Two { A: 1, B: 1 }));
+    PrintLine(S { V: 3 }.ne(&M { V: -3 }));
+    PrintLine(S { V: 3 }.ge(&(3,)));
+    PrintLine(S { V: 3 }.ge(&S { V: 3 }));
+    All("(i32,) M", (200,), M { V: 3 });
+    All("&(i32,) &M", &(200,), &M { V: 2 });
+    All("(T, T) One", (1, 5), One { V: 5 });
+    All("(T, T) One of tuples", ((1, 2), (3, 4)), One { V: (3, 4) });
+    All("(T, U) Two", (1.5, 'a'), Two { A: 1.5, B: 'b' });
+    All("[(T, U)] [Two]", &[(1, true)], &[(1, true)]);
+    All("(T, T)", (1, 5), (1, 5));
+    All("S M", S { V: 3 }, M { V: 3 });
+    All("S (i32,)", S { V: 3 }, (2,));
+    All("S S", S { V: 3 }, S { V: 4 });
+    All("One One", One { V: (1, 2) }, One { V: (1, 3) });
+}

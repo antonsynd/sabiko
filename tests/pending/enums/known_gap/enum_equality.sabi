@@ -1,6 +1,5 @@
-// KNOWN GAP (Phase 6): `#[derive(PartialEq)]` and `==` on enums. Sabiko interprets only
-// `derive(Copy, Clone)`, and comparing structs, tuples and enums waits for the comparison
-// traits of Phase 6 (E0107 for tuples today). Until then programs compare with `match`.
+// KNOWN GAP (#117): `==` on enums. `#[derive(PartialEq)]` gives `a.eq(&b)` (decision 131),
+// but the operators do not go through the comparison traits yet.
 #[derive(Copy, Clone, PartialEq)]
 enum Light { Red, Green, Blinking(i32) }
 

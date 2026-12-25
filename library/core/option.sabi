@@ -5,7 +5,7 @@
 //! names and panic messages, so a program using them is valid Rust too.
 
 /// `Some(value)`, or `None`.
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Option<T> {
     /// No value.
     None,

@@ -1,0 +1,16 @@
+//@ rustc: E0119
+//@ sabiko: E0215
+// `(No, No)`, `[No; 2]` and `Option<No>` are no types of the program, so another crate may
+// implement a trait of `core` for them some day, at any depth below a bound.
+struct No;
+struct B<T> { V: T }
+impl<T: Clone> Clone for B<T> { fn clone(&self) -> B<T> { loop {} } }
+#[derive(Clone)]
+struct W<T> { V: T }
+impl Clone for W<W<(No, No)>> { fn clone(&self) -> W<W<(No, No)>> { loop {} } }
+#[derive(PartialEq)]
+struct X<T> { V: T }
+impl PartialEq for X<X<[No; 2]>> { fn eq(&self, other: &X<X<[No; 2]>>) -> bool { true } }
+trait Tr {}
+impl<T: Clone> Tr for T {}
+impl Tr for B<B<Option<No>>> {}

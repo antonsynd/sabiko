@@ -1,0 +1,20 @@
+//@ rustc: E0119
+//@ sabiko: E0215
+// A derive and a block that some type would have both of, or two derives.
+#[derive(PartialEq)]
+struct A { V: i32 }
+impl PartialEq for A { fn eq(&self, other: &A) -> bool { true } }
+#[derive(PartialEq)]
+struct B<T> { V: T }
+impl PartialEq for B<i32> { fn eq(&self, other: &B<i32>) -> bool { true } }
+#[derive(PartialEq)]
+struct C { V: i32 }
+impl<T> PartialEq<T> for C { fn eq(&self, other: &T) -> bool { true } }
+#[derive(Clone)]
+struct D<T> { V: T }
+impl Clone for D<u8> { fn clone(&self) -> D<u8> { D { V: 1 } } }
+#[derive(PartialEq, Eq, Eq)]
+struct E { V: i32 }
+trait Tr {}
+impl<T: PartialEq> Tr for T {}
+impl Tr for A {}

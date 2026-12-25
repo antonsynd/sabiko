@@ -278,7 +278,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/comparisons.sabi
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     ldloc.s 5
-    ldstr "library/core/cmp.sabi:168:12"
+    ldstr "library/core/cmp.sabi:146:12"
     call void [Sabiko.Runtime]Sabiko.Runtime.Checks::IndexOutOfBounds(native uint, native uint, string)
     ldnull
     throw
@@ -299,7 +299,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/comparisons.sabi
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     ldloc.s 8
-    ldstr "library/core/cmp.sabi:168:21"
+    ldstr "library/core/cmp.sabi:146:21"
     call void [Sabiko.Runtime]Sabiko.Runtime.Checks::IndexOutOfBounds(native uint, native uint, string)
     ldnull
     throw
@@ -318,7 +318,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/comparisons.sabi
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     ldloc.s 8
-    ldstr "library/core/cmp.sabi:168:20"
+    ldstr "library/core/cmp.sabi:146:20"
     call void [Sabiko.Runtime]Sabiko.Runtime.Checks::IndexOutOfBounds(native uint, native uint, string)
     ldnull
     throw
@@ -347,7 +347,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/comparisons.sabi
     ldloca.s 9
     call bool [Sabiko.Runtime]Sabiko.Runtime.Arithmetic::AddOverflows(native uint, native uint, native uint&)
     brfalse L4
-    ldstr "library/core/cmp.sabi:171:9"
+    ldstr "library/core/cmp.sabi:149:9"
     call void [Sabiko.Runtime]Sabiko.Runtime.Checks::AddOverflow(string)
     ldnull
     throw

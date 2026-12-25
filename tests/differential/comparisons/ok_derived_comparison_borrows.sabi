@@ -1,0 +1,12 @@
+// A comparison of two values of a derived type or two tuples moves neither.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct S { V: i32 }
+fn F0(a: S, b: S) -> bool {
+    let less = a.lt(&b);
+    let t = (a, 1);
+    let u = (b, 1);
+    let same = t.eq(&u) && t.cmp(&u) as i32 == 0;
+    let c = t;
+    let d = u;
+    less && same
+}

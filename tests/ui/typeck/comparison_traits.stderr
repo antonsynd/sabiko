@@ -34,78 +34,80 @@
     │ 
     │ Note 2: required for `&S` to implement `PartialEq`
 ────╯
-[E0341] Error: the trait bound `Option<i32>: PartialEq` is not satisfied
-    ╭─[ tests/ui/typeck/comparison_traits.sabi:32:5 ]
+[E0341] Error: the trait bound `S: PartialEq` is not satisfied
+    ╭─[ tests/ui/typeck/comparison_traits.sabi:33:5 ]
     │
- 32 │     NeedPartialEq(o); //~ ERROR E0341 the trait bound `Option<i32>: PartialEq` is not satisfied
+ 33 │     NeedPartialEq(Some(S)); //~ ERROR E0341 the trait bound `S: PartialEq` is not satisfied
     │     ──────┬──────  
-    │           ╰──────── the trait `PartialEq` is not implemented for `Option<i32>`
+    │           ╰──────── the trait `PartialEq` is not implemented for `S`
     │ 
-    │ Note: `Option` does not implement the comparison traits yet (#117)
+    │ Note 1: write `impl PartialEq for S`: deriving the comparison traits is not supported yet (#117)
+    │ 
+    │ Note 2: required for `Option<S>` to implement `PartialEq`
 ────╯
 [E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/comparison_traits.sabi:33:15 ]
+    ╭─[ tests/ui/typeck/comparison_traits.sabi:34:15 ]
     │
- 33 │     Same(1u8, 1i8); //~ ERROR E0300 mismatched types
+ 34 │     Same(1u8, 1i8); //~ ERROR E0300 mismatched types
     │               ─┬─  
     │                ╰─── expected `u8`, found `i8`
 ────╯
 [E0341] Error: the trait bound `P: PartialEq<_>` is not satisfied
-    ╭─[ tests/ui/typeck/comparison_traits.sabi:34:5 ]
+    ╭─[ tests/ui/typeck/comparison_traits.sabi:35:5 ]
     │
- 34 │     Same(P { X: 1 }, 1); //~ ERROR E0341 the trait bound `P: PartialEq<_>` is not satisfied
+ 35 │     Same(P { X: 1 }, 1); //~ ERROR E0341 the trait bound `P: PartialEq<_>` is not satisfied
     │     ──┬─  
     │       ╰─── the trait `PartialEq<_>` is not implemented for `P`
     │ 
     │ Note: implement it for `P`: deriving the comparison traits is not supported yet (#117)
 ────╯
 [E0341] Error: the trait bound `[{integer}; 2]: PartialEq<[_; 3]>` is not satisfied
-    ╭─[ tests/ui/typeck/comparison_traits.sabi:35:5 ]
+    ╭─[ tests/ui/typeck/comparison_traits.sabi:36:5 ]
     │
- 35 │     Same([1, 2], [1, 2, 3]); //~ ERROR E0341
+ 36 │     Same([1, 2], [1, 2, 3]); //~ ERROR E0341
     │     ──┬─  
     │       ╰─── the trait `PartialEq<[_; 3]>` is not implemented for `[{integer}; 2]`
 ────╯
 [E0319] Error: no method named `cmp` found for type `f64`
-    ╭─[ tests/ui/typeck/comparison_traits.sabi:39:7 ]
+    ╭─[ tests/ui/typeck/comparison_traits.sabi:40:7 ]
     │
- 39 │     x.cmp(&x); //~ ERROR E0319 no method named `cmp` found for type `f64`
+ 40 │     x.cmp(&x); //~ ERROR E0319 no method named `cmp` found for type `f64`
     │       ─┬─  
     │        ╰─── method not found
     │ 
     │ Note: the trait `Ord` defines an item `cmp`, but `f64` does not implement it
 ────╯
 [E0319] Error: no method named `eq` found for struct `S`
-    ╭─[ tests/ui/typeck/comparison_traits.sabi:40:7 ]
+    ╭─[ tests/ui/typeck/comparison_traits.sabi:41:7 ]
     │
- 40 │     S.eq(&S); //~ ERROR E0319 no method named `eq` found for struct `S`
+ 41 │     S.eq(&S); //~ ERROR E0319 no method named `eq` found for struct `S`
     │       ─┬  
     │        ╰── method not found
     │ 
     │ Note: the trait `PartialEq` defines an item `eq`, but `S` does not implement it
 ────╯
 [E0313] Error: type annotations needed
-    ╭─[ tests/ui/typeck/comparison_traits.sabi:44:7 ]
+    ╭─[ tests/ui/typeck/comparison_traits.sabi:45:7 ]
     │
- 44 │     s.eq(Mk()); //~ ERROR E0313 type annotations needed
+ 45 │     s.eq(Mk()); //~ ERROR E0313 type annotations needed
     │       ─┬  
     │        ╰── cannot infer type for type parameter `Rhs` declared on the trait `PartialEq`
     │ 
     │ Note: several `impl` blocks of the trait could apply: give the type an annotation
 ────╯
 [E0313] Error: type annotations needed
-    ╭─[ tests/ui/typeck/comparison_traits.sabi:48:7 ]
+    ╭─[ tests/ui/typeck/comparison_traits.sabi:49:7 ]
     │
- 48 │     a.eq(&Mk()); //~ ERROR E0313 type annotations needed
+ 49 │     a.eq(&Mk()); //~ ERROR E0313 type annotations needed
     │       ─┬  
     │        ╰── cannot infer type for type parameter `Rhs` declared on the trait `PartialEq`
     │ 
     │ Note: several `impl` blocks of the trait could apply: give the type an annotation
 ────╯
 [E0214] Error: only traits defined in the current crate can be implemented for primitive types
-    ╭─[ tests/ui/typeck/comparison_traits.sabi:51:6 ]
+    ╭─[ tests/ui/typeck/comparison_traits.sabi:52:6 ]
     │
- 51 │ impl PartialEq for i32 { //~ ERROR E0214
+ 52 │ impl PartialEq for i32 { //~ ERROR E0214
     │      ────────┬──────┬─  
     │              ╰────────── impl doesn't use only types from inside the current crate
     │                     │   

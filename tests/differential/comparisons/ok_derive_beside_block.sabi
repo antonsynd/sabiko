@@ -1,0 +1,16 @@
+// A derive and a block that no type has both of: another operand, or type arguments the
+// derive's bounds leave out.
+struct No;
+#[derive(PartialEq, PartialOrd)]
+struct S { V: i32 }
+impl PartialEq<i32> for S { fn eq(&self, other: &i32) -> bool { true } }
+impl PartialOrd<i32> for S { fn partial_cmp(&self, other: &i32) -> Option<Ordering> { None } }
+#[derive(PartialEq, Clone)]
+struct W<T, U> { A: T, B: U }
+impl<T> PartialEq for W<T, No> { fn eq(&self, other: &W<T, No>) -> bool { true } }
+impl PartialEq<W<i64, i64>> for W<i32, i32> { fn eq(&self, other: &W<i64, i64>) -> bool { true } }
+impl Clone for W<No, No> { fn clone(&self) -> W<No, No> { W { A: No, B: No } } }
+
+fn F0(s: S) -> bool { s.eq(&1) && s.lt(&2) && s.eq(&s) && s.lt(&s) }
+fn F1(a: W<i32, No>, b: W<No, No>, c: W<u8, u8>) -> bool { a.eq(&a) && b.eq(&b.clone()) && c.eq(&c.clone()) }
+fn F2(a: W<i32, i32>, b: W<i64, i64>) -> bool { a.eq(&b) && a.eq(&a) && b.eq(&b) }

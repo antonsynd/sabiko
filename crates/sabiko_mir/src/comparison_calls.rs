@@ -3,9 +3,10 @@
 //! the trait solver (`ItemTypes::builtin_impl`), without an `impl` block to call.
 //! Monomorphisation, where every type is known, makes each such call what that block
 //! would do: the operator for two primitives, the referents' own comparison for two
-//! references, and for the rest a call of a private function of `library/core/cmp.sabi`.
+//! references, a shim for two tuples ([`crate::shims`]), and for the rest a call of a
+//! private function of `library/core/cmp.sabi`. A derive is a rule of the solver too, whose
+//! methods are shims or the trait's provided ones.
 
-use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
 use sabiko_resolve::{CoreItem, DefId, PrimTy, ResolveResults};
 use sabiko_span::Span;
 use sabiko_types::traits::BuiltinTrait;
@@ -19,7 +20,7 @@ use crate::{
 
 /// The operator the method `name` of a comparison trait is for two primitives; `None` for
 /// `partial_cmp` and `cmp`.
-fn operator(name: &str) -> Option<BinOp> {
+pub(crate) fn operator(name: &str) -> Option<BinOp> {
     Some(match name {
         "eq" => BinOp::Eq,
         "ne" => BinOp::Ne,
@@ -34,15 +35,13 @@ fn operator(name: &str) -> Option<BinOp> {
 /// Lowers the terminator `term` of the block with the statements `statements` when it calls
 /// a method of a comparison trait whose implementation is built in. The trait's calls are
 /// resolved already ([`sabiko_types::ItemTypes::resolve_trait_call`]) and the generic
-/// arguments are concrete. A tuple's comparison needs a generated body (a later part of
-/// #117): E0500.
+/// arguments are concrete.
 pub(crate) fn lower(
     term: &mut Terminator,
     statements: &mut Vec<Statement>,
     locals: &mut Vec<LocalDecl>,
     resolve: &ResolveResults,
     typeck: &TypeckResults,
-    sink: &mut DiagnosticSink,
 ) {
     let span = term.span;
     let TerminatorKind::Call {
@@ -123,10 +122,8 @@ pub(crate) fn lower(
             generic_args.truncate(usize::from(!str_));
             *args = values.map(|v| block.reference(v)).into();
         }
-        Ty::Tuple(_) => {
-            sink.emit(tuple_unsupported(&generic_args[0], name, resolve, span));
-            term.kind = TerminatorKind::Unreachable;
-        }
+        // The shim, or the provided method of a derive's trait.
+        Ty::Tuple(_) | Ty::Adt(..) => *args = values.map(|v| block.reference(v)).into(),
         _ => {
             let helper = match name {
                 "eq" => Some(CoreItem::SliceEq),
@@ -163,20 +160,7 @@ fn is_builtin(func: DefId, args: &[Ty], resolve: &ResolveResults, typeck: &Typec
         .is_some_and(BuiltinTrait::is_comparison)
         && args
             .split_first()
-            .is_some_and(|(ty, rest)| items.builtin_goals(ty, tr, rest).is_some())
-}
-
-/// E0500 for the comparison of tuples of type `ty` with the method `name` at `span`.
-fn tuple_unsupported(ty: &Ty, name: &str, resolve: &ResolveResults, span: Span) -> Diagnostic {
-    Diagnostic::error(
-        ErrorCode::UNSUPPORTED_CODEGEN,
-        format!(
-            "not yet supported: comparing tuples (`{name}` of `{}`)",
-            ty.display(resolve)
-        ),
-    )
-    .with_label(span, "compared here")
-    .with_note("comparing tuples element by element arrives with the comparison derives (#117); compare the elements for now")
+            .is_some_and(|(ty, rest)| items.selects_builtin(ty, tr, rest))
 }
 
 /// The block whose call is lowered: where what the call needs is computed.

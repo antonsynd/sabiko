@@ -1,0 +1,13 @@
+//@ rustc: E0277
+//@ sabiko: E0341
+// A derive of a subtrait needs its supertraits, for every instance it is for.
+#[derive(Eq)]
+struct A { V: i32 }
+#[derive(PartialEq, Ord)]
+struct B { V: i32 }
+#[derive(PartialOrd)]
+struct C<T> { V: T }
+impl PartialEq for C<i32> { fn eq(&self, other: &C<i32>) -> bool { true } }
+#[derive(PartialEq)]
+struct D<T> { V: T }
+impl<T> Eq for D<T> {}

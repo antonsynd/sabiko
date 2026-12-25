@@ -1,0 +1,46 @@
+// The block runs for the instances and operands the derive is not for.
+struct No {
+    V: i32,
+}
+
+#[derive(PartialEq, Clone)]
+struct W<T> {
+    V: T,
+}
+
+impl PartialEq for W<No> {
+    fn eq(&self, other: &W<No>) -> bool {
+        PrintLine("the block's eq");
+        self.V.V < other.V.V
+    }
+}
+
+impl Clone for W<No> {
+    fn clone(&self) -> W<No> {
+        PrintLine("the block's clone");
+        W { V: No { V: self.V.V + 1 } }
+    }
+}
+
+impl PartialEq<i32> for W<i32> {
+    fn eq(&self, other: &i32) -> bool {
+        PrintLine("eq with an i32");
+        self.V.ne(other)
+    }
+}
+
+fn Same<T: PartialEq>(a: T, b: T) -> bool {
+    (a, 1).eq(&(b, 1))
+}
+
+fn Main() {
+    let no = W { V: No { V: 1 } };
+    let copy = no.clone();
+    PrintLine(copy.V.V);
+    PrintLine(no.eq(&copy));
+    PrintLine(no.ne(&copy));
+    PrintLine(Same(no, copy));
+    PrintLine(Same(W { V: 1 }.clone(), W { V: 2 }));
+    PrintLine(W { V: 1 }.eq(&1));
+    PrintLine(W { V: 1 }.eq(&W { V: 1 }));
+}

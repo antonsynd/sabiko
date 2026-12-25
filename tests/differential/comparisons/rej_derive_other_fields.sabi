@@ -1,0 +1,11 @@
+//@ rustc: E0277
+//@ sabiko: E0341
+// The fields of the other derives implement the trait too; `f64` is neither `Eq` nor `Ord`.
+#[derive(PartialEq)]
+struct Pe { V: f64 }
+#[derive(PartialEq, Eq)]
+struct A { V: f64 }
+#[derive(PartialEq, PartialOrd)]
+enum B { X(Pe) }
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct C { V: Option<f32> }

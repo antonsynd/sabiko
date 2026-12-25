@@ -1,0 +1,7 @@
+// A comparison borrows its operands: they stay, but a moved one is an error.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct S { V: i32 }
+fn F0(a: S, b: S) -> bool {
+    let c = a;
+    a.lt(&b)
+}

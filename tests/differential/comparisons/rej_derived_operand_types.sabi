@@ -1,0 +1,9 @@
+//@ rustc: E0308
+//@ sabiko: E0300
+// A derived comparison is with the same instance, and references keep their mutability for
+// the order.
+#[derive(PartialEq, PartialOrd)]
+struct W<T> { V: T }
+fn F0(a: W<i32>, b: W<i64>) -> bool { a.eq(&b) }
+fn F1(a: &W<i32>, b: &mut W<i32>) -> bool { PartialOrd::lt(&a, &b) }
+fn F2() { W { V: 1 }.partial_cmp(&W { V: 1.5 }); }
