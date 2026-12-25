@@ -1449,12 +1449,24 @@ impl<'a> Builder<'a> {
         } else {
             self.new_temp(ty, expr.span)
         };
+        self.fill_temp(temp, expr, false);
+        temp
+    }
+
+    /// Evaluates `expr` into the new temporary `temp`, in an extending position of a `let`
+    /// initialiser or not. The cleanup scope of `temp` opens before an expression that
+    /// writes it on several paths: opened after each write, it would have several entries.
+    fn fill_temp(&mut self, temp: Local, expr: &Expr, extending: bool) {
         if !writes_once(expr) {
             self.open_pending(temp);
         }
-        self.expr_into_dest(&Place::local(temp), expr);
+        let dest = Place::local(temp);
+        if extending {
+            self.extending_into(&dest, expr);
+        } else {
+            self.expr_into_dest(&dest, expr);
+        }
         self.temp_complete(temp);
-        temp
     }
 
     /// Lowers `expr` and writes its value into `dest`. Diverging expressions write
@@ -2017,13 +2029,9 @@ impl<'a> Builder<'a> {
         }
         let ty = self.ty(inner).clone();
         let referent = self.new_temp_in_block_scope(ty, inner.span);
-        if !writes_once(inner) {
-            self.open_pending(referent);
-        }
         // The operand of an extending borrow is in an extending position itself:
         // `let d = &&&x;` keeps both temporaries.
-        self.extending_into(&Place::local(referent), inner);
-        self.temp_complete(referent);
+        self.fill_temp(referent, inner, true);
         referent
     }
 
@@ -2187,8 +2195,7 @@ impl<'a> Builder<'a> {
             // `let p = ((&F(), 1), { &G() });`
             let ty = self.adjusted_ty(e);
             let temp = self.new_operand_temp(ty, e.span);
-            self.extending_into(&Place::local(temp), e);
-            self.temp_complete(temp);
+            self.fill_temp(temp, e, true);
             return Some(self.place_operand(Place::local(temp)));
         }
         None
@@ -2422,14 +2429,10 @@ impl<'a> Builder<'a> {
     fn lower_destructuring_assign(&mut self, pat: &Pat, rhs: &Expr, span: Span) {
         self.push_scope();
         let saved = self.push_temp_scope();
-        if let PatKind::Wild = pat.kind {
-            // `_ = e;` is `let _ = e;`: a place is only mentioned.
-            if is_place_expr(self.resolve, rhs) {
-                let place = self.as_place(rhs);
-                self.push_stmt(StatementKind::PlaceMention(place), rhs.span);
-            } else {
-                self.as_temp(rhs);
-            }
+        if matches!(pat.kind, PatKind::Wild) && self.is_matched_in_place(rhs) {
+            // `_ = place;` is `let _ = place;`: the place is only mentioned.
+            let place = self.as_place(rhs);
+            self.push_stmt(StatementKind::PlaceMention(place), rhs.span);
         } else {
             self.lower_let_tuple(pat, Some(rhs));
         }
@@ -2876,7 +2879,10 @@ impl<'a> Builder<'a> {
         let extending = is_extending_pattern(pat);
         // Extended temporaries go before the bindings, in the order they are made.
         let block_scope = self.temp_scope - 1;
-        self.extend_at = Some((block_scope, self.scopes[block_scope].len()));
+        let at = self.scopes[block_scope].len();
+        // A destructuring assignment may be part of another `let`'s initialiser:
+        // `let r = (_ = 1, &F(), G());`.
+        let outer_extend_at = self.extend_at.replace((block_scope, at));
         let place = if self.is_matched_in_place(init) {
             let place = self.as_place_mut(init, Mutability::from_bool(matches::binds_ref_mut(pat)));
             if place.has_index() {
@@ -2900,30 +2906,18 @@ impl<'a> Builder<'a> {
             } else {
                 self.new_temp(ty, init.span)
             };
-            self.extending_into(&Place::local(temp), init);
-            self.temp_complete(temp);
+            self.fill_temp(temp, init, true);
             Place::local(temp)
         } else if extending {
             let ty = self.value_ty(init);
             let temp = self.new_temp_in_block_scope(ty, init.span);
-            if !writes_once(init) {
-                self.open_pending(temp);
-            }
-            self.expr_into_dest(&Place::local(temp), init);
-            self.temp_complete(temp);
+            self.fill_temp(temp, init, false);
             Place::local(temp)
         } else {
             Place::local(self.as_temp(init))
         };
-        self.extend_at = None;
-        if matches!(pat.kind, PatKind::Ident { by_ref: false, .. })
-            && place.is_local()
-            && self.body.local_decl(place.local).kind == LocalKind::Temp
-        {
-            // `let s @ P { .. } = F();`: a name for the whole value is copied out of the
-            // temporary, which a mention marks as matched (rustc mentions every one).
-            self.push_stmt(StatementKind::PlaceMention(place.clone()), init.span);
-        }
+        self.extend_at = outer_extend_at;
+        self.read_for_let(&place, init.span);
         if self.ty(init).is_uninhabited() {
             // `let (a, b) = return;`: nothing to bind; the code after it is unreachable.
             self.declare_pattern_locals(pat);
@@ -2934,6 +2928,18 @@ impl<'a> Builder<'a> {
         let edges = self.unmatched_reads(&[(pat, false)], &place, init.span);
         debug_assert!(edges.read.is_none(), "a `let` has no guard");
         self.bind_pat(pat, place, &matches::Choice::default(), BindMode::Declare);
+    }
+
+    /// The use of `place`, the value of a `let`, that rustc's `FakeRead(ForLet)` or
+    /// `PlaceMention` makes there. Only the origins in the type of the place's local make a
+    /// difference, so nothing is emitted when it holds no reference.
+    fn read_for_let(&mut self, place: &Place, span: Span) {
+        if self.body.local_decl(place.local).ty.has_ref() {
+            self.push_stmt(
+                StatementKind::FakeRead(FakeReadCause::ForLet, place.clone()),
+                span,
+            );
+        }
     }
 
     /// Lowers one statement. Temporaries it creates die when it ends.
@@ -2965,6 +2971,7 @@ impl<'a> Builder<'a> {
                     }
                     if let Some(init) = &l.init {
                         self.extending_into(&Place::local(local), init);
+                        self.read_for_let(&Place::local(local), init.span);
                     }
                     self.extend_at = None;
                 }

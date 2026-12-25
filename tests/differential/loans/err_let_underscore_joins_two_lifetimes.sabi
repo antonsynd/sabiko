@@ -1,0 +1,4 @@
+// So they do into the temporary of `let _ = e;`.
+fn F(c: bool, p: &mut &u8, q: &mut &u8) {
+    let _ = match c { true => p, false => q };
+}

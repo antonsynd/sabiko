@@ -1,0 +1,5 @@
+// Without a `let`, nothing uses the block's value after the block.
+fn Id<T>(t: T) -> T { t }
+fn F() {
+    { let a = 1; Id(&a) };
+}

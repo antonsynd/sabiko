@@ -1,0 +1,4 @@
+// A `&mut` that an annotation makes a `&` is reborrowed into the variable.
+fn F() {
+    let v: &i32 = { let mut a = 1; &mut a };
+}

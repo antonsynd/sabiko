@@ -458,9 +458,13 @@ dropped as rustc drops them (edition 2024, decision 74):
   extending block (`let r = { &Make() };`), the branches of an extending `if`/`else` or
   `if let` (only the temporary of the path taken is made and dropped) and the arms of an
   extending `match`. A `break` value, a call argument (`Id({ &Make() })`) and the
-  right-hand side of an assignment are not extending: there the temporary dies at the end
-  of the statement (E0413). Struct literal fields would be, but need references in fields
-  (Phase 9).
+  right-hand side of `x = ..;` are not extending: there the temporary dies at the end of
+  the statement (E0413). A destructuring assignment, `_ = ..;` included, is a `let` in a
+  block of its own followed by assignments: its right-hand side is extending, and a
+  temporary extended there lives to the end of the assignment. Struct literal fields would
+  be, but need references in fields (Phase 9). Not implemented yet: the initialiser of
+  `let .. else`, and of a `let` with an or-pattern, is not extending here, so its
+  temporaries die at the end of the statement.
 - `let _ = <value>;` drops the value at once, `let _x = ..;` at the end of the block, and
   `let (_, y) = (..);` drops the unbound element at the end of the `let`; an expression
   statement drops its value at its end. `let _ = place;` does nothing (§11.4).
@@ -1621,6 +1625,12 @@ Moves (E0406, E0407):
   (`let r = &x; x = 2; let _ = r;` and `let _ = *r;` there are E0410), but the mention
   itself conflicts with no loan. A value initialiser (`let _ = F();`) is evaluated into a
   temporary that dies at the end of the statement.
+- Every other `let` with an initialiser is such a use of its variable, or of the place its
+  pattern is matched against, at the end of the initialiser: after the initialiser's blocks
+  end, before the statement's temporaries do (#301, decision 133; rustc's
+  `FakeRead(ForLet)` and `PlaceMention`). So `let v = { let a = 1; &a };` is E0413 although
+  nothing reads `v`, `let (_, _) = r;` keeps the loans of `r` live, and `let v = Id(&F());`
+  is fine as long as `v` is not used.
 - Every place through an index reads each indexed place for its bounds check, before the
   access and at the index expression (#164, decisions 96 and 107), as rustc does: an
   array by `FakeRead(ForIndex, a)`, a slice `*s` of a local `s: &[T]` by reading `s`,

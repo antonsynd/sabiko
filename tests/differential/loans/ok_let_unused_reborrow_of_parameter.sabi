@@ -1,0 +1,4 @@
+// Nothing the variable borrows dies.
+fn F(p: &i32) {
+    let v = { let a = &*p; &**&a };
+}

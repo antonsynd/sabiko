@@ -188,6 +188,7 @@ fn Main() {
         StorageLive(_12);
         _12 = Subslice(move _9, copy _10..);
         _7 = &mut (*_12);
+        FakeRead(ForLet, _7);
         StorageDead(_12);
         StorageDead(_11);
         StorageDead(_10);
@@ -212,6 +213,7 @@ fn Main() {
         StorageDead(_14);
         StorageLive(_17);
         _17 = const "hello";
+        FakeRead(ForLet, _17);
         StorageLive(_18);
         StorageLive(_19);
         StorageLive(_20);

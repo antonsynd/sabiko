@@ -145,6 +145,7 @@ fn Mutable(_1: &mut [i32; 4]) {
     let mut _6: usize;
 
     bb0: {
+        FakeRead(ForLet, _1);
         StorageLive(_2);
         _2 = &mut (*_1)[0 of 4];
         StorageLive(_3);

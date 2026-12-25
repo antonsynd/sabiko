@@ -1,0 +1,4 @@
+// One branch lets its local go.
+fn F(c: bool, p: &i32) {
+    let v = if c { let a = 1; &a } else { p };
+}

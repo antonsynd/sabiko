@@ -72,7 +72,7 @@ use sabiko_span::Span;
 use sabiko_types::{rest_positions, ConstValue, Mutability, PatConst, Ty};
 
 use super::match_tree::{self, FlatPat, Leaf, MatchPair, TestCase};
-use super::{is_extending_pattern, is_place_expr, writes_once, Builder, LoopScope, ValueDest};
+use super::{is_extending_pattern, is_place_expr, Builder, LoopScope, ValueDest};
 use crate::{
     BasicBlock, BinOp, Body, BorrowKind, Constant, FakeBorrowKind, FakeReadCause, Local, LocalDecl,
     LocalKind, Operand, Place, PlaceElem, Rvalue, StatementKind, SubsliceKind, TerminatorKind,
@@ -1833,11 +1833,7 @@ impl Builder<'_> {
         let (place, extended) = if is_extending_pattern(pat) && !self.is_matched_in_place(init) {
             let ty = self.value_ty(init);
             let temp = self.new_temp_in_block_scope(ty, init.span);
-            if !writes_once(init) {
-                self.open_pending(temp);
-            }
-            self.expr_into_dest(&Place::local(temp), init);
-            self.temp_complete(temp);
+            self.fill_temp(temp, init, false);
             let place = Place::local(temp);
             self.push_stmt(StatementKind::PlaceMention(place.clone()), init.span);
             (place, Some(temp))
