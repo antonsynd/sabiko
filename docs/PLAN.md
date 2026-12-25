@@ -2953,7 +2953,7 @@ references inside the instance of a type parameter to the reference around it, s
 F<T>(a: &T) -> &i32` and `r = R { V: &x }`, `F(&r)` did not borrow `x`. The borrow checker
 now proves the types of a call's signature and the types the program writes well-formed, as
 rustc does, and checks that a type parameter outlives the lifetimes this asks of it. The
-same change fixes `&x as &i32`, which lost the loan. About 240 small programs and 25,000
+same change fixes `&x as &i32`, which lost the loan. About 240 small programs and 30,000
 random functions agree with rustc 1.99.1 up to the differences already recorded (#106,
 #300, decision 23). The comparison operators are calls in rustc too but relate nothing
 here; that shows only for `&mut` operands to a tuple holding references, whose `==` is not
