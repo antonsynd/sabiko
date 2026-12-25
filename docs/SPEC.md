@@ -1667,6 +1667,9 @@ Moves (E0406, E0407):
   The pattern of an annotated `let` matches the coerced value (`let (x, y): &(i32, i32) =
   m;` reborrows a `m: &mut (i32, i32)`), but with an explicit `ref` binding the initialiser
   is not coerced and must have the annotated type (`let ref x: &i32 = &&5;` is E0300).
+- Bindings after an `@` (#312): what is copied is copied before the whole is bound, so
+  `let z @ (N { I: x }, _) = t;` is accepted. When the whole is moved to `z`, a part bound by
+  move or by reference is E0406 (`let z @ (x, y) = &mut *m;`), used later or not.
 - Where nothing gives the type of the branches of an `if` or `match`, of an array's elements
   or of a `loop`'s `break` values, it is their least upper bound (#144, #302): each value is
   coerced to the type merged so far or, failing that, all earlier ones are coerced to the

@@ -237,6 +237,10 @@ struct Builder<'a> {
     /// lowered, bound before the guard (rustc's `RefWithinGuard`): binding the candidate
     /// for its arm leaves them as they are.
     bound_for_guard: Vec<Local>,
+    /// The bindings [`Self::bind_pat`] makes in the current walk.
+    bind_part: matches::BindPart,
+    /// Whether that walk is below an `@` whose binding moved the value.
+    under_move: bool,
     /// While a `match` arm's candidates are lowered: what their `let` guards hold when they
     /// hold (#98), the scrutinee temporaries and bindings of the guard's `let`s, which the
     /// arm's body scope takes over.
@@ -365,6 +369,8 @@ impl<'a> Builder<'a> {
             coercing: sabiko_span::fx::HashSet::default(),
             guard_places: HashMap::default(),
             bound_for_guard: Vec::new(),
+            bind_part: matches::BindPart::All,
+            under_move: false,
             guard_held: Vec::new(),
             prepared_lets: HashMap::default(),
             place_mutability: Mutability::Not,

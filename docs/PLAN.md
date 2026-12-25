@@ -2998,7 +2998,9 @@ number of dereferences. Also fixed: `let x: _ = { return; };` (E0313), and an ar
 `&` and a block, `if` or `match` where a `&[T]` is expected; an annotated `let` that coerces
 its initialiser and destructures or ignores it (`let _: &[i32] = &[1];` panicked), or binds
 it by `ref` (accepted; rustc's E0308); and the temporary of `let _ = &F();`, which was
-dropped at the end of the statement instead of the block. Pending obligations are selected
+dropped at the end of the statement instead of the block. A by-move binding with a reference
+into the same value after the `@` was accepted when the value was a temporary (#312: two live
+`&mut`), as the move checker skipped temporaries. Pending obligations are selected
 before the elements of a tuple, array or repeat expression meet an expected type that is
 still open (`F(s, (a, 1))` with `x: (T::X, i32)`). Checked with a table of rustc
 1.99.1 verdicts and random programs; tests in `tests/differential/branches/`,

@@ -1006,6 +1006,17 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
+    /// [`Self::demand_type`] for the initialiser `init` of an annotated `let`. A diverging
+    /// block, `if` or `match` has rustc's diverging variable for its type, which fits any
+    /// annotation (`let ref z: i32 = { return };`); a `return` or a block that ends in a
+    /// statement has the type `!`, which only a `_` can be.
+    fn demand_annotated_type(&mut self, init: &Expr, found: &Ty, annot: &Ty) {
+        let fits = self.shallow(found).is_never() && (is_merged_value(init) || self.is_open(annot));
+        if !fits || self.try_coerce(found, annot).is_err() {
+            self.demand_type(init.span, found, annot);
+        }
+    }
+
     /// Whether `found` coerces to `expected` without looking through a reference: for a
     /// pattern or an operand of a comparison, which are not coercion sites in rustc.
     fn try_coerce(&mut self, found: &Ty, expected: &Ty) -> Result<(), ()> {
@@ -1278,7 +1289,7 @@ impl<'a> FnCtxt<'a> {
                             // The binding borrows the initialiser itself, which is not
                             // coerced and must have the very type (rustc's `demand_eqtype`).
                             let ty = self.check_expr(init, None);
-                            self.demand_type(init.span, &ty, annot);
+                            self.demand_annotated_type(init, &ty, annot);
                             ty
                         }
                         Some(annot) => self.check_expr(init, Some(annot)),
@@ -8149,6 +8160,16 @@ fn infer_vars(ty: &Ty, out: &mut Vec<TyVid>) {
         Ty::Tuple(elems) => elems.iter().for_each(|e| infer_vars(e, out)),
         Ty::Adt(_, args) => args.iter().for_each(|a| infer_vars(a, out)),
         _ => {}
+    }
+}
+
+/// Whether the value of `expr` is the merged one of a block's tail, of branches or of arms.
+fn is_merged_value(expr: &Expr) -> bool {
+    match &strip_parens(expr).kind {
+        ExprKind::Block(block) => block.tail.is_some(),
+        ExprKind::If { els, .. } => els.is_some(),
+        ExprKind::Match { arms, .. } => !arms.is_empty(),
+        _ => false,
     }
 }
 
