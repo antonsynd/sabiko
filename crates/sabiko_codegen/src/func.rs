@@ -997,7 +997,11 @@ impl FnCx<'_, '_> {
                 ..
             })
         );
-        let call = self.cx.ordered_drop_glue_call(&ty, reversed, span);
+        let call = if reversed {
+            self.cx.reversed_drop_glue_call(&ty, span)
+        } else {
+            self.cx.drop_glue_call(&ty, span)
+        };
         self.addr(place, span);
         self.op(call, 1, 0);
     }

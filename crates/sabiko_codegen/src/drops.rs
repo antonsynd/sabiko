@@ -50,13 +50,18 @@ impl Cx<'_> {
                 return self.own_drop_call(ty, span);
             }
         }
-        self.ordered_drop_glue_call(ty, false, span)
+        self.glue_call(ty, false, span)
     }
 
-    /// As [`Self::drop_glue_call`]; with `reversed`, for an array type, the elements are
-    /// dropped from the last to the first: the order rustc drops the elements of an `x @
-    /// ..` in, when the pattern may have moved them out of their array and did not (#45).
-    pub(crate) fn ordered_drop_glue_call(&mut self, ty: &Ty, reversed: bool, span: Span) -> String {
+    /// As [`Self::drop_glue_call`] for an array type, dropping its elements from the last
+    /// to the first: the order rustc drops the elements of an `x @ ..` in, when the pattern
+    /// may have moved them out of their array and did not (#45).
+    pub(crate) fn reversed_drop_glue_call(&mut self, ty: &Ty, span: Span) -> String {
+        self.glue_call(ty, true, span)
+    }
+
+    /// The `call` of the glue method itself, which it registers.
+    fn glue_call(&mut self, ty: &Ty, reversed: bool, span: Span) -> String {
         let prefix = if reversed { "<DropBack>" } else { "<Drop>" };
         let name = format!("{prefix}{}", ty.symbol(self.resolve));
         if !self
