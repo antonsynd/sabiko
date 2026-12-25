@@ -1,0 +1,18 @@
+//@ rustc: E0308
+//@ sabiko: E0300
+
+trait A {
+    type X;
+}
+
+struct S;
+
+impl A for S {
+    type X = u8;
+}
+
+fn Q<T: A>(t: T, x: T::X) {}
+
+fn F() {
+    Q(S, true);
+}

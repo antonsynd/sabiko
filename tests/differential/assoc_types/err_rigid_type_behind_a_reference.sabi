@@ -1,0 +1,9 @@
+// It cannot be moved out of a reference.
+
+trait A {
+    type X;
+}
+
+fn F<T: A>(t: &T::X) -> T::X {
+    *t
+}

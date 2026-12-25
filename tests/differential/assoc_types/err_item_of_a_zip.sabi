@@ -1,0 +1,51 @@
+// The item of an adapter over two iterators holds the loans of both.
+
+trait It {
+    type Item;
+    fn Next(&mut self) -> Option<Self::Item>;
+}
+
+struct Once<T> {
+    V: Option<T>,
+}
+
+impl<T: Copy> It for Once<T> {
+    type Item = T;
+    fn Next(&mut self) -> Option<T> {
+        let v = self.V;
+        self.V = None;
+        v
+    }
+}
+
+struct Zip<A, B> {
+    X: A,
+    Y: B,
+}
+
+impl<A: It, B: It> It for Zip<A, B> {
+    type Item = (A::Item, B::Item);
+    fn Next(&mut self) -> Option<(A::Item, B::Item)> {
+        match (self.X.Next(), self.Y.Next()) {
+            (Some(a), Some(b)) => Some((a, b)),
+            _ => None,
+        }
+    }
+}
+
+fn F() {
+    let x = 1;
+    let r;
+    {
+        let y = 2;
+        let mut z = Zip {
+            X: Once { V: Some(&x) },
+            Y: Once { V: Some(&y) },
+        };
+        r = z.Next();
+    }
+    match r {
+        Some(p) => PrintLine(*p.0),
+        None => {}
+    }
+}

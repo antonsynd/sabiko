@@ -7,14 +7,14 @@
    │ 
    │ Note: not planned for 0.1; see docs/PLAN.md
 ───╯
-[E0107] Error: not yet supported: associated types
+[E0107] Error: not yet supported: associated types in inherent `impl` blocks
     ╭─[ tests/ui/parse/impl_syntax.sabi:12:5 ]
     │
- 12 │     type T = i32; //~ ERROR E0107 not yet supported: associated types
+ 12 │     type T = i32; //~ ERROR E0107 not yet supported: associated types in inherent `impl` blocks
     │     ──┬─  
     │       ╰─── not supported in this version of Sabiko
     │ 
-    │ Note: planned for Phase 6; see docs/PLAN.md
+    │ Note: unstable in Rust; declare the type in a trait; see docs/PLAN.md
 ────╯
 [E0110] Error: unexpected `self` parameter in function
     ╭─[ tests/ui/parse/impl_syntax.sabi:13:18 ]

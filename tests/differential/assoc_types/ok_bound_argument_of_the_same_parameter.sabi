@@ -1,0 +1,9 @@
+// `T: V<T::X> + A` is no cycle where `V` has no `X`.
+
+trait V<P> {}
+
+trait A {
+    type X;
+}
+
+fn F<T: V<T::X> + A>(t: T) {}

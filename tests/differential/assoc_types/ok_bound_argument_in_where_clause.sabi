@@ -1,0 +1,17 @@
+// A bound's argument may be the associated type of another parameter.
+
+trait A {
+    type X;
+}
+
+trait V<P> {
+    fn C(&self, p: P);
+}
+
+fn F<T, U>(u: U, x: T::X)
+where
+    T: A,
+    U: V<T::X>,
+{
+    u.C(x);
+}

@@ -342,8 +342,11 @@ fn GenOr<T>(o: GenOpt<T>, d: T) -> T { match o { GenOpt::Yes(v) => v, GenOpt::No
 /// picked by the trait's argument: `GenAs::<i32>::As(&b)` and `GenAsI32(&b)` are `0` or
 /// `1` (or `2`); `GenCompare(op, a, b)` and `GenCmp(a, b)` compare two values with the
 /// methods of `PartialOrd` and `Ord` (decision 126), and `GenCompareRefs(op, &a, &b)` and
-/// `GenCmpRefs(&a, &b)` their referents (decision 131). One line each, at column 0, so no
-/// statement is ever inserted into them.
+/// `GenCmpRefs(&a, &b)` their referents (decision 131); and `GenIt` (#117, decision 125) has
+/// an associated type, `T` for `GenOnce<T>`, so that `(GenOnce { V: e }).Take()`,
+/// `GenTaken(GenOnce { V: e })` and `GenTaken(GenVia { I: GenOnce { V: e } })` are `e`,
+/// with its loans if it is a reference. One line each, at column 0, so no statement is
+/// ever inserted into them.
 pub const TRAIT_HELPERS: &str = "trait GenKeep { fn Keep(self) -> Self; fn KeepRef(&self) -> &Self { self } }\n\
 impl<T> GenKeep for T { fn Keep(self) -> Self { self } }\n\
 fn GenKept<T: GenKeep>(x: T) -> T { x.Keep() }\n\
@@ -360,7 +363,13 @@ fn GenAsI32<T: GenAs<i32>>(t: &T) -> i32 { t.As() + t.AsTwice().1 }\n\
 fn GenCompare<T: PartialOrd<U>, U>(op: i32, a: T, b: U) -> bool { match op { 0 => a.eq(&b), 1 => a.ne(&b), 2 => a.lt(&b), 3 => a.le(&b), 4 => a.gt(&b), 5 => a.ge(&b), _ => a.partial_cmp(&b).is_some() } }\n\
 fn GenCmp<T: Ord>(a: T, b: T) -> i32 { a.cmp(&b) as i32 }\n\
 fn GenCompareRefs<T: PartialOrd>(op: i32, a: &T, b: &T) -> bool { match op { 0 => a.eq(b), 1 => a.ne(b), 2 => a.lt(b), 3 => a.le(b), 4 => a.gt(b), 5 => a.ge(b), _ => a.partial_cmp(b).is_some() } }\n\
-fn GenCmpRefs<T: Ord>(a: &T, b: &T) -> i32 { a.cmp(b) as i32 }\n";
+fn GenCmpRefs<T: Ord>(a: &T, b: &T) -> i32 { a.cmp(b) as i32 }\n\
+trait GenIt { type Item; fn Take(self) -> Self::Item; }\n\
+struct GenOnce<T> { V: T }\n\
+struct GenVia<I> { I: I }\n\
+impl<T> GenIt for GenOnce<T> { type Item = T; fn Take(self) -> T { self.V } }\n\
+impl<I: GenIt> GenIt for GenVia<I> { type Item = I::Item; fn Take(self) -> Self::Item { let v: I::Item = self.I.Take(); v } }\n\
+fn GenTaken<I: GenIt>(i: I) -> I::Item { i.Take() }\n";
 
 /// Generic functions using `?` (decision 93) that the bodies of a program with
 /// [`Program::prelude`] wrap expressions in, each transparent to the scope model (see

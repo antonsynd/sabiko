@@ -629,7 +629,7 @@ fn programs_use_slice_patterns() {
                         .any(|e| e.starts_with("ref mut ") && e.ends_with(" @ .."))
                 })
             },
-            5,
+            4,
         ),
         (
             "variant in a slice pattern",
@@ -792,7 +792,7 @@ fn programs_use_strings_and_ranges() {
         (
             "`.len()` of a range place",
             |s| any_range(s, |l, _, close, _| l[close + 1..].starts_with(".len()")),
-            174,
+            177,
         ),
         (
             "`&mut` of a range place",
@@ -1041,8 +1041,8 @@ fn programs_extend_temporaries_through_blocks_and_branches() {
     coverage(
         "extended_temporaries",
         &[
-            ("extend through a block", block, 69),
-            ("through an `if`", branch, 71),
+            ("extend through a block", block, 67),
+            ("through an `if`", branch, 66),
             ("through a `match`", arm, 35),
         ],
     );
@@ -1147,6 +1147,7 @@ fn programs_use_trait_helpers() {
     let knobs = Knobs::default();
     let (mut keeps, mut paths, mut kept, mut refs, mut signs, mut sums) = (0, 0, 0, 0, 0, 0);
     let (mut consts, mut copies, mut as_paths, mut as_bounds) = (0, 0, 0, 0);
+    let (mut assocs, mut chained, mut assoc_refs) = (0, 0, 0);
     let mut printing_clones = 0;
     let (mut compares, mut orders) = (0, 0);
     let (mut bounded, mut called, mut printing) = (0, 0, 0);
@@ -1154,7 +1155,7 @@ fn programs_use_trait_helpers() {
         let src = generate(seed, &knobs);
         // After the helpers' last line.
         let body = src
-            .split("fn GenSigns")
+            .split("fn GenTaken")
             .nth(1)
             .and_then(|rest| rest.split_once('\n'))
             .map_or("", |(_, rest)| rest);
@@ -1165,14 +1166,11 @@ fn programs_use_trait_helpers() {
         signs += usize::from(body.contains(").Sign()"));
         sums += usize::from(body.contains("GenSigns("));
         consts += usize::from(body.contains("::UNIT") || body.contains("::BIAS"));
-        // After the generic trait's helpers (decision 95).
-        let after_as = src
-            .split("fn GenAsI32")
-            .nth(1)
-            .and_then(|rest| rest.split_once('\n'))
-            .map_or("", |(_, rest)| rest);
-        as_paths += usize::from(after_as.contains("GenAs::<i32>::As("));
-        as_bounds += usize::from(after_as.contains("GenAsI32(&"));
+        as_paths += usize::from(body.contains("GenAs::<i32>::As("));
+        as_bounds += usize::from(body.contains("GenAsI32(&"));
+        assocs += usize::from(body.contains("GenOnce {"));
+        chained += usize::from(body.contains("GenVia {"));
+        assoc_refs += usize::from(body.contains("GenOnce { V: &*"));
         // The comparison traits' (decision 126), whose definitions have type parameters.
         compares += usize::from(src.contains("GenCompare("));
         orders += usize::from(src.contains("GenCmp("));
@@ -1206,6 +1204,9 @@ fn programs_use_trait_helpers() {
             ("an aggregate compared through a bound", bounded, 30),
             ("an aggregate compared by a method call", called, 30),
             ("one beside an `eq` that prints", printing, 28),
+            ("an associated type", assocs, 35),
+            ("an associated type of another", chained, 12),
+            ("a reference as an associated type", assoc_refs, 4),
         ],
     );
 }

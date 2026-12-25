@@ -702,7 +702,7 @@ impl BodyGen<'_> {
             let range = self.locked_range(&place, len, false);
             return Some(Expr::value(format!("{receiver}[{range}].len()")));
         }
-        if self.prog.prelude && self.rng.chance(40) {
+        if self.prog.prelude && self.rng.chance(60) {
             // A slice method (decision 93) that borrows the place as `.len()` does,
             // its answer as a `usize`.
             let (_, len) = prog.array_of(place.ty).expect("an array");

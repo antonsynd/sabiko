@@ -1,0 +1,8 @@
+//@ rustc: E0220
+//@ sabiko: E0212
+
+trait A {
+    type X;
+}
+
+fn F<T>(t: T::X) {}

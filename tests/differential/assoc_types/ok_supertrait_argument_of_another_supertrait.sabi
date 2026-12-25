@@ -1,0 +1,33 @@
+// A supertrait's argument may be the associated type of another supertrait.
+
+trait V<R> {
+    fn F(&self) -> R;
+}
+
+trait W<R> {
+    type Y;
+}
+
+trait A: V<Self::Y> + W<i32> {}
+
+struct S;
+
+impl W<i32> for S {
+    type Y = u8;
+}
+
+impl V<u8> for S {
+    fn F(&self) -> u8 {
+        3
+    }
+}
+
+impl A for S {}
+
+fn G<T: A>(t: &T) -> T::Y {
+    t.F()
+}
+
+fn Main() {
+    PrintLine(G(&S));
+}

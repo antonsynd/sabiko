@@ -1,0 +1,10 @@
+// A reference to an associated type through a generic body.
+
+trait A {
+    type X;
+    fn G(&self) -> &Self::X;
+}
+
+fn F<T: A>(t: &T) -> &T::X {
+    t.G()
+}

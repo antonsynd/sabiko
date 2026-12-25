@@ -1,0 +1,24 @@
+// `where Self: A` for a type that is not generic leaves the block's type visible.
+
+trait A {
+    type X;
+    fn G(&self) -> Self::X;
+}
+
+struct S;
+
+impl A for S {
+    type X = i32;
+    fn G(&self) -> i32 {
+        1
+    }
+}
+
+impl S {
+    fn H(&self) -> i32
+    where
+        Self: A,
+    {
+        self.G()
+    }
+}

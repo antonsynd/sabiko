@@ -1,0 +1,55 @@
+[E0342] Error: ambiguous associated item `Item`
+    ╭─[ tests/ui/typeck/assoc_type_of_enum.sabi:14:21 ]
+    │
+  6 │     type Item;
+    │          ──┬─  
+    │            ╰─── `Item` could also be this associated type
+    │ 
+ 10 │ enum E { Item, B }
+    │          ──┬─  
+    │            ╰─── `Item` could be this variant
+    │ 
+ 14 │     fn Get(self) -> Self::Item { //~ ERROR E0342 ambiguous associated item `Item`
+    │                     ─────┬────  
+    │                          ╰────── an associated type or a variant
+────╯
+[E0342] Error: ambiguous associated item `Item`
+    ╭─[ tests/ui/typeck/assoc_type_of_enum.sabi:15:16 ]
+    │
+  6 │     type Item;
+    │          ──┬─  
+    │            ╰─── `Item` could also be this associated type
+    │ 
+ 10 │ enum E { Item, B }
+    │          ──┬─  
+    │            ╰─── `Item` could be this variant
+    │ 
+ 15 │         let x: Self::Item = 3; //~ ERROR E0342 ambiguous associated item `Item`
+    │                ─────┬────  
+    │                     ╰────── an associated type or a variant
+────╯
+[E0342] Error: ambiguous associated item `Item`
+    ╭─[ tests/ui/typeck/assoc_type_of_enum.sabi:21:36 ]
+    │
+  6 │     type Item;
+    │          ──┬─  
+    │            ╰─── `Item` could also be this associated type
+    │ 
+ 10 │ enum E { Item, B }
+    │          ──┬─  
+    │            ╰─── `Item` could be this variant
+    │ 
+ 21 │ impl More for E { fn Take(self, x: Self::Item) {} } //~ ERROR E0342 ambiguous associated item `Item`
+    │                                    ─────┬────  
+    │                                         ╰────── an associated type or a variant
+────╯
+[E0342] Error: ambiguous associated item `Some`
+    ╭─[ tests/ui/typeck/assoc_type_of_enum.sabi:25:11 ]
+    │
+ 24 │ trait Has { type Some; }
+    │                  ──┬─  
+    │                    ╰─── `Some` could also be this associated type
+ 25 │ impl<T: P<Self::Some>> Has for Option<T> { type Some = i32; } //~ ERROR E0342 ambiguous associated item `Some`
+    │           ─────┬────  
+    │                ╰────── an associated type or a variant
+────╯

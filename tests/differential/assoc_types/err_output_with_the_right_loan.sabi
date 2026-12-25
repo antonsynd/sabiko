@@ -1,0 +1,27 @@
+// The output is the right operand's.
+
+trait Ad<R> {
+    type Output;
+    fn Ad(self, r: R) -> Self::Output;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T, U> Ad<W<U>> for W<T> {
+    type Output = U;
+    fn Ad(self, r: W<U>) -> U {
+        r.V
+    }
+}
+
+fn F() {
+    let x = 1;
+    let r;
+    {
+        let y = 2;
+        r = W { V: &x }.Ad(W { V: &y });
+    }
+    r;
+}

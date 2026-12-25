@@ -1,0 +1,29 @@
+// A block's bound may name the type the block of the supertrait gives.
+
+trait V<R> {}
+
+impl V<i32> for i64 {}
+
+trait A {
+    type Y;
+}
+
+trait B: A {}
+
+struct W<T> {
+    X: T,
+}
+
+impl<T> A for W<T> {
+    type Y = i32;
+}
+
+impl<T> B for W<T> where T: V<Self::Y> {}
+
+fn G<T: B>(t: T) -> i32 {
+    1
+}
+
+fn Main() {
+    PrintLine(G(W { X: 1i64 }));
+}

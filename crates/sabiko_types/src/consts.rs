@@ -398,11 +398,7 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
             let args: Vec<Ty> = body
                 .generic_args
                 .get(&expr.id)
-                .map(|args| {
-                    args.iter()
-                        .map(|t| t.subst(&self.subst.0, &self.subst.1))
-                        .collect()
-                })
+                .map(|args| args.iter().map(|t| self.instance_ty(t)).collect())
                 .unwrap_or_default();
             if args.iter().any(Ty::is_error) {
                 return Err(silent(expr.span));
@@ -431,9 +427,16 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
             .ok_or_else(|| silent(expr.span))
     }
 
+    /// The type `ty` of the constant's body at the types it is evaluated at. An associated
+    /// type that depends on a type parameter stays.
+    fn instance_ty(&self, ty: &Ty) -> Ty {
+        let ty = ty.subst(&self.subst.0, &self.subst.1);
+        self.cx.items.normalize(&ty, &[]).unwrap_or(ty)
+    }
+
     fn eval(&mut self, expr: &Expr, body: &BodyTypes) -> Result<ConstValue, ConstError> {
         // A trait's constant has `Self`'s type where it is evaluated.
-        let ty = body.expr_ty(expr.id).subst(&self.subst.0, &self.subst.1);
+        let ty = self.instance_ty(body.expr_ty(expr.id));
         // An error type comes from a mistake reported elsewhere, such as an unresolved
         // declared type on a constant this one reads: fail without a second diagnostic.
         if ty.is_error() {
@@ -479,7 +482,7 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
                 }
                 Res::Def(_) => Err(non_const(expr.span, "struct values")),
                 Res::Local(_) => Err(non_const(expr.span, "local variables")),
-                Res::Prim(_) | Res::Err => Err(failed(expr.span, "unresolved name")),
+                Res::Prim(_) | Res::AssocTy | Res::Err => Err(failed(expr.span, "unresolved name")),
             },
             ExprKind::Unary(op, operand) => {
                 let v = self.eval(operand, body)?;

@@ -621,7 +621,7 @@ impl<'a> Lints<'a> {
                 }
             }
             // A type parameter's layout is unknown until monomorphisation.
-            Ty::Slice(_) | Ty::Param(_) | Ty::Infer(_) | Ty::Error => return None,
+            Ty::Slice(_) | Ty::Param(_) | Ty::Assoc(_) | Ty::Infer(_) | Ty::Error => return None,
         })
     }
 

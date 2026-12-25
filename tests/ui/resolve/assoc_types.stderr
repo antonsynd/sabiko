@@ -1,0 +1,56 @@
+[E0200] Error: the name `X` is defined multiple times
+   ╭─[ tests/ui/resolve/assoc_types.sabi:6:28 ]
+   │
+ 6 │ trait Twice { type X; type X; } //~ ERROR E0200
+   │                    ┬       ┬  
+   │                    │       ╰── `X` redefined here
+   │                    │          
+   │                    ╰────────── previous definition of `X` here
+   │ 
+   │ Note: a trait's members must have distinct names
+───╯
+[E0216] Error: not all trait items implemented, missing: `X`
+   ╭─[ tests/ui/resolve/assoc_types.sabi:9:1 ]
+   │
+ 4 │ trait A { type X; fn F(); }
+   │       ┬  
+   │       ╰── trait `A` declared here
+   │ 
+ 9 │ impl A for Missing { fn F() {} } //~ ERROR E0216
+   │ ─────────┬────────  
+   │          ╰────────── missing `X` in implementation
+───╯
+[E0217] Error: type `Y` is not a member of trait `A`
+    ╭─[ tests/ui/resolve/assoc_types.sabi:12:39 ]
+    │
+ 12 │ impl A for Extra { type X = i32; type Y = u8; fn F() {} } //~ ERROR E0217
+    │                                       ┬  
+    │                                       ╰── not a member of trait `A`
+────╯
+[E0210] Error: duplicate definitions with name `X`
+    ╭─[ tests/ui/resolve/assoc_types.sabi:15:39 ]
+    │
+ 15 │ impl A for Again { type X = i32; type X = u8; fn F() {} } //~ ERROR E0210
+    │                         ┬             ┬  
+    │                         │             ╰── duplicate definitions for `X`
+    │                         │                
+    │                         ╰──────────────── previous definition of `X` here
+────╯
+[E0216] Error: not all trait items implemented, missing: `F`
+    ╭─[ tests/ui/resolve/assoc_types.sabi:18:1 ]
+    │
+  4 │ trait A { type X; fn F(); }
+    │       ┬  
+    │       ╰── trait `A` declared here
+    │ 
+ 18 │ impl A for Kinds { type X = i32; type F = u8; } //~ ERROR E0217
+    │ ────────┬───────  
+    │         ╰───────── missing `F` in implementation
+────╯
+[E0217] Error: type `F` is not a member of trait `A`
+    ╭─[ tests/ui/resolve/assoc_types.sabi:18:39 ]
+    │
+ 18 │ impl A for Kinds { type X = i32; type F = u8; } //~ ERROR E0217
+    │                                       ┬  
+    │                                       ╰── not a member of trait `A`
+────╯

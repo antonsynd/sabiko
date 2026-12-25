@@ -230,7 +230,10 @@ Sabiko is a syntactic subset of Rust, so `rustc` is a free second implementation
   prelude helpers `GenTryFrom` (`?` into the user error type `GenErr` through `impl
   From<u8> for GenErr`) and `GenTryWiden` (into `i64`), used as
   `GenTryFrom(Ok::<T, u8>(e)).ok().unwrap()`, `GenTryWiden(Ok::<T, u8>(e)).unwrap()` and
-  `GenTryWiden(Err::<T, u8>(9)).unwrap_or(b)`. Every harness that runs the front end itself (the MIR and IL snapshots, the layout
+  `GenTryWiden(Err::<T, u8>(9)).unwrap_or(b)`. With associated types (decision 125) the
+  trait helpers add `trait GenIt { type Item; .. }`, so that a value or a shared reference
+  `e` is also `(GenOnce { V: e }).Take()`, `GenTaken(GenOnce { V: e })` or
+  `GenTaken(GenVia { I: GenOnce { V: e } })`, with its loans (`BodyGen::taken`). Every harness that runs the front end itself (the MIR and IL snapshots, the layout
   test, `validate_corpus`, the generator's `reorder` and `validity`) appends the prelude
   as the driver does, through the driver's own front-end step,
   `sabiko_driver::parse_and_resolve` (which returns the user's `FileId` too). Every
@@ -470,6 +473,9 @@ window; re-measure and update after a generator change that moves the counts. Me
 | trait_helpers | an aggregate compared through a bound | 40 | 53.8 | 67 | 30 |
 | trait_helpers | an aggregate compared by a method call | 41 | 52.9 | 63 | 30 |
 | trait_helpers | one beside an `eq` that prints | 38 | 46.5 | 60 | 28 |
+| trait_helpers | an associated type | 47 | 55.4 | 70 | 35 |
+| trait_helpers | an associated type of another | 17 | 21.8 | 31 | 12 |
+| trait_helpers | a reference as an associated type | 6 | 15.4 | 22 | 4 |
 | try | GenTry(Some( | 11 | 14.7 | 19 | 8 |
 | try | GenTry(None::< | 7 | 11.0 | 15 | 5 |
 | try | GenTryOk(Ok::< | 6 | 8.4 | 16 | 4 |

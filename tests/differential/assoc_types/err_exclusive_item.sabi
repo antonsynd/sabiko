@@ -1,0 +1,24 @@
+// An item that is a `&mut` keeps the exclusive loan.
+
+trait It {
+    type Item;
+    fn Take(self) -> Self::Item;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> It for W<T> {
+    type Item = T;
+    fn Take(self) -> T {
+        self.V
+    }
+}
+
+fn F() {
+    let mut x = 1;
+    let r = W { V: &mut x }.Take();
+    x = 2;
+    *r = 3;
+}

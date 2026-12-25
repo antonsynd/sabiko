@@ -1,0 +1,7 @@
+// A supertrait's argument may be the trait's own associated type.
+
+trait V<P> {}
+
+trait A: V<Self::X> {
+    type X;
+}
