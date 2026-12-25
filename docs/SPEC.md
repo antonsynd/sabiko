@@ -1618,6 +1618,9 @@ Moves (E0406, E0407):
   referent is (`&&T` as `&T`, `&mut &mut T` as `&mut T`; #293). Not both of the last two
   (`&&[T; N]` is no `&[T]`), and never `& &mut T` as `&mut T` (E0300); `&mut &T` as `&mut T`
   is E0404. The operand of `&` is not a coercion site: `&r` for `r: &mut u8` is no `&&u8`.
+  The pattern of an annotated `let` matches the coerced value (`let (x, y): &(i32, i32) =
+  m;` reborrows a `m: &mut (i32, i32)`), but with an explicit `ref` binding the initialiser
+  is not coerced and must have the annotated type (`let ref x: &i32 = &&5;` is E0300).
 - Where nothing gives the type of the branches of an `if` or `match`, of an array's elements
   or of a `loop`'s `break` values, it is their least upper bound (#144, #302): each value is
   coerced to the type merged so far or, failing that, all earlier ones are coerced to the

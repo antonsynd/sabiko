@@ -963,6 +963,29 @@ impl<'a> Builder<'a> {
         Ty::Ref(reborrow.mutability, Box::new(ty.clone()))
     }
 
+    /// The type of the value that lowering `expr` now gives: adjusted, unless `expr` is
+    /// being evaluated to be adjusted.
+    fn value_ty(&self, expr: &Expr) -> Ty {
+        if self.coercing.contains(&strip_parens(expr).id) {
+            self.ty(expr).clone()
+        } else {
+            self.adjusted_ty(expr)
+        }
+    }
+
+    /// Whether `expr`'s value is adjusted where it stands, so that it is a new value even
+    /// when `expr` is a place.
+    fn is_adjusted(&self, expr: &Expr) -> bool {
+        self.reborrow(expr).is_some() || self.has_pending_coercion(expr)
+    }
+
+    /// Whether `expr`, an initialiser or a scrutinee, is matched, or only mentioned, where
+    /// it is: a place that is not adjusted. rustc reborrows a coerced one into a temporary
+    /// (`let (x, y): &(i32, i32) = m;`).
+    fn is_matched_in_place(&self, expr: &Expr) -> bool {
+        is_place_expr(self.resolve, expr) && !self.is_adjusted(expr)
+    }
+
     /// `expr`'s value as an operand, as [`Self::as_operand`] gives it: a `&mut T` place the
     /// type checker reborrows at this coercion site is reborrowed instead of moved
     /// ([`Self::reborrow`]), so passing a mutable reference to `fn F(x: &mut u8)` does not
@@ -1414,7 +1437,7 @@ impl<'a> Builder<'a> {
             self.place_mutability = saved;
             return temp;
         }
-        let ty = self.ty(expr).clone();
+        let ty = self.value_ty(expr);
         let temp = if operand {
             self.new_operand_temp(ty, expr.span)
         } else {
@@ -1936,7 +1959,7 @@ impl<'a> Builder<'a> {
             ExprKind::Tuple(_) => self.tuple_into(dest, expr, true),
             // A block, `if` or `match` coerced as a whole is still extending.
             ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::Match { .. }
-                if self.has_pending_coercion(expr) || self.reborrow(expr).is_some() =>
+                if self.is_adjusted(expr) =>
             {
                 let ty = self.ty(expr).clone();
                 let target = self.types.coercion(expr).cloned();
@@ -2845,7 +2868,7 @@ impl<'a> Builder<'a> {
         // Extended temporaries go before the bindings, in the order they are made.
         let block_scope = self.temp_scope - 1;
         self.extend_at = Some((block_scope, self.scopes[block_scope].len()));
-        let place = if is_place_expr(self.resolve, init) {
+        let place = if self.is_matched_in_place(init) {
             let place = self.as_place_mut(init, Mutability::from_bool(matches::binds_ref_mut(pat)));
             if place.has_index() {
                 // `let ref x = a[i];`: the index is checked at the initialiser, as in
@@ -2862,7 +2885,7 @@ impl<'a> Builder<'a> {
             || self.has_extended_borrow(init)
         {
             // `let (a, b) = (&F(), 1);`, `let (a, b) = { (&F(), 1) };`
-            let ty = self.ty(init).clone();
+            let ty = self.value_ty(init);
             let temp = if extending {
                 self.new_temp_in_block_scope(ty, init.span)
             } else {
@@ -2872,7 +2895,7 @@ impl<'a> Builder<'a> {
             self.temp_complete(temp);
             Place::local(temp)
         } else if extending {
-            let ty = self.ty(init).clone();
+            let ty = self.value_ty(init);
             let temp = self.new_temp_in_block_scope(ty, init.span);
             if !writes_once(init) {
                 self.open_pending(temp);
@@ -2942,7 +2965,7 @@ impl<'a> Builder<'a> {
                 // temporary that dies with the statement.
                 PatKind::Wild => {
                     if let Some(init) = &l.init {
-                        if is_place_expr(self.resolve, init) {
+                        if self.is_matched_in_place(init) {
                             let place = self.as_place(init);
                             self.push_stmt(StatementKind::PlaceMention(place), init.span);
                         } else {

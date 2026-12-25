@@ -1,0 +1,6 @@
+// What a destructured reborrow binds borrows the initialiser.
+fn F(m: &mut (i32, i32)) -> i32 {
+    let (x, _): &(i32, i32) = m;
+    m.0 = 3;
+    *x
+}

@@ -541,12 +541,10 @@ pub(crate) struct FnCtxt<'a> {
     /// `(*s).len()`); only its value has no size. Consumed by the next expression checked
     /// (passed through parentheses).
     unsized_place: bool,
-    /// Set while checking the operand of a `&` that is expected to be a `&[T]`: the slice
-    /// `[T]`, rustc's `ExpectRvalueLikeUnsized`. It says what an array's elements are, not
-    /// what the operand is, and reaches an array through parentheses, a block's tail and
-    /// the branches of an `if` or `match` (a repeat expression ignores it, as in rustc).
-    /// Consumed by the next expression checked.
-    slice_hint: Option<Ty>,
+    /// The slice type `[T]` a `&[T]` expectation gives the arrays that are the value of a
+    /// `&`'s operand (rustc's `ExpectRvalueLikeUnsized`), by the array expression's node:
+    /// its elements are `T`s, but it is no `[T]` itself ([`Self::hint_slice`]).
+    slice_hints: HashMap<NodeId, Ty>,
     int_lits: Vec<IntLit>,
     casts: Vec<PendingCast>,
     /// `-e` where `e` was still `{integer}`: rejected at the end if it becomes unsigned.
@@ -712,7 +710,7 @@ impl<'a> FnCtxt<'a> {
             negating: false,
             double_negation: false,
             unsized_place: false,
-            slice_hint: None,
+            slice_hints: HashMap::default(),
             int_lits: Vec::new(),
             casts: Vec::new(),
             pending_negs: Vec::new(),
@@ -985,6 +983,16 @@ impl<'a> FnCtxt<'a> {
         None
     }
 
+    /// Unifies `found` with `expected` without any coercion, or reports a mismatch.
+    fn demand_type(&mut self, span: Span, found: &Ty, expected: &Ty) {
+        self.judge_before_coercing(found);
+        if self.infer.unify_or_rollback(found, expected).is_err() {
+            if let Some((span, expected, found)) = self.uncoercible(span, found, expected) {
+                self.mismatch(span, &expected, &found);
+            }
+        }
+    }
+
     /// Whether `found` coerces to `expected` without looking through a reference: for a
     /// pattern or an operand of a comparison, which are not coercion sites in rustc.
     fn try_coerce(&mut self, found: &Ty, expected: &Ty) -> Result<(), ()> {
@@ -1169,11 +1177,9 @@ impl<'a> FnCtxt<'a> {
     fn check_block(&mut self, block: &Block, expected: Option<&Ty>) -> Ty {
         let outer_diverges = self.diverges;
         self.diverges = false;
-        let slice_hint = self.slice_hint.take();
         for stmt in &block.stmts {
             self.check_stmt(stmt);
         }
-        self.slice_hint = slice_hint;
         let ty = match &block.tail {
             // The tail's type even when an earlier statement diverges, as in rustc:
             // `{ return; 2i32 }` is `i32`, so `if c { 1u8 } else { return; 2i32 }` is a
@@ -1244,6 +1250,13 @@ impl<'a> FnCtxt<'a> {
                     // `check_sized_bindings`).
                     self.unsized_place = true;
                     match &annot {
+                        Some(annot) if has_explicit_ref_binding(&l.pat) => {
+                            // The binding borrows the initialiser itself, which is not
+                            // coerced and must have the very type (rustc's `demand_eqtype`).
+                            let ty = self.check_expr(init, None);
+                            self.demand_type(init.span, &ty, annot);
+                            ty
+                        }
                         Some(annot) => self.check_expr(init, Some(annot)),
                         None => self.check_scrutinee(init, [&l.pat]),
                     }
@@ -1646,7 +1659,6 @@ impl<'a> FnCtxt<'a> {
     #[allow(clippy::too_many_lines)]
     fn check_expr_kind(&mut self, expr: &Expr, expected: Option<&Ty>) -> Ty {
         let unsized_place = std::mem::take(&mut self.unsized_place);
-        let slice_hint = self.slice_hint.take();
         match &expr.kind {
             ExprKind::Lit(lit) => self.check_lit(lit, expr.span, expected),
             ExprKind::Unit => Ty::Unit,
@@ -1657,12 +1669,14 @@ impl<'a> FnCtxt<'a> {
                 }
                 ty
             }
-            ExprKind::Array(elems) => self.check_array(elems, expected.or(slice_hint.as_ref())),
+            ExprKind::Array(elems) => {
+                let hint = self.slice_hints.remove(&expr.id);
+                self.check_array(elems, expected.or(hint.as_ref()))
+            }
             ExprKind::Repeat(value, count) => self.check_repeat(expr, value, count, expected),
             ExprKind::Path(_) => self.check_path(expr, false),
             ExprKind::Paren(inner) => {
                 self.unsized_place = unsized_place;
-                self.slice_hint = slice_hint;
                 self.check_expr(inner, expected)
             }
             ExprKind::Unary(op, operand) => self.check_unary(*op, operand, expected),
@@ -1740,7 +1754,7 @@ impl<'a> FnCtxt<'a> {
                 expr: inner,
             } => {
                 let m = Mutability::from_bool(*mutable);
-                let mut slice_hint = None;
+                let mut slice_hint = false;
                 // What is pending may decide the referent (`a.Same(&Some(&[1, 2]))`, for an
                 // `impl<T> Eqv<T> for T`), and the operand is then checked against that.
                 let expected = expected.map(|e| self.shallow(e));
@@ -1762,7 +1776,8 @@ impl<'a> FnCtxt<'a> {
                     // hint for an unsized referent), so each element is a coercion site:
                     // `let c: &[&[i32]] = &[&[1, 2], &[3]];` (#94).
                     Some(Ty::Ref(_, t)) if !t.is_never() => {
-                        slice_hint = Some(*t);
+                        self.hint_slice(inner, &t);
+                        slice_hint = true;
                         None
                     }
                     _ => None,
@@ -1777,8 +1792,7 @@ impl<'a> FnCtxt<'a> {
                 // still open is decided only by a block's tail or the first `break` value
                 // of a `loop`, as in rustc: `s.lt(&[1, 2])` for a slice `s` leaves it to
                 // what is pending, whose `PartialOrd<_>` can only be the slice's.
-                let hinted = inner_expected.is_some() || slice_hint.is_some();
-                self.slice_hint = slice_hint;
+                let hinted = inner_expected.is_some() || slice_hint;
                 let inner_ty = match &inner_expected {
                     Some(hint) => self.check_site(inner, hint),
                     None => self.check_expr(inner, None),
@@ -1837,12 +1851,9 @@ impl<'a> FnCtxt<'a> {
                 });
                 to
             }
-            ExprKind::Block(block) => {
-                self.slice_hint = slice_hint;
-                self.check_block(block, expected)
-            }
+            ExprKind::Block(block) => self.check_block(block, expected),
             ExprKind::If { cond, then, els } => {
-                self.check_if(expr, cond, then, els.as_deref(), expected, slice_hint)
+                self.check_if(expr, cond, then, els.as_deref(), expected)
             }
             ExprKind::While { cond, body } => {
                 self.check_expr(cond, Some(&Ty::BOOL));
@@ -1921,7 +1932,7 @@ impl<'a> FnCtxt<'a> {
             }
             ExprKind::Struct { fields, .. } => self.check_struct_literal(expr, fields, expected),
             ExprKind::Match { scrutinee, arms } => {
-                self.check_match(expr, scrutinee, arms, expected, slice_hint.as_ref())
+                self.check_match(expr, scrutinee, arms, expected)
             }
             ExprKind::Let(pat, scrutinee) => {
                 // Only in the condition of an `if` or `while`, where it is a `bool`.
@@ -1962,6 +1973,39 @@ impl<'a> FnCtxt<'a> {
         match expected.map(|e| self.shallow(e)) {
             Some(Ty::Array(t, _) | Ty::Slice(t)) => Some(*t),
             _ => None,
+        }
+    }
+
+    /// Records `slice` for the arrays that are the value of `expr`: itself, a block's tail,
+    /// or the branches of an `if` or `match`. Not a repeat expression or a `loop`'s
+    /// `break` values, as in rustc.
+    fn hint_slice(&mut self, expr: &Expr, slice: &Ty) {
+        match &expr.kind {
+            ExprKind::Array(_) => {
+                self.slice_hints.insert(expr.id, slice.clone());
+            }
+            ExprKind::Paren(inner) => self.hint_slice(inner, slice),
+            ExprKind::Block(block) => self.hint_block_slice(block, slice),
+            ExprKind::If {
+                then,
+                els: Some(els),
+                ..
+            } => {
+                self.hint_block_slice(then, slice);
+                self.hint_slice(els, slice);
+            }
+            ExprKind::Match { arms, .. } => {
+                for arm in arms {
+                    self.hint_slice(&arm.body, slice);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn hint_block_slice(&mut self, block: &Block, slice: &Ty) {
+        if let Some(tail) = &block.tail {
+            self.hint_slice(tail, slice);
         }
     }
 
@@ -3223,7 +3267,6 @@ impl<'a> FnCtxt<'a> {
         scrutinee: &Expr,
         arms: &[Arm],
         expected: Option<&Ty>,
-        slice_hint: Option<&Ty>,
     ) -> Ty {
         let scrut_ty = if arms.is_empty() {
             self.unsized_place = true;
@@ -3249,7 +3292,6 @@ impl<'a> FnCtxt<'a> {
                 self.check_expr(g, Some(&Ty::BOOL));
             }
             self.diverges = false;
-            self.slice_hint = slice_hint.cloned();
             let found = match &expected {
                 Some(exp) => self.check_site(&arm.body, exp),
                 None => self.check_expr(&arm.body, None),
@@ -6415,7 +6457,6 @@ impl<'a> FnCtxt<'a> {
         then: &Block,
         els: Option<&Expr>,
         expected: Option<&Ty>,
-        slice_hint: Option<Ty>,
     ) -> Ty {
         let span = expr.span;
         self.check_expr(cond, Some(&Ty::BOOL));
@@ -6444,7 +6485,6 @@ impl<'a> FnCtxt<'a> {
             return Ty::Unit;
         };
         let adjusted = self.expectation_for_branches(expected);
-        self.slice_hint = slice_hint;
         let ty = self.check_branches(then, els, adjusted.as_ref(), cond_diverges, span);
         if let (Some(var), None) = (expected, &adjusted) {
             // The expectation was a variable, which the branches were not checked against
@@ -6463,11 +6503,9 @@ impl<'a> FnCtxt<'a> {
         cond_diverges: bool,
         span: Span,
     ) -> Ty {
-        let slice_hint = self.slice_hint.clone();
         let then_ty = self.check_block(then, expected);
         let then_diverges = self.diverges;
         self.diverges = cond_diverges;
-        self.slice_hint = slice_hint;
         let els_ty = self.check_expr(els, expected);
         let els_diverges = self.diverges;
         self.diverges = cond_diverges || (then_diverges && els_diverges);

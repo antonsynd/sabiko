@@ -859,11 +859,11 @@ impl Builder<'_> {
 
     // ----- candidates -----
 
-    /// The place a scrutinee denotes: itself if it is a place, else a temporary holding
+    /// The place a scrutinee denotes: itself if it is a place that is not adjusted, else a temporary holding
     /// its value. Mentioned, as rustc does for a `match`. A place that `pats` bind by
     /// `ref mut` is used mutably (see `place_mutability`).
     fn scrutinee_place(&mut self, scrutinee: &Expr, pats: &[&Pat]) -> Place {
-        let place = if is_place_expr(self.resolve, scrutinee) {
+        let place = if self.is_matched_in_place(scrutinee) {
             let m = Mutability::from_bool(pats.iter().any(|p| binds_ref_mut(p)));
             self.as_place_mut(scrutinee, m)
         } else {
@@ -1588,8 +1588,8 @@ impl Builder<'_> {
             self.declare_pattern_locals(pat);
             return;
         }
-        let (place, extended) = if is_extending_pattern(pat) && !is_place_expr(self.resolve, init) {
-            let ty = self.ty(init).clone();
+        let (place, extended) = if is_extending_pattern(pat) && !self.is_matched_in_place(init) {
+            let ty = self.value_ty(init);
             let temp = self.new_temp_in_block_scope(ty, init.span);
             if !writes_once(init) {
                 self.open_pending(temp);

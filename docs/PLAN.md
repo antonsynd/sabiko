@@ -2935,13 +2935,17 @@ unsizing, which the MIR validator answered with a panic; the reverse order, and 
 before a `&T`, were E0300, as was `&&T` for `&T`. The type checker now merges branches, arms,
 elements and `break` values as rustc's `CoerceMany` does and records a reborrow with its
 number of dereferences. Also fixed: `let x: _ = { return; };` (E0313), and an array behind
-`&` and a block, `if` or `match` where a `&[T]` is expected. Checked with a table of rustc
+`&` and a block, `if` or `match` where a `&[T]` is expected; an annotated `let` that coerces
+its initialiser and destructures or ignores it (`let _: &[i32] = &[1];` panicked), or binds
+it by `ref` (accepted; rustc's E0308). Checked with a table of rustc
 1.99.1 verdicts and random programs; tests in `tests/differential/branches/`,
 `run/refs/branch_least_upper_bound`, `run/refs/deref_coercion` and UI
 `typeck/branch_lub_twice_adjusted`. Gaps: a `&'static` constant initialised with a `&&T`
 (E0315, references in constants), the right operand of an ordering operator (`p < q` with
 `p: &T`, `q: &&T` is E0306; the method form is accepted), and invariant lifetimes of a merged
-value that is never read (accepted; rustc reports a lifetime error).
+value that is never read (accepted; rustc reports a lifetime error); an annotated `_` does not
+read an uninitialised `&T` place; and the temporaries of a `let .. else`, or of a `let` with
+an or-pattern, are not extended (E0413, with or without an annotation).
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

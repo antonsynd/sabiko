@@ -2012,9 +2012,32 @@ impl<'a> BodyGen<'a> {
         } else {
             format!("({})", parts.join(", "))
         };
-        self.line(&format!("let {pat} = {};", e.text));
+        // Annotated, now and then with a type the initialiser is coerced to: a `&T` for a
+        // `&mut T`, or for a reference to either, which is looked through. The loans stay
+        // those of the initialiser.
+        let mut bound_mutable = mutable;
+        let annotation = if self.rng.chance(40) {
+            if mutable && self.rng.chance(50) {
+                bound_mutable = false;
+            }
+            if !bound_mutable && self.rng.chance(30) {
+                e.text = format!("&{}", e.text);
+            }
+            let ty = Ty::Ref {
+                mutable: bound_mutable,
+                inner: ValTy::Tuple(t),
+            };
+            format!(": {}", prog.ty_name(ty))
+        } else {
+            String::new()
+        };
+        self.line(&format!("let {pat}{annotation} = {};", e.text));
         for (name, inner) in binds {
-            self.bind_ref(name, Ty::Ref { mutable, inner }, &e);
+            let ty = Ty::Ref {
+                mutable: bound_mutable,
+                inner,
+            };
+            self.bind_ref(name, ty, &e);
         }
         true
     }
@@ -2103,6 +2126,11 @@ impl<'a> BodyGen<'a> {
         } else {
             String::new()
         };
+        if annotated && self.rng.chance(6) {
+            // Evaluated, coerced and dropped.
+            self.line(&format!("let _{annotation} = {};", e.text));
+            return true;
+        }
         self.line(&format!("let {name}{annotation} = {};", e.text));
         self.bind_ref(name, ty, &e);
         true

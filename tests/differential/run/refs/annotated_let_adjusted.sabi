@@ -1,0 +1,42 @@
+// Annotated `let`s whose initialiser is adjusted: what the bindings see, when an ignored
+// temporary is dropped, and writes through a pattern of a `&mut &mut T`.
+struct D { I: i32 }
+
+impl Drop for D {
+    fn drop(&mut self) { PrintLine(self.I); }
+}
+
+fn Make(i: i32) -> D { D { I: i } }
+
+fn Next(m: &mut (i32, i32)) -> &mut (i32, i32) { m.0 += 1; m }
+
+fn Sums(a: &&(i32, i32), m: &mut (i32, i32)) {
+    let (x, y): &(i32, i32) = Next(m);
+    PrintLine(*x * 10 + *y);
+    let (x, y): &(i32, i32) = a;
+    PrintLine(*x * 10 + *y);
+    let (x, _): &mut (i32, i32) = &mut Next(m);
+    *x = 40;
+    PrintLine(m.0);
+    let ((1, x) | (x, _)): &(i32, i32) = &mut *m;
+    PrintLine(*x);
+    let &(x, 5): &(i32, i32) = a else { PrintLine("else"); return; };
+    PrintLine(x);
+}
+
+fn Main() {
+    let mut p = (1, 2);
+    Sums(&&(3, 5), &mut p);
+    Sums(&&(3, 6), &mut p);
+    let _: &D = &mut Make(1);
+    PrintLine("after 1");
+    let _: &D = &&Make(2);
+    PrintLine("after 2");
+    let _: &[D] = &[Make(3), Make(4)];
+    PrintLine("after 3");
+    let D { I: i }: &D = &mut Make(5);
+    PrintLine("bound");
+    PrintLine(*i);
+    let e: [&D; 0] = [&&Make(6); 0];
+    PrintLine(e.len());
+}
