@@ -1,0 +1,64 @@
+// Bounds on `Self` in an inherent `impl` block or a function of it (#224, decision 120).
+trait Tr { fn M(&self) -> i32; }
+trait Conv<T> { fn C(&self) -> T; }
+
+struct S { A: i32 }
+struct W<T> { A: T }
+
+// Without a type parameter the bound must hold where it is written. rustc also reports each
+// use of the block's members (E0599).
+impl S where Self: Copy { //~ ERROR E0341 the trait bound `S: Copy` is not satisfied
+    fn Get(self) -> i32 { let t = self; self.A + t.A }
+}
+
+impl S where Self: Tr + Clone { }
+//~^ ERROR E0341 the trait bound `S: Tr` is not satisfied
+//~^^ ERROR E0341 the trait bound `S: Clone` is not satisfied
+
+impl S {
+    fn Own(self) -> i32 where Self: Conv<i32> { //~ ERROR E0341 the trait bound `S: Conv<i32>` is not satisfied
+        let c = self.C();
+        c
+    }
+
+    fn Open<U>(self) -> U where Self: Conv<U> { self.C() }
+}
+
+// With one it is judged at each use.
+impl<T> W<T> where Self: Tr {
+    const K: i32 = 1;
+
+    fn Get(&self) -> i32 { self.M() }
+}
+
+impl Tr for W<i32> { fn M(&self) -> i32 { self.A } }
+
+impl<T> W<T> {
+    fn Unbounded(&self) -> i32 { self.Get() } //~ ERROR E0341 the trait bound `W<T>: Tr` is not satisfied
+}
+
+// The bound is about `W<T>` only.
+impl<T> W<T> where Self: Tr {
+    fn Other(&self, o: W<W<T>>) -> i32 { o.M() } //~ ERROR E0319 no method named `M` found
+}
+
+// The bound decides the trait's arguments before an `impl` block can.
+impl<T> Conv<bool> for W<T> { fn C(&self) -> bool { true } }
+
+impl<T> W<T> where Self: Conv<i32> {
+    fn Decided(&self) -> bool { let c: bool = self.C(); c } //~ ERROR E0300 mismatched types
+}
+
+impl S where Self: Conv<&i32> { } //~ ERROR E0107 a reference in a bound's trait arguments
+
+// Another type than `Self` or a type parameter waits, and `Self` in a trait `impl` block's.
+impl<T> W<T> where W<T>: Copy { } //~ ERROR E0107 a `where` clause on a type other than a type parameter
+
+impl<T> Tr for (W<T>, i32) where Self: Copy { fn M(&self) -> i32 { 1 } } //~ ERROR E0107 a `where` clause on a type
+
+fn Main() {
+    let k = W::<bool>::K; //~ ERROR E0341 the trait bound `W<bool>: Tr` is not satisfied
+    let n = W { A: 1 }.Get();
+    let u: bool = S { A: 1 }.Open(); //~ ERROR E0341 the trait bound `S: Conv<bool>` is not satisfied
+    W { A: true }.Get(); //~ ERROR E0341 the trait bound `W<bool>: Tr` is not satisfied
+}

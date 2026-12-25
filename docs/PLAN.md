@@ -1639,7 +1639,8 @@ compile-time programs
 `drop_duplicate_impl` moved to `typeck/`), and the generator's `GenCopied<T: Copy>`,
 `GenCloned<T: Clone>` and `.clone()` of `Copy` values. Not yet, after #116: generic traits
 (#117), associated types, blocks for types holding references or unsized types, `where`
-clauses on types other than parameters, `where Self: Sized`, bounds on struct and enum
+clauses on types other than parameters (`Self` in an inherent block came with decision
+120), `where Self: Sized`, bounds on struct and enum
 parameters, `<T as Trait>::` paths, the derived or built-in `clone` of a type that is not
 `Copy` (#117).
 
@@ -2806,6 +2807,22 @@ resolver reports (a free function, `Trait::Name`) can add an E0313 that rustc do
 give (#159). A block's member of the wrong kind (a constant for a required method) is not
 also reported as missing, where rustc gives E0323 and E0046 (#213).
 
+Update (2026-12-24), `Self` in `impl` headers and recursive generic types (#224, #199,
+decision 120). `Self` in the type of a header is one error per header, in the trait's
+arguments it is the block's type (both were wrong: E0900, and E0201 on valid Rust), and in
+an inherent block's bounds it is the block's type too, where it was an unreported error
+type. `where Self: Trait` on an inherent block or its functions was dropped, so that
+Sabiko accepted `impl S where Self: Copy` without `S: Copy`; it is now a bound like a type
+parameter's. `enum L<T> { A(L<W<T>>) }` was reported as E0206 but its drop glue was then
+expanded without end, and now passes over the fields of a cycle. Type arguments on `Self`
+(`Self<i32>`) were dropped and are E0223. About 220 small programs were compared with
+rustc. Tests: `tests/ui/resolve/self_in_impl_header.sabi`, `self_with_arguments.sabi`, `tests/ui/typeck/self_bounds.sabi`,
+`recursive_generic_types.sabi` and `unused_parameter_beside_errors.sabi`, 13 programs in
+`tests/differential` (`traits`, `where_clauses`, `generics`) and
+`tests/differential/run/traits/self_bounds.sabi`. Not yet: a `where` clause on another type
+(`W<T>: Copy`, `Option<Self>: Copy`) or on `Self` in a trait's `impl` block, and `Self:
+Sized` (E0107); `Self` in a struct's own fields is E0201 where rustc has E0072.
+
 Update (2026-12-24), selection of built-in impls and after the fallback (#250, #206,
 decision 121), the groundwork for the comparison traits and derives of #117. Built-in and
 derived `Copy` and `Clone` impls are confirmed in selection and register the trait of
@@ -2826,6 +2843,7 @@ mostly where rustc reports a method call once (E0599) and Sabiko each bound that
 `tests/ui/typeck/builtin_impl_nested_bounds.sabi` and 40-level types in
 `selection_scaling.rs`. A block whose bounds ask for two different instances at each level
 (`impl<T, U: Lp<V<T>> + Lp<W<T>>> Lp<T> for D<U>`) stays exponential, as in rustc.
+
 Update (2026-12-24), three ways input made the compiler or ilasm fail (#270, #229, #203,
 decision 119). A binding in an array length outside a function panicked the resolver
 (#270): it is now the E0315 the same length gets in a function. The lints' size estimate

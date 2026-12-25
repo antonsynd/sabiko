@@ -1,0 +1,10 @@
+// A bound on a generic `Self` is judged at each use of the block's members (#224).
+//@ rustc: E0599
+//@ sabiko: E0341
+struct N;
+#[derive(Clone, Copy)]
+struct W<T> { A: T }
+impl<T> W<T> where Self: Copy { const K: i32 = 1; fn Two(self) -> (Self, Self) { (self, self) } }
+impl<T> W<T> { fn Unbounded(self) -> (Self, Self) { self.Two() } }
+fn F(w: W<N>) { w.Two(); }
+fn G() -> i32 { W::<N>::K }

@@ -1,0 +1,99 @@
+[E0201] Error: `Self` is not valid in the self type of an impl block
+   ╭─[ tests/ui/resolve/self_in_impl_header.sabi:9:13 ]
+   │
+ 9 │ impl Tr for Self { fn M(&self) -> i32 { 1 } } //~ ERROR E0201 `Self` is not valid in the self type of an impl block
+   │             ──┬─  
+   │               ╰─── `Self` is the type this header names
+   │ 
+   │ Note: replace `Self` with a different type
+───╯
+[E0201] Error: `Self` is not valid in the self type of an impl block
+    ╭─[ tests/ui/resolve/self_in_impl_header.sabi:11:14 ]
+    │
+ 11 │ impl Tr for (Self, bool) { fn M(&self) -> i32 { 1 } } //~ ERROR E0201 `Self` is not valid
+    │              ──┬─  
+    │                ╰─── `Self` is the type this header names
+    │ 
+    │ Note: replace `Self` with a different type
+────╯
+[E0201] Error: `Self` is not valid in the self type of an impl block
+    ╭─[ tests/ui/resolve/self_in_impl_header.sabi:13:14 ]
+    │
+ 13 │ impl Tr for [Self; 3] { fn M(&self) -> i32 { 1 } } //~ ERROR E0201 `Self` is not valid
+    │              ──┬─  
+    │                ╰─── `Self` is the type this header names
+    │ 
+    │ Note: replace `Self` with a different type
+────╯
+[E0201] Error: `Self` is not valid in the self type of an impl block
+    ╭─[ tests/ui/resolve/self_in_impl_header.sabi:15:15 ]
+    │
+ 15 │ impl Tr for W<Self> { fn M(&self) -> i32 { 1 } } //~ ERROR E0201 `Self` is not valid
+    │               ──┬─  
+    │                 ╰─── `Self` is the type this header names
+    │ 
+    │ Note: replace `Self` with a different type
+────╯
+[E0201] Error: `Self` is not valid in the self type of an impl block
+    ╭─[ tests/ui/resolve/self_in_impl_header.sabi:17:16 ]
+    │
+ 17 │ impl<T> Tr for Self { fn M(&self) -> i32 { let x: Self = 1; 1 } } //~ ERROR E0201 `Self` is not valid
+    │                ──┬─  
+    │                  ╰─── `Self` is the type this header names
+    │ 
+    │ Note: replace `Self` with a different type
+────╯
+[E0201] Error: `Self` is not valid in the self type of an impl block
+    ╭─[ tests/ui/resolve/self_in_impl_header.sabi:19:28 ]
+    │
+ 19 │ impl<T> Conv<Self> for (T, Self, W<Self>) { fn C(&self) -> i32 { 1 } } //~ ERROR E0201 `Self` is not valid
+    │                            ──┬─    ──┬─  
+    │                              ╰─────────── `Self` is the type this header names
+    │                                      │   
+    │                                      ╰─── `Self` is the type this header names
+    │ 
+    │ Note: replace `Self` with a different type
+────╯
+[E0201] Error: `Self` is not valid in the self type of an impl block
+    ╭─[ tests/ui/resolve/self_in_impl_header.sabi:21:15 ]
+    │
+ 21 │ impl Drop for Self { fn drop(&mut self) { } } //~ ERROR E0201 `Self` is not valid
+    │               ──┬─  
+    │                 ╰─── `Self` is the type this header names
+    │ 
+    │ Note: replace `Self` with a different type
+────╯
+[E0201] Error: `Self` is not valid in the self type of an impl block
+    ╭─[ tests/ui/resolve/self_in_impl_header.sabi:23:6 ]
+    │
+ 23 │ impl Self { fn F(&self) -> Self { loop { } } } //~ ERROR E0201 `Self` is not valid
+    │      ──┬─  
+    │        ╰─── `Self` is the type this header names
+    │ 
+    │ Note: replace `Self` with a different type
+────╯
+[E0201] Error: `Self` is not valid in the self type of an impl block
+    ╭─[ tests/ui/resolve/self_in_impl_header.sabi:25:7 ]
+    │
+ 25 │ impl (Self, i32) { } //~ ERROR E0201 `Self` is not valid
+    │       ──┬─  
+    │         ╰─── `Self` is the type this header names
+    │ 
+    │ Note: replace `Self` with a different type
+────╯
+[E0201] Error: `Self` is not valid in the self type of an impl block
+    ╭─[ tests/ui/resolve/self_in_impl_header.sabi:27:8 ]
+    │
+ 27 │ impl W<Self> where Self: Tr { fn F(&self) -> i32 { self.M() } } //~ ERROR E0201 `Self` is not valid
+    │        ──┬─  
+    │          ╰─── `Self` is the type this header names
+    │ 
+    │ Note: replace `Self` with a different type
+────╯
+[E0201] Error: cannot find type `Self` in this scope
+    ╭─[ tests/ui/resolve/self_in_impl_header.sabi:35:19 ]
+    │
+ 35 │ impl Tr for [i32; Self::N] { fn M(&self) -> i32 { 1 } } //~ ERROR E0201 cannot find type `Self` in this scope
+    │                   ──┬─  
+    │                     ╰─── `Self` is only available in impls
+────╯

@@ -1,0 +1,7 @@
+// The classic recursive types: one error each, none in the bodies that use them (#199).
+//@ rustc: E0072
+//@ sabiko: E0206
+enum List<T> { Cons(T, List<T>), Nil }
+struct Node { V: i32, Next: Option<Node> }
+fn F(n: &Node) -> i32 { match &n.Next { Some(m) => m.V, None => 0 } }
+fn G() { let l = List::Cons(1, List::Nil); let n = Node { V: 1, Next: None }; F(&n); }

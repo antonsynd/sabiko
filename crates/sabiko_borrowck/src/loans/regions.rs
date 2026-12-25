@@ -428,7 +428,7 @@ pub fn bound_region_links(
             sabiko_types::traits::instantiate_pred(pred, generics, generic_args);
         let mut tys = vec![pred_ty];
         tys.extend(pred_args);
-        let mut regions = vec![params.arg(pred.param)];
+        let mut regions = vec![params.fresh(&pred.self_ty, links.supply)];
         regions.extend(pred.args.iter().map(|a| params.fresh(a, links.supply)));
         links.follow(pred.trait_, tys, regions, 0)?;
     }
@@ -523,7 +523,7 @@ impl Links<'_> {
             items: self.items,
         };
         for (pred, goal) in imp.preds.iter().zip(imp.goals(impl_args)) {
-            let mut pred_regions = vec![params.arg(pred.param)];
+            let mut pred_regions = vec![params.fresh(&pred.self_ty, self.supply)];
             pred_regions.extend(pred.args.iter().map(|a| params.fresh(a, self.supply)));
             let tys = std::iter::once(goal.ty).chain(goal.args).collect();
             self.follow(goal.trait_, tys, pred_regions, depth + 1)?;

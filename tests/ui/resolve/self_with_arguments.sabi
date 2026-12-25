@@ -1,0 +1,40 @@
+// `Self` is its block's type, arguments included, and takes none, not even the right number
+// (#224, decision 120; rustc's E0109). An empty list is allowed.
+trait Tr { fn M(&self) -> i32; }
+trait Conv<X> { }
+
+struct W<T> { A: T }
+struct S;
+
+impl<T> W<T> where Self<i32>: Tr { //~ ERROR E0223 type arguments are not allowed on struct `Self`
+    fn F(&self) -> i32 { 1 }
+}
+
+impl<T: Into<Self<i32>>> W<T> { } //~ ERROR E0223 type arguments are not allowed on struct `Self`
+
+impl<T> W<T> {
+    fn Out(self) -> Self<i32> { self } //~ ERROR E0223 type arguments are not allowed on struct `Self`
+
+    fn In(a: Self<T>, b: Option<Self<T>>, c: &Self<T, T>) { }
+    //~^ ERROR E0223 type arguments are not allowed on struct `Self`
+    //~^^ ERROR E0223 type arguments are not allowed on struct `Self`
+    //~^^^ ERROR E0223 type arguments are not allowed on struct `Self`
+
+    fn Where(self) where Self<T>: Copy { } //~ ERROR E0223 type arguments are not allowed on struct `Self`
+
+    fn Body(self) {
+        let y: Self<bool> = self; //~ ERROR E0223 type arguments are not allowed on struct `Self`
+        let Self::<T> { A } = y; //~ ERROR E0223 type arguments are not allowed on struct `Self`
+        Self::<T> { A: A }; //~ ERROR E0223 type arguments are not allowed on struct `Self`
+    }
+
+    fn Path(a: T) { Self::<T>::Out(W { A: a }); } //~ ERROR E0223 type arguments are not allowed on `Self`
+
+    fn Empty(self) -> Self<> { Self::<> { A: self.A } }
+}
+
+impl Conv<Self<i32>> for S { } //~ ERROR E0223 type arguments are not allowed on implementation `Self`
+
+impl S { fn F(a: Self<i32>) { } } //~ ERROR E0223 type arguments are not allowed on struct `Self`
+
+fn Main() { }
