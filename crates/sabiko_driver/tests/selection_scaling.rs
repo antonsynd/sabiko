@@ -18,36 +18,37 @@ use sabiko_driver::{compile_str, Options, Stage};
 
 const BOUND: Duration = Duration::from_secs(20);
 
-/// Type-checks `src`, which must compile, on a thread of its own: fails when it reports
-/// a diagnostic or takes longer than [`BOUND`] (a loop is left running, detached). A
-/// panic in the type checker is passed on as it is.
+/// Type-checks `src`, which must compile, within [`BOUND`].
 fn type_check_within_bound(what: &str, src: String) {
+    compile_within_bound(what, src, Stage::Typeck, &[]);
+}
+
+/// Compiles `src` up to `stop_after` on a thread of its own: fails when the codes it
+/// reports are not `expected` or it takes longer than [`BOUND`] (a loop is left running,
+/// detached). A panic in the compiler is passed on as it is.
+fn compile_within_bound(what: &str, src: String, stop_after: Stage, expected: &[&str]) {
     let (tx, rx) = mpsc::channel();
     let worker = std::thread::spawn(move || {
         let options = Options {
-            stop_after: Stage::Typeck,
+            stop_after,
             ..Options::default()
         };
         let start = Instant::now();
         let c = compile_str("scaling.sabi", &src, options);
-        let codes: Vec<String> = c
-            .diagnostics
-            .iter()
-            .map(|d| format!("{:?}", d.code))
-            .collect();
+        let codes: Vec<String> = c.diagnostics.iter().map(|d| d.code.to_string()).collect();
         let _ = tx.send((codes, start.elapsed()));
     });
     let (codes, elapsed) = match rx.recv_timeout(BOUND) {
         Ok(result) => result,
-        Err(RecvTimeoutError::Timeout) => panic!("{what} did not type-check within {BOUND:?}"),
+        Err(RecvTimeoutError::Timeout) => panic!("{what} did not compile within {BOUND:?}"),
         // The worker ended without sending: it panicked.
         Err(RecvTimeoutError::Disconnected) => match worker.join() {
             Err(payload) => std::panic::resume_unwind(payload),
-            Ok(()) => panic!("{what}: the type checker ended without a result"),
+            Ok(()) => panic!("{what}: the compiler ended without a result"),
         },
     };
-    assert!(codes.is_empty(), "{what}: {codes:?}");
-    assert!(elapsed < BOUND, "{what} took {elapsed:?} to type-check");
+    assert_eq!(codes, expected, "{what}");
+    assert!(elapsed < BOUND, "{what} took {elapsed:?} to compile");
 }
 
 /// Type-checks a `Main` of `n` copies of `line` after `items` within the bound.
@@ -107,5 +108,48 @@ fn Default<T>() -> T { loop {} }
     ];
     for body in bodies {
         type_check_within_bound(body, format!("{items}fn Main() {{ {body} }}\n"));
+    }
+}
+
+/// Blocks that ask for two traits of their parameter reach a nested type's goals along a
+/// number of paths that doubles at every level: selection, the solver and the borrow
+/// checker's relations prove each once (decision 121). At 20 levels each took minutes.
+#[test]
+fn bounds_on_two_traits_at_every_level_terminate() {
+    const LEVELS: usize = 40;
+    let items = "struct W<T> { V: T }
+trait A {}
+trait B {}
+impl A for i64 {}
+impl B for i64 {}
+impl<T: A + B> A for W<T> {}
+impl<T: A + B> B for W<T> {}
+struct K<T> { V: T }
+impl<T: Copy + Clone> Clone for K<T> { fn clone(&self) -> K<T> { loop {} } }
+impl<T: Copy + Clone> Copy for K<T> {}
+fn NeedA<T: A>(t: T) {}
+fn NeedCopy<T: Copy>(t: T) {}
+";
+    let nest = |name: &str, inner: &str| {
+        format!(
+            "{}{inner}{}",
+            format!("{name} {{ V: ").repeat(LEVELS),
+            " }".repeat(LEVELS)
+        )
+    };
+    let cases: [(String, &[&str]); 5] = [
+        (format!("NeedA({});", nest("W", "1")), &[]),
+        (format!("NeedA({});", nest("W", "1i64")), &[]),
+        (format!("NeedCopy({});", nest("K", "1")), &[]),
+        (format!("let a = [{}; 2];", nest("K", "1")), &[]),
+        // One error per trait the innermost type lacks.
+        (
+            format!("NeedA({});", nest("W", "true")),
+            &["E0341", "E0341"],
+        ),
+    ];
+    for (body, expected) in cases {
+        let src = format!("{items}fn Main() {{ {body} }}\n");
+        compile_within_bound(&body, src, Stage::Full, expected);
     }
 }

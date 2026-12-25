@@ -132,6 +132,16 @@ pub struct AdtDef {
 }
 
 impl AdtDef {
+    /// Whether the type derives the language trait `item`.
+    #[must_use]
+    pub fn derives(&self, item: LangItem) -> bool {
+        match item {
+            LangItem::Copy => self.derives_copy,
+            LangItem::Clone => self.derives_clone,
+            LangItem::Drop => false,
+        }
+    }
+
     /// The type `ty` of one of this type's fields, in the instance with generic arguments
     /// `args` (empty for a type that is not generic).
     #[must_use]
@@ -2438,11 +2448,8 @@ fn check_lang_impls(resolve: &ResolveResults, items: &ItemTypes, sink: &mut Diag
                     .find(|i| matches!(&i.self_ty, Ty::Adt(d, _) if *d == def))
             })
         };
-        for (item, derived) in [
-            (LangItem::Copy, adt.derives_copy),
-            (LangItem::Clone, adt.derives_clone),
-        ] {
-            if let (true, Some(imp)) = (derived, block(item)) {
+        for item in [LangItem::Copy, LangItem::Clone] {
+            if let (true, Some(imp)) = (adt.derives(item), block(item)) {
                 let name = item.name();
                 sink.emit(
                     Diagnostic::error(
