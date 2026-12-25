@@ -8,8 +8,15 @@
 //!   without a path is checked against its closest ancestor with one, which an error
 //!   names. Projections through a `Deref` do not form move paths: a move out of `*r` is an error
 //!   on its own, and nothing below a reference is ever tracked. Neither do projections
-//!   through an `Index`: a move out of an array element is an error (`E0420`), so an
-//!   array is moved and re-initialised whole, and writing an element initialises nothing.
+//!   through an `Index`: a move out of `a[i]` is an error (`E0420`), and writing an element
+//!   initialises nothing.
+//! - A slice pattern moves elements out of an array (`let [x, ..] = a;`, #45). rustc gives
+//!   each of them a path of its own, those of an `x @ ..` too. Here the paths below an
+//!   array are the parts of it no move tells apart: the range of an `x @ ..`, cut where
+//!   another pattern's element or range begins or ends, so a `[x, rest @ ..]` of a large
+//!   array makes two paths. A part of one element is a `ConstantIndex`, which has fields'
+//!   paths below it as any place; a longer one is a `Subslice`, always a leaf. A move of a
+//!   range moves each of its parts; a use of one looks at each.
 //! - [`MaybeMovedAnalysis`] is a forward "maybe moved" dataflow (union at joins) over the
 //!   paths. `Operand::Move(place)` marks the path and all its descendants moved; writing a
 //!   place (an assignment or a call destination) re-initialises its path and descendants;
@@ -27,11 +34,12 @@
 //!   the earlier one's report unless it uses a prefix of the place reported (decision 96).
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
 use sabiko_mir::{
-    BasicBlock, Body, FakeReadCause, Local, LocalKind, Mutability, Operand, Place, PlaceElem,
-    Rvalue, Statement, StatementKind, Terminator, TerminatorKind, Ty,
+    disjoint_parts, BasicBlock, Body, FakeReadCause, Local, LocalKind, Mutability, Operand, Place,
+    PlaceElem, Rvalue, Statement, StatementKind, Terminator, TerminatorKind, Ty,
 };
 use sabiko_resolve::ResolveResults;
 use sabiko_span::fx::{HashMap, HashSet};
@@ -60,6 +68,8 @@ pub struct MovePath {
 pub struct MovePaths {
     paths: Vec<MovePath>,
     lookup: HashMap<Place, MovePathIndex>,
+    /// The parts of each array that slice patterns move elements out of, in order.
+    parts: HashMap<MovePathIndex, Vec<(Range<u64>, MovePathIndex)>>,
 }
 
 impl MovePaths {
@@ -77,8 +87,12 @@ impl MovePaths {
                 u32::try_from(local).expect("fewer than 2^32 locals"),
             )));
         }
+        paths.add_array_parts(body);
         for_each_move_path_place(body, |place| {
-            paths.add(&deref_free_prefix(place));
+            let place = deref_free_prefix(place);
+            if split_subslice(&place).is_none() {
+                paths.add(&place);
+            }
         });
         body.for_each_place(|place| {
             for base in place.index_bases() {
@@ -88,6 +102,68 @@ impl MovePaths {
             }
         });
         paths
+    }
+
+    /// Adds the parts of every array that a slice pattern moves elements out of (see the
+    /// module docs).
+    fn add_array_parts(&mut self, body: &Body) {
+        // The ranges moved out of each array, an array before those inside it.
+        let mut moved: Vec<(Place, Vec<Range<u64>>)> = Vec::new();
+        let mut index: HashMap<Place, usize> = HashMap::default();
+        for_each_move_path_place(body, |place| {
+            for (at, elem) in deref_free_prefix(place).projection.iter().enumerate() {
+                let Some(range) = elem.array_range() else {
+                    continue;
+                };
+                let array = place.prefix(at);
+                let at = *index.entry(array.clone()).or_insert_with(|| {
+                    moved.push((array, Vec::new()));
+                    moved.len() - 1
+                });
+                moved[at].1.push(range);
+            }
+        });
+        for (array, ranges) in moved {
+            let Ty::Array(_, len) = array.ty(body) else {
+                continue;
+            };
+            let array_path = self.add(&array);
+            let parts = disjoint_parts(&ranges)
+                .into_iter()
+                .map(|part| {
+                    let elem = PlaceElem::array_part(&part, len);
+                    (part, self.add(&array.clone().elem(elem)))
+                })
+                .collect();
+            self.parts.insert(array_path, parts);
+        }
+    }
+
+    /// The parts of the array `array` that `range` covers any of: none when it is empty
+    /// (`[a, rest @ .., b]` of two elements), wherever it lies.
+    fn parts_in(
+        &self,
+        array: MovePathIndex,
+        range: Range<u64>,
+    ) -> impl Iterator<Item = MovePathIndex> + '_ {
+        let parts = self.parts.get(&array).map_or(&[][..], Vec::as_slice);
+        let first = parts.partition_point(|(part, _)| part.end <= range.start);
+        parts[first..]
+            .iter()
+            .take_while(move |(part, _)| !range.is_empty() && part.start < range.end)
+            .map(|(_, path)| *path)
+    }
+
+    /// The paths a move out of `place` moves: its own, or the parts an `x @ ..` covers.
+    /// None for a place behind a reference, or never moved out of or written.
+    fn moved_paths(&self, place: &Place) -> Vec<MovePathIndex> {
+        match split_subslice(place) {
+            Some((array, range)) => match self.exact(&array) {
+                Some(array) => self.parts_in(array, range).collect(),
+                None => Vec::new(),
+            },
+            None => self.exact(place).into_iter().collect(),
+        }
     }
 
     /// Number of paths (the dataflow domain size).
@@ -156,6 +232,14 @@ impl MovePaths {
             if let Some(&index) = self.lookup.get(&prefix) {
                 return Some(index);
             }
+            // An element without a path of its own may be in a longer part.
+            if let Some(PlaceElem::ConstantIndex { .. }) = prefix.projection.last() {
+                let range = prefix.projection.pop()?.array_range();
+                if let (Some(range), Some(&array)) = (range, self.lookup.get(&prefix)) {
+                    return Some(self.parts_in(array, range).next().unwrap_or(array));
+                }
+                continue;
+            }
             prefix.projection.pop()?;
         }
     }
@@ -184,6 +268,18 @@ impl MovePaths {
         }
         out
     }
+}
+
+/// The array and the range of its elements an `x @ ..` of an array stands for.
+fn split_subslice(place: &Place) -> Option<(Place, Range<u64>)> {
+    let (last, _) = place.projection.split_last()?;
+    if !matches!(last, PlaceElem::Subslice { .. }) {
+        return None;
+    }
+    Some((
+        place.prefix(place.projection.len() - 1),
+        last.array_range()?,
+    ))
 }
 
 /// `place` cut before its first `Deref` or `Index`.
@@ -329,7 +425,7 @@ impl<'a> MaybeMovedAnalysis<'a> {
         for operand in operands {
             if let Operand::Move(place) = operand {
                 // Moves out of references have no path; they are reported as errors.
-                if let Some(index) = self.paths.exact(place) {
+                for index in self.paths.moved_paths(place) {
                     self.set_subtree(state, index, true);
                 }
             }
@@ -522,7 +618,9 @@ impl MoveChecker<'_> {
             StatementKind::Assign(dest, rvalue) => {
                 if let Rvalue::Ref(_, place) = rvalue {
                     self.check_use(place, UseKind::Borrow, location, statement.span);
-                } else if let Rvalue::Discriminant(place) | Rvalue::Len(place) = rvalue {
+                } else if let Rvalue::Len(place) = rvalue {
+                    self.check_length_read(place, location, statement.span);
+                } else if let Rvalue::Discriminant(place) = rvalue {
                     // Matching reads the discriminant: a use of the whole value.
                     self.check_use(place, UseKind::Use, location, statement.span);
                 } else {
@@ -543,12 +641,16 @@ impl MoveChecker<'_> {
             // An index's bounds check reads the indexed place (decision 96): a slice's
             // length through a fake borrow ("borrow of moved value").
             StatementKind::FakeRead(FakeReadCause::ForIndex, base) => {
-                let read = index_base_read(base, self.body);
-                let kind = match read.kind {
-                    BaseRead::Array | BaseRead::SharedSliceRef => UseKind::Use,
-                    BaseRead::SliceFakeBorrow => UseKind::Borrow,
-                };
-                self.check_use(&read.place, kind, location, statement.span);
+                self.check_length_read(base, location, statement.span);
+            }
+            // A slice pattern tested again after a guard (#45): a slice's length, or an
+            // element compared with a constant.
+            StatementKind::FakeRead(FakeReadCause::ForGuardRetest, place) => {
+                if matches!(place.ty(self.body), Ty::Slice(_)) {
+                    self.check_length_read(place, location, statement.span);
+                } else {
+                    self.check_use(place, UseKind::Use, location, statement.span);
+                }
             }
             // A match reads its whole scrutinee where no pattern matched (decision 106):
             // `Take(t.0); match t { (_, None) => 1 }` is "use of partially moved value".
@@ -566,6 +668,16 @@ impl MoveChecker<'_> {
             | StatementKind::StorageDead(_)
             | StatementKind::Nop => {}
         }
+    }
+
+    /// The read of the length of the array or slice `base` (see [`crate::index`]).
+    fn check_length_read(&mut self, base: &Place, location: Location, span: Span) {
+        let read = index_base_read(base, self.body);
+        let kind = match read.kind {
+            BaseRead::Array | BaseRead::SharedSliceRef => UseKind::Use,
+            BaseRead::SliceFakeBorrow => UseKind::Borrow,
+        };
+        self.check_use(&read.place, kind, location, span);
     }
 
     fn check_terminator(&mut self, terminator: &Terminator, location: Location) {
@@ -598,7 +710,10 @@ impl MoveChecker<'_> {
     /// its closest path nor, when the place has a path of its own, any descendant of that
     /// may be maybe-moved.
     fn check_use(&mut self, place: &Place, kind: UseKind, location: Location, span: Span) {
-        let Some(closest) = self.paths.closest(place) else {
+        // An `x @ ..` of an array has no path itself, whatever parts the array has.
+        let part = split_subslice(place);
+        let whole = part.as_ref().map_or(place, |(array, _)| array);
+        let Some(closest) = self.paths.closest(whole) else {
             return;
         };
         if self.cursor.get().contains(closest.0) {
@@ -606,6 +721,20 @@ impl MoveChecker<'_> {
             // for `t.0.X` after `t` moved).
             let described = self.paths.path(closest).place.clone();
             self.report_use_of_moved(&described, place, closest, kind, location, span);
+            return;
+        }
+        if let Some((array, range)) = part {
+            // rustc's `check_if_subslice_element_is_moved`, which names the array.
+            let state = self.cursor.get();
+            let moved = self.paths.exact(&array).and_then(|path| {
+                self.paths
+                    .parts_in(path, range)
+                    .flat_map(|part| std::iter::once(part).chain(self.paths.descendants(part)))
+                    .find(|part| state.contains(part.0))
+            });
+            if let Some(moved) = moved {
+                self.report_use_of_moved(&array, &array, moved, kind, location, span);
+            }
             return;
         }
         let Some(exact) = self.paths.exact(place) else {
@@ -648,8 +777,11 @@ impl MoveChecker<'_> {
                         return;
                     }
                 }
-                // Assigning to a variant's field is fine when assigning to the field is.
-                PlaceElem::Downcast(_) => {}
+                // Assigning to a variant's field is fine when assigning to the field is;
+                // slice patterns only read.
+                PlaceElem::Downcast(_)
+                | PlaceElem::ConstantIndex { .. }
+                | PlaceElem::Subslice { .. } => {}
                 // Writing an element uses the array, which its bounds check's `FakeRead`
                 // already checked (rustc: "use of moved value"); rustc stops there too.
                 PlaceElem::Index(_) => return,
@@ -710,7 +842,14 @@ impl MoveChecker<'_> {
         let mut ty = self.body.local_decl(place.local).ty.clone();
         for (index, elem) in place.projection.iter().enumerate() {
             let field_ty = match elem {
-                PlaceElem::Field(_, field_ty) => field_ty,
+                PlaceElem::Field(_, field_ty) => field_ty.clone(),
+                // Elements are moved out of an array one by one; it has no `drop`.
+                PlaceElem::ConstantIndex { .. } | PlaceElem::Subslice { .. } => {
+                    match elem.in_sequence(&ty) {
+                        Some(elem_ty) => elem_ty,
+                        None => return,
+                    }
+                }
                 // `(e as V)` is still `e`: its fields are checked at the next `Field`.
                 PlaceElem::Downcast(_) => continue,
                 PlaceElem::Deref | PlaceElem::Index(_) => return,
@@ -728,7 +867,7 @@ impl MoveChecker<'_> {
                     return;
                 }
             }
-            ty = field_ty.clone();
+            ty = field_ty;
         }
     }
 
@@ -832,9 +971,20 @@ impl MoveChecker<'_> {
     }
 
     /// `E0420` (rustc's E0508): a move out of an array or slice element, at any depth
-    /// (`a[i]`, `a[i].Inner`, `s[0]` through a reference). Returns whether it reported.
+    /// (`a[i]`, `a[i].Inner`, `s[0]` through a reference), or by a slice pattern out of a
+    /// slice or of an array that a reference points to (`let [x, _] = *r;`). Returns
+    /// whether it reported.
     fn check_move_out_of_index(&mut self, place: &Place, span: Span) -> bool {
-        let Some(base) = place.index_bases().next() else {
+        let Some(base) = place.index_bases().next().or_else(|| {
+            // rustc judges the referent of the first `Deref`: `[x, _] = (*r).F` moves out
+            // of `*r`, E0507.
+            let deref = place
+                .projection
+                .iter()
+                .position(|e| *e == PlaceElem::Deref)?;
+            let base = place.prefix(deref + 1);
+            matches!(base.ty(self.body), Ty::Array(..) | Ty::Slice(_)).then_some(base)
+        }) else {
             return false;
         };
         let base_ty = base.ty(self.body);
@@ -1110,7 +1260,7 @@ impl MoveChecker<'_> {
             }
             let moves_here: Vec<MovePathIndex> = moved_places(self.body, location)
                 .into_iter()
-                .filter_map(|place| self.paths.exact(place))
+                .flat_map(|place| self.paths.moved_paths(place))
                 .filter(|path| targets.contains(path))
                 .collect();
             if !moves_here.is_empty() {

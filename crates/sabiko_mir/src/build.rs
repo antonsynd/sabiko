@@ -2881,7 +2881,7 @@ impl<'a> Builder<'a> {
         // `let (_, None) = t;` or `(_, None) = t;` for `t: (N, Option<Void>)` (decision
         // 106): rustc switches on `t.1`, and the switch's `otherwise` edge reads `t`.
         let edges = self.unmatched_reads(&[(pat, false)], &place, init.span);
-        debug_assert!(edges.is_none(), "a `let` has no guard");
+        debug_assert!(edges.read.is_none(), "a `let` has no guard");
         self.bind_pat(pat, place, &matches::Choice::default(), BindMode::Declare);
     }
 
@@ -2969,15 +2969,16 @@ impl<'a> Builder<'a> {
 
 /// Whether a `let` pattern extends the temporary holding its initialiser to the end of the
 /// enclosing block (rustc's *extending pattern*): a `ref`/`ref mut` binding, or a tuple,
-/// tuple-struct, struct or or-pattern with an extending subpattern. A binding under a
+/// tuple-struct, struct, slice or or-pattern with an extending subpattern. A binding under a
 /// default binding mode does not count, as in rustc (it borrows through a reference, not
 /// from the initialiser's temporary).
 fn is_extending_pattern(pat: &Pat) -> bool {
     match &pat.kind {
         PatKind::Ident { by_ref, .. } => *by_ref,
-        PatKind::Tuple(elems) | PatKind::TupleStruct(_, elems) | PatKind::Or(elems) => {
-            elems.iter().any(is_extending_pattern)
-        }
+        PatKind::Tuple(elems)
+        | PatKind::TupleStruct(_, elems)
+        | PatKind::Slice(elems)
+        | PatKind::Or(elems) => elems.iter().any(is_extending_pattern),
         PatKind::Struct { fields, .. } => fields.iter().any(|f| is_extending_pattern(&f.pat)),
         PatKind::Wild
         | PatKind::Rest

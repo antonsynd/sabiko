@@ -95,8 +95,10 @@ names which phase owns which section.
   rustc; with `mut`, `ref`, `ref mut` or `@` it can only bind, and a binding named like a
   constant, unit struct or unit variant in scope, or like a tuple variant, is E0225
   (rustc's E0530, "let bindings cannot shadow constants"; #139). A string literal pattern matches a `&str` (#10). A top-level or-pattern in a `let`
-  or a parameter needs parentheses (E0100, as in rustc). Not yet supported (E0107): slice
-  patterns
+  or a parameter needs parentheses (E0100, as in rustc). Slice patterns (#45): `[p, q]`,
+  with one `..` for any number of elements (a second is E0113), which `x @ ..` binds, only
+  there (`(a, x @ ..)` is E0100). A range without an end needs parentheses among the
+  elements (`[(1..), a]`; E0107 without, rustc's unstable half-open ranges in slices)
 - `match e { p if guard => body, .. }`; the scrutinee may not be a bare struct literal
   (E0108). A block-like arm body needs no comma. `if let p = e { .. } else { .. }`, `while
   let p = e { .. }` and `let p = e else { .. };`. Let chains (edition 2024, #86): the
@@ -124,7 +126,7 @@ names which phase owns which section.
 - Arrays and slices (Phase 5, #9): array literals `[a, b, c]` and `[]` (a trailing comma
   is allowed), repeat expressions `[x; N]`, indexing `e[i]` and `e.len()`. The length `N`
   of `[T; N]` and `[x; N]` is a constant expression of its own (rustc's anonymous
-  constant). Slice patterns (`[a, b]`, `[first, .., last]`) are E0107
+  constant)
 - Ranges (#10): `a..b`, `a..`, `..b`, `..`, `a..=b` and `..=b`, only as the whole index of
   `e[...]` (`&s[1..3]`, `&mut a[i..]`); the bounds are parsed at the precedence of `||`,
   as in rustc, and `..=` needs an end (E0102). A range anywhere else, a value of type
@@ -269,8 +271,7 @@ reflexive one, the lossless conversions between primitives (`i32` to `i64`, `u8`
 likewise), checked against rustc on every pair of a table of types
 (`crates/sabiko_driver/tests/try_conversions.rs`); a program adds its own (`impl From<u8>
 for MyError`). Arrays of up to 12 `T`s convert to tuples of as many `T`s and back, as
-in std; an array into a tuple needs array patterns, so it type-checks but is E0500 where
-a program reaches it. An error type `?` leaves open (a literal, `None`) is decided by the one
+in std. An error type `?` leaves open (a literal, `None`) is decided by the one
 impl that could convert it, as rustc's selection does: `Err(5)?` in a function returning
 `Result<_, u8>` makes the literal a `u8`; with several (`u16` converts from `u8` and
 `u16`) it defaults (`i32`, E0351), and an open `None` facing `Option<Option<u8>>` is E0313
@@ -387,10 +388,16 @@ dropped as rustc drops them (edition 2024, decision 74):
   then its fields with drop glue are dropped in declaration order (not the order of the
   struct literal), recursively. A tuple drops its elements first to last, and so does an
   array (#9): when one element's `drop` panics, the elements after it are still dropped
-  while unwinding. An array is moved and dropped whole (nothing moves out of an element,
-  E0420); assigning an element drops the old element after the store, like any
+  while unwinding. Nothing moves out of an element by index (E0420), but a slice pattern
+  moves elements out of an array (#45). What is left is then dropped in the parts the
+  patterns of the function divide the array into, the last part first: after `let [_, x,
+  ..] = a;` with five elements, the last three (one part, dropped forwards), then the
+  first; elements that were moved together, as `x @ ..`, on some paths only are dropped
+  from the last to the first. Assigning an element drops the old element after the store, like any
   assignment; `[x; 0]` evaluates `x` and drops it at the end of the statement, `[x; 1]`
   moves it in. An array of length 0 has no drop glue.
+- The bindings of a slice pattern after its `..` are made from the last to the first, so
+  `[a, .., b, c]` drops `b`, `c`, `a` (rustc's order).
 - Locals are dropped at the end of their block, the last declared first (by declaration,
   not by initialisation: in `let a: D; let b = ..; a = ..;`, `b` goes first); parameters
   after the body's locals, the last parameter first. Shadowing drops nothing. `return`,
@@ -618,7 +625,12 @@ with the length widened by `conv.i` (the shape after which RyuJIT drops the span
 check in a `while i < s.len()` loop), and a failure calls
 `Sabiko.Runtime.Checks::IndexOutOfBounds(native uint len, native uint index, string
 location)`, which panics with rustc's `index out of bounds: the len is {len} but the index
-is {index}` at the indexing expression's location, in release builds too. Every use of an
+is {index}` at the indexing expression's location, in release builds too. An element a
+slice pattern matches (decision 123) is reached without a check: the pattern's length test,
+`Length` compared with the number of elements it asks for, precedes it (an array needs
+none). It is `Unsafe.Add(ref a.Element, i)` in an array and `get_Item` in a slice, at
+`Length - i` when counted from the end; `rest @ ..` of a slice is the span's `Slice`, and of
+an array a `[T; M]` in place, `Unsafe.As<T, '[T; M]'>` of its first element. Every use of an
 element place checks its indices: reads, writes, borrows and `let _ = a[i];`. An array
 literal is built in a scratch local through a span; `[x; N]` reads `x` once and fills the
 elements with `Span<T>.Fill`, or is `initobj` for a zero constant. Unsizing (`&[T; N]` to
@@ -1250,7 +1262,13 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
 - Pattern typing (#8). A pattern that is not a binding (a literal, range, path, tuple,
   tuple-variant or struct pattern) matched against a reference looks through it, and every
   binding inside binds by reference (`&` or `&mut` like the reference, `&` once any `&`
-  was crossed): default binding modes. `ref x` and `ref mut x` bind a reference; under a
+  was crossed): default binding modes. A slice pattern (#45) looks through references too
+  and matches an array, whose length it must have (without `..`) or not exceed (with one;
+  E0355, rustc's E0527 and E0528), or a slice; anything else is E0356 (E0529). `x @ ..`
+  binds the elements it stands for: a `[T; M]` of an array, by value or by reference, and
+  of a slice a `[T]`, by reference only (E0208 by value, rustc's E0277). An array pattern
+  is irrefutable when its elements are; slices are covered by length (`[] | [_, ..]`), as
+  rustc splits them, and the missing patterns are rustc's (`&[_, _, ..]`). `ref x` and `ref mut x` bind a reference; under a
   by-reference default, `mut x`, `ref x` and `ref mut x` are E0337 (edition 2024's
   reserved binding modifiers, rustc's "implicitly-borrowing pattern" errors). A constant
   pattern (`Z`, `Grid::Cells`, `u8::MAX`) does not look through a reference, as in rustc
@@ -1467,10 +1485,11 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   old value, and `_` and `..` leave their parts where they are. A part with drop glue is
   moved into a temporary of its assignment before its place is evaluated, so a panic in
   the place drops it first, then the parts not yet assigned (decision 71). An array on the left
-  (`[a, b] = ..`) needs slice patterns (E0107). Elsewhere `_` is E0111, a lone `..` element
+  (`[a, .., b] = e`) is a slice pattern (#45), matched without looking through references
+  too (E0356). Elsewhere `_` is E0111, a lone `..` element
   E0107 (a range outside an index) and a struct literal's trailing `..` E0112 (rustc's
-  E0797); a second `..` in a tuple or tuple-variant pattern, also in `let` and `match`,
-  is E0113.
+  E0797); a second `..` in a tuple, tuple-variant or slice pattern, also in `let` and
+  `match`, is E0113.
 - The `drop` of an `impl Drop` must be exactly `fn drop(&mut self)`: another receiver, a
   missing receiver or a return type is E0321 (rustc's E0053/E0186), another parameter
   count E0322 (E0050). Calling it, `d.drop()` or `D::drop(&mut d)`, is E0323 (E0040).
@@ -1782,6 +1801,16 @@ enum, or one that holds a value on some paths only, is dropped field by field, e
 its drop flag (not moved out) and the discriminant the enum holds when the drop runs, so
 only the variant it holds then is dropped, also after a write through a reference changed
 it (decision 91).
+
+Slice patterns (#45, decision 123). A slice's length is read once per match and compared
+where a pattern asks for one, before its elements. The elements at different positions of
+an array are different places, as are disjoint ranges of them; in a slice an element counted
+from the front may be one counted from the back unless the patterns' lengths rule it out
+(`[a, .., b]` borrows both mutably, but the first element from one pattern and the last from
+another are one place in a slice of one element, E0409). An index names any element: `s[0]`
+conflicts with a live `rest` of `[a, rest @ ..]`. By-value bindings move elements out of an
+array: the others may still be matched, but the array may not be used, indexed or measured
+(E0406). Moving out of a slice, or of an array behind a reference, is E0420 (E0508).
 
 Errors are counted as rustc counts them (decisions 99 and 101), visiting blocks in reverse
 postorder as rustc does:

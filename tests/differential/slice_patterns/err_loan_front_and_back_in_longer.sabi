@@ -1,0 +1,13 @@
+// Index 1 is the last element of a slice of two.
+fn F(a: &mut [i32]) {
+    match *a {
+        [_, ref mut x, ..] => match *a {
+            [_, .., ref mut y] => {
+                *x = 1;
+                *y = 2;
+            },
+            _ => {},
+        },
+        _ => {},
+    }
+}

@@ -1,0 +1,14 @@
+// `x @ ..` copies its part of the array, which needs every element's type to be `Copy`.
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+fn F() {
+    let mut a = 1;
+    let b = 2;
+    let mut p = [(R { X: &b, Y: &b }, 1), (R { X: &a, Y: &b }, 2), (R { X: &b, Y: &b }, 3)];
+    let z = (&mut p, 1);
+    let [_, x @ ..] = *z.0;
+    let q = x[1].0.Y;
+    a = 3;
+    PrintLine(*q);
+}

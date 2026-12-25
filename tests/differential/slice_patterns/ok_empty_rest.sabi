@@ -1,0 +1,29 @@
+// An `x @ ..` that stands for no elements moves none, also where another pattern moves a
+// longer part around its place.
+struct S {
+    V: i32,
+}
+
+fn ThenWhole(a: [S; 2]) {
+    let [ref x, none @ .., ref y] = a;
+    let [all @ ..] = a;
+}
+
+fn ThenIndex(a: [S; 2], c: bool) {
+    let [_, none @ .., _] = a;
+    let v = a[1].V;
+    if c {
+        let [all @ ..] = a;
+    }
+}
+
+fn InLoop(a: [S; 3]) {
+    let mut i = 0;
+    while i < 2 {
+        let [_, _, none @ .., ref z] = a;
+        i = i + 1;
+    }
+    let [_, rest @ ..] = a;
+}
+
+fn Main() {}

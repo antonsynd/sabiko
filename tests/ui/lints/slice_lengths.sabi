@@ -1,0 +1,32 @@
+// An arm after slice patterns that cover every length is still in rustc's decision tree,
+// which does not combine what two tests of the length tell; an arm whose own length was
+// tested before is not (#45, decision 123).
+fn AfterEveryLength(s: &[i32]) -> i32 {
+    match s {
+        [_, ..] => 1,
+        [] => 2,
+        _ => 1 / 0,
+        //~^ WARN E0330 unreachable pattern
+        //~^^ ERROR E0601 this operation will panic at runtime
+    }
+}
+
+fn AfterEveryLengthInAnotherOrder(s: &[i32]) -> i32 {
+    match s {
+        [] => 1,
+        [_, ..] => 2,
+        _ => 1 / 0,
+        //~^ WARN E0330 unreachable pattern
+        //~^^ ERROR E0601 this operation will panic at runtime
+    }
+}
+
+fn SameLengthAgain(s: &[i32]) -> i32 {
+    match s {
+        [_] => 1,
+        [_] => 1 / 0, //~ WARN E0330 unreachable pattern
+        _ => 3,
+    }
+}
+
+fn Main() {}

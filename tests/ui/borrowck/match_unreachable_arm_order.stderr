@@ -1,0 +1,52 @@
+[E0330] Warning: unreachable pattern
+    ╭─[ tests/ui/borrowck/match_unreachable_arm_order.sabi:12:9 ]
+    │
+ 12 │         true => { //~ WARN E0330 unreachable pattern
+    │         ──┬─  
+    │           ╰─── no value can reach this
+────╯
+[E0406] Error: use of moved value: `c`
+    ╭─[ tests/ui/borrowck/match_unreachable_arm_order.sabi:13:21 ]
+    │
+  8 │     let d = c;
+    │             ┬  
+    │             ╰── value moved here
+    │ 
+ 13 │             let k = c; //~ ERROR E0406 use of moved value: `c`
+    │                     ┬  
+    │                     ╰── value used here after move
+    │ 
+    │ Note: move occurs because `c` has type `K`, which does not implement the `Copy` trait
+────╯
+[E0330] Warning: unreachable pattern
+    ╭─[ tests/ui/borrowck/match_unreachable_arm_order.sabi:15:9 ]
+    │
+ 15 │         _ => { //~ WARN E0330 unreachable pattern
+    │         ┬  
+    │         ╰── no value can reach this
+────╯
+[E0330] Warning: unreachable pattern
+    ╭─[ tests/ui/borrowck/match_unreachable_arm_order.sabi:26:9 ]
+    │
+ 26 │         true => { //~ WARN E0330 unreachable pattern
+    │         ──┬─  
+    │           ╰─── no value can reach this
+────╯
+[E0405] Error: used binding `c` isn't initialized
+    ╭─[ tests/ui/borrowck/match_unreachable_arm_order.sabi:27:21 ]
+    │
+ 22 │     let c: K;
+    │         ┬  
+    │         ╰── binding declared here but left uninitialized
+    │ 
+ 27 │             let k = c; //~ ERROR E0405 used binding `c` isn't initialized
+    │                     ┬  
+    │                     ╰── `c` used here but it isn't initialized
+────╯
+[E0330] Warning: unreachable pattern
+    ╭─[ tests/ui/borrowck/match_unreachable_arm_order.sabi:29:9 ]
+    │
+ 29 │         _ => { //~ WARN E0330 unreachable pattern
+    │         ┬  
+    │         ╰── no value can reach this
+────╯

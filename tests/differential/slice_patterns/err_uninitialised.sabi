@@ -1,0 +1,5 @@
+// A pattern reads the array it takes apart.
+fn F() {
+    let a: [i32; 2];
+    let [x, _] = a;
+}
