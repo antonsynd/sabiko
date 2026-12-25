@@ -1,0 +1,8 @@
+// A copy out of a `&mut` parameter needs its origins equal.
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+fn F(r: &mut R<&i32, &i32>) -> i32 {
+    let s = *r;
+    *s.X
+}

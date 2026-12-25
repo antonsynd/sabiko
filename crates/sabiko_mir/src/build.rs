@@ -254,9 +254,12 @@ struct Builder<'a> {
     binding_scrutinee: Option<Span>,
     /// What the candidates of the match being lowered have tested (see `matches`).
     tests: matches::TestCache,
+    /// Whether the types of the calls lowered so far have values ([`Self::may_return`]).
+    inhabited: HashMap<Ty, bool>,
 }
 
 impl<'a> Builder<'a> {
+    #[allow(clippy::too_many_lines)] // a line for each field
     fn new(
         resolve: &'a ResolveResults,
         typeck: &'a TypeckResults,
@@ -367,6 +370,7 @@ impl<'a> Builder<'a> {
             place_mutability: Mutability::Not,
             binding_scrutinee: None,
             tests: matches::TestCache::default(),
+            inhabited: HashMap::default(),
         }
     }
 
@@ -1660,9 +1664,21 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Whether the type of the call `expr` has values, so that the call can return.
+    fn may_return(&mut self, expr: &Expr) -> bool {
+        let ty = self.types.expr_ty(expr.id);
+        if let Some(&known) = self.inhabited.get(ty) {
+            return known;
+        }
+        let inhabited = !self.typeck.items.is_visibly_uninhabited(ty);
+        self.inhabited.insert(ty.clone(), inhabited);
+        inhabited
+    }
+
     /// Ends the current block with a call of `func` writing into `dest`, and continues
-    /// after it. A callee returning `!` (`Panic`) has no return edge; what follows lands
-    /// in an unreachable block, as after `return`.
+    /// after it. A call whose type has no values (`!`, an empty enum, a tuple holding one)
+    /// has no return edge, as in rustc (#189); what follows lands in an unreachable block,
+    /// as after `return`. A generic function decides this once, for its type parameters.
     fn call_into(
         &mut self,
         dest: &Place,
@@ -1679,11 +1695,7 @@ impl<'a> Builder<'a> {
             _ => span,
         };
         let next = self.new_block();
-        let target = if self.ty(expr).is_never() {
-            None
-        } else {
-            Some(next)
-        };
+        let target = self.may_return(expr).then_some(next);
         self.terminate(
             TerminatorKind::Call {
                 func,
@@ -2872,6 +2884,14 @@ impl<'a> Builder<'a> {
             Place::local(self.as_temp(init))
         };
         self.extend_at = None;
+        if matches!(pat.kind, PatKind::Ident { by_ref: false, .. })
+            && place.is_local()
+            && self.body.local_decl(place.local).kind == LocalKind::Temp
+        {
+            // `let s @ P { .. } = F();`: a name for the whole value is copied out of the
+            // temporary, which a mention marks as matched (rustc mentions every one).
+            self.push_stmt(StatementKind::PlaceMention(place.clone()), init.span);
+        }
         if self.ty(init).is_uninhabited() {
             // `let (a, b) = return;`: nothing to bind; the code after it is unreachable.
             self.declare_pattern_locals(pat);

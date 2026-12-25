@@ -1,0 +1,8 @@
+// The origins of a signature must be related there: "lifetime may not live long enough".
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+fn F(r: R<&i32, &i32>) -> i32 {
+    let s = r;
+    *s.X
+}

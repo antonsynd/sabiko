@@ -2885,6 +2885,26 @@ locals, and that walk skipped the fields of a struct or enum without generic arg
 `D<i32>` `drop` nobody emitted (ILVerify's missing method). It now descends into them.
 Test: `tests/run-pass/structs/drop_glue_of_unbuilt_generic_field.sabi`.
 
+Update (2026-12-24), loans through a type's `Copy` impl (#284, decision 127). Using a value
+by copy proves its type `Copy`, and an `impl` block whose bounds or header relate the type's
+parameters then relates their loans; Sabiko did so for calls only, and accepted a write to
+a local that a copy still borrowed. Every copy of a place and every repeat of length above 1
+now does, and the origins it relates in a local's type are one origin in the whole body, as in
+rustc's NLL. A bound in scope that proves the goal (`where Self: Copy`) relates nothing, here
+and for a call's bounds, where it was an internal error (E0900). Sabiko's other constraints
+stay location-sensitive (decision 23): it accepts what `-Zpolonius` accepts and NLL does not.
+Compared with rustc 1.99.1 on hand-written and random programs, no other difference comes from
+a copy. Tests: 56 programs in `tests/differential/copy_bounds` and three unit tests in
+`crates/sabiko_borrowck/tests/loans.rs`. Gap: many rounds of copying a field back into its own
+value (`p = (p.0, 1)`) with a type of many references that are related check about ten times
+slower than before (64 references and 20 rounds take about 6 s in a debug build).
+
+Update (2026-12-25), calls that cannot return (#189, decision 129). A call whose type has no
+values (`fn Fail() -> Void`, `(i32, Void)`, a struct holding one) has no return edge in MIR,
+as in rustc, so moves, loans and uninitialised uses after it are no longer reported. This
+closes the gap named in the entries on matched places above. Tests: seven programs in
+`tests/differential/never` and four in `tests/differential/run/panics`.
+
 Status (2026-12-24): bodies for the built-in and derived `Clone` (#117, second part,
 decision 122). `sabiko_mir::shims` builds the `clone` of a struct, an enum, a tuple or an
 array when monomorphisation reaches it: each field cloned through its own `clone`, in

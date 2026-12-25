@@ -1,0 +1,31 @@
+// A call whose type has no values does not return, so the copy after it is never made (#189).
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+enum Void {}
+fn Fail() -> Void { loop {} }
+fn F() {
+    let mut a = 1;
+    let b = 2;
+    let r = R { X: &a, Y: &b };
+    let q = r.Y;
+    if b == 3 {
+        Fail();
+        let s = r;
+    }
+    a = 3;
+    PrintLine(*q);
+}
+fn Bound() {
+    let mut a = 1;
+    let b = 2;
+    let r = R { X: &a, Y: &b };
+    let q = r.Y;
+    if b == 3 {
+        let v = Fail();
+        let s = r;
+        match v {}
+    }
+    a = 3;
+    PrintLine(*q);
+}
