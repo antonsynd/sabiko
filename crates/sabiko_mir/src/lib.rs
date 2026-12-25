@@ -601,13 +601,26 @@ pub enum PlaceElem {
         min_length: u64,
         from_end: bool,
     },
-    /// The elements `x @ ..` binds (rustc's `Subslice`): of an array, those from `from` up
-    /// to `to` (an array too; `from_end` is false), of a slice, all but the first `from`
-    /// and the last `to` (`from_end` is true). Always the last projection of its place.
-    /// Drop elaboration makes places of this kind too, for the parts of an array that a
-    /// pattern moved other elements out of; there, `from_end` marks a part of an *array*
-    /// (still `from..to`) whose elements are dropped from the last to the first.
-    Subslice { from: u64, to: u64, from_end: bool },
+    /// The elements `x @ ..` binds (rustc's `Subslice`), or the part of an array that drop
+    /// elaboration drops; `kind` says how `from` and `to` count. Always the last projection
+    /// of its place.
+    Subslice {
+        from: u64,
+        to: u64,
+        kind: SubsliceKind,
+    },
+}
+
+/// What a [`PlaceElem::Subslice`] is a part of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SubsliceKind {
+    /// Of an array, the elements `from..to`: an array too.
+    Array,
+    /// The same, as drop elaboration names a part to be dropped from its last element to
+    /// its first (some path moved it).
+    ArrayDroppedBackwards,
+    /// Of a slice, all but the first `from` and the last `to` elements.
+    Slice,
 }
 
 /// The parts of an array that `ranges` of its elements tell apart: what they cover, cut
@@ -666,7 +679,7 @@ impl PlaceElem {
             Self::Subslice {
                 from: part.start,
                 to: part.end,
-                from_end: false,
+                kind: SubsliceKind::Array,
             }
         }
     }
@@ -684,7 +697,7 @@ impl PlaceElem {
             Self::Subslice {
                 from,
                 to,
-                from_end: false,
+                kind: SubsliceKind::Array | SubsliceKind::ArrayDroppedBackwards,
             } => Some(from..to),
             _ => None,
         }

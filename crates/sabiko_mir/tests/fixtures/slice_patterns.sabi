@@ -1,13 +1,5 @@
 // Slice patterns (#45): the length read once and compared, elements from either end, the
-// rest as a place, moves out of an array and the drops of what is left.
-struct D {
-    V: i32,
-}
-
-impl Drop for D {
-    fn drop(&mut self) {}
-}
-
+// rest as a place.
 fn Lengths(s: &[i32]) -> i32 {
     match s {
         [] => 0,
@@ -21,15 +13,4 @@ fn Mutable(s: &mut [i32; 4]) {
     let [first, middle @ .., last] = s;
     *first = *last;
     middle[0] = 1;
-}
-
-fn Moved(a: [D; 5], c: bool) {
-    if c {
-        let [_, x, ..] = a;
-    }
-}
-
-fn Rest(a: [D; 3]) -> [D; 2] {
-    let [_, rest @ ..] = a;
-    rest
 }

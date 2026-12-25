@@ -75,7 +75,7 @@ use super::match_tree::{self, FlatPat, Leaf, MatchPair, TestCase};
 use super::{is_extending_pattern, is_place_expr, writes_once, Builder, LoopScope, ValueDest};
 use crate::{
     BasicBlock, BinOp, Body, BorrowKind, Constant, FakeBorrowKind, FakeReadCause, Local, LocalDecl,
-    LocalKind, Operand, Place, PlaceElem, Rvalue, StatementKind, TerminatorKind,
+    LocalKind, Operand, Place, PlaceElem, Rvalue, StatementKind, SubsliceKind, TerminatorKind,
 };
 
 /// An enum and the index of one of its variants.
@@ -1989,7 +1989,7 @@ fn push_slice_subpatterns<'p>(
             place.clone().elem(PlaceElem::Subslice {
                 from,
                 to: array_len.map_or(back, |len| len - back),
-                from_end: array_len.is_none(),
+                kind: array_len.map_or(SubsliceKind::Slice, |_| SubsliceKind::Array),
             }),
         ));
     }

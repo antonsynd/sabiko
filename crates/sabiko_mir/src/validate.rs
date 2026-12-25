@@ -10,7 +10,8 @@ use sabiko_types::{is_printable, ConstValue, Mutability, Ty, TypeckResults};
 
 use crate::{
     AggregateKind, BasicBlock, BinOp, Body, CleanupDrop, CleanupScope, Constant, LocalKind,
-    Operand, Place, PlaceElem, Rvalue, Statement, StatementKind, Terminator, TerminatorKind,
+    Operand, Place, PlaceElem, Rvalue, Statement, StatementKind, SubsliceKind, Terminator,
+    TerminatorKind,
 };
 
 /// Checks one body, returning every violation found.
@@ -996,8 +997,10 @@ fn is_valid_slice_projection(elem: &PlaceElem, base: &Ty) -> bool {
                 offset < min_length
             }
         }
-        (PlaceElem::Subslice { from, to, .. }, Ty::Array(_, len)) => from <= to && to <= len,
-        (PlaceElem::Subslice { from_end: true, .. }, Ty::Slice(_)) => true,
+        (PlaceElem::Subslice { from, to, kind }, Ty::Array(_, len)) => {
+            *kind != SubsliceKind::Slice && from <= to && to <= len
+        }
+        (PlaceElem::Subslice { kind, .. }, Ty::Slice(_)) => *kind == SubsliceKind::Slice,
         _ => false,
     }
 }

@@ -2112,29 +2112,7 @@ mod tests {
                 return self.mk(PatKind::Wild, ty, start);
             }
             if self.eat("(") {
-                return match ty {
-                    Ty::Unit => {
-                        self.expect(")");
-                        let kind = PatKind::Ctor {
-                            variant: None,
-                            fields: Vec::new(),
-                        };
-                        self.mk(kind, ty, start)
-                    }
-                    Ty::Tuple(elems) => {
-                        let fields = self.list(elems, ")");
-                        let kind = PatKind::Ctor {
-                            variant: None,
-                            fields,
-                        };
-                        self.mk(kind, ty, start)
-                    }
-                    _ => {
-                        let p = self.pat(ty);
-                        self.expect(")");
-                        p
-                    }
-                };
+                return self.parenthesised(ty, start);
             }
             if self.eat("[") {
                 return self.slice(ty, start);
@@ -2192,6 +2170,33 @@ mod tests {
                 return self.mk(kind, ty, start);
             }
             self.mk(PatKind::Range { lo, hi: lo }, ty, start)
+        }
+
+        /// The rest of a tuple or parenthesised pattern, its `(` consumed.
+        fn parenthesised(&mut self, ty: &Ty, start: usize) -> Pat {
+            match ty {
+                Ty::Unit => {
+                    self.expect(")");
+                    let kind = PatKind::Ctor {
+                        variant: None,
+                        fields: Vec::new(),
+                    };
+                    self.mk(kind, ty, start)
+                }
+                Ty::Tuple(elems) => {
+                    let fields = self.list(elems, ")");
+                    let kind = PatKind::Ctor {
+                        variant: None,
+                        fields,
+                    };
+                    self.mk(kind, ty, start)
+                }
+                _ => {
+                    let p = self.pat(ty);
+                    self.expect(")");
+                    p
+                }
+            }
         }
 
         /// The rest of a slice pattern, its `[` consumed.

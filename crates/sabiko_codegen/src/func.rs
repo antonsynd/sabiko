@@ -34,7 +34,7 @@ use sabiko_diagnostics::ErrorCode;
 use sabiko_mir::{
     AggregateKind, BasicBlock, BinOp, Body, CleanupScope, ConstValue, Constant, Local, LocalKind,
     Mutability, Operand, Place, PlaceElem, Rvalue, SliceBounds, Statement, StatementKind,
-    Terminator, TerminatorKind, Ty, UnOp,
+    SubsliceKind, Terminator, TerminatorKind, Ty, UnOp,
 };
 use sabiko_resolve::{Builtin, DefId, Intrinsic, PrimTy};
 use sabiko_span::Span;
@@ -992,13 +992,12 @@ impl FnCx<'_, '_> {
         // Drop elaboration marks the parts of an array dropped from the last element.
         let reversed = matches!(
             place.projection.last(),
-            Some(PlaceElem::Subslice { from_end: true, .. })
+            Some(PlaceElem::Subslice {
+                kind: SubsliceKind::ArrayDroppedBackwards,
+                ..
+            })
         );
-        let call = if reversed {
-            self.cx.reversed_drop_glue_call(&ty, span)
-        } else {
-            self.cx.drop_glue_call(&ty, span)
-        };
+        let call = self.cx.ordered_drop_glue_call(&ty, reversed, span);
         self.addr(place, span);
         self.op(call, 1, 0);
     }

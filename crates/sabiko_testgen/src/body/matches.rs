@@ -4,12 +4,11 @@
 //!
 //! Every `match` is exhaustive by construction: a few optional arms with refutable
 //! patterns (literals, ranges also half-open and of floats, or-patterns, nested variants,
-//! slice patterns (#45), `x @ p`) or guards come first, then unguarded arms that cover the type: a catch-all, or
-//! a *cover* (one arm per variant, `true`/`false`, contiguous integer ranges from the
-//! type's minimum to its maximum, the outer ones sometimes half-open and always for
-//! `usize`/`isize`, nested
-//! covers of one payload element, the lengths of a slice, some arms merged into or-patterns, a suffix replaced by a
-//! catch-all).
+//! slice patterns (#45), `x @ p`) or guards come first, then unguarded arms that cover the
+//! type: a catch-all, or a *cover* (one arm per variant, `true`/`false`, contiguous integer
+//! ranges from the type's minimum to its maximum, the outer ones sometimes half-open and
+//! always for `usize`/`isize`, nested covers of one payload element, the lengths of a
+//! slice, some arms merged into or-patterns, a suffix replaced by a catch-all).
 //!
 //! Patterns are generated against the scope model. A scrutinee is a place matched by value
 //! (`match p.A`, `match *r`, `match **rr`), a reference (`match &x`, `match r`, `match
@@ -331,7 +330,7 @@ impl BodyGen<'_> {
             return match self.place_scrut(ty) {
                 Some(place) if self.rng.chance(60) => {
                     let mutable = place.can_ref_mut && self.rng.chance(60);
-                    self.borrowed_scrut(place, mutable)
+                    Self::borrowed_scrut(place, mutable)
                 }
                 Some(place) => place,
                 None => self.temp_scrut(ValTy::Prim(Prim::Bool), depth),
@@ -399,7 +398,7 @@ impl BodyGen<'_> {
     }
 
     /// `match &p` or `match &mut p` for the place matched by `match p`.
-    fn borrowed_scrut(&mut self, place: Scrut, mutable: bool) -> Scrut {
+    fn borrowed_scrut(place: Scrut, mutable: bool) -> Scrut {
         Scrut {
             text: format!("&{}{}", if mutable { "mut " } else { "" }, place.text),
             mode: Mode::Ref(mutable),
@@ -576,8 +575,7 @@ impl BodyGen<'_> {
     /// a struct, tuple, array or single-variant enum.
     fn irrefutable(&mut self, ty: ValTy, cx: &mut PatCx, in_drop: bool, depth: u32) -> String {
         let destructurable = match ty {
-            ValTy::Struct(_) | ValTy::Tuple(_) => true,
-            ValTy::Array(_) => true,
+            ValTy::Struct(_) | ValTy::Tuple(_) | ValTy::Array(_) => true,
             ValTy::Enum(e) => self.prog.enums[e].variants.len() == 1,
             ValTy::Prim(_) | ValTy::Str => false,
         };

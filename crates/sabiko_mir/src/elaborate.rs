@@ -62,7 +62,7 @@ use sabiko_types::{Mutability, TypeckResults};
 use crate::{
     BasicBlock, BasicBlockData, BinOp, Body, CleanupData, CleanupDrop, CleanupScope, ConstValue,
     Constant, Local, LocalDecl, LocalKind, Operand, Place, PlaceElem, Rvalue, Statement,
-    StatementKind, Terminator, TerminatorKind, Ty, UnOp,
+    StatementKind, SubsliceKind, Terminator, TerminatorKind, Ty, UnOp,
 };
 
 /// Elaborates the drops of every body.
@@ -167,13 +167,14 @@ impl DropPaths {
                 for (part, is_moved) in array_parts(&moved[place], *len) {
                     let start = usize::try_from(part.start).expect("a pattern reaches it");
                     let projection = PlaceElem::array_part(&part, *len);
-                    let child = if let PlaceElem::Subslice { from, to, .. } = projection {
-                        let part = place.clone().elem(PlaceElem::Subslice {
-                            from,
-                            to,
-                            from_end: is_moved,
-                        });
-                        self.add_leaf(&part, conds)
+                    let child = if let PlaceElem::Subslice { from, to, kind } = projection {
+                        let kind = if is_moved {
+                            SubsliceKind::ArrayDroppedBackwards
+                        } else {
+                            kind
+                        };
+                        let part = PlaceElem::Subslice { from, to, kind };
+                        self.add_leaf(&place.clone().elem(part), conds)
                     } else {
                         let element = place.clone().elem(projection);
                         self.add(&element, elem, conds, moved, typeck)

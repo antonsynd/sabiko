@@ -50,17 +50,13 @@ impl Cx<'_> {
                 return self.own_drop_call(ty, span);
             }
         }
-        self.glue_call(ty, false, span)
+        self.ordered_drop_glue_call(ty, false, span)
     }
 
-    /// As [`Self::drop_glue_call`] for an array type, dropping its elements from the last
-    /// to the first: the order rustc drops the elements of an `x @ ..` in, when the pattern
-    /// may have moved them out of their array and did not (#45).
-    pub(crate) fn reversed_drop_glue_call(&mut self, ty: &Ty, span: Span) -> String {
-        self.glue_call(ty, true, span)
-    }
-
-    fn glue_call(&mut self, ty: &Ty, reversed: bool, span: Span) -> String {
+    /// As [`Self::drop_glue_call`]; with `reversed`, for an array type, the elements are
+    /// dropped from the last to the first: the order rustc drops the elements of an `x @
+    /// ..` in, when the pattern may have moved them out of their array and did not (#45).
+    pub(crate) fn ordered_drop_glue_call(&mut self, ty: &Ty, reversed: bool, span: Span) -> String {
         let prefix = if reversed { "<DropBack>" } else { "<Drop>" };
         let name = format!("{prefix}{}", ty.symbol(self.resolve));
         if !self
@@ -165,9 +161,9 @@ impl Cx<'_> {
     }
 
     /// The glue of an array `[T; N]` (`N > 0`, `T` with drop glue): its elements, first to
-    /// last (last to first in the reversed one), through a span over them. Each element's drop is protected by a `fault`
-    /// handler that drops the elements after it, as rustc's array glue does when one
-    /// element's `drop` panics.
+    /// last (last to first in the reversed glue), through a span over them. Each element's
+    /// drop is protected by a `fault` handler that drops the elements after it, as rustc's
+    /// array glue does when one element's `drop` panics.
     fn array_glue(&mut self, elem: &Ty, n: u64, glue: &Glue, cil: &str, out: &mut String) {
         let span = Span::dummy();
         let Some(n) = self.array_len(n, span) else {
