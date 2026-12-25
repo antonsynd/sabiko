@@ -1,0 +1,63 @@
+// A block whose bound names the associated type it would give is no candidate when nothing
+// proves that bound, at whatever type; nor does it overlap another when a bound that does not
+// name the type fails.
+struct W<T> {
+    V: T,
+}
+
+trait A {
+    type X;
+}
+
+trait K<P> {}
+
+impl<T: A + K<T::X>> A for T {
+    type X = u8;
+}
+
+trait G<R> {
+    fn Go(&self) -> R;
+}
+
+impl<T: A> G<u8> for T {
+    fn Go(&self) -> u8 {
+        1
+    }
+}
+
+impl G<i64> for i32 {
+    fn Go(&self) -> i64 {
+        2
+    }
+}
+
+trait C {
+    type X;
+}
+
+trait M {}
+
+impl<T: C + M> C for T {
+    type X = T::X;
+}
+
+trait B {
+    fn B(&self) -> i32;
+}
+
+impl<T: C> B for W<T> {
+    fn B(&self) -> i32 {
+        3
+    }
+}
+
+impl B for W<i32> {
+    fn B(&self) -> i32 {
+        4
+    }
+}
+
+fn Main() {
+    PrintLine(1i32.Go());
+    PrintLine(W { V: 1i32 }.B());
+}

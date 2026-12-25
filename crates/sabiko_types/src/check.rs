@@ -29,6 +29,15 @@ use crate::traits::{
 };
 use crate::ty::{Mutability, Ty, TyVid};
 
+/// How many nested obligations of one root are confirmed one by one before each that is left
+/// goes to the solver whole: blocks with two bounds that grow double them at every level.
+const MAX_NESTED: usize = 1 << 10;
+/// How many bounds that fail are looked at for the errors of one place in the program: two
+/// bounds that fail at ever larger types have two more each at every level.
+const MAX_FAILED: usize = 1 << 8;
+/// In [`FnCtxt::nested_of`], instead of a number.
+const ENDLESS: usize = usize::MAX;
+
 /// A field access `e.f`: which field, and how many references were peeled off `e` first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldAccess {
@@ -568,8 +577,14 @@ pub(crate) struct FnCtxt<'a> {
     /// types as they were then: one is registered once for each root (rustc's obligation
     /// forest).
     nested: HashSet<(u64, Goal)>,
+    /// How many of those a root has, or [`ENDLESS`] once a proof of one was seen not to end.
+    nested_of: HashMap<u64, usize>,
     /// The obligations judged so far, so that one is reported once at each span.
     judged: HashSet<(Goal, Span)>,
+    /// Those of them whose nested bounds are being reported ([`Self::report_failed`]).
+    reporting: Vec<(Goal, Span)>,
+    /// How many bounds were looked at for the errors at a span ([`MAX_FAILED`]).
+    failed_at: HashMap<Span, usize>,
     /// The bounds reported as not satisfied, by span.
     unsatisfied: HashMap<Span, Vec<Goal>>,
     /// The roots of the obligations that failed or were left open.
@@ -679,7 +694,10 @@ impl<'a> FnCtxt<'a> {
             next_seq: 0,
             confirmed: Vec::new(),
             nested: HashSet::default(),
+            nested_of: HashMap::default(),
             judged: HashSet::default(),
+            reporting: Vec::new(),
+            failed_at: HashMap::default(),
             unsatisfied: HashMap::default(),
             unproved_roots: HashSet::default(),
             overflowed_roots: HashSet::default(),
@@ -5105,7 +5123,7 @@ impl<'a> FnCtxt<'a> {
                 // Whatever is decided later. An error now, as for rustc: with more known, one
                 // block whose bounds fail may be the only candidate, and be confirmed.
                 let ob = self.obligations.remove(index);
-                self.report_failed(ob, goal, failed);
+                self.report_failed(ob, &goal, failed);
                 return None;
             }
             if let Some((header, nested)) = self.impl_header(&goal, selected) {
@@ -5117,15 +5135,21 @@ impl<'a> FnCtxt<'a> {
                     .into_iter()
                     .map(|n| self.resolve_goal(&n.ty, n.trait_, &n.args))
                     .collect();
-                if unified && !nested.iter().any(|n| goal.outgrown_by(n)) {
+                let confirmed = self.nested_of.get(&ob.root).copied().unwrap_or(0);
+                if unified && confirmed < MAX_NESTED && !nested.iter().any(|n| goal.outgrown_by(n))
+                {
                     self.confirm(index, nested);
                     return None;
                 }
-                if unified {
+                if unified && confirmed != ENDLESS {
                     // Left whole to the solver, which stores a type that grows in little
                     // space, for what its bounds decide too.
                     let goal = self.resolved_goal(&ob);
-                    for (v, ty) in self.evaluate(|e| e.decided(&goal, ob.depth)) {
+                    let (decided, ends) = self.evaluate(|e| e.decided(&goal, ob.depth));
+                    if !ends {
+                        self.nested_of.insert(ob.root, ENDLESS);
+                    }
+                    for (v, ty) in decided {
                         let _ = self.infer.unify_or_rollback(&Ty::Infer(v), &ty);
                     }
                 }
@@ -5260,7 +5284,7 @@ impl<'a> FnCtxt<'a> {
                                 _ => Solution::No,
                             };
                             self.obligations.remove(index);
-                            self.report_failed(ob.clone(), goal, solution);
+                            self.report_failed(ob.clone(), &goal, solution);
                             return None;
                         }
                         Selected::Builtin | Selected::Undecided => None,
@@ -5390,6 +5414,8 @@ impl<'a> FnCtxt<'a> {
             if !self.nested.insert((ob.root, goal.clone())) {
                 continue;
             }
+            // No confirmation follows [`ENDLESS`].
+            *self.nested_of.entry(ob.root).or_default() += 1;
             self.register(Obligation {
                 required_for: Some(Rc::clone(&required_for)),
                 depth: ob.depth + 1,
@@ -5943,6 +5969,11 @@ impl<'a> FnCtxt<'a> {
         match base {
             Ty::Error => return None,
             Ty::Infer(v) if self.infer.kind(v) == VarKind::General => {
+                if self.ambiguity_tainted() {
+                    // A bound that failed may be what leaves it open.
+                    self.infer.bind_error(&base);
+                    return None;
+                }
                 self.error(
                     Diagnostic::error(
                         ErrorCode::TYPE_ANNOTATIONS_NEEDED,
@@ -6925,7 +6956,9 @@ impl<'a> FnCtxt<'a> {
                 Solution::Yes if !self.report_endless(&ob, &goal) => open.push(ob),
                 Solution::Yes => {}
                 Solution::Ambiguous => open.push(ob),
-                failed => self.report_failed(ob, goal, failed),
+                failed => {
+                    self.report_failed(ob, &goal, failed);
+                }
             }
         }
         self.obligations = open;
@@ -6942,7 +6975,9 @@ impl<'a> FnCtxt<'a> {
                 Solution::Yes if self.report_endless(&ob, &goal) => {}
                 // An associated type nothing decided is as open as its trait reference.
                 Solution::Yes | Solution::Ambiguous => self.ambiguous_obligation(&ob, goal),
-                failed => self.report_failed(ob, goal, failed),
+                failed => {
+                    self.report_failed(ob, &goal, failed);
+                }
             }
         }
         self.live.clear();
@@ -6984,7 +7019,9 @@ impl<'a> FnCtxt<'a> {
             let goal = self.resolved_goal(&ob);
             match self.judge(&goal, 0) {
                 Solution::Yes | Solution::Ambiguous => {}
-                failed => self.report_failed(ob, goal, failed),
+                failed => {
+                    self.report_failed(ob, &goal, failed);
+                }
             }
         }
     }
@@ -7057,16 +7094,23 @@ impl<'a> FnCtxt<'a> {
     /// (`solution`). Where one impl could prove it, the errors are those of that impl's
     /// bounds that fail, required for it (rustc's confirmation of the one candidate and
     /// its nested obligations), recursively; the root cause (`?`, a repeat or a bound)
-    /// stays.
-    fn report_failed(&mut self, mut ob: Obligation, goal: Goal, solution: Solution) {
+    /// stays. `false` when it adds no error and none explains it: a proof that led back to
+    /// one being reported, or one too many to look at.
+    fn report_failed(&mut self, mut ob: Obligation, goal: &Goal, solution: Solution) -> bool {
         self.unproved_roots.insert(ob.root);
         if let Some((_, out)) = ob.projection.take() {
             self.infer.bind_error(&out);
         }
-        if !self.judged.insert((goal.clone(), ob.span)) {
-            return;
+        let key = (goal.clone(), ob.span);
+        if !self.judged.insert(key.clone()) {
+            return !self.reporting.contains(&key);
         }
-        let Goal { ty, trait_, args } = &goal;
+        let failed_at = self.failed_at.entry(ob.span).or_default();
+        *failed_at += 1;
+        if *failed_at > MAX_FAILED && ob.required_for.is_some() {
+            return self.unsatisfied.contains_key(&ob.span);
+        }
+        let Goal { ty, trait_, args } = goal;
         if solution == Solution::Overflow {
             // An overflow that a reported block causes is not reported again.
             if !self.involves_reported_impl(ty, *trait_, args)
@@ -7076,41 +7120,63 @@ impl<'a> FnCtxt<'a> {
                 let trait_name = trait_ref_str(self.resolve, *trait_, args);
                 self.error(overflow_error(ob.span, &shown, &trait_name));
             }
-            return;
+            return true;
         }
-        // A bound of this function was dropped (E0107), which may be the missing one, or
-        // the bound may be the one of a block the orphan rule rejected (E0214), which was
-        // reported.
-        if self.incomplete_bounds || self.orphan_adt(ty) {
-            return;
+        // Reported already: what gave a type of it as the error type, a dropped bound of
+        // this function (E0107), which may be the missing one, or a block the orphan rule
+        // rejected (E0214), whose bound it may be.
+        if self.incomplete_bounds
+            || self.orphan_adt(ty)
+            || ty.references_error()
+            || args.iter().any(Ty::references_error)
+        {
+            return true;
         }
-        let mut failed = Vec::new();
-        let nested = self.items.nested_goals(ty, *trait_, args, &self.env);
+        // Below an associated type that stands for no type, each block asks for one of that
+        // one again, without an end.
+        let nested = if self.names_no_type(goal) {
+            None
+        } else {
+            self.items.nested_goals(ty, *trait_, args, &self.env)
+        };
+        let (mut failed, mut nameless) = (Vec::new(), Vec::new());
         for goal in nested
             .into_iter()
             .flatten()
             .filter(|n| !goal.outgrown_by(n))
         {
             match self.judge(&goal, ob.depth + 1) {
+                s @ (Solution::No | Solution::Overflow) if self.names_no_type(&goal) => {
+                    nameless.push((goal, s));
+                }
                 s @ (Solution::No | Solution::Overflow) => failed.push((goal, s)),
                 Solution::Yes | Solution::Ambiguous => {}
             }
         }
         if failed.is_empty() {
-            if !self.repeats_unsatisfied(ob.span, &goal) {
-                self.unsatisfied(&ob, &goal);
-            }
-            return;
+            failed = nameless;
         }
-        ob.depth += 1;
-        ob.required_for = Some(Rc::new(goal));
+        let mut reported = false;
+        let mut nested = ob.clone();
+        nested.depth += 1;
+        nested.required_for = Some(Rc::new(goal.clone()));
+        self.reporting.push(key);
         for (goal, solution) in failed {
-            let nested = Obligation {
-                trait_: goal.trait_,
-                ..ob.clone()
-            };
-            self.report_failed(nested, goal, solution);
+            nested.trait_ = goal.trait_;
+            reported |= self.report_failed(nested.clone(), &goal, solution);
         }
+        self.reporting.pop();
+        if !reported && !self.repeats_unsatisfied(ob.span, goal) {
+            self.unsatisfied(&ob, goal);
+        }
+        true
+    }
+
+    /// Whether an associated type in `goal` stands for no type, as its trait reference fails.
+    fn names_no_type(&self, goal: &Goal) -> bool {
+        std::iter::once(&goal.ty)
+            .chain(&goal.args)
+            .any(|t| self.items.normalize(t, &self.env).is_err())
     }
 
     /// Whether a bound reported at `span` as not satisfied could be `goal`, which is not

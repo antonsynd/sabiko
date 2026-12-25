@@ -37,12 +37,12 @@
     │                                  ─┬─  
     │                                   ╰─── expected `char`, found `u8`
 ────╯
-[E0300] Error: type mismatch resolving `<u8 as A>::X == {integer}`
-    ╭─[ tests/ui/typeck/assoc_types.sabi:28:5 ]
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/assoc_types.sabi:28:15 ]
     │
  28 │     Call(1u8, 3); //~ ERROR E0300
-    │     ──┬─  
-    │       ╰─── expected `{integer}`, found `bool`
+    │               ┬  
+    │               ╰── expected `bool`, found `{integer}`
 ────╯
 [E0341] Error: the trait bound `bool: A` is not satisfied
     ╭─[ tests/ui/typeck/assoc_types.sabi:29:5 ]

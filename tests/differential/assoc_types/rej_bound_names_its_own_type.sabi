@@ -1,8 +1,15 @@
-//@ rustc: E0391
-//@ sabiko: E0354
-
-trait V<P> {
+// The proof of `i32: A` asks for a bound at the type it would give `X`, which fails: reported
+// although the rest of the proof only leads back to it.
+//@ rustc: E0275 E0277
+//@ sabiko: E0341
+trait A {
     type X;
 }
-
-fn F<T: V<T::X>>(t: T) {}
+trait K<P> {}
+impl<T: A + K<T::X>> A for T {
+    type X = u8;
+}
+fn N<T: A>(t: T) {}
+fn F() {
+    N(1i32);
+}

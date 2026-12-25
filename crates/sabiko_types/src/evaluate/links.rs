@@ -10,7 +10,7 @@
 use sabiko_resolve::DefId;
 use sabiko_span::fx::HashSet;
 
-use super::{Answer, Bindings, Evaluator, Normal, Source, Term, TermId, Terms, TraitRef};
+use super::{Answer, Bindings, Evaluator, Normal, Source, Term, TermId, Terms, TraitRef, ORIGIN};
 use crate::collect::ItemTypes;
 use crate::traits::{Predicate, DEPTH_LIMIT};
 use crate::ty::Ty;
@@ -52,7 +52,7 @@ impl Terms {
     }
 
     pub(super) fn has_origin(&self, id: TermId) -> bool {
-        self.all[id.0 as usize].has_origin
+        self.all[id.0 as usize].has & ORIGIN != 0
     }
 
     /// `id` without origins.
@@ -114,7 +114,7 @@ impl Evaluator<'_> {
             let known = self.terms.erased(&r);
             let unproved = || {
                 Err(format!(
-                    "no single `impl` block proves a bound of trait `{}` here",
+                    "no `impl` block proves a bound of trait `{}` here, or more than one may",
                     name(self.items, r.trait_)
                 ))
             };

@@ -2037,7 +2037,7 @@ fn never_holds(
     // never matters); with variables left, the bound fails when no block's header could
     // match it (`W<U>: Show` without a block for any `W<_>`).
     let fails = if concrete {
-        items.implements(&self_ty, pred.trait_, &args, &[]) == crate::traits::Solution::No
+        items.holds_in_coherence(&self_ty, pred.trait_, &args) == crate::traits::Solution::No
     } else {
         !items.could_hold(pred.trait_, &self_ty, &args, vars)
     };

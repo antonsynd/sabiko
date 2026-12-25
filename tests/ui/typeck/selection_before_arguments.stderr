@@ -40,14 +40,14 @@
     │                           ┬  
     │                           ╰── expected `i32`, found `T`
 ────╯
-[E0341] Error: the trait bound `T: Two<i64, T>` is not satisfied
+[E0341] Error: the trait bound `T: Two<i64, _>` is not satisfied
     ╭─[ tests/ui/typeck/selection_before_arguments.sabi:65:5 ]
     │
  65 │     Two::Two(&t, { 5i64 }) //~ ERROR E0341
     │     ────┬───  
-    │         ╰───── the trait `Two<i64, T>` is not implemented for `T`
+    │         ╰───── the trait `Two<i64, _>` is not implemented for `T`
     │ 
-    │ Note: consider restricting type parameter `T`: `T: Two<i64, T>`
+    │ Note: consider restricting type parameter `T`: `T: Two<i64, _>`
 ────╯
 [E0300] Error: mismatched types
     ╭─[ tests/ui/typeck/selection_before_arguments.sabi:69:5 ]

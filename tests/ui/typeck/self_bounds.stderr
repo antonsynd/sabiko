@@ -91,12 +91,12 @@
     │             ──────┬─────  
     │                   ╰─────── the trait `Tr` is not implemented for `W<bool>`
 ────╯
-[E0341] Error: the trait bound `S: Conv<bool>` is not satisfied
+[E0341] Error: the trait bound `S: Conv<_>` is not satisfied
     ╭─[ tests/ui/typeck/self_bounds.sabi:62:30 ]
     │
- 62 │     let u: bool = S { A: 1 }.Open(); //~ ERROR E0341 the trait bound `S: Conv<bool>` is not satisfied
+ 62 │     let u: bool = S { A: 1 }.Open(); //~ ERROR E0341 the trait bound `S: Conv<_>` is not satisfied
     │                              ──┬─  
-    │                                ╰─── the trait `Conv<bool>` is not implemented for `S`
+    │                                ╰─── the trait `Conv<_>` is not implemented for `S`
 ────╯
 [E0341] Error: the trait bound `W<bool>: Tr` is not satisfied
     ╭─[ tests/ui/typeck/self_bounds.sabi:63:19 ]

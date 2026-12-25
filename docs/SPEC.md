@@ -975,8 +975,10 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   bound that can never hold, or whose own proof needs one, are no candidates (rustc's
   winnowing, decision 130), also while a type is still inferred: `W { V: 1 }.Go()` is
   decided by `impl G<i64> for W<i64>` beside `impl<T: M> G<u8> for W<T>` when no integer
-  type is `M`. The order of blocks never matters; a chain of bounds 128 deep, rustc's
-  recursion limit, is E0353 (rustc's E0275), also where each asks for a larger type.
+  type is `M`. A bound at an associated type (`T: Tr<U::X>`) is judged at the type that
+  stands for it. The order of blocks and of bounds never matters; a chain of bounds 128
+  deep, rustc's recursion limit, is E0353 (rustc's E0275), also where each asks for a
+  larger type.
   The limit counts from the bound a use requires, however late inference decides the
   innermost type. A trait whose supertraits lead back to it is E0354 (rustc's E0391),
   whatever the arguments. Where a type must be known (a unary operator's operand, a

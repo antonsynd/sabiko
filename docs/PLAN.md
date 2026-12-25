@@ -2992,22 +2992,32 @@ the `&mut str`, which the MIR validator rejects with a panic
 
 Update (2026-12-24), winnowing of impl candidates (#285, #286, decision 130), needed for
 the operators of #117. Whether a block is a candidate was judged by its header and the
-bounds known without inference; now its bounds are evaluated, however deep, in one place
-(`sabiko_types::evaluate`) for the solver, selection and the method probe. A bound that
-grows its own argument (`impl<T, U: Lp<(T, T)>> Lp<T> for U`) is E0353 instead of
-exhausting memory, and the ones that end are accepted up to rustc's recursion limit.
-Compared with rustc 1.99.1: 98 hand-written programs, where eight differ, none of them by
-this change (the first gap below, a `?` whose value nothing uses, #252, and syntax not
-supported yet), and 6800 random ones with several blocks per trait, by verdict and output,
-where one does (rustc's one E0275 is 251 errors here, printed in 15 s by a debug build);
-three more give no verdict in rustc. Tests:
-`run/traits/candidates_with_failing_bounds.sabi` and
-`comparison_blocks_with_failing_bounds.sabi`, five programs in
-`tests/differential/traits`, and arguments of 2^100 nodes in `selection_scaling.rs`. Gaps:
-a chain of 127 bounds that rustc rejects at the call is accepted, as before (#161);
-coherence still weighs a bound with a type variable left by headers (#264); a bound that
-fails under two growing ones at every level is reported once per path to it, which takes
-exponential time in rustc too.
+bounds known without inference; now its bounds are evaluated, however deep and with their
+associated types, in one place (`sabiko_types::evaluate`) for the solver, selection and the
+method probe, and the borrow checker follows proofs there (`evaluate/links.rs`). A bound
+that grows its own argument (`impl<T, U: Lp<(T, T)>> Lp<T> for U`, or `type X = T::X` below
+`T: A<(P, P)>`) is E0353 instead of exhausting memory, and the ones that end are accepted up
+to rustc's recursion limit, with what they decide and the loans they relate. Compared with
+rustc 1.99.1: 98 hand-written programs, where eight differ, none of them by this change (the
+first gap below, a `?` whose value nothing uses, #252, and syntax not supported yet); 6800
+random ones with several blocks per trait, by verdict and output, where none does; and 1460
+with associated types, by the verdict on each block and each of 45000 calls and by the
+output of the 11500 accepted ones, where only coherence and one cycle differ (below). Tests:
+in `run/traits`, `candidates_with_failing_bounds.sabi`,
+`candidates_with_failing_projected_bounds.sabi`, `candidate_bounds_in_any_order.sabi`,
+`candidate_bound_names_its_own_type.sabi`, `probe_decides_a_literal_by_a_bound.sabi`,
+`growing_bounds_decide_types_and_relate_loans.sabi` and
+`comparison_blocks_with_failing_bounds.sabi`; programs in `tests/differential/traits` and
+`assoc_types`, `ui/typeck/no_candidate_left.sabi`, and arguments of 2^100 nodes in
+`selection_scaling.rs`. Gaps: a chain of 127 bounds that rustc rejects at the call is
+accepted, as before (#161); coherence still weighs a bound with a type variable left by
+headers (#264), and misses an overlap where such a bound is matched against its own block
+(`impl<T, Q> A<Q> for W<W<T>>` beside `impl<T: A<T>> A<N> for W<T>`, as before); where a
+block takes its associated type from itself (`impl<T: A + K<T::X>> A for T { type X = T::X;
+}`), bounds that name the type are E0353, though rustc rejects only the uses;
+two bounds that grow in different ways
+(`U: Lp<(T, T)> + Lp<(T, u8)>`) are as many trait references as paths, twice as many at
+every level, in rustc too, so that 13 levels take seconds.
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

@@ -1,0 +1,27 @@
+// The one block for `(T, S)` applies: `{integer}: K<W<N>>` leaves `i64`, for which the other
+// bound holds, though for `i32` it would lead back to itself.
+struct N;
+
+struct W<T> {
+    V: T,
+}
+
+trait K<P> {}
+
+impl<Q> K<Q> for i64 {}
+
+impl<Q: K<i32>> K<Q> for i32 {}
+
+trait A {
+    fn M(self) -> i32;
+}
+
+impl<T: K<W<N>> + K<T>, S> A for (T, S) {
+    fn M(self) -> i32 {
+        7
+    }
+}
+
+fn Main() {
+    PrintLine((1, N).M());
+}

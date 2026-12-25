@@ -42,7 +42,18 @@ fn Ask<T: G<U>, U>(t: &T, u: U) -> U {
 
 fn Take(x: i32) {}
 
+trait Out {
+    type X;
+}
+
+trait With<P> {}
+
+impl<T> With<T> for W<T> {}
+
+fn Both<T: With<T::X> + Out>(t: T) {}
+
 fn Main() {
+    Both(W { V: 1 }); //~ ERROR E0341 the trait bound `W<{integer}>: Out` is not satisfied
     PrintLine(Ask(&S, 1)); //~ ERROR E0341 the trait bound `S: G<_>` is not satisfied
     let r = Ask(&S, 1); //~ ERROR E0341 the trait bound `S: G<_>` is not satisfied
     Take(r);

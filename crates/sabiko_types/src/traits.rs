@@ -584,6 +584,20 @@ impl ItemTypes {
         self.implements_at(ty, tr, args, env, 0)
     }
 
+    /// Whether `ty: tr<args>`, at types without variables, holds for coherence: at no crate
+    /// that this one is used in, for [`Solution::No`].
+    #[must_use]
+    pub(crate) fn holds_in_coherence(&self, ty: &Ty, tr: DefId, args: &[Ty]) -> Solution {
+        let goal = Goal {
+            ty: ty.clone(),
+            trait_: tr,
+            args: args.to_vec(),
+        };
+        Evaluator::new(self, &[], None)
+            .in_coherence()
+            .hold(&[goal], 0)
+    }
+
     /// [`ItemTypes::implements`] for a goal `depth` confirmations below the bound it
     /// proves (a nested obligation of the type checker's selection): the recursion limit
     /// counts from that bound, so a proof is judged exactly as deep wherever it is

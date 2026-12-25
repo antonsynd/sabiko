@@ -173,6 +173,12 @@ impl<T> G<i64> for Fails<T> { fn Go(&self) -> i64 { 2 } }
 fn NeedLp<T: Lp<u8>>(t: &T) {}
 fn NeedLpOf<T: Lp<U>, U>(t: &T, u: U) {}
 fn NeedNo<T: No<U>, U>(t: &T, u: U) {}
+trait De<T, R> {}
+impl<T> De<T, i64> for S {}
+impl<T, R, U: De<(T, T), R>> De<T, R> for V<U> {}
+fn Decide<T: De<U, R>, U, R>(t: &T, u: U) -> Option<R> { None }
+fn Unwrap<T>(t: Option<T>) -> T { loop {} }
+fn First<T: Lp<U>, U, W>(t: &T, p: (U, W)) -> U { p.0 }
 ";
     let nest = |name: &str, levels: usize| {
         format!(
@@ -181,7 +187,7 @@ fn NeedNo<T: No<U>, U>(t: &T, u: U) {}
             " }".repeat(levels)
         )
     };
-    let cases: [(String, &[&str]); 6] = [
+    let cases: [(String, &[&str]); 8] = [
         (format!("NeedLp(&{});", nest("V", 100)), &[]),
         (format!("NeedLpOf(&{}, 1);", nest("V", 100)), &[]),
         (
@@ -192,11 +198,39 @@ fn NeedNo<T: No<U>, U>(t: &T, u: U) {}
         (format!("NeedLp(&{});", nest("V", 130)), &["E0353"]),
         // The block that doubles it is no candidate, so the other decides the result.
         (format!("PrintLine({}.Go());", nest("Fails", 100)), &[]),
+        // The end of the proof decides `R`.
+        (
+            format!("PrintLine(Unwrap(Decide(&{}, 1)) + 1);", nest("V", 100)),
+            &[],
+        ),
+        // Nothing relates `b` to the result, whatever is around it.
+        (
+            format!(
+                "let a = 1; let kept; {{ let b = 2; kept = First(&{}, (&a, &b)); }} PrintLine(*kept);",
+                nest("V", 100)
+            ),
+            &[],
+        ),
     ];
     for (body, expected) in cases {
         let src = format!("{items}fn Main() {{ {body} }}\n");
         compile_within_bound(&body, src, Stage::Full, expected);
     }
+    // Each bound that fails asks for others at the type of a trait reference that fails too.
+    let unproved = "trait A<P> { type Y; }
+trait B { type X; }
+trait K<P> {}
+impl<T: K<i32>> B for T { type X = T; }
+impl<T: K<i64> + K<Q::X> + A<(Q, Q)>, Q: B + A<i64>> K<Q> for T {}
+fn F<T: K<u8>>(t: T) {}
+fn Main() { F(5i64); }
+";
+    compile_within_bound(
+        "bounds at types that nothing proves",
+        unproved.to_string(),
+        Stage::Full,
+        &["E0341"; 10],
+    );
     // The proof never ends: reported at both bounds, not at the call.
     let endless = "trait Lp<T> {}
 impl<T, U: Lp<(T, T)>> Lp<T> for U {}
@@ -209,5 +243,38 @@ fn Main() { Need(S); }
         endless.to_string(),
         Stage::Full,
         &["E0353", "E0353"],
+    );
+}
+
+/// Blocks with two bounds that each lead on, for which rustc needs time and memory that
+/// double at every level: a proof that fails at the end of every path, and the confirmation of
+/// one that never ends as an associated type stays open. The errors of the first are those of
+/// the bounds looked at before the limit.
+#[test]
+fn bounds_that_lead_on_twice_terminate() {
+    let failing = format!(
+        "struct S;
+struct V<T> {{ X: T }}
+trait K<P> {{}}
+impl<T, U: K<(T, u8)> + K<(u8, T)>> K<T> for V<U> {{}}
+fn F<T: K<u8>>(t: &T) {{}}
+fn Main() {{ F(&{}S{}); }}
+",
+        "V { X: ".repeat(60),
+        " }".repeat(60)
+    );
+    compile_within_bound("two failing bounds", failing, Stage::Full, &["E0341"; 100]);
+    let open = "trait A { type X; }
+trait B { type Y; }
+trait K<P> {}
+impl<T: K<Q::Y> + B + K<Q::X>, Q: A + B + K<i64>> K<Q> for T {}
+fn F<T: A + K<T::X>>(t: T) {}
+fn Main() { F(4i32); }
+";
+    compile_within_bound(
+        "an associated type that stays open",
+        open.to_string(),
+        Stage::Full,
+        &["E0341", "E0341"],
     );
 }

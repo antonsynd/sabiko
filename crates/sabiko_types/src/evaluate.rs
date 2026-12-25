@@ -36,6 +36,11 @@ use links::{Origin, ERASED};
 /// many, 1.99 takes 7 s and 0.9 GB, and both double with them.
 const MAX_STEPS: usize = 1 << 22;
 
+/// How many candidates one question may confirm one after the other ([`Evaluator::fulfil`])
+/// before it leaves the rest open: twice as many at every level for a block with two bounds
+/// that grow, and rustc, without a limit, confirms them until memory is exhausted.
+const MAX_CONFIRMED: usize = 1 << 14;
+
 /// How many constructors a type handed back to the caller may have: a type of the program is
 /// a tree, and `type Item = (T::Item, T::Item);` doubles it at every level of `W<W<..>>`.
 /// Far above any type monomorphisation accepts (its limit is 65536).
@@ -80,14 +85,18 @@ enum Term {
     Assoc(DefId, Box<[TermId]>),
 }
 
+/// What a term may have in it: an inference variable, the error type, an associated type, a
+/// reference with an origin.
+const INFER: u8 = 1;
+const ERROR: u8 = 2;
+const ASSOC: u8 = 4;
+const ORIGIN: u8 = 8;
+
 /// A term, with what is asked of it often.
 struct Stored {
     term: Term,
-    has_infer: bool,
-    has_error: bool,
-    has_assoc: bool,
-    /// Whether a reference in it has an origin.
-    has_origin: bool,
+    /// Those of [`INFER`] and the other three that are in it.
+    has: u8,
     /// How many constructors it has as a tree.
     nodes: usize,
 }
@@ -173,19 +182,19 @@ impl Terms {
             return id;
         }
         let mut stored = Stored {
-            has_infer: matches!(term, Term::Var(_)),
-            has_error: term == Term::Leaf(Ty::Error),
-            has_assoc: matches!(term, Term::Assoc(..)),
-            has_origin: matches!(term, Term::Ref(_, origin, _) if origin != ERASED),
+            has: match term {
+                Term::Var(_) => INFER,
+                Term::Leaf(Ty::Error) => ERROR,
+                Term::Assoc(..) => ASSOC,
+                Term::Ref(_, origin, _) if origin != ERASED => ORIGIN,
+                _ => 0,
+            },
             nodes: 1,
             term,
         };
         for part in stored.term.parts() {
             let part = &self.all[part.0 as usize];
-            stored.has_infer |= part.has_infer;
-            stored.has_error |= part.has_error;
-            stored.has_assoc |= part.has_assoc;
-            stored.has_origin |= part.has_origin;
+            stored.has |= part.has;
             stored.nodes = stored.nodes.saturating_add(part.nodes);
         }
         let id = TermId(u32::try_from(self.all.len()).expect("too many types"));
@@ -200,15 +209,15 @@ impl Terms {
     }
 
     fn has_infer(&self, id: TermId) -> bool {
-        self.all[id.0 as usize].has_infer
+        self.all[id.0 as usize].has & INFER != 0
     }
 
     fn has_error(&self, id: TermId) -> bool {
-        self.all[id.0 as usize].has_error
+        self.all[id.0 as usize].has & ERROR != 0
     }
 
     fn has_assoc(&self, id: TermId) -> bool {
-        self.all[id.0 as usize].has_assoc
+        self.all[id.0 as usize].has & ASSOC != 0
     }
 
     /// The error type.
@@ -629,6 +638,16 @@ struct Normal {
     /// Whether inference leaves an associated type open; a new variable stands for it.
     open: bool,
     overflow: bool,
+    /// The outermost place in the stack of a trait reference an associated type was met of
+    /// while that was being proved, in coherence ([`Evaluator::in_coherence`]).
+    cycle: Option<usize>,
+}
+
+impl Normal {
+    /// Adds the cycle of what was normalised for this.
+    fn meets(&mut self, cycle: Option<usize>) {
+        self.cycle = self.cycle.into_iter().chain(cycle).min();
+    }
 }
 
 /// The answer about a trait reference, from the best to the worst.
@@ -662,8 +681,10 @@ struct Found {
 enum Fulfilled {
     /// Every trait reference it met was selected.
     Yes,
-    /// Some are left with several candidates, or never end.
+    /// Some are left with several candidates.
     Open,
+    /// They never end, or not soon enough.
+    Endless,
     /// One has no candidate.
     No,
 }
@@ -708,6 +729,9 @@ struct Walk {
     added: Vec<(TraitRef, usize)>,
 }
 
+/// An associated type and its trait reference's types.
+type AssocTerm = (DefId, Box<[TermId]>);
+
 /// One question to the solver, where the bounds `env` hold.
 pub(crate) struct Evaluator<'a> {
     items: &'a ItemTypes,
@@ -727,9 +751,13 @@ pub(crate) struct Evaluator<'a> {
     solved: HashMap<TraitRef, Solved>,
     /// What an associated type at arguments without inference variables stands for, and how
     /// deep below it that is decided ([`Found::height`]).
-    projected: HashMap<(DefId, Box<[TermId]>), (TermId, usize)>,
+    projected: HashMap<AssocTerm, (TermId, usize)>,
     walk: Walk,
     steps: usize,
+    /// Whether the question is coherence's ([`Self::in_coherence`]).
+    coherence: bool,
+    /// Whether the proof of a trait reference named an associated type of that reference.
+    names_own_type: bool,
 }
 
 impl<'a> Evaluator<'a> {
@@ -749,7 +777,17 @@ impl<'a> Evaluator<'a> {
             projected: HashMap::default(),
             walk: Walk::default(),
             steps: 0,
+            coherence: false,
+            names_own_type: false,
         }
+    }
+
+    /// For coherence, which rustc judges by the types a proof decides, not by those a block
+    /// writes: an associated type of a trait reference that is being proved is not known,
+    /// and a bound with it may hold, as another crate could have a block for that type.
+    pub(crate) fn in_coherence(mut self) -> Self {
+        self.coherence = true;
+        self
     }
 
     /// The type `ty` of the question.
@@ -818,9 +856,12 @@ impl<'a> Evaluator<'a> {
         let mut bindings = Bindings::default();
         match self.fulfil(&root[0], 0, &mut bindings) {
             Fulfilled::No => false,
-            Fulfilled::Open => true,
+            Fulfilled::Open | Fulfilled::Endless => true,
             // With nothing left open, a cycle is all that keeps it from holding.
-            Fulfilled::Yes => self.evaluate_all(&root, &mut bindings, 0).answer < Answer::Cycle,
+            Fulfilled::Yes => {
+                let root = [self.terms.resolve_ref(&root[0], &bindings)];
+                self.evaluate_all(&root, &mut bindings, 0).answer < Answer::Cycle
+            }
         }
     }
 
@@ -831,14 +872,19 @@ impl<'a> Evaluator<'a> {
         // Their associated types are normalised again whenever they are tried.
         let mut pending = vec![(root.clone(), depth)];
         let mut next = 0;
+        let mut confirmed = 0;
         while let Some((written, depth)) = pending.get(next).cloned() {
             let floor = self.terms.kinds.len();
             let known = bindings.vars.len();
             let mut normal = Normal::default();
             let r = self.normalize_ref(&written, depth, bindings, &mut normal);
             self.steps += 1;
-            if normal.overflow || depth >= DEPTH_LIMIT || self.steps > MAX_STEPS {
-                return Fulfilled::Open;
+            if normal.overflow
+                || depth >= DEPTH_LIMIT
+                || self.steps > MAX_STEPS
+                || confirmed == MAX_CONFIRMED
+            {
+                return Fulfilled::Endless;
             }
             for needed in normal.proved {
                 if seen.insert(needed.clone()) {
@@ -846,13 +892,14 @@ impl<'a> Evaluator<'a> {
                 }
             }
             let Some((mut left, _)) = self.winnow(&r, depth, false) else {
-                return Fulfilled::Open;
+                return Fulfilled::Endless;
             };
             let mut narrows = bindings.vars.len() > known;
             match (left.pop(), left.is_empty()) {
                 (None, _) => return Fulfilled::No,
                 (Some(only), true) if only.source != Source::Several => {
                     pending.remove(next);
+                    confirmed += 1;
                     narrows |= only.narrows(floor);
                     bindings.extend(only.bindings);
                     for r in only.nested {
@@ -895,12 +942,13 @@ impl<'a> Evaluator<'a> {
 
     /// What proving `goal` decides for its inference variables, where the candidates leave one
     /// impl at every step: the types the caller would unify them with if it confirmed one
-    /// after the other.
-    pub(crate) fn decided(&mut self, goal: &Goal, depth: usize) -> Vec<(TyVid, Ty)> {
+    /// after the other. And whether that ends.
+    pub(crate) fn decided(&mut self, goal: &Goal, depth: usize) -> (Vec<(TyVid, Ty)>, bool) {
         let root = self.ask(&goal.ty, goal.trait_, &goal.args);
         let mut bindings = Bindings::default();
-        if self.fulfil(&root, depth, &mut bindings) == Fulfilled::No {
-            return Vec::new();
+        let fulfilled = self.fulfil(&root, depth, &mut bindings);
+        if fulfilled == Fulfilled::No {
+            return (Vec::new(), true);
         }
         let mut known: HashMap<u32, Ty> = HashMap::default();
         known.extend(self.asked.iter().map(|(v, n)| (*n, Ty::Infer(*v))));
@@ -923,7 +971,7 @@ impl<'a> Evaluator<'a> {
                 out.push((v, ty));
             }
         }
-        out
+        (out, fulfilled != Fulfilled::Endless)
     }
 
     /// `ty` with every associated type in it replaced by the type its block gives, but the
@@ -935,10 +983,14 @@ impl<'a> Evaluator<'a> {
         if normal.overflow {
             return Err(Stuck::Overflow);
         }
-        match self
-            .evaluate_all(&normal.proved, &mut bindings, depth)
-            .answer
-        {
+        let proved: Vec<TraitRef> = normal
+            .proved
+            .iter()
+            .map(|r| self.terms.resolve_ref(r, &bindings))
+            .collect();
+        match self.evaluate_all(&proved, &mut bindings, depth).answer {
+            // What a bound asks for depends on the type, whose proof needs the bound.
+            Answer::No if self.names_own_type => return Err(Stuck::Overflow),
             Answer::No => return Err(Stuck::Unproved),
             Answer::Overflow => return Err(Stuck::Overflow),
             Answer::Cycle if self.asked.is_empty() => return Err(Stuck::Overflow),
@@ -992,6 +1044,10 @@ impl<'a> Evaluator<'a> {
     /// Begins the evaluation of `r`; [`Self::leave`] takes what this returns.
     fn enter(&mut self, r: &TraitRef) -> usize {
         self.walk.stack.push(r.clone());
+        if self.coherence {
+            // An associated type met below `r` may be of `r`.
+            self.projected.clear();
+        }
         self.walk.added.len()
     }
 
@@ -1087,6 +1143,13 @@ impl<'a> Evaluator<'a> {
         let r = self
             .terms
             .resolve_ref(&TraitRef { trait_, tys: args }, bindings);
+        if let Some(place) = self.walk.stack.iter().position(|s| *s == r) {
+            self.names_own_type = true;
+            if self.coherence {
+                out.meets(Some(place));
+                return self.open_type(out);
+            }
+        }
         let infer = r.tys.iter().any(|&t| self.terms.has_infer(t));
         let key = (item, r.tys.clone());
         if let Some(&(ty, height)) = self.projected.get(&key) {
@@ -1134,19 +1197,23 @@ impl<'a> Evaluator<'a> {
                 height = height.max(nested.height + 1);
                 out.open |= nested.open;
                 out.overflow |= nested.overflow;
+                out.meets(nested.cycle);
                 ty
             }
-            _ => {
-                out.open = true;
-                let var = Term::Var(self.terms.new_var(VarKind::General));
-                self.terms.add(var)
-            }
+            _ => self.open_type(out),
         };
         out.height = out.height.max(height);
-        if !infer && !out.overflow {
+        if !infer && !out.overflow && out.cycle.is_none() {
             self.projected.insert(key, (ty, height));
         }
         ty
+    }
+
+    /// A new variable, for an associated type nothing says yet.
+    fn open_type(&mut self, out: &mut Normal) -> TermId {
+        out.open = true;
+        let var = Term::Var(self.terms.new_var(VarKind::General));
+        self.terms.add(var)
     }
 
     /// The answer for `r`, `depth` confirmations below the root.
@@ -1276,8 +1343,14 @@ impl<'a> Evaluator<'a> {
                 return Found::anywhere(Answer::Overflow);
             }
             all.height = all.height.max(normal.height + 1);
-            for r in normal.proved.iter().chain([r]) {
-                let found = self.evaluate(r, depth);
+            for (i, r) in normal.proved.iter().chain([r]).enumerate() {
+                let found = match normal.cycle {
+                    Some(head) if i == normal.proved.len() => Found {
+                        head,
+                        ..Found::anywhere(Answer::Open)
+                    },
+                    _ => self.evaluate(r, depth),
+                };
                 all.height = all.height.max(found.height + 1);
                 all.head = all.head.min(found.head);
                 all.answer = all.answer.max(found.answer);
