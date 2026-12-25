@@ -1,0 +1,49 @@
+// The code after a call without return, which reads what the other branch assigned, never runs (#189).
+enum Void {}
+struct S { A: i32, V: Void }
+struct G<T> { V: T }
+struct L { V: i32 }
+impl Drop for L { fn drop(&mut self) { PrintLine(self.V); } }
+struct D { V: i32 }
+impl D {
+    fn Fail(&self) -> Void { if self.V > 0 { Panic("Fail") } loop {} }
+    fn Pair(&self, l: L) -> (L, Void) { PrintLine(l.V); (l, self.Fail()) }
+    fn Many(&self) -> [S; 2] { [S { A: 1, V: self.Fail() }, S { A: 2, V: self.Fail() }] }
+}
+trait Mk { fn Mk(d: &D) -> Self; }
+impl Mk for Void { fn Mk(d: &D) -> Void { d.Fail() } }
+impl Mk for i32 { fn Mk(d: &D) -> i32 { d.V } }
+impl<T: Mk> Mk for G<T> { fn Mk(d: &D) -> G<T> { G { V: T::Mk(d) } } }
+// One generic body for both: it returns at `i32` and not at `Void`.
+fn Generic<T: Mk>(d: &D) -> T {
+    let l = L { V: 30 };
+    let g: G<T> = G::Mk(d);
+    PrintLine("made");
+    g.V
+}
+fn Take(l: L) {}
+fn Uninit(d: &D, c: bool) -> i32 {
+    let x: i32;
+    let l = L { V: 20 };
+    if c { x = 4; Take(l); } else { Take(l); let v = d.Fail(); Take(l); match v {} }
+    x
+}
+fn Run(d: &D, n: i32) {
+    let l = L { V: 10 };
+    match n {
+        0 => { let k = [L { V: 11 }, L { V: 12 }]; let p = d.Pair(L { V: 13 }); PrintLine(p.0.V); }
+        1 => { let m = d.Many(); PrintLine(m[1].A); }
+        2 => { let g = Generic::<Void>(d); PrintLine("after"); }
+        3 => { PrintLine(Uninit(d, false)); }
+        4 => { let t = (L { V: 14 }, d.Fail(), L { V: 15 }); }
+        5 => { while { d.Fail(); true } { PrintLine("body"); } }
+        _ => { PrintLine(1 + { d.Fail(); 2 }); }
+    }
+    PrintLine("end");
+}
+fn Main() {
+    let d = D { V: 1 };
+    let i = G::<i32>::Mk(&d);
+    PrintLine(Generic::<i32>(&d) + i.V);
+    Run(&d, 3);
+}
