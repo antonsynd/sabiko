@@ -30,7 +30,7 @@
 
 use sabiko_ast::{
     Block, Expr, ExprKind, FieldDef, FnDecl, ImplDecl, Item, ItemKind, NodeId, Pat, PatKind, Path,
-    SourceFile, Stmt, StmtKind, StructKind, Type, TypeKind, VariantData,
+    PathSegment, SourceFile, Stmt, StmtKind, StructKind, Type, TypeKind, VariantData,
 };
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
 use sabiko_span::fx::HashMap;
@@ -4041,6 +4041,9 @@ impl Resolver<'_> {
         if matches!(base.name.as_str(), "self" | "crate" | "super") {
             return self.unsupported_path(path);
         }
+        if !self.names_a_type(base) {
+            return Res::Err;
+        }
         let res = match self.items.types.get(&base.name) {
             // `Trait::Name`: rustc's E0223, as for a type.
             Some(&tr)
@@ -4246,19 +4249,9 @@ impl Resolver<'_> {
         Res::Err
     }
 
-    /// `Type::Name`: a variant, or an associated function or constant of a struct or enum
-    /// (`Self` inside an `impl` block).
-    /// The first segment is looked up as a type: a local, a function or a constant of
-    /// that name does not count, as in rustc.
-    fn resolve_assoc_path(&mut self, path: &Path) -> Res {
-        let (ty, item) = (&path.segments[0], &path.segments[1]);
-        self.assoc_self = None;
-        if matches!(ty.name.as_str(), "self" | "crate" | "super") {
-            return self.unsupported_path(path);
-        }
-        if let Some(res) = self.resolve_trait_member_path(ty, item) {
-            return res;
-        }
+    /// Whether the first segment `ty` of a path `A::B` names something known, reported
+    /// (E0201) when it does not.
+    fn names_a_type(&mut self, ty: &PathSegment) -> bool {
         let known = ty.name == "Self"
             || self.items.contains(&ty.name)
             || PrimTy::from_name(&ty.name).is_some()
@@ -4272,6 +4265,24 @@ impl Resolver<'_> {
                 .with_label(ty.span, "not found in this scope")
                 .with_note("`A::B` names the associated item `B` of the type `A`; module paths are planned for Phase 9"),
             );
+        }
+        known
+    }
+
+    /// `Type::Name`: a variant, or an associated function or constant of a struct or enum
+    /// (`Self` inside an `impl` block).
+    /// The first segment is looked up as a type: a local, a function or a constant of
+    /// that name does not count, as in rustc.
+    fn resolve_assoc_path(&mut self, path: &Path) -> Res {
+        let (ty, item) = (&path.segments[0], &path.segments[1]);
+        self.assoc_self = None;
+        if matches!(ty.name.as_str(), "self" | "crate" | "super") {
+            return self.unsupported_path(path);
+        }
+        if let Some(res) = self.resolve_trait_member_path(ty, item) {
+            return res;
+        }
+        if !self.names_a_type(ty) {
             return Res::Err;
         }
         // The type segment's own generic arguments are checked with the whole path. What

@@ -1,0 +1,57 @@
+// An iterator adapter whose item is the output of a function over another iterator's items.
+
+trait It {
+    type Item;
+    fn Next(&mut self) -> Option<Self::Item>;
+}
+
+trait Func<A> {
+    type Out;
+    fn Call(&mut self, a: A) -> Self::Out;
+}
+
+struct Map<I, G> {
+    Inner: I,
+    Fun: G,
+}
+
+impl<I: It, G: Func<I::Item>> It for Map<I, G> {
+    type Item = G::Out;
+    fn Next(&mut self) -> Option<G::Out> {
+        match self.Inner.Next() {
+            Some(x) => Some(self.Fun.Call(x)),
+            None => None,
+        }
+    }
+}
+
+struct Dbl;
+
+impl Func<i32> for Dbl {
+    type Out = i64;
+    fn Call(&mut self, a: i32) -> i64 {
+        (a as i64) * 2
+    }
+}
+
+struct C {
+    N: i32,
+}
+
+impl It for C {
+    type Item = i32;
+    fn Next(&mut self) -> Option<Self::Item> {
+        Some(self.N)
+    }
+}
+
+fn F() -> i64 {
+    let mut m = Map {
+        Inner: C { N: 1 },
+        Fun: Dbl,
+    };
+    match m.Next() {
+        Some(x) => x + 1,
+        None => 0,
+    }
+}

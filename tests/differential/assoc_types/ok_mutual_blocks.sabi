@@ -1,0 +1,35 @@
+// Blocks of two traits that name each other's associated type, one level down each time.
+
+trait A {
+    type X;
+}
+
+trait B {
+    type Y;
+}
+
+struct S;
+
+impl A for S {
+    type X = i32;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: B> A for W<T> {
+    type X = T::Y;
+}
+
+impl<T: A> B for W<T> {
+    type Y = T::X;
+}
+
+fn Q<T: A>(t: T) -> T::X {
+    loop {}
+}
+
+fn F() {
+    let x: i32 = Q(W { V: W { V: S } });
+}

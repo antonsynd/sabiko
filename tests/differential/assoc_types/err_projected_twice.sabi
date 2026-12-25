@@ -1,0 +1,30 @@
+// The loan passes through two calls and two nested blocks.
+
+trait It {
+    type Item;
+    fn Take(self) -> Self::Item;
+}
+
+fn Q<T: It>(t: T) -> T::Item {
+    t.Take()
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> It for W<T> {
+    type Item = T;
+    fn Take(self) -> T {
+        self.V
+    }
+}
+
+fn F() {
+    let r;
+    {
+        let y = 1;
+        r = Q(Q(W { V: W { V: &y } }));
+    }
+    r;
+}

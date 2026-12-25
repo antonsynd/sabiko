@@ -1,0 +1,20 @@
+//@ rustc: E0277
+//@ sabiko: E0341
+
+trait A {
+    type X;
+}
+
+trait B: A {
+    fn F(&self) -> Self::X;
+}
+
+struct S;
+
+impl B for S {
+    fn F(&self) -> Self::X {
+        loop {}
+    }
+}
+
+fn Main() {}

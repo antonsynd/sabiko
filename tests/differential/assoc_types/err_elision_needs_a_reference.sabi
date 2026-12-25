@@ -1,0 +1,9 @@
+// An associated type is no source for an elided lifetime.
+
+trait It {
+    type Item;
+}
+
+fn F<T: It>(b: T::Item) -> &i32 {
+    loop {}
+}

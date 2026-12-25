@@ -1,0 +1,19 @@
+// A bound in scope is preferred to a blanket block, so the type stays open.
+//@ rustc: E0308
+//@ sabiko: E0300
+
+trait A {
+    type X;
+    fn G(&self) -> Self::X;
+}
+
+impl<T> A for T {
+    type X = i32;
+    fn G(&self) -> i32 {
+        1
+    }
+}
+
+fn F<T: A>(t: T) -> i32 {
+    t.G()
+}

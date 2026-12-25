@@ -1,0 +1,14 @@
+//@ rustc: E0326
+//@ sabiko: E0321
+
+trait A {
+    type X;
+    const C: Self::X;
+}
+
+impl A for i32 {
+    type X = u8;
+    const C: i32 = 7;
+}
+
+fn Main() {}

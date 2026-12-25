@@ -1,0 +1,26 @@
+//@ rustc: E0119
+//@ sabiko: E0215
+
+trait A {
+    type X;
+}
+
+trait V<P> {}
+
+trait Q<P> {}
+
+struct S<Z> {
+    V: Z,
+}
+
+struct R;
+
+impl<Z> A for S<Z> {
+    type X = Z;
+}
+
+impl V<u8> for R {}
+
+impl<T: A, U: V<T::X>> Q<T> for U {}
+
+impl<Z> Q<S<Z>> for R {}

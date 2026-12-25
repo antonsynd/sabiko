@@ -102,9 +102,8 @@ pub enum Stuck {
     Overflow,
 }
 
-/// How many type nodes the blocks' types one question takes in may have, and a trait
-/// reference it asks for: `type Item = (T::Item, T::Item);` doubles at every level of
-/// `W<W<..>>`, and so does the goal of `impl<P, T: Tr<(P, P)>> Tr<P> for T`. Far above any type
+/// How many type nodes the blocks' types one question takes in may have: `type Item =
+/// (T::Item, T::Item);` doubles at every level of `W<W<..>>`. Far above any type
 /// monomorphisation accepts (its limit is 65536 nodes).
 const NORMALIZED_NODES: usize = 1 << 18;
 
@@ -220,9 +219,6 @@ impl Proof<'_> {
         let items = self.items;
         if items.holds_in_env(ty, tr, args, self.env) {
             return Solution::Yes;
-        }
-        if ty_nodes(ty) + args.iter().map(ty_nodes).sum::<usize>() > NORMALIZED_NODES {
-            return Solution::Overflow;
         }
         let nested = match items.builtin_impl(ty, tr) {
             Some(BuiltinImpl::Never) => return Solution::No,

@@ -1,0 +1,19 @@
+// A method's bound may name the block's type where the trait's names `Self::X`.
+
+trait V<P> {
+    fn Get(&self) -> P;
+}
+
+trait B {
+    type X;
+    fn M<U: V<Self::X>>(&self, u: U) -> Self::X;
+}
+
+struct S;
+
+impl B for S {
+    type X = i32;
+    fn M<U: V<i32>>(&self, u: U) -> i32 {
+        u.Get()
+    }
+}
