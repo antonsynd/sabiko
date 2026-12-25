@@ -155,7 +155,7 @@
     │
  45 │     let p: i32 = o.take(); //~ ERROR E0300 mismatched types
     │                  ────┬───  
-    │                      ╰───── expected `i32`, found `Option<_>`
+    │                      ╰───── expected `i32`, found `Option<{integer}>`
 ────╯
 [E0304] Error: this method takes 0 arguments but 1 argument was supplied
      ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:46:13 ]
@@ -175,7 +175,7 @@
     │
  47 │     let r = Option::take(o); //~ ERROR E0300 mismatched types
     │                          ┬  
-    │                          ╰── expected `&mut Option<_>`, found `Option<_>`
+    │                          ╰── expected `&mut Option<_>`, found `Option<{integer}>`
 ────╯
 [E0320] Error: attempted to take value of method `pow` on type `i32`
     ╭─[ tests/ui/typeck/integer_pow_and_option_take.sabi:48:15 ]

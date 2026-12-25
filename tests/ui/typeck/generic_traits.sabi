@@ -70,5 +70,10 @@ fn Main() {
     let s = S;
     let c = s.Conv();
     let d = Bounded(&s); //~ ERROR E0341 the trait bound `S: Conv<i64>` is not satisfied
+    let e = u64::from(1);
+}
+
+// Alone: in `Main` the errors above leave the literal without its fallback, as in rustc.
+fn Literal() {
     let e = u64::from(1); //~ ERROR E0341 the trait bound `u64: From<i32>` is not satisfied
 }

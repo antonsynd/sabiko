@@ -1,0 +1,35 @@
+// The impls that the literals' fallback selects (#206), and the literals that built-in and
+// derived `Clone` and `Copy` impls lead to (#250), by the values they print.
+struct W<T> { X: T }
+
+trait Tr<U> { fn Go(&self) -> U; }
+
+impl Tr<u8> for W<i32> { fn Go(&self) -> u8 { 255 } }
+impl Tr<u16> for W<i64> { fn Go(&self) -> u16 { 2 } }
+impl Tr<i32> for W<f64> { fn Go(&self) -> i32 { -7 } }
+impl Tr<i64> for W<f32> { fn Go(&self) -> i64 { 8 } }
+
+#[derive(Clone)]
+struct C<T> { V: T }
+
+impl Copy for C<i64> {}
+
+#[derive(Clone, Copy)]
+struct D<T> { V: T }
+
+fn Twice<T: Copy>(t: T) -> (T, T) { (t, t) }
+
+fn Main() {
+    let r = W { X: 1 }.Go();
+    PrintLine(r);
+    let f = W { X: 1.5 }.Go();
+    PrintLine(f);
+    PrintLine(r as i32 + f);
+    PrintLine(r > 254u8);
+
+    let a = [C { V: 2147483647 }; 2];
+    PrintLine(a[1].V + 1);
+    let (p, q) = Twice((D { V: C { V: 2147483647 } }, true));
+    PrintLine(p.0.V.V + 1);
+    PrintLine(q.1);
+}

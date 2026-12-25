@@ -6,6 +6,7 @@
 //! constrains them, as in Rust.
 
 use sabiko_resolve::PrimTy;
+use sabiko_span::fx::HashSet;
 
 use crate::ty::{Ty, TyVid};
 
@@ -289,25 +290,33 @@ impl InferCtxt {
         self.var_mut(r).value = Some(ty);
     }
 
-    /// The never-type fallback (edition 2024): `ty`, if still an unbound variable, becomes
-    /// `!`, which [`Self::unify`] never binds. A diverging variable unified with an integer
-    /// or float literal's is that literal's now, and defaults as one (`let mut t = (return,
-    /// 2); t.0 = 5;` makes `t.0` an `i32`, as in rustc).
-    pub fn fall_back_to_never(&mut self, ty: &Ty) {
-        if let Ty::Infer(v) = self.shallow_resolve(ty) {
-            if self.kind(v) == VarKind::General {
-                self.bind(v, Ty::Never);
+    /// Decides the variables still unbound when a body is checked, all at once (rustc's
+    /// `fallback_types`): a literal's becomes `i32` or `f64`, one of the `diverging` ones
+    /// `!` (edition 2024), which [`Self::unify`] never binds, and any other stays unbound. A
+    /// diverging variable unified with a literal's is that literal's now, and defaults as
+    /// one (`let mut t = (return, 2); t.0 = 5;` makes `t.0` an `i32`, as in rustc). In a
+    /// body `tainted` by errors a literal's stays open (rustc still names it `{integer}`
+    /// then) and a diverging one becomes an error type.
+    pub fn fall_back(&mut self, diverging: &HashSet<TyVid>, tainted: bool) {
+        let diverging: HashSet<TyVid> = diverging.iter().map(|&v| self.root(v)).collect();
+        for i in 0..self.vars.len() {
+            let v = TyVid(u32::try_from(i).expect("too many inference variables"));
+            if self.vars[i].parent != v || self.vars[i].value.is_some() {
+                continue;
             }
-        }
-    }
-
-    /// [`Self::fall_back_to_never`] in a body tainted by errors: the variable becomes an
-    /// error type instead.
-    pub fn fall_back_to_error(&mut self, ty: &Ty) {
-        if let Ty::Infer(v) = self.shallow_resolve(ty) {
-            if self.kind(v) == VarKind::General {
-                self.bind(v, Ty::Error);
-            }
+            let ty = match self.vars[i].kind {
+                VarKind::Int if !tainted => Ty::I32,
+                VarKind::Float if !tainted => Ty::F64,
+                VarKind::General if diverging.contains(&v) => {
+                    if tainted {
+                        Ty::Error
+                    } else {
+                        Ty::Never
+                    }
+                }
+                _ => continue,
+            };
+            self.bind(v, ty);
         }
     }
 
@@ -605,27 +614,53 @@ mod tests {
         }
     }
 
-    /// The fallback of a body with errors binds a variable that is still general to the
-    /// error type, and leaves a literal's variable and a bound one as they are.
-    #[test]
-    fn error_fallback_leaves_literal_variables() {
-        let mut cx = InferCtxt::new();
-        let general = cx.new_var(VarKind::General);
-        cx.fall_back_to_error(&general);
-        assert_eq!(cx.resolve(&general), Ty::Error);
-        let lit = cx.new_var(VarKind::Int);
-        let joined = cx.new_var(VarKind::General);
-        cx.unify(&joined, &lit).unwrap();
-        cx.fall_back_to_error(&lit);
-        cx.fall_back_to_error(&joined);
-        assert_eq!(cx.resolve_with_defaults(&joined), Ty::I32);
+    /// The variables a body leaves open, before their fallback: a literal's of each kind,
+    /// a diverging one, one of no kind, a diverging one joined with a literal's, one bound.
+    fn open_variables(cx: &mut InferCtxt) -> ([Ty; 6], HashSet<TyVid>) {
+        let int = cx.new_var(VarKind::Int);
         let float = cx.new_var(VarKind::Float);
-        cx.fall_back_to_error(&float);
-        assert_eq!(cx.resolve_with_defaults(&float), Ty::F64);
-        let bound = cx.new_var(VarKind::General);
+        let [diverging, plain, joined, bound] =
+            std::array::from_fn(|_| cx.new_var(VarKind::General));
+        cx.unify(&int, &joined).unwrap();
         cx.unify(&bound, &Ty::BOOL).unwrap();
-        cx.fall_back_to_error(&bound);
-        assert_eq!(cx.resolve(&bound), Ty::BOOL);
+        let ids = [&diverging, &joined, &bound].map(|t| match t {
+            Ty::Infer(v) => *v,
+            _ => unreachable!("a variable"),
+        });
+        let set = ids.into_iter().collect();
+        ([int, float, diverging, plain, joined, bound], set)
+    }
+
+    /// The fallback decides every literal's and diverging variable, one unified with a
+    /// literal's as the literal, and logs each as decided; any other stays open.
+    #[test]
+    fn fallback_decides_literals_and_diverging_variables() {
+        let mut cx = InferCtxt::new();
+        let (vars, set) = open_variables(&mut cx);
+        let logged = cx.changes_len();
+        cx.fall_back(&set, false);
+        let resolved = vars.clone().map(|v| cx.resolve(&v));
+        let [_, _, _, plain, ..] = vars;
+        assert_eq!(
+            resolved,
+            [Ty::I32, Ty::F64, Ty::Never, plain, Ty::I32, Ty::BOOL]
+        );
+        assert_eq!(cx.changes_since(logged).len(), 3);
+    }
+
+    /// In a body with errors the fallback makes a diverging variable an error type and
+    /// leaves the literals' open.
+    #[test]
+    fn fallback_in_a_tainted_body() {
+        let mut cx = InferCtxt::new();
+        let (vars, set) = open_variables(&mut cx);
+        cx.fall_back(&set, true);
+        let resolved = vars.clone().map(|v| cx.resolve(&v));
+        let [int, float, _, plain, ..] = vars;
+        assert_eq!(
+            resolved,
+            [int.clone(), float, Ty::Error, plain, int, Ty::BOOL]
+        );
     }
 
     #[test]
@@ -642,21 +677,6 @@ mod tests {
         let f = cx.new_var(VarKind::Float);
         assert!(cx.unify(&f, &Ty::BOOL).is_err());
         assert_eq!(cx.resolve_with_defaults(&f), Ty::F64);
-    }
-
-    /// The never-type fallback binds a variable that is still general only: one unified
-    /// with a literal's variable defaults as the literal.
-    #[test]
-    fn never_fallback_leaves_literal_variables() {
-        let mut cx = InferCtxt::new();
-        let d = cx.new_var(VarKind::General);
-        let lit = cx.new_var(VarKind::Int);
-        cx.unify(&d, &lit).unwrap();
-        cx.fall_back_to_never(&d);
-        assert_eq!(cx.resolve_with_defaults(&d), Ty::I32);
-        let e = cx.new_var(VarKind::General);
-        cx.fall_back_to_never(&e);
-        assert_eq!(cx.resolve(&e), Ty::Never);
     }
 
     #[test]

@@ -20,7 +20,9 @@ use polonius_engine::Atom;
 use sabiko_mir::{Mutability, PlaceElem, Ty};
 
 use sabiko_resolve::DefId;
-use sabiko_types::{FnSig, ItemTypes, SelfKind};
+use sabiko_span::fx::HashSet;
+use sabiko_types::traits::BuiltinImpl;
+use sabiko_types::{FnSig, ImplDef, ItemTypes, SelfKind};
 
 macro_rules! atom {
     ($(#[$doc:meta])* $name:ident) => {
@@ -92,7 +94,7 @@ impl OriginSupply {
 }
 
 /// A type with an origin on every reference.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum RegionTy {
     Ref(Mutability, Origin, Box<RegionTy>),
     /// A tuple with references among its elements.
@@ -386,7 +388,8 @@ const LINK_DEPTH: usize = sabiko_types::traits::DEPTH_LIMIT;
 /// program's block may not write one (E0107). The block's own bounds are proved the same
 /// way, recursively (`impl<T, U: From<T>> Into<U> for T` relates what `U: From<T>`'s
 /// block relates). A bound proved by a bound of the caller relates nothing, as in rustc,
-/// where a where-clause's types carry no region of the call.
+/// where a where-clause's types carry no region of the call. A built-in or derived `Copy`
+/// or `Clone` relates what its parts' proofs do.
 ///
 /// # Errors
 ///
@@ -404,9 +407,8 @@ pub fn bound_region_links(
     caller_env: &[sabiko_types::traits::Predicate],
     supply: &mut OriginSupply,
 ) -> Result<Vec<(RegionTy, RegionTy)>, String> {
-    let mut out = Vec::new();
     if env.is_empty() {
-        return Ok(out);
+        return Ok(Vec::new());
     }
     if generics.len() != generic_args.len() || generic_args.len() != generic_regions.len() {
         return Err(format!(
@@ -421,94 +423,152 @@ pub fn bound_region_links(
         args: generic_regions,
         items,
     };
+    let mut links = Links {
+        items,
+        caller_env,
+        supply,
+        followed: HashSet::default(),
+        out: Vec::new(),
+    };
     for pred in env {
         let (pred_ty, pred_args) =
             sabiko_types::traits::instantiate_pred(pred, generics, generic_args);
         let mut tys = vec![pred_ty];
         tys.extend(pred_args);
-        let mut regions = vec![params.fresh(&pred.self_ty, supply)];
-        regions.extend(pred.args.iter().map(|a| params.fresh(a, supply)));
-        links_at(
-            items,
-            pred.trait_,
-            &tys,
-            &regions,
-            caller_env,
-            supply,
-            &mut out,
-            0,
-        )?;
+        let mut regions = vec![params.fresh(&pred.self_ty, links.supply)];
+        regions.extend(pred.args.iter().map(|a| params.fresh(a, links.supply)));
+        links.follow(pred.trait_, tys, regions, 0)?;
     }
-    Ok(out)
+    Ok(links.out)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn links_at(
-    items: &ItemTypes,
-    tr: DefId,
-    tys: &[Ty],
-    regions: &[RegionTy],
-    caller_env: &[sabiko_types::traits::Predicate],
-    supply: &mut OriginSupply,
-    out: &mut Vec<(RegionTy, RegionTy)>,
-    depth: usize,
-) -> Result<(), String> {
-    let Some((self_ty, args)) = tys.split_first() else {
-        return Err("a bound without a type".to_owned());
-    };
-    if depth >= LINK_DEPTH {
-        return Err(format!(
-            "the proof of a bound of `{}` is deeper than the recursion limit",
-            items.trait_def(tr).map_or("?", |t| t.name.as_str())
-        ));
-    }
-    let Some((imp, impl_args)) = items.select_impl(tr, self_ty, args, caller_env) else {
-        // Proved by a bound in scope (a where-clause's types carry no region of the
-        // call), by the built-in `Copy`/`Clone` (which relate nothing), or for a type
-        // that holds an error (reported).
-        if items.proved_without_impl(self_ty, tr, args, caller_env) {
+/// The proofs of one call's bounds, followed for [`bound_region_links`].
+struct Links<'a> {
+    items: &'a ItemTypes,
+    caller_env: &'a [sabiko_types::traits::Predicate],
+    supply: &'a mut OriginSupply,
+    /// The trait references followed so far (the trait, its types, `Self` first, and their
+    /// region types), each once: blocks asking for several traits of a parameter lead to
+    /// the same one along a number of paths that doubles at every level.
+    followed: HashSet<(DefId, Vec<Ty>, Vec<RegionTy>)>,
+    out: Vec<(RegionTy, RegionTy)>,
+}
+
+impl Links<'_> {
+    /// Follows the proof of the trait reference of `tr` at `tys` (`Self` first), whose
+    /// region types are `regions`, `depth` blocks below the call's bound.
+    fn follow(
+        &mut self,
+        tr: DefId,
+        tys: Vec<Ty>,
+        regions: Vec<RegionTy>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let items = self.items;
+        let Some((self_ty, args)) = tys.split_first() else {
+            return Err("a bound without a type".to_owned());
+        };
+        if depth >= LINK_DEPTH {
+            return Err(format!(
+                "the proof of a bound of `{}` is deeper than the recursion limit",
+                items.trait_def(tr).map_or("?", |t| t.name.as_str())
+            ));
+        }
+        let selected = items.select_impl(tr, self_ty, args, self.caller_env);
+        if selected.is_none() && !items.proved_without_impl(self_ty, tr, args, self.caller_env) {
+            return Err(format!(
+                "no `impl` block proves the bound on `{:?}` of trait `{}` here",
+                self_ty,
+                items.trait_def(tr).map_or("?", |t| t.name.as_str())
+            ));
+        }
+        let key = (tr, tys, regions);
+        if self.followed.contains(&key) {
             return Ok(());
         }
-        return Err(format!(
-            "no `impl` block proves the bound on `{:?}` of trait `{}` here",
-            self_ty,
-            items.trait_def(tr).map_or("?", |t| t.name.as_str())
-        ));
-    };
-    let mut bound: Vec<Option<RegionTy>> = vec![None; imp.generics.len()];
-    let mut header: Option<Origin> = None;
-    let pats = std::iter::once(&imp.self_ty).chain(&imp.trait_args);
-    for (pat, region) in pats.zip(regions) {
-        link_pattern(pat, region, &imp.generics, &mut bound, &mut header, out);
+        let (_, tys, regions) = &key;
+        match selected {
+            Some((imp, impl_args)) => self.follow_block(imp, &impl_args, regions, depth)?,
+            // Proved by a bound in scope (a where-clause's types carry no region of the
+            // call), by a built-in or derived impl, or for a type that holds an error
+            // (reported).
+            None => self.follow_builtin(tr, &tys[0], regions, depth)?,
+        }
+        self.followed.insert(key);
+        Ok(())
     }
-    let bound: Vec<RegionTy> = bound
-        .into_iter()
-        .map(|b| b.unwrap_or(RegionTy::Other))
-        .collect();
-    let params = Params {
-        defs: &imp.generics,
-        args: &bound,
-        items,
-    };
-    for pred in &imp.preds {
-        let (pred_ty, pred_args) =
-            sabiko_types::traits::instantiate_pred(pred, &imp.generics, &impl_args);
-        let mut pred_tys = vec![pred_ty];
-        pred_tys.extend(pred_args);
-        let mut pred_regions = vec![params.fresh(&pred.self_ty, supply)];
-        pred_regions.extend(pred.args.iter().map(|a| params.fresh(a, supply)));
-        links_at(
-            items,
-            pred.trait_,
-            &pred_tys,
-            &pred_regions,
-            caller_env,
-            supply,
-            out,
-            depth + 1,
-        )?;
+
+    /// Relates the region types `regions` of a trait reference as the header of the block
+    /// `imp` that proves it requires, and follows the block's bounds at its arguments.
+    fn follow_block(
+        &mut self,
+        imp: &ImplDef,
+        impl_args: &[Ty],
+        regions: &[RegionTy],
+        depth: usize,
+    ) -> Result<(), String> {
+        let mut bound: Vec<Option<RegionTy>> = vec![None; imp.generics.len()];
+        let mut header: Option<Origin> = None;
+        let pats = std::iter::once(&imp.self_ty).chain(&imp.trait_args);
+        for (pat, region) in pats.zip(regions) {
+            link_pattern(
+                pat,
+                region,
+                &imp.generics,
+                &mut bound,
+                &mut header,
+                &mut self.out,
+            );
+        }
+        let bound: Vec<RegionTy> = bound
+            .into_iter()
+            .map(|b| b.unwrap_or(RegionTy::Other))
+            .collect();
+        let params = Params {
+            defs: &imp.generics,
+            args: &bound,
+            items: self.items,
+        };
+        for (pred, goal) in imp.preds.iter().zip(imp.goals(impl_args)) {
+            let mut pred_regions = vec![params.fresh(&pred.self_ty, self.supply)];
+            pred_regions.extend(pred.args.iter().map(|a| params.fresh(a, self.supply)));
+            let tys = std::iter::once(goal.ty).chain(goal.args).collect();
+            self.follow(goal.trait_, tys, pred_regions, depth + 1)?;
+        }
+        Ok(())
     }
-    Ok(())
+
+    /// Follows the goals of the built-in or derived impl of `ty: tr<..>`, if it has one, at
+    /// the region types `regions`: a tuple's elements or a derive's arguments may be
+    /// `Clone` by blocks that relate theirs. The trait's own arguments are `Self`.
+    fn follow_builtin(
+        &mut self,
+        tr: DefId,
+        ty: &Ty,
+        regions: &[RegionTy],
+        depth: usize,
+    ) -> Result<(), String> {
+        let Some(BuiltinImpl::When { nested, .. }) = self.items.builtin_impl(ty, tr) else {
+            return Ok(());
+        };
+        let Some((region, args)) = regions.split_first() else {
+            return Ok(());
+        };
+        self.out
+            .extend(args.iter().map(|arg| (region.clone(), arg.clone())));
+        let elems: &[RegionTy] = match region {
+            RegionTy::Tuple(elems) | RegionTy::Adt { args: elems, .. } => elems,
+            RegionTy::Ref(_, _, inner) => std::slice::from_ref(inner),
+            RegionTy::Other => &[],
+        };
+        for (i, goal) in nested.into_iter().enumerate() {
+            let elem = elems.get(i).unwrap_or(&RegionTy::Other);
+            let regions = vec![elem.clone(); 1 + goal.args.len()];
+            let tys = std::iter::once(goal.ty).chain(goal.args).collect();
+            self.follow(goal.trait_, tys, regions, depth + 1)?;
+        }
+        Ok(())
+    }
 }
 
 /// Matches a block's header pattern `pat` against the region type of the call's type at

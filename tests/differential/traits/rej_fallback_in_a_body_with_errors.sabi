@@ -1,0 +1,15 @@
+// A body with errors keeps its literals open, so what their defaults would fail is not
+// reported (#206).
+//@ rustc: E0308
+//@ sabiko: E0300
+trait Only {}
+
+impl Only for i64 {}
+impl Only for u64 {}
+
+fn Need<T: Only>(t: T) {}
+
+fn F() {
+    Need(1);
+    let b: bool = 1u8;
+}
