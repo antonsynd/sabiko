@@ -1066,11 +1066,12 @@ fn programs_use_trait_helpers() {
     let knobs = Knobs::default();
     let (mut keeps, mut paths, mut kept, mut refs, mut signs, mut sums) = (0, 0, 0, 0, 0, 0);
     let (mut consts, mut copies, mut as_paths, mut as_bounds) = (0, 0, 0, 0);
+    let (mut assocs, mut chained, mut assoc_refs) = (0, 0, 0);
     for seed in coverage_seeds() {
         let src = generate(seed, &knobs);
         // After the helpers' last line.
         let body = src
-            .split("fn GenSigns")
+            .split("fn GenTaken")
             .nth(1)
             .and_then(|rest| rest.split_once('\n'))
             .map_or("", |(_, rest)| rest);
@@ -1081,14 +1082,11 @@ fn programs_use_trait_helpers() {
         signs += usize::from(body.contains(").Sign()"));
         sums += usize::from(body.contains("GenSigns("));
         consts += usize::from(body.contains("::UNIT") || body.contains("::BIAS"));
-        // After the generic trait's helpers (decision 95).
-        let after_as = src
-            .split("fn GenAsI32")
-            .nth(1)
-            .and_then(|rest| rest.split_once('\n'))
-            .map_or("", |(_, rest)| rest);
-        as_paths += usize::from(after_as.contains("GenAs::<i32>::As("));
-        as_bounds += usize::from(after_as.contains("GenAsI32(&"));
+        as_paths += usize::from(body.contains("GenAs::<i32>::As("));
+        as_bounds += usize::from(body.contains("GenAsI32(&"));
+        assocs += usize::from(body.contains("GenOnce {"));
+        chained += usize::from(body.contains("GenVia {"));
+        assoc_refs += usize::from(body.contains("GenOnce { V: &*"));
         copies += usize::from(
             body.contains("GenCopied(")
                 || body.contains(").clone()")
@@ -1108,6 +1106,9 @@ fn programs_use_trait_helpers() {
             ("`Copy`/`Clone` through a bound", copies, 27),
             ("`GenAs::<i32>::As`", as_paths, 3),
             ("`GenAsI32`", as_bounds, 5),
+            ("an associated type", assocs, 1),
+            ("an associated type of another", chained, 1),
+            ("a reference as an associated type", assoc_refs, 1),
         ],
     );
 }

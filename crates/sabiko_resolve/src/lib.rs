@@ -179,6 +179,11 @@ pub enum DefKind {
     /// A trait `impl` block (`impl Show for i32`), not in any namespace: its members have
     /// it as parent, and its type parameters are its own (`impl<T> Show for Wrap<T>`).
     Impl,
+    /// `type Item;` in a trait, `type Item = i32;` in a trait `impl` block (#117): its
+    /// parent is the trait or the block. In no namespace, nor among a trait's
+    /// [`ResolveResults::trait_members`], which are values: `T::Item` names it in a type
+    /// ([`ResolveResults::assoc_types`]).
+    AssocType,
 }
 
 impl DefKind {
@@ -193,6 +198,7 @@ impl DefKind {
             Self::TyParam => "type parameter",
             Self::Trait => "trait",
             Self::Impl => "implementation",
+            Self::AssocType => "associated type",
         }
     }
 
@@ -481,6 +487,10 @@ pub enum Res {
     Local(LocalId),
     Def(DefId),
     Prim(PrimTy),
+    /// An associated type `A::Name` in a type (#117), which the type checker selects: from
+    /// the bounds in scope, whose trait arguments are types. What `A` names is
+    /// [`ResolveResults::assoc_self`] of the type's node.
+    AssocTy,
     /// Resolution failed; a diagnostic has been emitted. Later phases stay quiet.
     Err,
 }
@@ -531,6 +541,10 @@ pub struct ResolveResults {
     /// The trait each trait `impl` block implements (by the block's definition); absent
     /// when it did not resolve.
     impl_traits: HashMap<DefId, DefId>,
+    /// The associated types of each trait and trait `impl` block (#117), in declaration
+    /// order. They have a namespace of their own, as in rustc: `type IntoIter;` and `fn
+    /// IntoIter(self)` are both members of one trait.
+    assoc_types: HashMap<DefId, Vec<DefId>>,
     /// The members of each trait `impl` block, by name.
     impl_items: HashMap<(DefId, String), DefId>,
     /// The bounds of each function (with those of its inherent `impl` block), trait
@@ -542,7 +556,9 @@ pub struct ResolveResults {
     inherent_bounds: Vec<Predicate>,
     /// For a path expression `A::Name` that names a trait's member: what `A` names in a
     /// type (a struct, a primitive, a type parameter, a trait `impl` block for `Self`), or
-    /// the trait itself for `Trait::Name`. The type checker takes `Self` from it.
+    /// the trait itself for `Trait::Name`. The type checker takes `Self` from it. For a
+    /// type `A::Name` ([`Res::AssocTy`]), keyed by its node: what `A` names, a trait's
+    /// `Self` or another type parameter, or what no associated type can be named through.
     assoc_self: HashMap<NodeId, Res>,
     /// The index of the first item of the `core` prelude in the file's items (decision
     /// 90); the number of items when there is no prelude.
@@ -746,6 +762,22 @@ impl ResolveResults {
         self.trait_members.get(&def).map_or(&[], Vec::as_slice)
     }
 
+    /// The associated types of the trait or trait `impl` block `owner`, in declaration
+    /// order.
+    #[must_use]
+    pub fn assoc_types(&self, owner: DefId) -> &[DefId] {
+        self.assoc_types.get(&owner).map_or(&[], Vec::as_slice)
+    }
+
+    /// The associated type `name` of the trait or trait `impl` block `owner`.
+    #[must_use]
+    pub fn assoc_type(&self, owner: DefId, name: &str) -> Option<DefId> {
+        self.assoc_types(owner)
+            .iter()
+            .copied()
+            .find(|&m| self.def(m).name == name)
+    }
+
     /// The member `name` of the trait `def`.
     #[must_use]
     pub fn trait_item(&self, def: DefId, name: &str) -> Option<DefId> {
@@ -853,6 +885,15 @@ impl ResolveResults {
     #[must_use]
     pub fn predicates(&self, def: DefId) -> &[Predicate] {
         self.predicates.get(&def).map_or(&[], Vec::as_slice)
+    }
+
+    /// Every bound of a function, constant or `impl` block, in no order; a block's that
+    /// its functions share, several times.
+    pub fn all_predicates(&self) -> impl Iterator<Item = &Predicate> {
+        self.predicates
+            .values()
+            .flatten()
+            .chain(&self.inherent_bounds)
     }
 
     /// The bounds written in the program's inherent `impl` blocks and their functions,
@@ -1126,6 +1167,7 @@ fn item_kind_plural(kind: &ItemKind) -> &'static str {
         ItemKind::Impl(_) => "inherent impl blocks",
         ItemKind::Enum(_) => "enums",
         ItemKind::Trait(_) => "traits",
+        ItemKind::AssocType(_) => "associated types",
         ItemKind::Use(_) => "use statements",
     }
 }
@@ -1436,7 +1478,11 @@ impl Resolver<'_> {
                 ty: true,
                 value: self.ctors.contains_key(&def),
             },
-            DefKind::Enum | DefKind::Trait | DefKind::TyParam | DefKind::Impl => Namespaces {
+            DefKind::Enum
+            | DefKind::Trait
+            | DefKind::TyParam
+            | DefKind::Impl
+            | DefKind::AssocType => Namespaces {
                 ty: true,
                 value: false,
             },
@@ -1451,7 +1497,7 @@ impl Resolver<'_> {
         for (index, item) in file.items.iter().enumerate() {
             self.enter(index);
             let kind = match &item.kind {
-                ItemKind::Use(_) => continue,
+                ItemKind::Use(_) | ItemKind::AssocType(_) => continue,
                 ItemKind::Fn(_) => DefKind::Fn,
                 ItemKind::Struct(_) => DefKind::Struct,
                 ItemKind::Const(_) => DefKind::Const,
@@ -1464,6 +1510,7 @@ impl Resolver<'_> {
                         let (kind, name) = match &member.kind {
                             ItemKind::Fn(f) => (DefKind::Fn, &f.name),
                             ItemKind::Const(c) => (DefKind::Const, &c.name),
+                            ItemKind::AssocType(a) => (DefKind::AssocType, &a.name),
                             _ => continue,
                         };
                         let id = self.new_def(DefInfo {
@@ -1774,11 +1821,13 @@ impl Resolver<'_> {
             self.results.core_items.insert(CoreItem::From, tr);
         }
         let mut members: Vec<DefId> = Vec::new();
+        let mut types: Vec<DefId> = Vec::new();
         let mut duplicates: Vec<DefId> = Vec::new();
         for (member_index, member) in t.items.iter().enumerate() {
             let (kind, name, required) = match &member.kind {
                 ItemKind::Fn(f) => (DefKind::Fn, &f.name, f.body.is_none()),
                 ItemKind::Const(c) => (DefKind::Const, &c.name, c.value.is_none()),
+                ItemKind::AssocType(a) => (DefKind::AssocType, &a.name, true),
                 _ => continue,
             };
             let id = self.new_def(DefInfo {
@@ -1795,6 +1844,12 @@ impl Resolver<'_> {
             if required {
                 self.results.required.insert(id);
             }
+            // The types have a namespace of their own.
+            let members = if kind == DefKind::AssocType {
+                &mut types
+            } else {
+                &mut members
+            };
             if let Some(&prev) = members
                 .iter()
                 .find(|&&m| self.results.def(m).name == name.name)
@@ -1818,6 +1873,7 @@ impl Resolver<'_> {
             members.push(id);
         }
         self.results.trait_members.insert(tr, members);
+        self.results.assoc_types.insert(tr, types);
         if !duplicates.is_empty() {
             self.results.duplicate_members.insert(tr, duplicates);
         }
@@ -1907,14 +1963,14 @@ impl Resolver<'_> {
                             ItemKind::Fn(f) => {
                                 self.collect_params(member.id, index, &f.generics);
                             }
-                            ItemKind::Const(_) => {}
+                            ItemKind::Const(_) | ItemKind::AssocType(_) => {}
                             _ => continue,
                         }
                         let def = self.results.def_of_item(member.id);
                         self.inherit_generics_of(def, tr);
                     }
                 }
-                ItemKind::Const(_) | ItemKind::Use(_) => {}
+                ItemKind::Const(_) | ItemKind::AssocType(_) | ItemKind::Use(_) => {}
             }
         }
     }
@@ -2230,7 +2286,13 @@ impl Resolver<'_> {
             self.results.defs[def.0 as usize].parent = Some(imp_def);
             self.inherit_generics_of(def, imp_def);
             let key = (imp_def, ident.name.clone());
-            if let Some(&prev) = self.results.impl_items.get(&key) {
+            let is_type = matches!(member.kind, ItemKind::AssocType(_));
+            let prev = if is_type {
+                self.results.assoc_type(imp_def, &ident.name)
+            } else {
+                self.results.impl_items.get(&key).copied()
+            };
+            if let Some(prev) = prev {
                 let prev_span = self.results.def(prev).span;
                 let name = &ident.name;
                 self.sink.emit(
@@ -2243,7 +2305,15 @@ impl Resolver<'_> {
                 );
                 continue;
             }
-            self.results.impl_items.insert(key, def);
+            if is_type {
+                self.results
+                    .assoc_types
+                    .entry(imp_def)
+                    .or_default()
+                    .push(def);
+            } else {
+                self.results.impl_items.insert(key, def);
+            }
             let Some(t) = trait_ else {
                 continue;
             };
@@ -2274,8 +2344,13 @@ impl Resolver<'_> {
             .trait_members(t)
             .iter()
             .filter(|&&m| results.impl_item(imp_def, &results.def(m).name).is_none());
+        let types = results
+            .assoc_types(t)
+            .iter()
+            .filter(|&&m| results.assoc_type(imp_def, &results.def(m).name).is_none());
         let duplicates = results.duplicate_members.get(&t).into_iter().flatten();
         let mut missing: Vec<DefId> = undefined
+            .chain(types)
             .chain(duplicates)
             .copied()
             .filter(|&m| results.is_required(m))
@@ -2325,8 +2400,12 @@ impl Resolver<'_> {
         ident: &sabiko_ast::Ident,
         trait_name: &str,
     ) {
-        let declared = self.results.trait_item(t, &ident.name);
+        let declared = match &member.kind {
+            ItemKind::AssocType(_) => self.results.assoc_type(t, &ident.name),
+            _ => self.results.trait_item(t, &ident.name),
+        };
         let (what, kind) = match &member.kind {
+            ItemKind::AssocType(_) => ("type", DefKind::AssocType),
             ItemKind::Const(_) => ("const", DefKind::Const),
             _ => ("method", DefKind::Fn),
         };
@@ -2730,8 +2809,11 @@ impl Resolver<'_> {
                     }
                     self.impl_scope = ImplScope::Outside;
                 }
-                ItemKind::Struct(_) | ItemKind::Enum(_) | ItemKind::Const(_) | ItemKind::Use(_) => {
-                }
+                ItemKind::Struct(_)
+                | ItemKind::Enum(_)
+                | ItemKind::Const(_)
+                | ItemKind::AssocType(_)
+                | ItemKind::Use(_) => {}
             }
         }
         self.ty_params.clear();
@@ -3037,6 +3119,10 @@ impl Resolver<'_> {
                 self.invalid_impl_target(ty.span);
                 None
             }
+            Res::AssocTy => {
+                self.unsupported_path(path);
+                None
+            }
             Res::Local(_) | Res::Err => None,
         }
     }
@@ -3105,6 +3191,12 @@ impl Resolver<'_> {
                         self.ty_params = self.impl_params.get(&index).cloned().unwrap_or_default();
                         self.resolve_const_item(def, c);
                     }
+                    ItemKind::AssocType(a) => {
+                        self.ty_params = self.impl_params.get(&index).cloned().unwrap_or_default();
+                        if let Some(ty) = &a.ty {
+                            self.resolve_type(ty, true);
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -3122,7 +3214,7 @@ impl Resolver<'_> {
             .map(|&p| (self.results.def(p).name.clone(), p))
             .collect();
         match &item.kind {
-            ItemKind::Impl(_) | ItemKind::Trait(_) | ItemKind::Use(_) => {
+            ItemKind::Impl(_) | ItemKind::Trait(_) | ItemKind::AssocType(_) | ItemKind::Use(_) => {
                 unreachable!("handled above")
             }
             ItemKind::Fn(f) => self.resolve_fn(def, f),
@@ -3598,8 +3690,12 @@ impl Resolver<'_> {
     fn resolve_type(&mut self, ty: &Type, in_signature: bool) {
         match &ty.kind {
             TypeKind::Path(path) => {
+                self.assoc_self = None;
                 let res = self.resolve_type_path(path, in_signature);
                 self.results.res.insert(ty.id, res);
+                if let Some(base) = self.assoc_self.take() {
+                    self.results.assoc_self.insert(ty.id, base);
+                }
             }
             TypeKind::Ref { inner, .. } | TypeKind::Slice(inner) => {
                 self.resolve_type(inner, in_signature);
@@ -3742,7 +3838,11 @@ impl Resolver<'_> {
 
     fn resolve_type_path(&mut self, path: &Path, in_signature: bool) -> Res {
         self.resolve_generic_args(path, in_signature);
-        let res = self.resolve_type_path_inner(path);
+        let res = if path.segments.len() == 2 {
+            self.resolve_assoc_type_path(path)
+        } else {
+            self.resolve_type_path_inner(path)
+        };
         self.check_generic_args(path, res, true);
         res
     }
@@ -3933,6 +4033,47 @@ impl Resolver<'_> {
         self.sink.emit(generic_args_not_allowed(&what, args));
     }
 
+    /// `A::Name` in a type: an associated type (#117), of a type parameter, of `Self` in a
+    /// trait or of `Self` in a trait `impl` block, which the type checker selects; it
+    /// reports any other `A` too ([`Res::AssocTy`]).
+    fn resolve_assoc_type_path(&mut self, path: &Path) -> Res {
+        let (base, item) = (&path.segments[0], &path.segments[1]);
+        if matches!(base.name.as_str(), "self" | "crate" | "super") {
+            return self.unsupported_path(path);
+        }
+        let res = match self.items.types.get(&base.name) {
+            // `Trait::Name`: rustc's E0223, as for a type.
+            Some(&tr)
+                if self.results.def(tr).kind == DefKind::Trait
+                    && !self.ty_params.iter().any(|(n, _)| *n == base.name) =>
+            {
+                Res::Def(tr)
+            }
+            _ => self.resolve_type_path_inner(&Path::single(base.clone())),
+        };
+        if res == Res::Err {
+            return Res::Err;
+        }
+        if let Res::Def(def) = res {
+            if let Some(variant) = self.variant(def, &item.name) {
+                let d = Diagnostic::error(
+                    ErrorCode::WRONG_NAMESPACE,
+                    format!(
+                        "expected type, found variant `{}::{}`",
+                        base.name, item.name
+                    ),
+                )
+                .with_label(path.span, "not a type");
+                let info = self.results.def(variant);
+                self.sink
+                    .emit(Self::with_definition_label(d, info, &item.name));
+                return Res::Err;
+            }
+        }
+        self.assoc_self = Some(res);
+        Res::AssocTy
+    }
+
     fn resolve_type_path_inner(&mut self, path: &Path) -> Res {
         if !path.is_single() {
             return self.unsupported_path(path);
@@ -4094,8 +4235,10 @@ impl Resolver<'_> {
                         .emit(Self::with_definition_label(d, info, &name.name));
                     Res::Err
                 }
-                DefKind::TyParam | DefKind::Impl => {
-                    unreachable!("type parameters and `impl` blocks are not items")
+                DefKind::TyParam | DefKind::Impl | DefKind::AssocType => {
+                    unreachable!(
+                        "type parameters, `impl` blocks and associated types are not items"
+                    )
                 }
             };
         }
@@ -4167,6 +4310,9 @@ impl Resolver<'_> {
                 if let Some(res) = from_trait(self) {
                     return res;
                 }
+                if self.assoc_type_as_value(item) {
+                    return Res::Err;
+                }
                 let info = self.results.def(def);
                 let what = format!("{} `{}`", info.kind.describe(), info.name);
                 if info.kind == DefKind::Enum {
@@ -4207,6 +4353,9 @@ impl Resolver<'_> {
                 if let Some(res) = from_trait(self) {
                     return res;
                 }
+                if self.assoc_type_as_value(item) {
+                    return Res::Err;
+                }
                 let what = match self.results.def(def).kind {
                     DefKind::TyParam => format!("type parameter `{}`", ty.name),
                     _ => format!("type `{}`", ty.name),
@@ -4214,8 +4363,32 @@ impl Resolver<'_> {
                 self.unknown_assoc_item(item, &what);
                 Res::Err
             }
-            Res::Local(_) | Res::Err => Res::Err,
+            Res::Local(_) | Res::AssocTy | Res::Err => Res::Err,
         }
+    }
+
+    /// Reports `Type::Name` in an expression or a pattern where `Name` is no value but some
+    /// trait's associated type: rustc takes one that is a struct in a struct literal or
+    /// pattern (`Self::Item { .. }`), which is not supported yet (E0107). `false` when no
+    /// trait has such a type.
+    fn assoc_type_as_value(&mut self, item: &sabiko_ast::Ident) -> bool {
+        let named = self
+            .results
+            .assoc_types
+            .values()
+            .flatten()
+            .any(|&t| self.results.def(t).name == item.name);
+        if named {
+            self.sink.emit(
+                Diagnostic::error(
+                    ErrorCode::UNSUPPORTED_SYNTAX,
+                    "not yet supported: an associated type in an expression or a pattern",
+                )
+                .with_label(item.span, "an associated type, not a value")
+                .with_note("name the type itself in a struct literal or pattern; see docs/PLAN.md"),
+            );
+        }
+        named
     }
 
     /// E0202: `name` names no value, with a note on an associated item of that name.

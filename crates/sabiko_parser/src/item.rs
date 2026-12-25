@@ -18,7 +18,10 @@ use crate::{PResult, Parser};
 enum Members {
     /// A top-level item.
     None,
+    /// An inherent `impl` block.
     Impl,
+    /// An `impl Trait for Type` block.
+    TraitImpl,
     Trait,
 }
 
@@ -62,7 +65,7 @@ impl Parser<'_, '_> {
     }
 
     /// An item, or a member of an `impl` block or a trait (`members`): a function, which
-    /// may take a `self` parameter, or (in an `impl` block) a constant (#48).
+    /// may take a `self` parameter, a constant (#48), or an associated type (#117).
     fn parse_item_in(&mut self, members: Members) -> PResult<Item> {
         let in_impl = members != Members::None;
         let start = self.peek().span;
@@ -87,23 +90,35 @@ impl Parser<'_, '_> {
         let kind = match self.peek_kind() {
             TokenKind::Fn => ItemKind::Fn(self.parse_fn(members)?),
             TokenKind::Const => ItemKind::Const(self.parse_const(members)?),
-            TokenKind::Type if in_impl => {
-                return Err(self.unsupported_item("associated types", "planned for Phase 6"))
+            TokenKind::Type if members == Members::Impl => {
+                return Err(self.unsupported_item(
+                    "associated types in inherent `impl` blocks",
+                    "unstable in Rust; declare the type in a trait",
+                ))
             }
+            TokenKind::Type if in_impl => ItemKind::AssocType(self.parse_assoc_type(members)?),
             _ if in_impl => {
                 let block = if members == Members::Trait {
                     "trait"
                 } else {
                     "`impl` block"
                 };
+                let (what, tokens) = if members == Members::Impl {
+                    ("a function or a constant", "`fn` or `const`")
+                } else {
+                    (
+                        "a function, a constant or a type",
+                        "`fn`, `const` or `type`",
+                    )
+                };
                 let d = sabiko_diagnostics::Diagnostic::error(
                     sabiko_diagnostics::ErrorCode::EXPECTED_ITEM,
                     format!(
-                        "expected a function or a constant in this {block}, found {}",
+                        "expected {what} in this {block}, found {}",
                         self.describe_current_pub()
                     ),
                 )
-                .with_label(self.peek().span, "expected `fn` or `const` here");
+                .with_label(self.peek().span, format!("expected {tokens} here"));
                 return Err(self.emit(d));
             }
             TokenKind::Struct => ItemKind::Struct(self.parse_struct()?),
@@ -569,7 +584,11 @@ impl Parser<'_, '_> {
             self_ty = self.parse_type()?;
         }
         let where_clause = self.parse_where_clause()?;
-        let items = self.parse_members(Members::Impl)?;
+        let items = self.parse_members(if trait_ref.is_some() {
+            Members::TraitImpl
+        } else {
+            Members::Impl
+        })?;
         Ok(ImplDecl {
             generics,
             trait_ref,
@@ -1014,7 +1033,7 @@ impl Parser<'_, '_> {
         if self.at(TokenKind::Semi) {
             let span = self.peek().span;
             if members != Members::Trait {
-                let what = if members == Members::Impl {
+                let what = if members != Members::None {
                     "associated constant in `impl` without body"
                 } else {
                     "free constant item without body"
@@ -1042,6 +1061,66 @@ impl Parser<'_, '_> {
             ty,
             value: Some(value),
         })
+    }
+
+    /// `type Name;` in a trait, `type Name = Type;` in a trait `impl` block (#117), at
+    /// `type`.
+    fn parse_assoc_type(&mut self, members: Members) -> PResult<sabiko_ast::AssocTypeDecl> {
+        self.expect(TokenKind::Type)?;
+        let name = self.parse_ident()?;
+        let in_trait = members == Members::Trait;
+        let span = self.peek().span;
+        match self.peek_kind() {
+            TokenKind::Lt => {
+                return Err(self.error_unsupported(
+                    "generic associated types",
+                    span,
+                    "not planned yet",
+                ));
+            }
+            TokenKind::Colon => {
+                return Err(self.error_unsupported(
+                    "bounds on associated types",
+                    span,
+                    "planned for Phase 6",
+                ));
+            }
+            TokenKind::Where => {
+                return Err(self.error_unsupported(
+                    "`where` clauses on associated types",
+                    span,
+                    "not planned yet",
+                ));
+            }
+            TokenKind::Eq if in_trait => {
+                return Err(self.error_unsupported(
+                    "associated type defaults",
+                    span,
+                    "unstable in Rust; give the type in each `impl` block",
+                ));
+            }
+            TokenKind::Semi if !in_trait => {
+                let d = Diagnostic::error(
+                    ErrorCode::UNEXPECTED_TOKEN,
+                    "associated type in `impl` without body",
+                )
+                .with_label(span, "the type is needed here: `= <type>;`")
+                .with_note("only a trait declares an associated type without giving it");
+                return Err(self.emit(d));
+            }
+            _ => {}
+        }
+        let ty = if in_trait {
+            None
+        } else {
+            self.expect(TokenKind::Eq)?;
+            Some(self.parse_type()?)
+        };
+        if !self.at(TokenKind::Semi) {
+            return Err(self.error_expected_after_prev("`;`"));
+        }
+        self.bump();
+        Ok(sabiko_ast::AssocTypeDecl { name, ty })
     }
 
     // ---- types ----------------------------------------------------------------------------

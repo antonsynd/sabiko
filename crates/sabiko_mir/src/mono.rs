@@ -37,6 +37,8 @@ fn type_length(ty: &Ty) -> usize {
     1 + match ty {
         Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => type_length(inner),
         Ty::Tuple(elems) => elems.iter().map(type_length).sum(),
+        Ty::Adt(_, args) => args.iter().map(type_length).sum(),
+        Ty::Assoc(p) => p.1.iter().map(type_length).sum(),
         _ => 0,
     }
 }
@@ -232,7 +234,14 @@ pub fn monomorphize(
             };
             let params = &typeck.items.fn_sig(def).generics;
             let mut own = DiagnosticSink::new();
-            let mut instance = instantiate(template, params, &args, resolve, typeck, &mut own);
+            let Some(mut instance) =
+                instantiate(template, params, &args, resolve, typeck, &mut own)
+            else {
+                let name = instance_name(resolve, &typeck.items, def, &args);
+                let d = limit_error("type-length", &name, origin);
+                limits.hit(origin.root, resolve.is_prelude(def), d, sink);
+                continue;
+            };
             instance.instantiated_at = Some(origin.user_call);
             for mut d in own.into_vec() {
                 // An error found in a prelude body is the user's call's: point at it.
@@ -296,13 +305,19 @@ fn limit_reached(
         // Too long to print.
         ("type-length", resolve.def(def).name.clone())
     };
-    let diagnostic = Diagnostic::error(
+    Some(
+        limit_error(limit, &shown, origin)
+            .with_note("each call instantiates the function at a larger type, without end"),
+    )
+}
+
+/// E0502: the instance `shown` is past the limit `limit`.
+fn limit_error(limit: &str, shown: &str, origin: Origin) -> Diagnostic {
+    Diagnostic::error(
         ErrorCode::INSTANTIATION_RECURSION_LIMIT,
         format!("reached the {limit} limit while instantiating `{shown}`"),
     )
     .with_label(origin.user_call, "instantiated here")
-    .with_note("each call instantiates the function at a larger type, without end");
-    Some(diagnostic)
 }
 
 /// The functions of the `core` prelude whose bodies type checking deferred (decision 98),
@@ -617,7 +632,9 @@ fn generic_calls(body: &Body, resolve: &ResolveResults) -> Vec<(DefId, Vec<Ty>, 
 
 /// A copy of the generic `template` with `params` replaced by `args` everywhere. A drop of
 /// a place whose type turns out to have no drop glue (`T` instantiated as `i32`) becomes a
-/// jump to its target.
+/// jump to its target. The associated types (`T::Item`, #117) are the ones the arguments'
+/// `impl` blocks give: `None` where such a type is too long ([`TYPE_LENGTH_LIMIT`]) or
+/// never reached, which the caller reports.
 fn instantiate(
     template: &Body,
     params: &[DefId],
@@ -625,9 +642,20 @@ fn instantiate(
     resolve: &ResolveResults,
     typeck: &TypeckResults,
     sink: &mut DiagnosticSink,
-) -> Body {
+) -> Option<Body> {
     let mut body = template.clone();
-    let s = |ty: &mut Ty| *ty = ty.subst(params, args);
+    let stuck = std::cell::Cell::new(false);
+    let s = |ty: &mut Ty| {
+        let new = ty.subst(params, args);
+        if !new.has_assoc() {
+            *ty = new;
+            return;
+        }
+        match typeck.items.normalize(&new, &[]) {
+            Ok(new) if type_length(&new) <= TYPE_LENGTH_LIMIT => *ty = new,
+            _ => stuck.set(true),
+        }
+    };
     for decl in &mut body.locals {
         s(&mut decl.ty);
     }
@@ -677,6 +705,9 @@ fn instantiate(
             }
         }
     }
+    if stuck.get() {
+        return None;
+    }
     // Drops of places without drop glue go: elaboration and code generation only expect
     // drops of types that have it.
     let glueless: Vec<usize> = body
@@ -704,7 +735,7 @@ fn instantiate(
     eval_assoc_consts(&mut body, resolve, typeck, true, sink);
     body.name = instance_name(resolve, &typeck.items, template.def, args);
     body.instance = args.to_vec();
-    body
+    Some(body)
 }
 
 /// Removes the cleanup scopes of locals whose type turns out to have no drop glue: their

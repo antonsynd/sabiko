@@ -66,6 +66,11 @@ fn item_pats(item: &mut Item, f: &mut impl FnMut(&mut Pat)) {
                 item_pats(member, f);
             }
         }
+        ItemKind::AssocType(a) => {
+            if let Some(ty) = &mut a.ty {
+                ty_pats(ty, f);
+            }
+        }
         ItemKind::Use(_) => {}
     }
 }

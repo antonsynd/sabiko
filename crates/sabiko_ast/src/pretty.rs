@@ -281,6 +281,14 @@ impl Printer {
                 }
                 self.members(&t.items);
             }
+            ItemKind::AssocType(a) => {
+                let _ = write!(self.out, "type {}", a.name.name);
+                if let Some(ty) = &a.ty {
+                    self.out.push_str(" = ");
+                    self.ty(ty);
+                }
+                self.out.push_str(";\n");
+            }
             ItemKind::Use(u) => {
                 let _ = writeln!(self.out, "use {};", crate::dump::use_text(u));
             }

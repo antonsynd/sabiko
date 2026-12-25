@@ -1021,7 +1021,8 @@ impl<'a> BodyGen<'a> {
     }
 
     /// A value of type `ty` through a trait helper (#116): `(e).Keep()`, `GenKeep::Keep(e)`
-    /// or `GenKept(e)`, the identity through a blanket implementation; for an integer, now
+    /// or `GenKept(e)`, the identity through a blanket implementation, or through an
+    /// associated type ([`Self::taken`]); for an integer, now
     /// and then `(e).Sign()`, `GenSigns(a, b)` of `i32` or `bool` values or a trait
     /// constant such as `i32::UNIT` or `bool::BIAS` instead, cast to its type.
     fn trait_value(&mut self, ty: ValTy, depth: u32) -> Expr {
@@ -1076,10 +1077,11 @@ impl<'a> BodyGen<'a> {
         } else {
             0
         };
-        let text = match self.rng.weighted(&[40, 30, 30, copy]) {
+        let text = match self.rng.weighted(&[40, 30, 30, copy, 30]) {
             0 => format!("({}).Keep()", e.text),
             1 => format!("GenKeep::Keep({})", e.text),
             2 => format!("GenKept({})", e.text),
+            4 => self.taken(&e.text),
             _ => match self.rng.weighted(&[1, 1, 1]) {
                 0 => format!("GenCopied({})", e.text),
                 1 => format!("({}).clone()", e.text),
@@ -1092,14 +1094,29 @@ impl<'a> BodyGen<'a> {
         }
     }
 
+    /// The value `e` as the associated type of a type made of it (#117, decision 125).
+    fn taken(&mut self, e: &str) -> String {
+        match self.rng.weighted(&[1, 1, 1]) {
+            0 => format!("(GenOnce {{ V: {e} }}).Take()"),
+            1 => format!("GenTaken(GenOnce {{ V: {e} }})"),
+            _ => format!("GenTaken(GenVia {{ I: GenOnce {{ V: {e} }} }})"),
+        }
+    }
+
     /// `(&*r).KeepRef()` (#116): the shared reference `r` to an `inner` through a provided
-    /// trait method, with its loans. Reborrowed first: `r` may be a `&mut` that coerces
+    /// trait method, or through an associated type ([`Self::taken`]), with its loans.
+    /// Reborrowed first: `r` may be a `&mut` that coerces
     /// where a `&` is expected, but a receiver is no coercion site, and `(m).KeepRef()`
     /// would autoref to a `&&mut T` (which rustc then deref-coerces and Sabiko does not).
     fn kept_ref(&mut self, inner: ValTy, depth: u32) -> Option<Expr> {
         let r = self.ref_expr(false, inner, depth)?;
+        let text = if self.rng.chance(50) {
+            format!("(&*{}).KeepRef()", r.text)
+        } else {
+            self.taken(&format!("&*{}", r.text))
+        };
         Some(Expr {
-            text: format!("(&*{}).KeepRef()", r.text),
+            text,
             roots: r.roots,
         })
     }

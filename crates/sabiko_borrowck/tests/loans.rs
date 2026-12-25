@@ -2661,7 +2661,7 @@ fn implied_bounds_relate_each_referent_to_its_reference() {
         .find(|&d| resolve.def(d).name == "F")
         .unwrap();
     let items = &typeck.items;
-    let sig = signature_regions(items.fn_sig(f), &[], items, &mut OriginSupply::default());
+    let sig = signature_regions(items.fn_sig(f), items, &mut OriginSupply::default());
     assert_eq!(
         sig.implied_bounds(),
         [

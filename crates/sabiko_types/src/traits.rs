@@ -11,6 +11,10 @@
 //! selection needs no ranking. This is rustc's selection reduced to what Sabiko has:
 //! candidate assembly (bounds in scope, `impl` blocks, the built-in `Copy` and `Clone`),
 //! then confirmation of the one candidate, whose bounds become new goals.
+//!
+//! An associated type `<T as Trait>::Item` ([`Ty::Assoc`]) is *normalised* by the same
+//! selection ([`ItemTypes::normalize`]): a bound in scope leaves it rigid, a block gives
+//! the type it writes.
 
 use std::sync::Arc;
 
@@ -68,6 +72,7 @@ fn ty_nodes(ty: &Ty) -> usize {
         Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => 1 + ty_nodes(inner),
         Ty::Tuple(elems) => 1 + elems.iter().map(ty_nodes).sum::<usize>(),
         Ty::Adt(_, args) => 1 + args.iter().map(ty_nodes).sum::<usize>(),
+        Ty::Assoc(p) => 1 + p.1.iter().map(ty_nodes).sum::<usize>(),
         _ => 1,
     }
 }
@@ -83,6 +88,25 @@ pub enum Solution {
     /// E0275, "overflow evaluating the requirement"): an error, never a "yes".
     Overflow,
 }
+
+/// Why [`ItemTypes::normalize`] finds no type for an associated type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stuck {
+    /// Nothing proves the trait reference: that is the error, reported where the reference
+    /// is required.
+    Unproved,
+    /// Inference variables, or several blocks (reported as overlapping), leave it open.
+    Ambiguous,
+    /// The chain of blocks is deeper than the recursion limit, or the type it leads to
+    /// larger than [`NORMALIZED_NODES`] (rustc's E0275): an error, never a type.
+    Overflow,
+}
+
+/// How many type nodes the blocks' types one question takes in may have, and a trait
+/// reference it asks for: `type Item = (T::Item, T::Item);` doubles at every level of
+/// `W<W<..>>`, and so does the goal of `impl<P, T: Tr<(P, P)>> Tr<P> for T`. Far above any type
+/// monomorphisation accepts (its limit is 65536 nodes).
+const NORMALIZED_NODES: usize = 1 << 18;
 
 /// How deep a chain of `impl` bounds may get (`impl<T: Show> Show for W<T>` at `W<W<..>>`)
 /// before solving gives up with an overflow: rustc's default recursion limit. The borrow
@@ -136,7 +160,8 @@ fn copy_clone_rule(ty: &Ty, derived: bool) -> Option<BuiltinRule> {
         }
         Ty::Tuple(_) | Ty::Array(..) => Some(BuiltinRule::Parts),
         Ty::Adt(..) => derived.then_some(BuiltinRule::Parts),
-        Ty::Param(_) | Ty::Infer(_) => None,
+        // A rigid associated type is like a type parameter; any other one was normalised.
+        Ty::Param(_) | Ty::Assoc(_) | Ty::Infer(_) => None,
     }
 }
 
@@ -160,6 +185,10 @@ struct Proof<'a> {
     items: &'a ItemTypes,
     env: &'a [Predicate],
     solved: HashMap<(Goal, usize), Solution>,
+    /// What each associated type at its normalised arguments stands for, by depth.
+    projected: HashMap<(DefId, Vec<Ty>, usize), Result<Ty, Stuck>>,
+    /// The nodes of the blocks' types taken in so far ([`NORMALIZED_NODES`]).
+    nodes: usize,
 }
 
 impl Proof<'_> {
@@ -171,9 +200,29 @@ impl Proof<'_> {
         if depth >= DEPTH_LIMIT {
             return Solution::Overflow;
         }
+        if ty.has_assoc() || args.iter().any(Ty::has_assoc) {
+            let normal = self.normalize(ty, depth).and_then(|ty| {
+                let args = args.iter().map(|a| self.normalize(a, depth));
+                Ok((ty, args.collect::<Result<Vec<Ty>, Stuck>>()?))
+            });
+            return match normal {
+                Ok((ty, args)) => self.solve_normal(&ty, tr, &args, depth),
+                Err(Stuck::Unproved) => Solution::No,
+                Err(Stuck::Ambiguous) => Solution::Ambiguous,
+                Err(Stuck::Overflow) => Solution::Overflow,
+            };
+        }
+        self.solve_normal(ty, tr, args, depth)
+    }
+
+    /// [`Self::solve`] for normalised types, below the recursion limit.
+    fn solve_normal(&mut self, ty: &Ty, tr: DefId, args: &[Ty], depth: usize) -> Solution {
         let items = self.items;
         if items.holds_in_env(ty, tr, args, self.env) {
             return Solution::Yes;
+        }
+        if ty_nodes(ty) + args.iter().map(ty_nodes).sum::<usize>() > NORMALIZED_NODES {
+            return Solution::Overflow;
         }
         let nested = match items.builtin_impl(ty, tr) {
             Some(BuiltinImpl::Never) => return Solution::No,
@@ -222,6 +271,93 @@ impl Proof<'_> {
         best
     }
 
+    /// `ty` with every associated type in it replaced by the type its block gives, but the
+    /// rigid ones ([`ItemTypes::normalize`]), `depth` confirmations below the root.
+    fn normalize(&mut self, ty: &Ty, depth: usize) -> Result<Ty, Stuck> {
+        if !ty.has_assoc() {
+            return Ok(ty.clone());
+        }
+        let mut all = |tys: &[Ty]| -> Result<Vec<Ty>, Stuck> {
+            tys.iter().map(|t| self.normalize(t, depth)).collect()
+        };
+        Ok(match ty {
+            Ty::Ref(m, inner) => Ty::Ref(*m, Box::new(self.normalize(inner, depth)?)),
+            Ty::Array(inner, n) => Ty::Array(Box::new(self.normalize(inner, depth)?), *n),
+            Ty::Slice(inner) => Ty::Slice(Box::new(self.normalize(inner, depth)?)),
+            Ty::Tuple(elems) => Ty::Tuple(Box::new(all(elems)?)),
+            Ty::Adt(def, args) => Ty::Adt(*def, all(args)?.into()),
+            Ty::Assoc(p) => {
+                let args = all(&p.1)?;
+                self.project(p.0, args, depth)?
+            }
+            _ => ty.clone(),
+        })
+    }
+
+    /// What the associated type `item` of the trait reference `args` (`Self` first, all
+    /// normalised) stands for: rustc's projection. A bound in scope that proves the
+    /// reference is preferred to the blocks and leaves the type rigid, though a blanket
+    /// block may prove it too. A bound without type parameters is none, as for rustc
+    /// (`where Self: Tr` in a block for a type that is not generic): the block that proves
+    /// it gives the type.
+    fn project(&mut self, item: DefId, args: Vec<Ty>, depth: usize) -> Result<Ty, Stuck> {
+        if args.iter().any(Ty::references_error) {
+            return Ok(Ty::Error);
+        }
+        if depth >= DEPTH_LIMIT {
+            return Err(Stuck::Overflow);
+        }
+        let Some(tr) = self.items.trait_of_member(item) else {
+            return Ok(Ty::Error);
+        };
+        let bounds = self.env.iter().filter(|pred| !pred.is_concrete());
+        if bounds
+            .into_iter()
+            .any(|pred| self.items.implied_by(pred, &args[0], tr, &args[1..]))
+        {
+            return Ok(Ty::Assoc(Box::new((item, args))));
+        }
+        if args.iter().any(Ty::has_infer) {
+            return Err(Stuck::Ambiguous);
+        }
+        let key = (item, args, depth);
+        if let Some(done) = self.projected.get(&key) {
+            return done.clone();
+        }
+        let out = self.project_by_blocks(item, tr, &key.1, depth);
+        self.projected.insert(key, out.clone());
+        out
+    }
+
+    /// [`Self::project`] through the one `impl` block that proves the trait reference.
+    fn project_by_blocks(
+        &mut self,
+        item: DefId,
+        tr: DefId,
+        args: &[Ty],
+        depth: usize,
+    ) -> Result<Ty, Stuck> {
+        let mut proving = Vec::new();
+        for (imp, impl_args) in self.items.matching_impls(tr, &args[0], &args[1..]) {
+            match self.solve_all(&imp.goals(&impl_args), depth + 1) {
+                Solution::No => {}
+                Solution::Overflow => return Err(Stuck::Overflow),
+                Solution::Yes | Solution::Ambiguous => proving.push((imp, impl_args)),
+            }
+        }
+        let (imp, impl_args) = match proving.as_slice() {
+            [] => return Err(Stuck::Unproved),
+            [one] => one,
+            _ => return Err(Stuck::Ambiguous),
+        };
+        let ty = imp.assoc_ty(item).subst(&imp.generics, impl_args);
+        self.nodes += ty_nodes(&ty);
+        if self.nodes > NORMALIZED_NODES {
+            return Err(Stuck::Overflow);
+        }
+        self.normalize(&ty, depth + 1)
+    }
+
     /// Whether all `goals` hold, `depth` confirmations below the root.
     fn solve_all(&mut self, goals: &[Goal], depth: usize) -> Solution {
         let mut result = Solution::Yes;
@@ -237,7 +373,18 @@ impl Proof<'_> {
 }
 
 impl ImplDef {
-    /// The block's bounds at its arguments `impl_args`: what confirming it leaves.
+    /// The type the block gives its trait's associated type `item`; an error type for one
+    /// it does not define (reported, E0216).
+    #[must_use]
+    pub fn assoc_ty(&self, item: DefId) -> &Ty {
+        self.types
+            .iter()
+            .find(|t| t.item == item)
+            .map_or(&Ty::Error, |t| &t.ty)
+    }
+
+    /// The block's bounds at its arguments `impl_args`: what confirming it leaves. The
+    /// associated types in them are still to be normalised.
     #[must_use]
     pub fn goals(&self, impl_args: &[Ty]) -> Vec<Goal> {
         self.preds
@@ -475,12 +622,59 @@ impl ItemTypes {
         self.proof(env).solve(ty, tr, args, depth)
     }
 
+    /// `ty` with every associated type in it normalised where the bounds `env` hold: one a
+    /// bound proves the trait reference of stays, rigid; for any other the type of the
+    /// `impl` block that proves it takes its place, normalised in turn. [`Stuck`] when
+    /// some associated type has no such type.
+    pub fn normalize(&self, ty: &Ty, env: &[Predicate]) -> Result<Ty, Stuck> {
+        self.normalize_at(ty, env, 0)
+    }
+
+    /// [`ItemTypes::normalize`] `depth` confirmations below the bound or use it is for, as
+    /// [`ItemTypes::implements_at`].
+    pub fn normalize_at(&self, ty: &Ty, env: &[Predicate], depth: usize) -> Result<Ty, Stuck> {
+        if !ty.has_assoc() {
+            return Ok(ty.clone());
+        }
+        self.proof(env).normalize(ty, depth)
+    }
+
+    /// The goals `goals` with the associated types in them normalised where the bounds
+    /// `env` hold; one that cannot be is left as it is, and solving it finds why.
+    #[must_use]
+    pub fn normalize_goals(&self, goals: Vec<Goal>, env: &[Predicate]) -> Vec<Goal> {
+        let normal = |t: &Ty| self.normalize(t, env).unwrap_or_else(|_| t.clone());
+        goals
+            .into_iter()
+            .map(|g| Goal {
+                ty: normal(&g.ty),
+                trait_: g.trait_,
+                args: g.args.iter().map(normal).collect(),
+            })
+            .collect()
+    }
+
+    /// The parameter and return types of a use of the function `def` at the generic
+    /// arguments `args`, normalised where the bounds `env` hold. A type that cannot be is
+    /// left as it is: the front end reported why, so only monomorphisation meets one (a
+    /// chain of instances that grows too long).
+    #[must_use]
+    pub fn sig_at(&self, def: DefId, args: &[Ty], env: &[Predicate]) -> crate::collect::FnSig {
+        let mut sig = self.fn_sig(def).clone();
+        let normal = |t: Ty| self.normalize(&t, env).unwrap_or(t);
+        sig.inputs = sig.inputs_with(args).into_iter().map(normal).collect();
+        sig.output = normal(sig.output_with(args));
+        sig
+    }
+
     /// A question to the solver where the bounds `env` hold.
     fn proof<'a>(&'a self, env: &'a [Predicate]) -> Proof<'a> {
         Proof {
             items: self,
             env,
             solved: HashMap::default(),
+            projected: HashMap::default(),
+            nodes: 0,
         }
     }
 
@@ -524,12 +718,18 @@ impl ItemTypes {
     /// several blocks. Where `ty: tr<args>` does not hold, one of the goals fails, and an
     /// error reports that one (rustc's nested obligations).
     #[must_use]
-    pub fn nested_goals(&self, ty: &Ty, tr: DefId, args: &[Ty]) -> Option<Vec<Goal>> {
+    pub fn nested_goals(
+        &self,
+        ty: &Ty,
+        tr: DefId,
+        args: &[Ty],
+        env: &[Predicate],
+    ) -> Option<Vec<Goal>> {
         match (
             self.matching_impls(tr, ty, args).as_slice(),
             self.builtin_impl(ty, tr),
         ) {
-            ([(imp, impl_args)], _) => Some(imp.goals(impl_args)),
+            ([(imp, impl_args)], _) => Some(self.normalize_goals(imp.goals(impl_args), env)),
             ([], Some(BuiltinImpl::When { nested, .. })) => Some(nested),
             _ => None,
         }
@@ -548,11 +748,16 @@ impl ItemTypes {
 
     /// Whether a bound in `env` implies `ty: tr<args>`.
     fn holds_in_env(&self, ty: &Ty, tr: DefId, args: &[Ty], env: &[Predicate]) -> bool {
-        env.iter().filter(|pred| pred.self_ty == *ty).any(|pred| {
-            self.elaborate(pred.trait_, ty, &pred.args)
+        env.iter().any(|pred| self.implied_by(pred, ty, tr, args))
+    }
+
+    /// Whether the bound `pred` implies `ty: tr<args>`.
+    fn implied_by(&self, pred: &Predicate, ty: &Ty, tr: DefId, args: &[Ty]) -> bool {
+        pred.self_ty == *ty
+            && self
+                .elaborate(pred.trait_, ty, &pred.args)
                 .iter()
                 .any(|(t, a)| *t == tr && a.as_slice() == args)
-        })
     }
 
     /// The impl of the language trait `tr` that `ty` has by a rule of the language or by
@@ -791,6 +996,7 @@ fn occurs(var: DefId, ty: &Ty, vars: &[DefId], s: &HashMap<DefId, Ty>) -> bool {
         Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => occurs(var, &inner, vars, s),
         Ty::Tuple(elems) => elems.iter().any(|e| occurs(var, e, vars, s)),
         Ty::Adt(_, args) => args.iter().any(|a| occurs(var, a, vars, s)),
+        Ty::Assoc(p) => p.1.iter().any(|a| occurs(var, a, vars, s)),
         _ => false,
     }
 }
@@ -1307,7 +1513,7 @@ impl<T: Tr + Copy> Clone for W<T> { fn clone(&self) -> W<T> { loop {} } }
         let copy = items.lang_item(LangItem::Copy).unwrap();
         let tr = named(&resolve, DefKind::Trait, "Tr");
         let traits = |ty: &Ty| {
-            items.nested_goals(ty, clone, &[]).map(|goals| {
+            items.nested_goals(ty, clone, &[], &[]).map(|goals| {
                 goals
                     .into_iter()
                     .map(|g| (g.ty, g.trait_))

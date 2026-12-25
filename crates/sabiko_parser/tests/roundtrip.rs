@@ -802,8 +802,9 @@ fn where_clause() -> impl Strategy<Value = Vec<WherePredicate>> {
 /// A member of an `impl` block (`trait_items` false) or a trait: a function, which in a
 /// trait may have no body.
 /// A member of an `impl` block or a trait: a function or a constant, which only a trait
-/// may leave without a body or value.
-fn member(in_trait: bool) -> impl Strategy<Value = Item> {
+/// may leave without a body or value, or (`assoc`: not in an inherent block) an
+/// associated type, which only a trait leaves without its type.
+fn member(in_trait: bool, assoc: bool) -> impl Strategy<Value = Item> {
     let kind = prop_oneof![
         (fn_decl(true), any::<bool>()).prop_map(move |(mut f, bodyless)| {
             if in_trait && bodyless {
@@ -838,6 +839,25 @@ fn member(in_trait: bool) -> impl Strategy<Value = Item> {
                 value: (!(in_trait && valueless)).then_some(value),
             })
         }),
+        (name(), ty()).prop_map(move |(n, ty)| {
+            let name = ident(&n);
+            if assoc {
+                ItemKind::AssocType(AssocTypeDecl {
+                    name,
+                    ty: (!in_trait).then_some(ty),
+                })
+            } else {
+                ItemKind::Const(ConstDecl {
+                    name,
+                    ty,
+                    value: Some(Expr {
+                        id: ID,
+                        kind: ExprKind::Unit,
+                        span: SP,
+                    }),
+                })
+            }
+        }),
     ];
     (meta(), kind).prop_map(|((attrs, docs, vis), kind)| Item {
         id: ID,
@@ -870,25 +890,33 @@ fn item() -> impl Strategy<Value = Item> {
             bounded_params(),
             ty(),
             where_clause(),
-            prop::collection::vec(member(false), 0..3)
+            prop::collection::vec(member(false, false), 0..3),
+            prop::collection::vec(member(false, true), 0..3)
         )
-            .prop_map(|(trait_name, generics, self_ty, where_clause, items)| {
-                ItemKind::Impl(ImplDecl {
-                    generics,
-                    trait_ref: trait_name.map(|n| TraitRef {
-                        id: ID,
-                        path: path(&n),
-                    }),
-                    self_ty,
-                    where_clause,
-                    items,
-                })
-            }),
+            .prop_map(
+                |(trait_name, generics, self_ty, where_clause, inherent, implemented)| {
+                    let items = if trait_name.is_some() {
+                        implemented
+                    } else {
+                        inherent
+                    };
+                    ItemKind::Impl(ImplDecl {
+                        generics,
+                        trait_ref: trait_name.map(|n| TraitRef {
+                            id: ID,
+                            path: path(&n),
+                        }),
+                        self_ty,
+                        where_clause,
+                        items,
+                    })
+                }
+            ),
         (
             name(),
             trait_params(),
             bounds(),
-            prop::collection::vec(member(true), 0..3)
+            prop::collection::vec(member(true, true), 0..3)
         )
             .prop_map(
                 |(n, generics, supertraits, items)| ItemKind::Trait(TraitDecl {
@@ -1164,7 +1192,7 @@ fn strip_parens_item(item: &mut Item) {
             .iter_mut()
             .filter_map(|v| v.discriminant.as_mut())
             .for_each(strip_parens_expr),
-        ItemKind::Struct(_) | ItemKind::Use(_) => {}
+        ItemKind::Struct(_) | ItemKind::AssocType(_) | ItemKind::Use(_) => {}
     }
 }
 
