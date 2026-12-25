@@ -1,0 +1,33 @@
+// `Self: Copy` in scope proves `G<T>: Copy` where the derived block would ask for `T: Copy`,
+// which does not hold here. A bound in scope relates no origins of the use.
+#[derive(Clone, Copy)]
+struct G<T> { V: T }
+fn N<T: Copy>(t: T) -> T { t }
+fn C<T: Clone>(t: &T) {}
+impl<T> G<T> where Self: Copy {
+    fn Copied(self, z: &i32) -> i32 {
+        let t = (self, z);
+        let u = t;
+        let w = t;
+        *w.1
+    }
+    fn Repeated(self, z: &i32) -> i32 {
+        let t = [Some((self, z)); 3];
+        let u = [self; 2];
+        *z
+    }
+    fn Passed(self, z: &i32) -> i32 {
+        C(&(self, z));
+        N(self);
+        *N((self, z)).1
+    }
+    fn Apart(self) {
+        let mut a = 1;
+        let b = 2;
+        let t = (self, &a, &b);
+        let u = t;
+        let q = N([t; 2])[0].2;
+        a = 3;
+        PrintLine(*q);
+    }
+}

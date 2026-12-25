@@ -212,7 +212,7 @@ impl RegionTy {
     /// The type of a place built from `self` by `projection`. A field of a struct is
     /// `Other` (struct fields hold no references); a tuple element has its own origins.
     #[must_use]
-    pub fn project(&self, projection: &[PlaceElem]) -> RegionTy {
+    pub fn project(&self, projection: &[PlaceElem]) -> &RegionTy {
         let mut cur = self;
         let mut variant = None;
         for elem in projection {
@@ -220,21 +220,21 @@ impl RegionTy {
                 (PlaceElem::Deref, _) => cur = cur.referent(),
                 (PlaceElem::Field(index, _), Self::Tuple(elems)) => match elems.get(*index) {
                     Some(e) => cur = e,
-                    None => return Self::Other,
+                    None => return &Self::Other,
                 },
                 // A field of an instance holds its arguments' origins.
                 (PlaceElem::Field(index, _), Self::Adt { fields, .. }) => {
                     match fields.get(variant.unwrap_or(0)).and_then(|f| f.get(*index)) {
                         Some(f) => cur = f,
-                        None => return Self::Other,
+                        None => return &Self::Other,
                     }
                 }
                 // An array holding references is a one-element tuple of its element.
                 (PlaceElem::Index(_), Self::Tuple(elems)) => match elems.first() {
                     Some(e) => cur = e,
-                    None => return Self::Other,
+                    None => return &Self::Other,
                 },
-                (PlaceElem::Field(..) | PlaceElem::Index(_), _) => return Self::Other,
+                (PlaceElem::Field(..) | PlaceElem::Index(_), _) => return &Self::Other,
                 (PlaceElem::Downcast(v), _) => {
                     variant = Some(*v);
                     continue;
@@ -242,7 +242,23 @@ impl RegionTy {
             }
             variant = None;
         }
-        cur.clone()
+        cur
+    }
+
+    /// Replaces every origin of the type, in its fields' types too, by what `f` gives.
+    pub fn map_origins(&mut self, f: &mut impl FnMut(Origin) -> Origin) {
+        match self {
+            Self::Ref(_, origin, inner) => {
+                *origin = f(*origin);
+                inner.map_origins(f);
+            }
+            Self::Tuple(elems) => elems.iter_mut().for_each(|e| e.map_origins(f)),
+            Self::Adt { args, fields } => args
+                .iter_mut()
+                .chain(fields.iter_mut().flatten())
+                .for_each(|e| e.map_origins(f)),
+            Self::Other => {}
+        }
     }
 }
 
@@ -471,27 +487,54 @@ pub fn copy_region_links(
     links.follow(copy, vec![ty.clone()], vec![region], 0)?;
     let pairs = links.out;
 
-    // The classes of a union-find whose root is the least member.
-    let mut parent: Vec<usize> = (0..supply.next).collect();
+    let mut classes = OriginClasses::default();
     for (a, b) in &pairs {
         for (x, y) in a.origins().into_iter().zip(b.origins()) {
-            let (x, y) = (root(&mut parent, x.0), root(&mut parent, y.0));
-            parent[x.max(y)] = x.min(y);
+            classes.unite(x, y);
         }
     }
     Ok((0..count)
-        .map(|i| (root(&mut parent, i), i))
+        .map(|i| (classes.root(Origin(i)).0, i))
         .filter(|(first, i)| first != i)
         .collect())
 }
 
-/// The root of `i` in the union-find `parent`, halving the path to it.
-fn root(parent: &mut [usize], mut i: usize) -> usize {
-    while parent[i] != i {
-        parent[i] = parent[parent[i]];
-        i = parent[i];
+/// Classes of equal origins: a union-find whose roots are the least members.
+#[derive(Debug, Default)]
+pub struct OriginClasses {
+    /// The parent of each origin numbered below the length; the others are roots.
+    parent: Vec<usize>,
+}
+
+impl OriginClasses {
+    pub fn unite(&mut self, a: Origin, b: Origin) {
+        let next = self.parent.len();
+        self.parent.extend(next..=a.0.max(b.0));
+        let (a, b) = (self.root(a).0, self.root(b).0);
+        self.parent[a.max(b)] = a.min(b);
     }
-    i
+
+    /// Unites pairs of `origins`, given by index ([`copy_region_links`]).
+    pub fn unite_linked(&mut self, origins: &[Origin], links: &[(usize, usize)]) {
+        for &(a, b) in links {
+            self.unite(origins[a], origins[b]);
+        }
+    }
+
+    /// The least origin of `origin`'s class.
+    pub fn root(&mut self, origin: Origin) -> Origin {
+        let mut i = origin.0;
+        while let Some(&up) = self.parent.get(i).filter(|&&up| up != i) {
+            self.parent[i] = self.parent[up];
+            i = up;
+        }
+        Origin(i)
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.parent.is_empty()
+    }
 }
 
 /// The proofs of one call's bounds, or of one type's `Copy`, followed for
@@ -541,6 +584,12 @@ impl<'a> Links<'a> {
                 items.trait_def(tr).map_or("?", |t| t.name.as_str())
             ));
         }
+        // Proved by a bound in scope: a where-clause's types carry no region of the call. It
+        // comes before any impl, as in selection: `Self: Copy` proves `G<T>: Copy` in a block
+        // of a `G` that derives `Copy`, where `T: Copy` does not hold.
+        if items.holds_in_env(self_ty, tr, args, self.caller_env) {
+            return Ok(());
+        }
         let selected = items.select_impl(tr, self_ty, args, self.caller_env);
         if selected.is_none() && !items.proved_without_impl(self_ty, tr, args, self.caller_env) {
             return Err(format!(
@@ -556,8 +605,7 @@ impl<'a> Links<'a> {
         let (_, tys, regions) = &key;
         match selected {
             Some((imp, impl_args)) => self.follow_block(imp, &impl_args, regions, depth)?,
-            // Proved by a bound in scope (a where-clause's types carry no region of the
-            // call), by a built-in or derived impl, or for a type that holds an error
+            // Proved by a built-in or derived impl, or for a type that holds an error
             // (reported).
             None => self.follow_builtin(tr, &tys[0], regions, depth)?,
         }

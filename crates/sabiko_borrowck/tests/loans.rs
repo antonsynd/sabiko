@@ -2581,6 +2581,13 @@ struct G<T> {
     V: T,
 }
 
+impl<T> G<T>
+where
+    Self: Copy,
+{
+    fn Bounded(self) {}
+}
+
 struct N<T> {
     V: T,
 }
@@ -2660,6 +2667,32 @@ fn copying_relates_the_origins_the_copy_blocks_relate() {
     }
     // A type that is not `Copy` has no proof to follow: an error, never "no relation".
     let err = tys.links(&tys.of("N", &[r()])).expect_err("not Copy");
+    assert!(err.contains("no `impl` block proves"), "{err}");
+}
+
+/// In a block of `G<T>` with `Self: Copy`, that bound proves `G<T>: Copy` although `T: Copy`,
+/// which the derived block asks for, does not hold. What it does not prove is still followed.
+#[test]
+fn a_bound_in_scope_proves_copy_and_relates_nothing() {
+    let tys = CopyTypes::new();
+    let items = &tys.typeck.items;
+    let r = || Ty::shared_ref(Ty::I32);
+    let rel = tys.of("R", &[r(), r()]);
+    let bounded = tys.def(DefKind::Fn, "Bounded");
+    let own = items.fn_sig(bounded).inputs[0].clone();
+    let env = items.param_env(bounded);
+    for (ty, links) in [
+        (own.clone(), vec![]),
+        (Ty::Tuple(Box::new(vec![own.clone(), r(), r()])), vec![]),
+        (
+            Ty::Tuple(Box::new(vec![r(), own.clone(), rel.clone()])),
+            vec![(1, 2)],
+        ),
+        (tys.of("G", &[rel]), vec![(0, 1)]),
+    ] {
+        assert_eq!(copy_region_links(items, &ty, env), Ok(links));
+    }
+    let err = tys.links(&own).expect_err("no bound in scope");
     assert!(err.contains("no `impl` block proves"), "{err}");
 }
 

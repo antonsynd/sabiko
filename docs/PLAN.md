@@ -2867,11 +2867,14 @@ Update (2026-12-24), loans through a type's `Copy` impl (#284, decision 127). Us
 by copy proves its type `Copy`, and an `impl` block whose bounds or header relate the type's
 parameters then relates their loans; Sabiko did so for calls only, and accepted a write to
 a local that a copy still borrowed. Every copy of a place and every repeat of length above 1
-now does. Compared with rustc 1.99.1: 210 hand-written programs and 12000 random ones, with
-no difference in a copy's loans but this one: a copy on a path that does not reach the use
-(`if c { let s = r; return; }`) relates nothing there, while NLL's constraints hold for the
-whole body; rustc's Polonius mode accepts those programs too. Tests: 33 programs in
-`tests/differential/copy_bounds` and two unit tests in `crates/sabiko_borrowck/tests/loans.rs`.
+now does, and the origins it relates in a local's type are one origin in the whole body, as in
+rustc's NLL. A bound in scope that proves the goal (`where Self: Copy`) relates nothing, here
+and for a call's bounds, where it was an internal error (E0900). Sabiko's other constraints
+stay location-sensitive (decision 23): it accepts what `-Zpolonius` accepts and NLL does not.
+Compared with rustc 1.99.1 on hand-written and random programs, no other difference comes from
+a copy. Tests: 45 programs in `tests/differential/copy_bounds` and three unit tests in
+`crates/sabiko_borrowck/tests/loans.rs`.
+
 Status (2026-12-24): bodies for the built-in and derived `Clone` (#117, second part,
 decision 122). `sabiko_mir::shims` builds the `clone` of a struct, an enum, a tuple or an
 array when monomorphisation reaches it: each field cloned through its own `clone`, in
