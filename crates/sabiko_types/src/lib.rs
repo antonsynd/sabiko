@@ -19,7 +19,7 @@ pub mod usefulness;
 
 use std::cell::RefCell;
 
-pub use check::{rest_positions, BodyTypes, FieldAccess, MethodCallee, PatConst};
+pub use check::{rest_positions, BodyTypes, FieldAccess, MethodCallee, PatConst, Reborrow};
 use collect::CrossChecks;
 pub use collect::{
     is_printable, print_derefs, AdtDef, DeriveSet, FieldDef, FnSig, ImplDef, ItemTypes, TraitDef,

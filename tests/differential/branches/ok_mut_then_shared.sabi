@@ -1,0 +1,15 @@
+// A `&mut T` before a `&T` becomes a `&T`: the earlier sites are coerced to the later one's
+// type (#144), and a `&mut` place that is a site itself is reborrowed, so usable after.
+fn Match(c: i32, r: &mut u8, s: &mut u8, a: &u8) -> u8 {
+    let x = match c { 0 => r, 1 => s, _ => a };
+    let y = *x;
+    *r = 1;
+    *s = 2;
+    y
+}
+fn If(c: bool, r: &mut u8, a: &u8) -> u8 { let x = if c { r } else { a }; *x }
+fn Array(r: &mut u8, a: &u8) -> u8 { let x = [r, a]; let y = *x[0]; *r = 1; y }
+fn Annotated(r: &mut u8, a: &u8) { let x: [_; 2] = [r, a]; let y: _ = if true { r } else { a }; }
+fn Id<T>(x: T) -> T { x }
+fn Generic(c: bool, r: &mut u8, a: &u8) -> u8 { *Id(match c { true => r, _ => a }) }
+fn NoExpectation(c: bool, r: &mut u8, a: &u8) -> u8 { *loop { if c { break r; } break a; } }

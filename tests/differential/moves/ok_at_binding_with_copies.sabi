@@ -1,0 +1,16 @@
+// What a pattern copies after an `@` is copied before the whole is moved (#312).
+struct N { I: i32 }
+fn Us<T>(x: T) {}
+fn A(t: (N, N)) { let z @ (N { I: x }, _) = t; Us(z); Us(x); }
+fn B(t: (N, N)) { match t { (z @ N { I: x }, y) => { Us(z); Us(x); Us(y); } } }
+fn C(o: Option<N>) { let z @ Some(N { I: x }) = o else { return; }; Us(z); Us(x); }
+fn D(m: &mut (i32, i32)) { let z @ &mut (x, y) = &mut *m; z.0 = x + y; }
+fn E(m: &mut (i32, i32), c: bool) { match &mut *m { z @ &mut (x, _) if c => { z.1 = x; } _ => {} } }
+fn F(z @ (N { I: x }, _): (N, i32)) { Us(z); Us(x); }
+fn G(mut t: (N, i32)) { let ref mut z @ (N { I: x }, _) = t; z.1 = x; }
+// A shared reference and a `Copy` value are not moved.
+fn H(r: &(i32, i32)) { let z @ (x, y) = r; Us(z); Us(x); Us(y); }
+fn I(m: &mut (i32, i32)) { let z @ (x, y): &(i32, i32) = m; Us(z); Us(x); Us(y); }
+fn J() { let z @ [x, y] = [1, 2]; Us(z); Us(x); Us(y); }
+fn K(t: (N, i32)) { let ref z @ (ref x, y) = t; Us(z); Us(x); Us(y); }
+fn L(m: &mut (i32, i32)) { let z @ (_, _) = &mut *m; z.0 = 1; }

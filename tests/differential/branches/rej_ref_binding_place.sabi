@@ -1,0 +1,5 @@
+// An explicit `ref` binding borrows the initialiser itself, which must have the annotated
+// type exactly: not the deref coercion of a place.
+//@ rustc: E0308
+//@ sabiko: E0300
+fn F(a: &&i32) { let ref x: &i32 = a; }

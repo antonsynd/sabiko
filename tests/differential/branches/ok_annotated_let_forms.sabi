@@ -1,0 +1,39 @@
+// More forms of the same: structs, options, scalars, slices, `let _` and arrays of none.
+struct P { X: i32, Y: i32 }
+struct D { I: i32 }
+impl Drop for D { fn drop(&mut self) {} }
+fn Mk() -> D { D { I: 1 } }
+fn Sl(m: &mut [i32]) -> &mut [i32] { m }
+fn Structs(a: &&P, m: &mut P) -> i32 {
+    let P { X: x, .. }: &P = &mut *m;
+    let P { X: y, Y: _ }: &P = a;
+    let P { X: z, .. }: &mut P = &mut &mut *m;
+    *z = *y;
+    *z
+}
+fn Options(a: &&Option<i32>, m: &mut Option<i32>) -> i32 {
+    let Some(x): &Option<i32> = &mut *m else { return 0; };
+    let Some(y): &Option<i32> = a else { return 0; };
+    *x + *y
+}
+fn Scalars(a: &&i32, m: &mut i32) -> i32 {
+    let &x: &i32 = &mut *m;
+    let &y: &i32 = a;
+    let &mut z: &mut i32 = m;
+    x + y + z
+}
+fn Ignored(m: &mut [i32], a: &&i32) {
+    let _: &D = &mut Mk();
+    let _: &D = &&Mk();
+    let _: &i32 = a;
+    let _: &[i32] = &[1];
+    let _: &[i32] = &mut [1];
+    let _: &[i32] = Sl(m);
+    let _: &[i32] = m;
+}
+fn Nothing(m: &mut i32, a: &&i32) {
+    let x: [&i32; 0] = [&mut *m; 0];
+    let y: [&i32; 0] = [a; 0];
+    let z: [&[i32]; 0] = [&[5]; 0];
+    let w: [&D; 0] = [&&Mk(); 0];
+}

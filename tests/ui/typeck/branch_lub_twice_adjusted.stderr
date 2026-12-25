@@ -1,0 +1,25 @@
+[E0300] Error: `match` arms have incompatible types
+   ╭─[ tests/ui/typeck/branch_lub_twice_adjusted.sabi:5:44 ]
+   │
+ 5 │     let x = match c { 0 => a, 1 => b, _ => d }; //~ ERROR E0300 `match` arms have incompatible types
+   │             ───────────────┬─┬─────────────┬──  
+   │                            │ │             ╰──── expected `&&u8`, found `&u8`
+   │                            │ │                  
+   │                            ╰──────────────────── this is found to be of type `&&u8`
+   │                              │                  
+   │                              ╰────────────────── `match` arms have incompatible types
+───╯
+[E0300] Error: mismatched types
+   ╭─[ tests/ui/typeck/branch_lub_twice_adjusted.sabi:8:20 ]
+   │
+ 8 │     let x = [a, b, d]; //~ ERROR E0300 mismatched types
+   │                    ┬  
+   │                    ╰── expected `&mut [u8]`, found `&[u8]`
+───╯
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/branch_lub_twice_adjusted.sabi:11:63 ]
+    │
+ 11 │     let x = *loop { if c { break a; } if c { break b; } break d; }; //~ ERROR E0300 mismatched types
+    │                                                               ┬  
+    │                                                               ╰── expected `&mut u8`, found `&u8`
+────╯

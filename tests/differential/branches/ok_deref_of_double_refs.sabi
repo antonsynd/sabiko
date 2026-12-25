@@ -1,0 +1,11 @@
+// A reference to a reference is looked through where one to its referent is expected (#293),
+// and to merge branches.
+fn F(x: &i32) {}
+fn M(x: &mut i32, y: i32) {}
+fn Args(x: &&i32, m: &mut &mut i32) { F(x); F(&&1); F(&*x); F(m); M(m, **m); F(&&&m); }
+fn Slices(s: &&[u8], m: &mut &mut [u8]) -> usize { let r: &[u8] = s; let t: &[u8] = m; r.len() + t.len() }
+fn Ret(x: &mut &mut i32) -> i32 { let r: &mut i32 = x; *r = 2; **x }
+fn Generic<T>(x: &&T) { let r: &T = x; }
+fn Tuple(x: &&i32) { let t: (&i32, u8) = (x, 1); let mut a = &1; let b; (a, b) = (x, 2); }
+fn Match(c: i32, x: &&i32, y: &i32, z: &mut &i32) -> i32 { let r = match c { 0 => z, 1 => x, _ => y }; *r }
+fn Referent(s: &[i64; 2]) { let r: &[&[i64]] = &{ [s, &[1]] }; let q: &[&[i64]] = &if true { [s, s] } else { [&[1, 2], s] }; }

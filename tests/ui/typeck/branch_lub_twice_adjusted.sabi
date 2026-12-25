@@ -1,0 +1,14 @@
+// A site that was looked through or unsized to merge it cannot be coerced again to a third
+// type. rustc 1.99.1 ends in an internal compiler error on each ("can't compose"), so it
+// gives no verdict; Sabiko reports a mismatch.
+fn Deref(c: i32, a: &&&u8, b: &&u8, d: &u8) {
+    let x = match c { 0 => a, 1 => b, _ => d }; //~ ERROR E0300 `match` arms have incompatible types
+}
+fn Unsize(a: &mut [u8; 2], b: &mut [u8], d: &[u8]) {
+    let x = [a, b, d]; //~ ERROR E0300 mismatched types
+}
+fn Mutability(c: bool, a: &mut &mut u8, b: &mut u8, d: &u8) {
+    let x = *loop { if c { break a; } if c { break b; } break d; }; //~ ERROR E0300 mismatched types
+}
+
+fn Main() {}

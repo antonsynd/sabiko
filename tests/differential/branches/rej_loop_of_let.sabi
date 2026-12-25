@@ -1,0 +1,4 @@
+// A `let` gives its initialiser a variable, which the first `break` value decides.
+//@ rustc: E0308
+//@ sabiko: E0300
+fn F(c: bool, r: &mut u8, a: &u8) { let x = loop { if c { break r; } break a; }; }
