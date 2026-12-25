@@ -1,0 +1,5 @@
+// The array is unsized to a slice first, which is no two-phase borrow.
+fn Main() {
+    let mut a = [1, 2, 3];
+    a.swap(0, a.len() - 1);
+}

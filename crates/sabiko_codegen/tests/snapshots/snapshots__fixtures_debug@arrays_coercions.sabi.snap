@@ -28,94 +28,93 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays_coercions.sabi
       [10] int32 '_15',
       [11] native uint '_16',
       [12] int32 '_17',
-      [13] valuetype '[char; 3]'& '_19',
-      [14] valuetype '[u16; 3]' '$tmp0',
-      [15] valuetype '[bool; 2]' '$tmp1',
-      [16] valuetype '[(); 4]' '$tmp2',
-      [17] valuetype '[char; 2]' '$tmp3',
-      [18] valuetype '[f64; 2]' '$tmp4',
-      [19] valuetype '[char; 3]' '$tmp5',
-      [20] char '$tmp6',
-      [21] valuetype [System.Runtime]System.Span`1<char> '$tmp7',
-      [22] valuetype '[f32; 2]' '$tmp8',
-      [23] float32 '$tmp9',
-      [24] valuetype [System.Runtime]System.Span`1<float32> '$tmp10',
-      [25] float64 '$tmp11',
-      [26] valuetype [System.Runtime]System.Span`1<float64> '$tmp12',
-      [27] valuetype '[i32; 2]' '$tmp13',
-      [28] int32 '$tmp14',
-      [29] valuetype [System.Runtime]System.Span`1<int32> '$tmp15',
-      [30] valuetype [System.Runtime]System.Span`1<uint16> '$tmp16'
+      [13] valuetype '[u16; 3]' '$tmp0',
+      [14] valuetype '[bool; 2]' '$tmp1',
+      [15] valuetype '[(); 4]' '$tmp2',
+      [16] valuetype '[char; 2]' '$tmp3',
+      [17] valuetype '[f64; 2]' '$tmp4',
+      [18] valuetype '[char; 3]' '$tmp5',
+      [19] char '$tmp6',
+      [20] valuetype [System.Runtime]System.Span`1<char> '$tmp7',
+      [21] valuetype '[f32; 2]' '$tmp8',
+      [22] float32 '$tmp9',
+      [23] valuetype [System.Runtime]System.Span`1<float32> '$tmp10',
+      [24] float64 '$tmp11',
+      [25] valuetype [System.Runtime]System.Span`1<float64> '$tmp12',
+      [26] valuetype '[i32; 2]' '$tmp13',
+      [27] int32 '$tmp14',
+      [28] valuetype [System.Runtime]System.Span`1<int32> '$tmp15',
+      [29] valuetype [System.Runtime]System.Span`1<uint16> '$tmp16'
     )
   BB0:
-    ldloca.s 14
+    ldloca.s 13
     initobj '[u16; 3]'
-    ldloc.s 14
+    ldloc.s 13
     stloc.0
-    ldloca.s 15
+    ldloca.s 14
     initobj '[bool; 2]'
-    ldloc.s 15
+    ldloc.s 14
     stloc.1
-    ldloca.s 16
+    ldloca.s 15
     initobj '[(); 4]'
-    ldloc.s 16
+    ldloc.s 15
     stloc.2
-    ldloca.s 17
+    ldloca.s 16
     initobj '[char; 2]'
-    ldloc.s 17
+    ldloc.s 16
     stloc.3
-    ldloca.s 18
+    ldloca.s 17
     initobj '[f64; 2]'
-    ldloc.s 18
+    ldloc.s 17
     stloc.s 4
     ldc.i4.s 120
-    stloc.s 20
-    ldloca.s 19
+    stloc.s 19
+    ldloca.s 18
     ldflda char '[char; 3]'::'Element'
     ldc.i4.3
     call valuetype [System.Runtime]System.Span`1<!!0> [System.Runtime]System.Runtime.InteropServices.MemoryMarshal::CreateSpan<char>(!!0&, int32)
-    stloc.s 21
-    ldloca.s 21
-    ldloc.s 20
-    call instance void valuetype [System.Runtime]System.Span`1<char>::Fill(!0)
+    stloc.s 20
+    ldloca.s 20
     ldloc.s 19
+    call instance void valuetype [System.Runtime]System.Span`1<char>::Fill(!0)
+    ldloc.s 18
     stloc.s 5
     ldc.r4 0.0
     neg
-    stloc.s 23
-    ldloca.s 22
+    stloc.s 22
+    ldloca.s 21
     ldflda float32 '[f32; 2]'::'Element'
     ldc.i4.2
     call valuetype [System.Runtime]System.Span`1<!!0> [System.Runtime]System.Runtime.InteropServices.MemoryMarshal::CreateSpan<float32>(!!0&, int32)
-    stloc.s 24
-    ldloca.s 24
-    ldloc.s 23
-    call instance void valuetype [System.Runtime]System.Span`1<float32>::Fill(!0)
+    stloc.s 23
+    ldloca.s 23
     ldloc.s 22
+    call instance void valuetype [System.Runtime]System.Span`1<float32>::Fill(!0)
+    ldloc.s 21
     stloc.s 6
     ldc.r8 1.5
-    stloc.s 25
-    ldloca.s 18
+    stloc.s 24
+    ldloca.s 17
     ldflda float64 '[f64; 2]'::'Element'
     ldc.i4.2
     call valuetype [System.Runtime]System.Span`1<!!0> [System.Runtime]System.Runtime.InteropServices.MemoryMarshal::CreateSpan<float64>(!!0&, int32)
-    stloc.s 26
-    ldloca.s 26
-    ldloc.s 25
+    stloc.s 25
+    ldloca.s 25
+    ldloc.s 24
     call instance void valuetype [System.Runtime]System.Span`1<float64>::Fill(!0)
-    ldloc.s 18
+    ldloc.s 17
     stloc.s 7
     ldc.i4.7
-    stloc.s 28
-    ldloca.s 27
+    stloc.s 27
+    ldloca.s 26
     ldflda int32 '[i32; 2]'::'Element'
     ldc.i4.2
     call valuetype [System.Runtime]System.Span`1<!!0> [System.Runtime]System.Runtime.InteropServices.MemoryMarshal::CreateSpan<int32>(!!0&, int32)
-    stloc.s 29
-    ldloca.s 29
-    ldloc.s 28
-    call instance void valuetype [System.Runtime]System.Span`1<int32>::Fill(!0)
+    stloc.s 28
+    ldloca.s 28
     ldloc.s 27
+    call instance void valuetype [System.Runtime]System.Span`1<int32>::Fill(!0)
+    ldloc.s 26
     stloc.s 8
     ldc.i4.1
     conv.u
@@ -124,7 +123,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays_coercions.sabi
     ldflda uint16 '[u16; 3]'::'Element'
     ldc.i4.3
     call valuetype [System.Runtime]System.Span`1<!!0> [System.Runtime]System.Runtime.InteropServices.MemoryMarshal::CreateSpan<uint16>(!!0&, int32)
-    stloc.s 30
+    stloc.s 29
     ldloc.s 9
     ldc.i4.3
     conv.i
@@ -137,7 +136,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays_coercions.sabi
     ldnull
     throw
   L1:
-    ldloca.s 30
+    ldloca.s 29
     ldloc.s 9
     conv.i4
     call instance !0& valuetype [System.Runtime]System.Span`1<uint16>::get_Item(int32)
@@ -150,7 +149,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays_coercions.sabi
     ldflda int32 '[i32; 2]'::'Element'
     ldc.i4.2
     call valuetype [System.Runtime]System.Span`1<!!0> [System.Runtime]System.Runtime.InteropServices.MemoryMarshal::CreateSpan<int32>(!!0&, int32)
-    stloc.s 29
+    stloc.s 28
     ldloc.s 11
     ldc.i4.2
     conv.i
@@ -163,7 +162,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays_coercions.sabi
     ldnull
     throw
   L2:
-    ldloca.s 29
+    ldloca.s 28
     ldloc.s 11
     conv.i4
     call instance !0& valuetype [System.Runtime]System.Span`1<int32>::get_Item(int32)
@@ -184,10 +183,6 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays_coercions.sabi
     throw
   L3:
     conv.i4
-    ldloca.s 5
-    stloc.s 13
-    ldloc.s 13
-    pop
     ldc.i4.3
     conv.u
     conv.i4

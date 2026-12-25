@@ -1,0 +1,20 @@
+//@ sabiko: E0341
+//@ rustc: E0599
+// `S` is `Mk<[i32; 2]>`, not `Mk<[i32; 3]>`: the bound is checked on the arrays' lengths.
+trait Mk<X> {}
+
+struct S;
+
+impl Mk<[i32; 2]> for S {}
+
+struct W<T> {
+    X: T,
+}
+
+impl<T: Mk<[i32; 3]>> W<T> {
+    const N: usize = 3;
+}
+
+const T: [i32; W::<S>::N] = [1; 3];
+
+fn Main() {}

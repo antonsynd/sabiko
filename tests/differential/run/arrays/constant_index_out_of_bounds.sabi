@@ -1,0 +1,11 @@
+// An index out of range of a constant array at run time panics at the index (#45).
+const T: [i32; 2] = [1, 2];
+
+fn F(i: usize) -> i32 {
+    T[i]
+}
+
+fn Main() {
+    PrintLine(F(1));
+    PrintLine(F(T.len()));
+}

@@ -1,0 +1,9 @@
+[E0503] Error: index out of bounds: the length is 2 but the index is 4
+   ╭─[ tests/ui/codegen/const_array_index.sabi:5:20 ]
+   │
+ 5 │     const X: i32 = [1, 2][Self::V]; //~ ERROR E0503 index out of bounds: the length is 2 but the index is 4
+   │                    ───────┬───────  
+   │                           ╰───────── in this constant
+   │ 
+   │ Note: while evaluating `<i32 as Q>::X`
+───╯

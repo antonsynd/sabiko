@@ -1,0 +1,14 @@
+// An `impl` block gives a constant array another length than its trait.
+//@ rustc: E0326
+//@ sabiko: E0321
+trait Tr {
+    const T: [i32; 2];
+}
+
+struct S;
+
+impl Tr for S {
+    const T: [i32; 3] = [1, 2, 3];
+}
+
+fn Main() {}

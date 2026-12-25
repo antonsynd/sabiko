@@ -1,0 +1,15 @@
+//@ sabiko: E0208
+//@ rustc: E0277 E0599
+struct W<T> {
+    V: T,
+}
+
+impl<T> W<T> {
+    const N: usize = 3;
+}
+
+trait Tr {
+    const M: usize = W::<Self>::N;
+}
+
+fn Main() {}

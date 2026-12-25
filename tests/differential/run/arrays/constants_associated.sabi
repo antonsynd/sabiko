@@ -1,0 +1,90 @@
+// Associated constants of array type (#45): of structs, generic structs and traits, with
+// defaults, `Self`, impls for array types, and lengths named by other constants.
+struct S;
+
+impl S {
+    const N: usize = 2;
+    const T: [i32; Self::N] = [4, 5];
+    const U: [i32; S::N] = Self::T;
+}
+
+trait Tr {
+    const T: [i32; 2] = [1, 2];
+    const N: usize;
+}
+
+struct A;
+struct B;
+
+impl Tr for A {
+    const N: usize = 3;
+}
+
+impl Tr for B {
+    const T: [i32; 2] = [Self::N as i32, A::T[1]];
+    const N: usize = 9;
+}
+
+const Z: [usize; B::N] = [B::T[0] as usize; B::N];
+const Y: [i32; Z[0]] = [1; Z[8]];
+
+fn F<X: Tr>() -> i32 {
+    X::T[0] * 10 + X::T[1]
+}
+
+trait Q {
+    const V: i32;
+    const ALL: [i32; 2];
+    const LEN: usize;
+}
+
+impl Q for i32 {
+    const V: i32 = 4;
+    const ALL: [i32; 2] = [Self::V, 1];
+    const LEN: usize = Self::ALL.len();
+}
+
+impl Q for [i32; 3] {
+    const V: i32 = Self::ALL[1] + 1;
+    const ALL: [i32; 2] = [4, 5];
+    const LEN: usize = Self::ALL.len();
+}
+
+fn G<T: Q>(t: &T) -> i32 {
+    T::V + T::ALL[0] + T::LEN as i32
+}
+
+struct W<T> {
+    X: T,
+}
+
+impl<T: Q> W<T> {
+    const TABLE: [i32; 3] = [T::V; 3];
+}
+
+trait Whole {
+    const VALUE: Self;
+}
+
+impl Whole for [i32; S::N] {
+    const VALUE: Self = [6; S::N];
+}
+
+fn Get<T: Whole>() -> T {
+    T::VALUE
+}
+
+fn Main() {
+    PrintLine(S::T[1] + S::U[0]);
+    let a: [i32; S::T.len()] = S::T;
+    PrintLine(a[0]);
+    PrintLine(F::<A>());
+    PrintLine(F::<B>());
+    PrintLine(Y.len());
+    PrintLine(G(&1));
+    PrintLine(G(&[1, 2, 3]));
+    PrintLine(W::<i32>::TABLE[2]);
+    PrintLine(W::<[i32; 3]>::TABLE[0]);
+    let v: [i32; 2] = Get();
+    PrintLine(v[1]);
+}

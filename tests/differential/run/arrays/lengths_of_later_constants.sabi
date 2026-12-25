@@ -1,0 +1,72 @@
+// Lengths in `impl` headers and defaults that need less than they may seem to (decision
+// 124): a constant of a later inherent block (#308), a bound of the trait but no value of its
+// constants, and a member that shares its name with one of the trait being defined.
+trait P {
+    const N: usize;
+
+    fn Get(&self) -> usize {
+        Self::N
+    }
+}
+
+struct V;
+
+impl P for [u8; V::K] {
+    const N: usize = 7;
+}
+
+impl P for [u8; Q::<V>::J] {
+    const N: usize = 8;
+}
+
+impl V {
+    const K: usize = 2;
+}
+
+struct Q<T> {
+    X: T,
+}
+
+impl<T: GT<[char; 1]>> Q<T> {
+    const J: usize = 1;
+}
+
+trait GT<X> {
+    const X: usize;
+}
+
+impl GT<[char; 1]> for V {
+    const X: usize = 0;
+}
+
+impl GT<[u8; 0]> for V {
+    const X: usize = 0;
+}
+
+impl GT<[u8; Q::<V>::J]> for V {
+    const X: usize = 0;
+}
+
+struct Tri;
+
+impl Shape for Tri {
+    const Sides: usize = 3;
+}
+
+const COUNT: usize = Tri::Sides;
+
+trait Buffer<X = [u8; COUNT]> {
+    const Sides: usize;
+}
+
+trait Shape {
+    const Sides: usize;
+}
+
+fn Main() {
+    let a: [u8; 2] = [1, 2];
+    PrintLine(a.Get());
+    PrintLine([1u8].Get());
+    PrintLine(Q::<V>::J);
+    PrintLine(COUNT);
+}

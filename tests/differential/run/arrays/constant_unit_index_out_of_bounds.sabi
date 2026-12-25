@@ -1,0 +1,8 @@
+// The elements of a constant array may take no space; its bounds are still checked (#45).
+const U: [(); 2] = [(), ()];
+
+fn Main() {
+    let i = U.len();
+    PrintLine(i);
+    let x = U[i + 1 - 1];
+}

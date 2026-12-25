@@ -1,0 +1,86 @@
+// Constants of arrays whose elements are associated types (decisions 124 and 125), read
+// through a bound, by slice patterns and in the length of an associated type.
+trait Tr {
+    type X;
+    const N: usize;
+    const A: [Self::X; 2];
+    fn First() -> Self::X;
+    fn All() -> [Self::X; 2] {
+        Self::A
+    }
+    fn Len() -> usize {
+        Self::A.len() + Self::N
+    }
+}
+
+struct S;
+
+struct U;
+
+struct V;
+
+impl Tr for S {
+    type X = i32;
+    const N: usize = 3;
+    const A: [i32; 2] = [4, 5];
+    fn First() -> i32 {
+        let [a, _] = Self::A;
+        a
+    }
+}
+
+impl Tr for U {
+    type X = [i32; V::C[1].len() - 1];
+    const N: usize = S::N + 1;
+    const A: [Self::X; 2] = [[1, 2], [3; 2]];
+    fn First() -> [i32; 2] {
+        Self::A[1]
+    }
+}
+
+impl V {
+    const C: [[i32; 3]; 2] = [[7, 8, 9]; 2];
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: Tr> Tr for W<T> {
+    type X = [T::X; 2];
+    const N: usize = T::N * 2;
+    const A: [Self::X; 2] = [T::A, T::A];
+    fn First() -> [T::X; 2] {
+        T::A
+    }
+}
+
+fn Get<T: Tr>() -> T::X {
+    T::First()
+}
+
+fn Arr<T: Tr>() -> [T::X; 2] {
+    T::All()
+}
+
+fn One<T: Tr>(x: [T::X; 1]) -> T::X {
+    let [a] = x;
+    a
+}
+
+fn F(a: [i32; S::A[1] as usize]) -> usize {
+    a.len()
+}
+
+fn Main() {
+    PrintLine(Get::<S>());
+    PrintLine(Get::<U>()[0]);
+    PrintLine(Arr::<U>()[0][1]);
+    PrintLine(Arr::<S>()[1]);
+    PrintLine(S::Len() + U::Len());
+    PrintLine(U::A[1][1]);
+    PrintLine(W::<W<U>>::A[1][0][1][0]);
+    PrintLine(W::<W<U>>::Len());
+    PrintLine(One::<W<S>>([[8, 9]])[1]);
+    PrintLine(F([0; 5]));
+}

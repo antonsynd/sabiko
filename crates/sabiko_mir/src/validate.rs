@@ -9,9 +9,8 @@ use sabiko_resolve::{Builtin, PrimTy};
 use sabiko_types::{is_printable, ConstValue, Mutability, Ty, TypeckResults};
 
 use crate::{
-    AggregateKind, BasicBlock, BinOp, Body, CleanupDrop, CleanupScope, Constant, LocalKind,
-    Operand, Place, PlaceElem, Rvalue, Statement, StatementKind, SubsliceKind, Terminator,
-    TerminatorKind,
+    AggregateKind, BasicBlock, BinOp, Body, CleanupDrop, CleanupScope, LocalKind, Operand, Place,
+    PlaceElem, Rvalue, Statement, StatementKind, SubsliceKind, Terminator, TerminatorKind,
 };
 
 /// Checks one body, returning every violation found.
@@ -94,8 +93,8 @@ fn compatible(from: &Ty, to: &Ty) -> bool {
     }
 }
 
-fn constant_matches(c: &Constant) -> bool {
-    match (&c.value, &c.ty) {
+fn constant_matches(value: &ConstValue, ty: &Ty) -> bool {
+    match (value, ty) {
         (ConstValue::Int(_), Ty::Prim(p)) => p.is_signed_int(),
         (ConstValue::Uint(_), Ty::Prim(p)) => p.is_unsigned_int(),
         (ConstValue::Float(_), Ty::Prim(p)) => p.is_float(),
@@ -107,13 +106,16 @@ fn constant_matches(c: &Constant) -> bool {
         (ConstValue::Str(_), Ty::Ref(Mutability::Not, inner)) => **inner == Ty::Prim(PrimTy::Str),
         (ConstValue::Tuple(values), Ty::Tuple(tys)) => {
             values.len() == tys.len()
-                && values.iter().zip(tys.iter()).all(|(value, ty)| {
-                    constant_matches(&Constant {
-                        ty: ty.clone(),
-                        value: value.clone(),
-                        span: c.span,
-                    })
-                })
+                && values
+                    .iter()
+                    .zip(tys.iter())
+                    .all(|(value, ty)| constant_matches(value, ty))
+        }
+        (ConstValue::Array(values), Ty::Array(elem, n)) => {
+            values.len() as u64 == *n && values.iter().all(|v| constant_matches(v, elem))
+        }
+        (ConstValue::Repeat(value, count), Ty::Array(elem, n)) => {
+            count == n && constant_matches(value, elem)
         }
         _ => false,
     }
@@ -559,7 +561,7 @@ impl Validator<'_> {
                 Some(ty)
             }
             Operand::Constant(c) => {
-                if !constant_matches(c) {
+                if !constant_matches(&c.value, &c.ty) {
                     self.err(
                         bb,
                         format!("constant {:?} does not match its type {:?}", c.value, c.ty),

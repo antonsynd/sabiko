@@ -1,0 +1,6 @@
+// `swap(0, 0)` of an empty slice is out of bounds (#45).
+fn Main() {
+    let mut a: [i32; 0] = [];
+    let s: &mut [i32] = &mut a;
+    s.swap(0, 0);
+}

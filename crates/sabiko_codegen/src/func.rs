@@ -32,16 +32,16 @@ use std::fmt::Write as _;
 
 use sabiko_diagnostics::ErrorCode;
 use sabiko_mir::{
-    AggregateKind, BasicBlock, BinOp, Body, CleanupScope, ConstValue, Constant, Local, LocalKind,
-    Mutability, Operand, Place, PlaceElem, Rvalue, SliceBounds, Statement, StatementKind,
-    SubsliceKind, Terminator, TerminatorKind, Ty, UnOp,
+    AggregateKind, BasicBlock, BinOp, Body, CleanupScope, ConstValue, Constant, Local, LocalDecl,
+    LocalKind, Mutability, Operand, Place, PlaceElem, Rvalue, SliceBounds, Statement,
+    StatementKind, SubsliceKind, Terminator, TerminatorKind, Ty, UnOp,
 };
 use sabiko_resolve::{Builtin, DefId, Intrinsic, PrimTy};
 use sabiko_span::Span;
 
 use crate::drops::DROP_METHOD;
 use crate::types::{self, StackWidth, IS_READONLY_ATTR, STR_SPAN};
-use crate::{Cx, RUNTIME_ASSEMBLY};
+use crate::{ConstArray, Cx, RUNTIME_ASSEMBLY};
 
 /// The hidden last parameter of a `#[track_caller]` function: the location of its call,
 /// which its panics report (decision 90).
@@ -52,6 +52,8 @@ pub(crate) const CALLER_LOCATION: &str = "<caller location>";
 enum Slot {
     Arg(u16),
     Local(u16),
+    /// The static field of a constant array ([`constant_locals`]).
+    Static(usize),
     /// `()` and `!`: no storage.
     None,
 }
@@ -62,26 +64,110 @@ pub(crate) fn emit_body(cx: &mut Cx<'_>, body: &Body, out: &mut String) {
     cx.at_site(body.instantiated_at, |cx| emit_method(cx, body, out));
 }
 
+/// Emits the class of a constant array (decision 124): the method `Build`, which returns
+/// the array, and, for one without references, the field `Value`, which holds it. An array
+/// of zeros is the field's initial value, and the `Build` of a large one fills the field.
+pub(crate) fn emit_const_array(cx: &mut Cx<'_>, constant: &ConstArray, out: &mut String) {
+    let ConstArray {
+        value,
+        ty,
+        class,
+        span,
+        site,
+    } = constant;
+    let _ = writeln!(
+        out,
+        "\n.class private abstract auto ansi sealed beforefieldinit {class} extends [System.Runtime]System.Object\n{{"
+    );
+    cx.at_site(*site, |cx| {
+        let cil = types::cil_type(cx, ty, *span);
+        let in_place = !ty.has_ref() && is_large(ty);
+        if ty.has_ref() && sabiko_types::byte_size(ty) > MAX_BUILT_BYTES {
+            // It cannot be a field, and may not fit on the stack.
+            let what = format!("a constant of more than {MAX_BUILT_BYTES} bytes that holds strings");
+            cx.unsupported(&what, *span);
+            return;
+        }
+        if !ty.has_ref() {
+            let _ = writeln!(out, "  .field assembly static {cil} 'Value'");
+            if is_zero(value) {
+                return;
+            }
+            let _ = writeln!(
+                out,
+                "  .method private hidebysig specialname rtspecialname static void .cctor() cil managed\n  {{\n    .maxstack 1"
+            );
+            if in_place {
+                let _ = writeln!(out, "    call void {class}::'Build'()");
+            } else {
+                let _ = writeln!(
+                    out,
+                    "    call {cil} {class}::'Build'()\n    stsfld {cil} {class}::'Value'"
+                );
+            }
+            out.push_str("    ret\n  }\n\n");
+        }
+        let body = Body {
+            def: DefId(0),
+            name: "Build".to_owned(),
+            instance: Vec::new(),
+            instantiated_at: None,
+            locals: vec![LocalDecl {
+                ty: if in_place { Ty::Unit } else { ty.clone() },
+                mutability: Mutability::Mut,
+                kind: LocalKind::Return,
+                name: None,
+                span: *span,
+                source: None,
+                match_span: None,
+            }],
+            arg_count: 0,
+            blocks: Vec::new(),
+            cleanups: Vec::new(),
+            span: *span,
+        };
+        let mut f = FnCx::new(cx, &body);
+        f.in_constant = true;
+        if in_place {
+            f.fill_field(ty, value, class, *span);
+            f.op("ret", 0, 0);
+        } else {
+            f.build_array(ty, value, *span);
+            f.op("ret", 1, 0);
+        }
+        f.write_method("Build", false, out);
+    });
+    out.push_str("}\n");
+}
+
+/// The most bytes a constant array may take that is built on the stack at each use.
+const MAX_BUILT_BYTES: u128 = 1 << 18;
+
+/// Whether a constant of type `ty` is too large to be moved over the stack, which is 1 MiB
+/// on some platforms, while it is built.
+fn is_large(ty: &Ty) -> bool {
+    sabiko_types::byte_size(ty) > 1 << 16
+}
+
+/// Whether the bits of a value of the constant are all zero, as `initobj` makes them.
+fn is_zero(value: &ConstValue) -> bool {
+    match value {
+        ConstValue::Int(0)
+        | ConstValue::Uint(0)
+        | ConstValue::Bool(false)
+        | ConstValue::Unit
+        | ConstValue::Repeat(_, 0) => true,
+        ConstValue::Char(c) => *c == '\0',
+        ConstValue::Float(f) => f.to_bits() == 0,
+        ConstValue::Tuple(values) => values.iter().all(is_zero),
+        ConstValue::Array(values) => values.iter().all(is_zero),
+        ConstValue::Repeat(value, _) => is_zero(value),
+        _ => false,
+    }
+}
+
 fn emit_method(cx: &mut Cx<'_>, body: &Body, out: &mut String) {
-    let mut f = FnCx {
-        cx,
-        body,
-        slots: Vec::new(),
-        locals: Vec::new(),
-        code: Vec::new(),
-        depth: 0,
-        next_label: 0,
-        scratch: Vec::new(),
-        layout: Layout::new(body),
-        stackable: stackable_locals(body),
-        wrapped: wrapped_locals(body),
-        defs: Vec::new(),
-        pending: Vec::new(),
-        consumed: Vec::new(),
-        matching: None,
-        stmt_start: 0,
-        def_returns: false,
-    };
+    let mut f = FnCx::new(cx, body);
     f.assign_slots();
     f.wrap_arguments();
     // The protected regions open around the blocks: the layout makes each contiguous.
@@ -103,7 +189,21 @@ fn emit_method(cx: &mut Cx<'_>, body: &Body, out: &mut String) {
     while let Some(scope) = open.pop() {
         f.close_region(scope);
     }
-    f.write_method(out);
+    // The `drop` of an `impl Drop` (decision 55).
+    let symbol;
+    let name = if f.cx.resolve.is_drop_fn(body.def) {
+        DROP_METHOD
+    } else {
+        symbol = sabiko_mir::mono::instance_symbol(
+            f.cx.resolve,
+            &f.cx.typeck.items,
+            body.def,
+            &body.instance,
+        );
+        &symbol
+    };
+    let track_caller = f.cx.resolve.is_track_caller(body.def);
+    f.write_method(name, track_caller, out);
 }
 
 /// The order blocks are emitted in, and which blocks need a label of their own.
@@ -338,6 +438,8 @@ struct FnCx<'a, 'b> {
     /// Whether an assignment to the return place in the current statement is followed only
     /// by the return, which reads it at once.
     def_returns: bool,
+    /// Building a constant array: the arrays in it are built in place unless they are large.
+    in_constant: bool,
 }
 
 /// One emitted instruction, or a placeholder resolved when the method is written.
@@ -510,6 +612,65 @@ fn stackable_locals(body: &Body) -> Vec<bool> {
         .collect()
 }
 
+/// For each MIR local that only ever holds one constant array and that nothing writes or
+/// borrows mutably, the assignment's constant: the local stands for the constant's static
+/// field (decision 124), so `T[i]` and `T.len()` copy no array. An array that holds a
+/// reference has no such field.
+fn constant_locals(body: &Body) -> Vec<Option<&Constant>> {
+    let mut found: Vec<Option<&Constant>> = vec![None; body.locals.len()];
+    if !body.blocks.iter().any(|data| {
+        data.statements.iter().any(|s| {
+            matches!(&s.kind, StatementKind::Assign(_, Rvalue::Use(Operand::Constant(c)))
+                if matches!(c.ty, Ty::Array(..)))
+        })
+    }) {
+        return found;
+    }
+    let mut written = vec![0usize; body.locals.len()];
+    for data in &body.blocks {
+        for stmt in &data.statements {
+            let StatementKind::Assign(place, rvalue) = &stmt.kind else {
+                continue;
+            };
+            let local = place.local.index();
+            written[local] += 1;
+            match rvalue {
+                Rvalue::Use(Operand::Constant(c))
+                    if place.is_local()
+                        && matches!(c.ty, Ty::Array(..))
+                        && !c.ty.has_ref()
+                        && !types::has_no_value(&c.ty)
+                        && matches!(body.locals[local].kind, LocalKind::User | LocalKind::Temp) =>
+                {
+                    found[local] = Some(c);
+                }
+                Rvalue::Ref(sabiko_mir::BorrowKind::Mut { .. }, p) => {
+                    written[p.local.index()] += 2;
+                }
+                _ => {}
+            }
+        }
+        match &data.terminator().kind {
+            TerminatorKind::Call { destination, .. } => {
+                written[destination.local.index()] += 2;
+            }
+            TerminatorKind::Drop { place, .. } => written[place.local.index()] += 2,
+            _ => {}
+        }
+    }
+    for drop in body.cleanups.iter().flat_map(|c| &c.drops) {
+        for p in drop.places() {
+            written[p.local.index()] += 2;
+        }
+    }
+    for (constant, written) in found.iter_mut().zip(written) {
+        if written != 1 {
+            *constant = None;
+        }
+    }
+    found
+}
+
 /// MIR locals holding a reference lowered to a managed pointer (`&T`, not `&str` or
 /// `&[T]`) that some borrow takes the address of (`&r`), a fake borrow aside: such a local
 /// is stored in the reference's `Ref<T>` wrapper (decision 64). Other reference locals
@@ -531,6 +692,31 @@ fn wrapped_locals(body: &Body) -> Vec<bool> {
     wrapped
 }
 
+impl<'a, 'b> FnCx<'a, 'b> {
+    fn new(cx: &'a mut Cx<'b>, body: &'a Body) -> Self {
+        FnCx {
+            cx,
+            body,
+            slots: Vec::new(),
+            locals: Vec::new(),
+            code: Vec::new(),
+            depth: 0,
+            next_label: 0,
+            scratch: Vec::new(),
+            layout: Layout::new(body),
+            stackable: stackable_locals(body),
+            wrapped: wrapped_locals(body),
+            defs: Vec::new(),
+            pending: Vec::new(),
+            consumed: Vec::new(),
+            matching: None,
+            stmt_start: 0,
+            def_returns: false,
+            in_constant: false,
+        }
+    }
+}
+
 impl FnCx<'_, '_> {
     // ----------------------------------------------------------------------------------
     // Setup and output
@@ -538,6 +724,7 @@ impl FnCx<'_, '_> {
 
     fn assign_slots(&mut self) {
         let body = self.body;
+        let constants = constant_locals(body);
         let mut name_counts = sabiko_span::fx::HashMap::default();
         for decl in &body.locals {
             if let Some(n) = &decl.name {
@@ -571,6 +758,12 @@ impl FnCx<'_, '_> {
                 Some(n) if name_counts[n] == 1 => n.clone(),
                 _ => format!("_{i}"),
             };
+            if let Some(c) = constants[i] {
+                self.stackable[i] = false;
+                let index = self.cx.const_array(&c.ty, &c.value, c.span);
+                self.slots.push(Slot::Static(index));
+                continue;
+            }
             let slot = match decl.kind {
                 // A borrowed reference parameter is copied into its wrapper on entry
                 // ([`Self::wrap_arguments`]); the wrapper stands for it from then on.
@@ -728,6 +921,7 @@ impl FnCx<'_, '_> {
                 self.store(&target, span, |this| this.operand(&args[1], span));
                 self.store(destination, span, |this| this.ldloc(old));
             }
+            Some(Intrinsic::SliceSwap) => self.slice_swap(&generic_args[0], args, span),
             Some(Intrinsic::PowMul) => {
                 let p = generic_args[0]
                     .as_prim()
@@ -743,8 +937,41 @@ impl FnCx<'_, '_> {
                     );
                 });
             }
+            Some(Intrinsic::CloneFrom) => {
+                unreachable!("monomorphisation replaces the calls of `CloneFrom`")
+            }
             None => unreachable!("not an intrinsic"),
         }
+    }
+
+    /// `SliceSwap::<T>(slice, a, b)` reads `slice[a]`, stores `slice[b]` there and the
+    /// value read in `slice[b]`, each index checked before anything is written.
+    fn slice_swap(&mut self, ty: &Ty, args: &[Operand], span: Span) {
+        let element = |index: &Operand| {
+            let (Some(slice), Some(index)) = (args[0].place(), index.place()) else {
+                unreachable!("the prelude passes variables")
+            };
+            let mut place = slice.clone();
+            place.projection.push(PlaceElem::Deref);
+            place.projection.push(PlaceElem::Index(index.local));
+            place
+        };
+        let (a, b) = (element(&args[1]), element(&args[2]));
+        if types::has_no_value(ty) {
+            // Only the indices are checked.
+            self.load(&a, span);
+            self.load(&b, span);
+            return;
+        }
+        // A local of its own, as for `MemReplace`.
+        let name = format!("$old{}", self.locals.len());
+        let Slot::Local(old) = self.new_local(ty, &name, span) else {
+            unreachable!()
+        };
+        self.load(&a, span);
+        self.stloc(old);
+        self.store(&a, span, |this| this.load(&b, span));
+        self.store(&b, span, |this| this.ldloc(old));
     }
 
     /// The instruction that pushes the location (`file:line:column`) a panic at `span`
@@ -760,7 +987,7 @@ impl FnCx<'_, '_> {
             .map(|location| format!("ldstr {}", types::il_string(&location)))
     }
 
-    fn write_method(&mut self, out: &mut String) {
+    fn write_method(&mut self, name: &str, track_caller: bool, out: &mut String) {
         let body = self.body;
         // At the return type, where the return place's local is (one error for both).
         let ret = types::ret_type(self.cx, body.return_ty(), body.locals[0].span);
@@ -780,22 +1007,9 @@ impl FnCx<'_, '_> {
                 params.push(format!("{ty} {}", types::quote(&name)));
             }
         }
-        if self.cx.resolve.is_track_caller(body.def) {
+        if track_caller {
             params.push(format!("string {}", types::quote(CALLER_LOCATION)));
         }
-        // The `drop` of an `impl Drop` (decision 55).
-        let symbol;
-        let name = if self.cx.resolve.is_drop_fn(body.def) {
-            DROP_METHOD
-        } else {
-            symbol = sabiko_mir::mono::instance_symbol(
-                self.cx.resolve,
-                &self.cx.typeck.items,
-                body.def,
-                &body.instance,
-            );
-            &symbol
-        };
         let _ = writeln!(
             out,
             "  .method public hidebysig static {ret} {}({}) cil managed\n  {{",
@@ -1255,6 +1469,9 @@ impl FnCx<'_, '_> {
     }
 
     fn assign(&mut self, place: &Place, rvalue: &Rvalue, span: Span) {
+        if let Slot::Static(_) = self.slots[place.local.index()] {
+            return;
+        }
         let ty = place.ty(self.body);
         if types::has_no_value(&ty) {
             // Rvalues have no side effects; a unit store is nothing, but an element's
@@ -1602,6 +1819,7 @@ impl FnCx<'_, '_> {
             None => match self.slots[place.local.index()] {
                 Slot::Arg(i) => self.ldarg(i),
                 Slot::Local(i) => self.ldloc(i),
+                Slot::Static(i) => self.const_array_field("ldsfld", i, span),
                 Slot::None => {}
             },
             Some(PlaceElem::Field(index, field_ty)) => {
@@ -1676,6 +1894,7 @@ impl FnCx<'_, '_> {
             None => match self.slots[place.local.index()] {
                 Slot::Arg(i) => self.short("ldarga", i, 0, 1),
                 Slot::Local(i) => self.ldloca(i),
+                Slot::Static(i) => self.const_array_field("ldsflda", i, span),
                 Slot::None if self.body.locals[place.local.index()].ty.is_uninhabited() => {
                     let body = self.body;
                     self.phantom_addr(&body.locals[place.local.index()].ty, span);
@@ -1771,6 +1990,7 @@ impl FnCx<'_, '_> {
                     Slot::Arg(i) => self.short("starg", i, 1, 0),
                     Slot::Local(i) if self.stackable_def(place.local) => self.define(i),
                     Slot::Local(i) => self.stloc(i),
+                    Slot::Static(_) => unreachable!("`assign` leaves the constant where it is"),
                     Slot::None => {}
                 }
             }
@@ -1913,6 +2133,9 @@ impl FnCx<'_, '_> {
                     .collect();
                 self.tuple(&c.ty, &operands, c.span);
             }
+            ConstValue::Array(_) | ConstValue::Repeat(..) => {
+                self.array_constant(&c.ty, &c.value, c.span);
+            }
             ConstValue::Unevaluated(..) => self.cx.error(
                 ErrorCode::INTERNAL_ERROR,
                 "internal error: an unevaluated trait constant reached code generation",
@@ -1920,6 +2143,165 @@ impl FnCx<'_, '_> {
                 "monomorphisation evaluates every trait constant of an instance",
             ),
         }
+    }
+
+    /// Pushes a constant array: the value of its class (decision 124), so that however often
+    /// a large constant is used, the instructions that build it are there once. Inside
+    /// another constant's `Build`, a small array is built in place.
+    fn array_constant(&mut self, ty: &Ty, value: &ConstValue, span: Span) {
+        /// Above this many values an array in a constant gets a class of its own, which
+        /// bounds the program's size when constants are made of constants.
+        const IN_PLACE: usize = 64;
+        let cil = types::cil_type(self.cx, ty, span);
+        if is_zero(value) {
+            let tmp = self.scratch(ty, span);
+            self.ldloca(tmp);
+            self.op(format!("initobj {}", types::type_token(&cil)), 1, 0);
+            self.ldloc(tmp);
+            return;
+        }
+        if self.in_constant && value.size_within(IN_PLACE).is_some() {
+            self.build_array(ty, value, span);
+            return;
+        }
+        let index = self.cx.const_array(ty, value, span);
+        if ty.has_ref() {
+            let class = self.cx.const_arrays[index].class.clone();
+            self.op(format!("call {cil} {class}::'Build'()"), 0, 1);
+        } else {
+            self.const_array_field("ldsfld", index, span);
+        }
+    }
+
+    /// Pushes a constant array built from its elements.
+    fn build_array(&mut self, ty: &Ty, value: &ConstValue, span: Span) {
+        let Ty::Array(elem, _) = ty else {
+            panic!("array constant of non-array type {ty:?}")
+        };
+        let operand = |value: &ConstValue| {
+            Operand::Constant(Constant {
+                ty: (**elem).clone(),
+                value: value.clone(),
+                span,
+            })
+        };
+        match value {
+            ConstValue::Array(values) => {
+                let operands: Vec<Operand> = values.iter().map(operand).collect();
+                self.array_literal(ty, elem, &operands, span);
+            }
+            ConstValue::Repeat(value, n) => self.repeat(ty, &operand(value), *n, span),
+            _ => panic!("array constant without elements"),
+        }
+    }
+
+    /// Fills the field `Value` of `class`, which holds zeros, with the large constant array
+    /// `value`, element by element where they are large too.
+    fn fill_field(&mut self, ty: &Ty, value: &ConstValue, class: &str, span: Span) {
+        let cil = types::cil_type(self.cx, ty, span);
+        self.op(format!("ldsflda {cil} {class}::'Value'"), 0, 1);
+        self.fill(ty, value, span);
+    }
+
+    /// Stores the constant `value` of type `ty` at the address on the stack, whose memory
+    /// holds zeros.
+    fn fill(&mut self, ty: &Ty, value: &ConstValue, span: Span) {
+        if is_zero(value) {
+            self.op("pop", 1, 0);
+            return;
+        }
+        if !is_large(ty) {
+            let constant = Operand::Constant(Constant {
+                ty: ty.clone(),
+                value: value.clone(),
+                span,
+            });
+            self.operand_value(&constant, span);
+            self.store_indirect(ty, span);
+            return;
+        }
+        if let (Ty::Tuple(tys), ConstValue::Tuple(values)) = (ty, value) {
+            let at = self.scratch(&Ty::mut_ref(ty.clone()), span);
+            self.stloc(at);
+            for (i, (elem, value)) in tys.iter().zip(values).enumerate() {
+                if types::has_no_value(elem) {
+                    continue;
+                }
+                self.ldloc(at);
+                let (rest, field) = self.cx.field_path(ty, i, elem, span);
+                for hop in rest.into_iter().chain([field]) {
+                    self.op(format!("ldflda {hop}"), 1, 1);
+                }
+                self.fill(elem, value, span);
+            }
+            return;
+        }
+        let Ty::Array(elem, n) = ty else {
+            unreachable!("a large constant is an array or a tuple")
+        };
+        let sp = self.scratch(&Ty::mut_ref(Ty::Slice(elem.clone())), span);
+        self.array_span(ty, true, span);
+        self.stloc(sp);
+        let class = types::span_class(self.cx, elem, true, span);
+        let element = format!("call instance !0& valuetype {class}::get_Item(int32)");
+        match value {
+            ConstValue::Array(values) => {
+                for (i, value) in values.iter().enumerate() {
+                    self.ldloca(sp);
+                    self.ldc_array_len(i as u64, span);
+                    self.op(element.clone(), 2, 1);
+                    self.fill(elem, value, span);
+                }
+            }
+            ConstValue::Repeat(value, _) if is_large(elem) => {
+                // The first element is filled, then copied into each of the others.
+                self.ldloca(sp);
+                self.ldc_i4(0);
+                self.op(element.clone(), 2, 1);
+                self.fill(elem, value, span);
+                let cil = types::cil_type(self.cx, elem, span);
+                let index = self.scratch(&Ty::Prim(PrimTy::I32), span);
+                let (next, done) = (self.fresh_label(), self.fresh_label());
+                self.ldc_i4(1);
+                self.stloc(index);
+                self.label(&next);
+                self.ldloc(index);
+                self.ldc_array_len(*n, span);
+                self.op(format!("bge {done}"), 2, 0);
+                self.ldloca(sp);
+                self.ldloc(index);
+                self.op(element.clone(), 2, 1);
+                self.ldloca(sp);
+                self.ldc_i4(0);
+                self.op(element, 2, 1);
+                self.op(format!("cpobj {}", types::type_token(&cil)), 2, 0);
+                self.ldloc(index);
+                self.ldc_i4(1);
+                self.op("add", 2, 1);
+                self.stloc(index);
+                self.op(format!("br {next}"), 0, 0);
+                self.label(&done);
+            }
+            ConstValue::Repeat(value, _) => {
+                self.ldloca(sp);
+                let constant = Operand::Constant(Constant {
+                    ty: (**elem).clone(),
+                    value: (**value).clone(),
+                    span,
+                });
+                self.operand_value(&constant, span);
+                let fill = format!("call instance void valuetype {class}::Fill(!0)");
+                self.op(fill, 2, 0);
+            }
+            _ => unreachable!("an array constant without elements"),
+        }
+    }
+
+    /// `ldsfld` or `ldsflda` of the field that holds the constant array `index`.
+    fn const_array_field(&mut self, op: &str, index: usize, span: Span) {
+        let ConstArray { ty, class, .. } = self.cx.const_arrays[index].clone();
+        let cil = types::cil_type(self.cx, &ty, span);
+        self.op(format!("{op} {cil} {class}::'Value'"), 0, 1);
     }
 
     fn float_const(&mut self, f: f64, single: bool) {
@@ -2153,7 +2535,7 @@ impl FnCx<'_, '_> {
         match es.slot {
             Slot::Arg(i) => self.short("ldarga", i, 0, 1),
             Slot::Local(i) => self.ldloca(i),
-            Slot::None => unreachable!("a span always has storage"),
+            Slot::Static(_) | Slot::None => unreachable!("a span is in an argument or a local"),
         }
     }
 
@@ -2388,18 +2770,7 @@ impl FnCx<'_, '_> {
             unreachable!("a repeat builds an array")
         };
         let array_cil = types::cil_type(self.cx, array, span);
-        let is_zero = match operand {
-            Operand::Constant(c) => match &c.value {
-                ConstValue::Int(0)
-                | ConstValue::Uint(0)
-                | ConstValue::Bool(false)
-                | ConstValue::Unit => true,
-                ConstValue::Char(c) => *c == '\0',
-                ConstValue::Float(f) => f.to_bits() == 0,
-                _ => false,
-            },
-            Operand::Copy(_) | Operand::Move(_) => false,
-        };
+        let is_zero = matches!(operand, Operand::Constant(c) if is_zero(&c.value));
         let tmp = self.scratch(array, span);
         if is_zero || n == 0 {
             if !is_zero {

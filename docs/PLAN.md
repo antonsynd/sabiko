@@ -886,8 +886,8 @@ benchmark (a sieve over `&mut [bool]`, insertion sort over `&mut [i32]`, a 64×6
 product) runs at 0.96x (release) and 0.99x (checked) of C#'s time in process and 1.24x per
 launch, allocating only for printing an `f64`. Known gaps (`tests/pending/arrays/known_gap/`):
 range indexing and slicing (ranges are not expressions yet), slice patterns, `for` loops,
-`==`/`<` on arrays and slices (Phase 6), `const` items of array type (E0315), slice
-methods other than `len()`, arrays and slices of references (E0500 then; lowered since
+`==`/`<` on arrays and slices (Phase 6), `const` items of array type (E0315; since
+decision 124 they can), slice methods other than `len()`, arrays and slices of references (E0500 then; lowered since
 #43, decision 77), and rustc's deny-by-default
 `unconditional_panic` lint for constant out-of-bounds indices, which Sabiko did not run
 (it had no constant-propagation lints, like `arithmetic_overflow`; both since #44, decision
@@ -2868,9 +2868,9 @@ part by part on the others too; here each path has its own drops, and one that m
 nothing drops the array from its first element on. `if g { let [x, ..] = a; return; } if h {
 return; }` with only `h` true drops 1, 2, 3 here and 2, 3, 1 in rustc; `if let Some(y) = p
 && h && let [a, _] = y && g { .. }` with `h` false drops 1, 2 and 2, 1. Each value is
-dropped once in both. The same difference is left after a match on two enums at once with an
-arm no value reaches because of an earlier one, when the tests for it say more about the
-other enum than rustc, which does not make them. The constant-propagation
+dropped once in both. The same difference is left after a match on several values at
+once, when a later arm tests an enum that an earlier arm already tested: that test is made
+again here, and not in rustc. The constant-propagation
 lints still miss some arms rustc lints after ranges, enums and guards that leave no value
 (`Some(_)`, `None`, `_ => 1 / 0`), as before; those after slice lengths agree.
 
@@ -2918,6 +2918,28 @@ locals, and that walk skipped the fields of a struct or enum without generic arg
 `D<i32>` `drop` nobody emitted (ILVerify's missing method). It now descends into them.
 Test: `tests/run-pass/structs/drop_glue_of_unbuilt_generic_field.sabi`.
 
+Update (2026-12-24), constants of array type and slice methods (#45, decision 124). `const`
+items and associated constants may be arrays: literals, repeats, nested arrays, arrays of
+tuples, strings and scalars, read with `T[i]` and `T.len()` in constants and array lengths.
+The type of a constant may need a constant whose type needs a length, so both are now
+evaluated on demand, with E0316 for a cycle; before, every length came first. The lengths in
+`impl` headers, trait arguments and bounds are known before anything is selected on them:
+they are evaluated in rounds, and everything is checked again on the final signatures
+(`signature_lens` in `sabiko_types`). `[i32; Self::N]` in an `impl` for an array was E0900 in
+a method, and a length through a bound on another array type was accepted in a field. A chain
+of constants too deep for the stack is E0316, not an abort. An inherent constant may be
+declared after an `impl` header whose length names it (#308; E0212 before). Each constant
+array is a static field, which `T[i]` reads in place; one holding strings is rebuilt at each
+use. A constant is limited to 65536 values (E0315; a repeated element counts once) and to
+128 MiB, the most a .NET field holds; a large one is filled in place. The
+prelude has `swap`, `reverse`, `fill`, `split_at`, `split_first` and `split_last`. A trait's
+constant whose type needs a sized `Self` (`[Self; 2]`, `(Self, i32)`) is E0208, as rustc's
+E0277; the tuple was accepted before, and `fn F() -> [Self; 2]` still is. Range
+indexing, also in #45, was done with #10. Known gaps: array constants in patterns (E0107),
+ranges, references, `is_empty`, structs and enums in constants (E0315), `&T` outliving its
+statement (E0413, promotion, #106), `split_at_mut` and the other `_mut` splits, `contains`,
+`==` and `for`. `fill` clones and drops in the order of rustc's `clone_from`, nested arrays
+one element at a time (`run/prelude/slice_fill_clones`).
 Update (2026-12-24), associated types (#117 part 5a, decision 125): `type Item;` in a
 trait, `type Item = T;` in its blocks, and `T::Item` and `Self::Item` in signatures,
 bodies, the arguments of bounds and supertraits, through inference, the borrow checker

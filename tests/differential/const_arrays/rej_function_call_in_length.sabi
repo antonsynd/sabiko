@@ -1,0 +1,12 @@
+// A function whose type is not known yet is called in a length.
+//@ rustc: E0015
+//@ sabiko: E0315
+fn G() -> [i32; 2] {
+    [1, 2]
+}
+
+const N: usize = G().len();
+
+fn F(a: [i32; N]) {}
+
+fn Main() {}
