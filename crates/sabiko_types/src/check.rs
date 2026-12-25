@@ -505,9 +505,9 @@ pub(crate) struct FnCtxt<'a> {
     /// so it becomes an error type, and a local or an operation holding it is reported no
     /// further ([`FnCtxt::bind_ambiguous_results`]).
     ambiguous_results: Vec<(Ty, Vec<Ty>)>,
-    /// The values of the `const` items, for array lengths; `None` while the constants
-    /// themselves are checked (arrays are not constants yet).
-    consts: Option<&'a crate::consts::ConstCx<'a, 'a>>,
+    /// The constants, for array lengths and for the types of constants, which may not be
+    /// known yet while the constants themselves are checked.
+    consts: &'a crate::consts::ConstCx<'a, 'a>,
     index_derefs: HashMap<NodeId, usize>,
     len_calls: HashMap<NodeId, usize>,
     coercions: HashMap<NodeId, Ty>,
@@ -600,15 +600,14 @@ pub(crate) struct FnCtxt<'a> {
 
 impl<'a> FnCtxt<'a> {
     pub(crate) fn new(
-        resolve: &'a ResolveResults,
-        items: &'a ItemTypes,
+        consts: &'a crate::consts::ConstCx<'a, 'a>,
         sink: &'a mut DiagnosticSink,
         ret_ty: Ty,
     ) -> Self {
         let errors_before = sink.error_count();
         Self {
-            resolve,
-            items,
+            resolve: consts.resolve,
+            items: consts.items,
             sink,
             infer: InferCtxt::new(),
             expr_types: HashMap::default(),
@@ -647,7 +646,7 @@ impl<'a> FnCtxt<'a> {
             index_cursor: 0,
             never_referents: Vec::new(),
             ambiguous_results: Vec::new(),
-            consts: None,
+            consts,
             index_derefs: HashMap::default(),
             len_calls: HashMap::default(),
             coercions: HashMap::default(),
@@ -701,22 +700,12 @@ impl<'a> FnCtxt<'a> {
         self
     }
 
-    /// Gives the checker the evaluated constants, so array lengths can be evaluated.
-    pub(crate) fn with_consts(mut self, consts: &'a crate::consts::ConstCx<'a, 'a>) -> Self {
-        self.consts = Some(consts);
-        self
-    }
-
     /// Checks and evaluates an array length or repeat count, a `usize` constant of its
     /// own. `None` after an error, which was reported.
     fn array_len(&mut self, len: &Expr) -> Option<u64> {
-        let consts = self
-            .consts
-            .expect("every body is checked with the constants");
         // The bounds of the function hold in it: `[0; T::N]` is reported as depending on
         // `T` (E0345), not as `T` lacking the bound.
-        let mut cx = FnCtxt::new(self.resolve, self.items, self.sink, Ty::Prim(PrimTy::Usize))
-            .with_consts(consts);
+        let mut cx = FnCtxt::new(self.consts, self.sink, Ty::Prim(PrimTy::Usize));
         cx.env.clone_from(&self.env);
         cx.self_ty.clone_from(&self.self_ty);
         cx.in_prelude = self.in_prelude;
@@ -724,16 +713,13 @@ impl<'a> FnCtxt<'a> {
         if body.has_errors {
             return None;
         }
-        crate::consts::eval_len(consts, len, &body, self.sink)
+        crate::consts::eval_len(self.consts, len, &body, self.sink)
     }
 
     /// The type of the constant `def`, which may not be known yet while a constant is
     /// checked ([`crate::consts::ConstCx::const_ty`]).
     fn const_ty(&mut self, def: DefId) -> Ty {
-        match self.consts {
-            Some(consts) => consts.const_ty(def, self.sink),
-            None => self.items.const_ty(def).clone(),
-        }
+        self.consts.const_ty(def, self.sink)
     }
 
     pub(crate) fn check_fn(mut self, f: &FnDecl, def: DefId) -> BodyTypes {
@@ -766,15 +752,7 @@ impl<'a> FnCtxt<'a> {
         }
         if self.resolve.parent_kind(def) == Some(DefKind::Trait) {
             let tr = self.resolve.def(def).parent.expect("a trait member");
-            // `Clone` (and so `Copy`) is `Sized`, as in rustc: a subtrait's `Self` has a
-            // size.
-            let sized = self
-                .items
-                .lang_item(LangItem::Clone)
-                .is_some_and(|clone| self.items.trait_closure(tr).contains(&clone));
-            if !sized {
-                self.unsized_self = Some(self.resolve.trait_self(tr));
-            }
+            self.unsized_self = unsized_trait_self(self.resolve, self.items, tr);
         }
         let ret = self.ret_ty.clone();
         self.check_block(body, Some(&ret));
@@ -7601,6 +7579,42 @@ fn strip_parens(mut e: &Expr) -> &Expr {
         e = inner;
     }
     e
+}
+
+/// The `Self` of the trait `tr`, if it may be unsized: `Clone` (and so `Copy`) is `Sized`,
+/// as in rustc, so a subtrait's `Self` has a size.
+fn unsized_trait_self(resolve: &ResolveResults, items: &ItemTypes, tr: DefId) -> Option<DefId> {
+    let sized = items
+        .lang_item(LangItem::Clone)
+        .is_some_and(|clone| items.trait_closure(tr).contains(&clone));
+    (!sized).then(|| resolve.trait_self(tr))
+}
+
+/// Reports the type `ty`, written at `span`, of the trait constant `def` when it is
+/// well-formed only for a sized `Self` (`[Self; 2]`), which the trait's may not be. `Self`
+/// itself is fine, as in rustc.
+pub(crate) fn check_trait_const_ty(
+    resolve: &ResolveResults,
+    items: &ItemTypes,
+    def: DefId,
+    ty: &Ty,
+    span: Span,
+    sink: &mut DiagnosticSink,
+) {
+    if resolve.parent_kind(def) != Some(DefKind::Trait) {
+        return;
+    }
+    let tr = resolve.def(def).parent.expect("a trait member");
+    if unsized_trait_self(resolve, items, tr).is_some_and(|param| needs_sized_arg(ty, param)) {
+        sink.emit(
+            Diagnostic::error(
+                ErrorCode::UNSIZED_TYPE,
+                "the size for values of type `Self` cannot be known at compilation time",
+            )
+            .with_label(span, "doesn't have a size known at compile-time")
+            .with_note("a trait's `Self` may be unsized; `Self: Sized` is not supported yet"),
+        );
+    }
 }
 
 /// Whether `ty` is unsized because of the type parameter `param`: `param` itself, or a

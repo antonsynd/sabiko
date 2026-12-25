@@ -130,9 +130,7 @@ impl TypeckResults {
         };
         let errors_before = sink.error_count();
         let ret = self.items.fn_sig(def).output.clone();
-        let mut body = check::FnCtxt::new(resolve, &self.items, sink, ret)
-            .with_consts(&cx)
-            .check_fn(f, def);
+        let mut body = check::FnCtxt::new(&cx, sink, ret).check_fn(f, def);
         patterns::pattern_values_of(f, &cx, &mut HashMap::default(), &mut body, sink);
         patterns::exhaustiveness_of(f, resolve, &self.items, &mut body, sink);
         // As `typeck` reports it after the eager bodies: elaboration cut short here.
@@ -243,7 +241,7 @@ fn typeck_bodies(
                     continue;
                 }
                 let ret = items.fn_sig(def).output.clone();
-                let fcx = check::FnCtxt::new(resolve, &items, sink, ret).with_consts(&cx);
+                let fcx = check::FnCtxt::new(&cx, sink, ret);
                 bodies.insert(def, fcx.check_fn(f, def));
             }
         }

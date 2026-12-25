@@ -1,0 +1,10 @@
+// The type of a trait's constant holds `Self` where a size is needed (#45).
+//@ rustc: E0277
+//@ sabiko: E0208
+trait Tr {
+    const A: [Self; 2];
+}
+
+impl Tr for i32 {
+    const A: [Self; 2] = [1, 2];
+}

@@ -1,8 +1,9 @@
 //! Evaluation of `const` item initialisers.
 //!
 //! Constants are literals, arithmetic, comparisons, casts, tuples and arrays of these, their
-//! elements and lengths, and references to other constants. Evaluation follows Rust's compile-time semantics: overflow, division by zero
-//! and over-wide shifts are errors, casts wrap or saturate like `as`.
+//! elements and lengths, and references to other constants. Evaluation follows Rust's
+//! compile-time semantics: overflow, division by zero and over-wide shifts are errors, casts
+//! wrap or saturate like `as`.
 
 // Two's-complement bit manipulation is the point of this module.
 #![allow(
@@ -21,7 +22,7 @@ use sabiko_resolve::{DefId, DefKind, PrimConst, PrimTy, Res, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
-use crate::check::{BodyTypes, FnCtxt};
+use crate::check::{check_trait_const_ty, BodyTypes, FnCtxt};
 use crate::collect::{self, ArrayLens, ItemTypes};
 use crate::ty::Ty;
 
@@ -112,22 +113,13 @@ impl ConstValue {
                     format!("({})", parts.join(", "))
                 }
             }
-            ConstValue::Array(_) | ConstValue::Repeat(..) => {
-                let elem_ty = match ty {
-                    Ty::Array(elem, _) => elem,
-                    _ => &Ty::Error,
-                };
-                match self {
-                    ConstValue::Repeat(value, n) => {
-                        format!("[{}; {n}]", value.render(elem_ty, resolve))
-                    }
-                    ConstValue::Array(values) => {
-                        let parts: Vec<String> =
-                            values.iter().map(|v| v.render(elem_ty, resolve)).collect();
-                        format!("[{}]", parts.join(", "))
-                    }
-                    _ => unreachable!("matched above"),
-                }
+            ConstValue::Array(values) => {
+                let elem = elem_ty(ty);
+                let parts: Vec<String> = values.iter().map(|v| v.render(elem, resolve)).collect();
+                format!("[{}]", parts.join(", "))
+            }
+            ConstValue::Repeat(value, n) => {
+                format!("[{}; {n}]", value.render(elem_ty(ty), resolve))
             }
         }
     }
@@ -161,6 +153,14 @@ fn failed(span: Span, message: impl Into<String>) -> ConstError {
 
 /// The values of the instance constants evaluated so far, `None` for one that failed.
 pub(crate) type InstanceCache = HashMap<(DefId, Vec<Ty>), Option<ConstValue>>;
+
+/// The element type of the array type `ty`.
+fn elem_ty(ty: &Ty) -> &Ty {
+    match ty {
+        Ty::Array(elem, _) => elem,
+        _ => &Ty::Error,
+    }
+}
 
 /// What evaluating a constant may read: the initialisers of the constants of traits and
 /// trait `impl` blocks, evaluated at each instance a use names (#116), the values evaluated
@@ -312,22 +312,15 @@ impl<'b> ConstCx<'_, 'b> {
             sink.emit(const_cycle(self.resolve, def, span));
             return None;
         }
-        let resolve = self.resolve;
-        let body = if pending.ty.is_some() {
-            let ty = self.const_ty(def, sink);
-            let cx = FnCtxt::new(resolve, self.items, sink, ty)
-                .for_item(def)
-                .with_consts(self);
-            if is_assoc_const(resolve, def) {
-                cx.check_assoc_const(value, def)
-            } else {
-                cx.check_const(value)
-            }
+        let ty = match pending.ty {
+            Some(_) => self.const_ty(def, sink),
+            None => Ty::Prim(PrimTy::Isize),
+        };
+        let cx = FnCtxt::new(self, sink, ty).for_item(def);
+        let body = if is_assoc_const(self.resolve, def) {
+            cx.check_assoc_const(value, def)
         } else {
-            FnCtxt::new(resolve, self.items, sink, Ty::Prim(PrimTy::Isize))
-                .for_item(def)
-                .with_consts(self)
-                .check_const(value)
+            cx.check_const(value)
         };
         queries.checking.borrow_mut().remove(&def);
         let body = Rc::new(body);
@@ -407,8 +400,7 @@ impl<'b> ConstCx<'_, 'b> {
             );
             return;
         }
-        let body = FnCtxt::new(self.resolve, self.items, sink, Ty::Prim(PrimTy::Usize))
-            .with_consts(self)
+        let body = FnCtxt::new(self, sink, Ty::Prim(PrimTy::Usize))
             .in_prelude(in_prelude)
             .check_const(len);
         if !body.has_errors {
@@ -469,6 +461,16 @@ pub(crate) fn eval_all(cx: &ConstCx, sink: &mut DiagnosticSink) -> HashMap<DefId
     let defs = queries.defs();
     for &def in &defs {
         cx.body(def, None, sink);
+        if let Some(ty) = queries.pending[&def].ty {
+            check_trait_const_ty(
+                cx.resolve,
+                cx.items,
+                def,
+                cx.items.const_ty(def),
+                ty.span,
+                sink,
+            );
+        }
     }
     let local = RefCell::default();
     let mut ev = Evaluator::new(cx, &local, sink);
@@ -506,8 +508,9 @@ pub(crate) fn eval_instance(
 }
 
 /// Evaluates an array length (or repeat count), type-checked as a `usize` constant into
-/// `body`. A constant that failed was reported with its item and fails this silently. Reports overflow and the
-/// like at the length, and a length that depends on a type parameter (E0345).
+/// `body`. A constant that failed was reported with its item and fails this silently.
+/// Reports overflow and the like at the length, and a length that depends on a type
+/// parameter (E0345).
 pub(crate) fn eval_len(
     cx: &ConstCx,
     expr: &Expr,
@@ -758,8 +761,12 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
         // (f64 has more than 2 * 24 + 2 bits) and `%` is exact in both.
         Ok(match (v, ty.as_prim()) {
             (ConstValue::Float(f), Some(PrimTy::F32)) => ConstValue::Float(f64::from(f as f32)),
-            (v @ (ConstValue::Tuple(_) | ConstValue::Array(_) | ConstValue::Repeat(..)), _)
-                if v.size_within(MAX_CONST_VALUES).is_none() =>
+            // Only where a value is put together: a constant read here was measured there.
+            (v, _)
+                if matches!(
+                    expr.kind,
+                    ExprKind::Tuple(_) | ExprKind::Array(_) | ExprKind::Repeat(..)
+                ) && v.size_within(MAX_CONST_VALUES).is_none() =>
             {
                 return Err(ConstError {
                     span: expr.span,

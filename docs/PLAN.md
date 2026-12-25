@@ -2871,7 +2871,9 @@ The type of a constant may need a constant whose type needs a length, so both ar
 evaluated on demand, with E0316 for a cycle; before, every length came first. Each constant
 array is a static field, which `T[i]` reads in place; one holding strings is rebuilt at each
 use. A constant is limited to 65536 values (E0315; a repeated element counts once). The
-prelude has `swap`, `reverse`, `fill`, `split_at`, `split_first` and `split_last`. Range
+prelude has `swap`, `reverse`, `fill`, `split_at`, `split_first` and `split_last`. A trait's
+constant whose type needs a sized `Self` (`[Self; 2]`, `(Self, i32)`) is E0208, as rustc's
+E0277; the tuple was accepted before, and `fn F() -> [Self; 2]` still is. Range
 indexing, also in #45, was done with #10. Known gaps: array constants in patterns (E0107),
 ranges, references, `is_empty`, structs and enums in constants (E0315), `&T` outliving its
 statement (E0413, promotion, #106), `split_at_mut` and the other `_mut` splits, `contains`,
