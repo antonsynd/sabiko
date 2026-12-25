@@ -1,0 +1,17 @@
+// A literal passed for `T::X` before the argument that decides `T`.
+
+trait A {
+    type X;
+}
+
+struct S;
+
+impl A for S {
+    type X = u8;
+}
+
+fn Q<T: A>(x: T::X, t: T) {}
+
+fn F() {
+    Q(3, S);
+}

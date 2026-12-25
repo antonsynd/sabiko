@@ -1,0 +1,18 @@
+// A blanket block applies to an associated type nothing decides.
+
+trait A {
+    type X;
+    fn G(&self) -> Self::X;
+}
+
+trait Sh {
+    fn Show(&self);
+}
+
+impl<T> Sh for T {
+    fn Show(&self) {}
+}
+
+fn F<T: A>(t: T) {
+    t.G().Show();
+}

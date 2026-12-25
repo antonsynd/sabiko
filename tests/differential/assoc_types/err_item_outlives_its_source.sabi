@@ -1,0 +1,32 @@
+// An item that is a reference keeps its loan.
+
+trait It {
+    type Item;
+    fn Next(&mut self) -> Option<Self::Item>;
+}
+
+struct Once<T> {
+    V: Option<T>,
+}
+
+impl<T: Copy> It for Once<T> {
+    type Item = T;
+    fn Next(&mut self) -> Option<T> {
+        let v = self.V;
+        self.V = None;
+        v
+    }
+}
+
+fn F() {
+    let r;
+    {
+        let x = 1;
+        let mut o = Once { V: Some(&x) };
+        r = o.Next();
+    }
+    match r {
+        Some(p) => PrintLine(*p),
+        None => {}
+    }
+}

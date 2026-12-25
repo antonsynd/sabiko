@@ -1,0 +1,19 @@
+//@ rustc: E0275
+//@ sabiko: E0353
+
+trait V<P> {}
+
+trait B {
+    type X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> B for W<T>
+where
+    T: V<Self::X>,
+{
+    type X = i32;
+}

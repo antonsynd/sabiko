@@ -143,6 +143,16 @@ impl Validator<'_> {
                 self.body.arg_count
             ));
         }
+        // An instance's types are concrete (decisions 82 and 125): code generation could
+        // not name another.
+        let generic = self.body.instance.is_empty();
+        for (i, decl) in self.body.locals.iter().enumerate() {
+            if !generic && (decl.ty.has_param() || decl.ty.has_assoc()) {
+                let ty = &decl.ty;
+                self.errors
+                    .push(format!("_{i} of an instance has the generic type {ty:?}"));
+            }
+        }
         for bb in self.body.block_ids() {
             let data = self.body.block(bb);
             for stmt in &data.statements {
@@ -822,7 +832,8 @@ impl Validator<'_> {
                     self.print_call(bb, builtin, args, destination, *target);
                     return;
                 }
-                let mut sig = self.typeck.items.fn_sig(*func).clone();
+                let items = &self.typeck.items;
+                let sig = items.fn_sig(*func);
                 if generic_args.len() != sig.generics.len() {
                     self.err(
                         bb,
@@ -834,8 +845,7 @@ impl Validator<'_> {
                     );
                     return;
                 }
-                sig.inputs = sig.inputs_with(generic_args);
-                sig.output = sig.output_with(generic_args);
+                let sig = items.sig_at(*func, generic_args, items.param_env(self.body.def));
                 if sig.inputs.len() != args.len() {
                     self.err(
                         bb,

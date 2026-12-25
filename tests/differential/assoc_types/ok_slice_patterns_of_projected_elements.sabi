@@ -1,0 +1,50 @@
+// Exhaustiveness sees the element type an associated type normalises to.
+
+enum Void {}
+
+trait It {
+    type X;
+    fn Two(self) -> [Self::X; 2];
+    fn See(&self) -> &[Self::X];
+}
+
+struct Id<T> {
+    V: [T; 2],
+}
+
+impl<T> It for Id<T> {
+    type X = T;
+    fn Two(self) -> [T; 2] {
+        self.V
+    }
+    fn See(&self) -> &[T] {
+        &self.V
+    }
+}
+
+fn Two<T: It>(t: T) -> [T::X; 2] {
+    t.Two()
+}
+
+fn Count<T: It>(t: &T) -> i32 {
+    match t.See() {
+        [] => 0,
+        [_] => 1,
+        [_, .., _] => 2,
+    }
+}
+
+fn Empty(t: Id<Void>) -> i32 {
+    match Two(t) {}
+}
+
+fn Opt(t: Id<Option<bool>>) -> i32 {
+    match Two(t) {
+        [None, _] => 0,
+        [_, None] => 1,
+        [Some(true), _] => 2,
+        [_, Some(_)] => 3,
+    }
+}
+
+fn Main() {}

@@ -1,0 +1,49 @@
+// A clash no type names: the variant in expressions and patterns, a field of a struct.
+
+trait It {
+    type V;
+    type W;
+    fn Mk() -> Self;
+    fn Is(&self) -> i32;
+}
+
+enum E {
+    V(i32),
+    W { X: i32 },
+}
+
+impl It for E {
+    type V = i32;
+    type W = bool;
+    fn Mk() -> Self {
+        let a = Self::W { X: 1 };
+        Self::V(a.Is())
+    }
+    fn Is(&self) -> i32 {
+        match self {
+            Self::V(x) => *x,
+            Self::W { X } => *X,
+        }
+    }
+}
+
+trait Of {
+    type A;
+    fn G(self, x: Self::A) -> Self::A;
+}
+
+struct S {
+    A: i32,
+}
+
+impl Of for S {
+    type A = i32;
+    fn G(self, x: Self::A) -> Self::A {
+        self.A + x
+    }
+}
+
+fn Main() {
+    PrintLine(E::Mk().Is());
+    PrintLine(S { A: 1 }.G(2));
+}

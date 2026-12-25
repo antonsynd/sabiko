@@ -1,0 +1,31 @@
+// Decided on the generic body, as in rustc: `T::X` may have values.
+
+enum Void {}
+
+trait It {
+    type X;
+    fn Get(&self) -> Self::X;
+}
+
+struct A {}
+
+impl It for A {
+    type X = Void;
+    fn Get(&self) -> Void {
+        loop {}
+    }
+}
+
+fn F<T: It>(c: bool, t: &T) -> i32 {
+    let x: i32;
+    if c {
+        x = 1;
+    } else {
+        t.Get();
+    }
+    x
+}
+
+fn Main() {
+    PrintLine(F(true, &A {}));
+}

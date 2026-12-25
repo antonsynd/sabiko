@@ -1,0 +1,15 @@
+// `u8: PartialEq<i32>` does not hold.
+//@ rustc: E0277
+//@ sabiko: E0341
+
+trait B {
+    type X;
+}
+
+trait It: B + PartialEq<Self::X> {}
+
+impl B for u8 {
+    type X = i32;
+}
+
+impl It for u8 {}

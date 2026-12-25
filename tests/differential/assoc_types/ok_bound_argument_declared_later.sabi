@@ -1,0 +1,13 @@
+// The bound that has the associated type may come after the one that names it.
+
+trait A {
+    type X;
+}
+
+trait V<P> {
+    fn C(&self, p: P);
+}
+
+fn F<U: V<T::X>, T: A>(u: U, x: T::X) {
+    u.C(x);
+}

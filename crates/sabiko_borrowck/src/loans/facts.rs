@@ -46,8 +46,8 @@ use sabiko_span::Span;
 use sabiko_types::TypeckResults;
 
 use super::regions::{
-    bound_region_links, copy_region_links, signature_regions, Loan, Origin, OriginClasses,
-    OriginSupply, Path, Point, RegionTy, SigRegions, SiteElem, Variable,
+    bound_region_links, call_regions, copy_region_links, signature_regions, Loan, Origin,
+    OriginClasses, OriginSupply, Path, Point, RegionTy, SigRegions, SiteElem, Variable,
 };
 use crate::dataflow::{self, Dominators, Location};
 use crate::index::{index_base_read, BaseRead};
@@ -281,12 +281,15 @@ pub enum FactsError {
 /// Generates the facts of `body`.
 pub fn generate(body: &Body, typeck: &TypeckResults) -> Result<Facts, FactsError> {
     let mut supply = OriginSupply::default();
-    let sig = signature_regions(
-        typeck.items.fn_sig(body.def),
-        &body.instance,
-        &typeck.items,
-        &mut supply,
-    );
+    let fn_sig = typeck.items.fn_sig(body.def);
+    let sig = if body.instance.is_empty() {
+        signature_regions(fn_sig, &typeck.items, &mut supply)
+    } else {
+        // Of the instances only a shim (decision 122) is checked, whose signature is that
+        // of a language trait's method.
+        call_regions(fn_sig, &body.instance, &typeck.items, &[], &mut supply)
+            .expect("a language trait's method names no associated type")
+    };
     let Some(output) = sig.output.clone() else {
         return Err(FactsError::MissingLifetime {
             input_origins: sig.input_origins,
@@ -546,32 +549,42 @@ impl Generator<'_> {
                     self.write_dest(destination, location);
                     return;
                 }
-                let callee = signature_regions(
-                    self.typeck.items.fn_sig(*func),
+                let items = &self.typeck.items;
+                let caller_env = items.param_env(self.body.def);
+                let callee = match call_regions(
+                    items.fn_sig(*func),
                     generic_args,
-                    &self.typeck.items,
+                    items,
+                    caller_env,
                     &mut self.supply,
-                );
+                ) {
+                    Ok(callee) => callee,
+                    Err(why) => {
+                        let span = self.body.blocks[location.block.index()].terminator().span;
+                        self.unrelated_bounds.push((span, why));
+                        self.write_dest(destination, location);
+                        return;
+                    }
+                };
                 let mid = self.table.mid(location);
                 for (arg, param) in arg_tys.iter().zip(&callee.inputs) {
                     self.relate(arg, param, mid, false);
                 }
                 // The callee's bounds, proved at the call's types, relate the generic
                 // arguments as the blocks proving them require (decision 95).
-                let items = &self.typeck.items;
                 let links = bound_region_links(
                     items,
                     &items.fn_sig(*func).generics,
                     items.param_env(*func),
                     generic_args,
                     &callee.generic,
-                    items.param_env(self.body.def),
+                    caller_env,
                     &mut self.supply,
                 );
                 match links {
                     Ok(links) => {
-                        for (a, b) in links {
-                            self.relate(&a, &b, mid, true);
+                        for (a, b) in callee.links.iter().chain(&links) {
+                            self.relate(a, b, mid, true);
                         }
                     }
                     Err(why) => {

@@ -1,0 +1,22 @@
+//@ rustc: E0275
+//@ sabiko: E0353
+
+trait A<P> {
+    type X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<P, T: A<W<P>>> A<P> for T {
+    type X = T::X;
+}
+
+fn G<T: A<i32>>(t: T) -> T::X {
+    loop {}
+}
+
+fn F() {
+    G(1);
+}

@@ -1,0 +1,19 @@
+// The only block fixes the literal's type.
+
+trait Cv<A> {
+    type Out;
+    fn C(&self, a: A) -> Self::Out;
+}
+
+struct S;
+
+impl Cv<u8> for S {
+    type Out = char;
+    fn C(&self, a: u8) -> char {
+        'a'
+    }
+}
+
+fn F() {
+    let b: char = S.C(1);
+}

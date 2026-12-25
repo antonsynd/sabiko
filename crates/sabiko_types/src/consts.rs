@@ -305,7 +305,7 @@ impl<'b> ConstQueries<'b> {
     /// Sets the lengths known and what `Self` names in the trait `impl` blocks of `items`,
     /// collected with them.
     pub(crate) fn set_lens(&self, mut lens: ArrayLens, items: &ItemTypes) {
-        lens.set_impl_self(items);
+        lens.set_names(items);
         self.lens.replace(lens);
         self.waiting.borrow_mut().clear();
         self.waiting_tys.borrow_mut().clear();
@@ -429,10 +429,14 @@ impl<'b> ConstCx<'_, 'b> {
             self.eval_type_len(len, self.resolve.is_prelude(def), sink);
         }
         let ty = collect::lower_sig_type(ty, self.resolve, &queries.lens.borrow());
-        if ty.references_error() && self.resolve.parent_kind(def) == Some(DefKind::Impl) {
-            // Through `Self` it may be a type not known yet, not one that failed.
-            let block = self.resolve.def(def).parent.expect("a parent");
-            self.items.read_unknown_def(block);
+        let env = self.items.param_env(def);
+        let ty = self.items.normalize(&ty, env).unwrap_or(Ty::Error);
+        if ty.references_error() {
+            // Through `Self` or `Self::Item` it may be a type not known yet, not one that
+            // failed.
+            if let Some(parent) = self.resolve.def(def).parent {
+                self.items.read_unknown_def(parent);
+            }
         }
         if self.undecided() {
             queries.waiting_tys.borrow_mut().insert(def);
@@ -1005,11 +1009,7 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
             let args: Vec<Ty> = body
                 .generic_args
                 .get(&expr.id)
-                .map(|args| {
-                    args.iter()
-                        .map(|t| t.subst(&self.subst.0, &self.subst.1))
-                        .collect()
-                })
+                .map(|args| args.iter().map(|t| self.instance_ty(t)).collect())
                 .unwrap_or_default();
             if args.iter().any(Ty::is_error) {
                 return Err(silent(expr.span));
@@ -1028,6 +1028,13 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
             .ok_or_else(|| silent(expr.span))
     }
 
+    /// The type `ty` of the constant's body at the types it is evaluated at. An associated
+    /// type that depends on a type parameter stays.
+    fn instance_ty(&self, ty: &Ty) -> Ty {
+        let ty = ty.subst(&self.subst.0, &self.subst.1);
+        self.cx.items.normalize(&ty, &[]).unwrap_or(ty)
+    }
+
     fn eval(&mut self, expr: &Expr, body: &BodyTypes) -> Result<ConstValue, ConstError> {
         self.state.borrow_mut().depth += 1;
         let value = self.eval_nested(expr, body);
@@ -1037,7 +1044,7 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
 
     fn eval_nested(&mut self, expr: &Expr, body: &BodyTypes) -> Result<ConstValue, ConstError> {
         // A trait's constant has `Self`'s type where it is evaluated.
-        let ty = body.expr_ty(expr.id).subst(&self.subst.0, &self.subst.1);
+        let ty = self.instance_ty(body.expr_ty(expr.id));
         // An error type comes from a mistake reported elsewhere, such as an unresolved
         // declared type on a constant this one reads: fail without a second diagnostic.
         // Without such a mistake it is a signature's that is not known yet, as its array
@@ -1107,7 +1114,7 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
                 }
                 Res::Def(_) => Err(non_const(expr.span, "struct values")),
                 Res::Local(_) => Err(non_const(expr.span, "local variables")),
-                Res::Prim(_) | Res::Err => Err(failed(expr.span, "unresolved name")),
+                Res::Prim(_) | Res::AssocTy | Res::Err => Err(failed(expr.span, "unresolved name")),
             },
             ExprKind::Unary(op, operand) => {
                 let v = self.eval(operand, body)?;

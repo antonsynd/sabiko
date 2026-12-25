@@ -1,0 +1,77 @@
+// Lengths in signatures that select a block by an associated type, which holds a length
+// itself (decisions 124 and 125).
+trait Tr {
+    type X;
+    const N: usize;
+}
+
+trait Has<A> {
+    const M: usize;
+}
+
+trait Sub: Tr + Has<Self::X> {
+    const K: usize = Self::M;
+}
+
+struct S;
+
+struct K;
+
+struct W<T> {
+    V: T,
+}
+
+impl Tr for S {
+    type X = [u8; K::L];
+    const N: usize = 2;
+}
+
+impl K {
+    const L: usize = 3;
+}
+
+impl<T: Tr> Tr for W<T> {
+    type X = [T::X; 2];
+    const N: usize = T::N * 2;
+}
+
+impl Has<[[u8; 3]; 2]> for W<S> {
+    const M: usize = 11;
+}
+
+impl Has<[[u8; P::<S>::N]; 2]> for W<S> {
+    const M: usize = 12;
+}
+
+impl Has<[u8; 1 + 2]> for S {
+    const M: usize = 6;
+}
+
+impl Sub for S {
+}
+
+struct P<T> {
+    V: T,
+}
+
+impl<T: Tr> P<T> {
+    const N: usize = T::N;
+}
+
+struct R<T> {
+    V: T,
+}
+
+impl<T: Tr + Has<T::X>> R<T> {
+    const M: usize = T::M;
+}
+
+fn F(a: [i32; R::<W<S>>::M], b: [i32; S::K]) -> usize {
+    a.len() * 100 + b.len()
+}
+
+fn Main() {
+    PrintLine(F([0; 11], [0; 6]));
+    PrintLine(R::<S>::M);
+    PrintLine(W::<W<S>>::N);
+}

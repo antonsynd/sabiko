@@ -47,9 +47,11 @@ programs for a second member of one name in a trait or a trait `impl` block, a m
 call naming a trait's constant, `Self` as a value in a trait, a function and a constant
 of one name in two traits named through a type (#205, decision 118), and generic
 arguments after such a name that fit another trait's member (#225) or after a trait's
-`Self` or type parameter in a type. `comparisons/` pins the comparison traits' built-in
-impls: which exist, which leave an operand open and which relate lifetimes (decision 126).
-`moves/` also pins
+`Self` or type parameter in a type. `assoc_types/` has the associated types of #117
+(decision 125): what a path names, which type a block or a bound makes of it, the chains
+that never end, and the loans that pass through one. `comparisons/` pins the comparison
+traits' built-in impls: which exist, which leave an operand open and which relate
+lifetimes (decision 126). `moves/` also pins
 the read of a match's or `let`'s scrutinee where no pattern matched, which a partly moved
 scrutinee fails: the `*_unmatched_read_*` programs are the shapes of rustc's decision
 tree that decide whether that read is reached (a switch's `otherwise` edge, a test made

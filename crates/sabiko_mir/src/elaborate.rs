@@ -261,7 +261,7 @@ impl DropPaths {
             }
             // A type parameter is opaque: dropped whole (only the lints elaborate a generic
             // body; code generation sees its instances, decision 82).
-            Ty::Array(..) | Ty::Param(_) => {
+            Ty::Array(..) | Ty::Param(_) | Ty::Assoc(_) => {
                 self.nodes[index].leaf = Some(self.leaf_nodes.len());
                 self.leaf_nodes.push(index);
                 return index;

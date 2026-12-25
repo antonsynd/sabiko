@@ -3796,9 +3796,7 @@ impl FnCx<'_, '_> {
                 self.intrinsic_call(func, generic_args, args, destination, fn_span);
             }
             None => {
-                let mut sig = self.cx.typeck.items.fn_sig(func).clone();
-                sig.inputs = sig.inputs_with(generic_args);
-                sig.output = sig.output_with(generic_args);
+                let sig = self.cx.typeck.items.sig_at(func, generic_args, &[]);
                 let name = sabiko_mir::mono::instance_symbol(
                     self.cx.resolve,
                     &self.cx.typeck.items,
