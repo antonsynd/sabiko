@@ -3039,8 +3039,9 @@ type shares was E0215 for `Clone` and is accepted. Compared with rustc
 exit code in debug and release of 1972 random programs whose methods print, ILVerify clean,
 without a difference. With the evaluation of decision 130, the verdicts of 2250 programs with
 a derive beside a block that has nested bounds, and of 700 that keep or end a loan through a
-derived impl, agree too, but for syntax not supported yet. Tests:
-`tests/differential/comparisons` (19 programs), `tests/differential/run/comparisons` (7
+derived impl, agree too, but for syntax not supported yet; so do 968 programs with a block for
+a type that holds a foreign one (coherence). Tests:
+`tests/differential/comparisons` (21 programs), `tests/differential/run/comparisons` (8
 programs, whose types print each call), `tests/ui/typeck/derived_comparisons.sabi`, a table
 of types in `sabiko_driver`'s `shims`, MIR and IL snapshots, and the generator, whose types
 all derive the traits or implement them with methods that print. Gaps: `==` and `<` on

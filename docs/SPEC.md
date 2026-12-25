@@ -326,7 +326,7 @@ impl that could convert it, as rustc's selection does: `Err(5)?` in a function r
   different variants compare by their discriminants. `partial_cmp` is `Some(self.cmp(other))`
   when the type has no type parameters and derives `Ord` in the same attribute or an earlier
   one, which a field whose `partial_cmp` and `cmp` differ shows. `ne`, `lt`, `le`, `gt` and
-  `ge` are the traits' provided methods. A tuple compares element by element: `eq` and `ne`
+  `ge` are the traits' provided methods. A tuple compares with its own type element by element: `eq` and `ne`
   by the same method of each, the order by `partial_cmp` up to the last element, whose own
   `lt`, `le`, `gt` or `ge` decides. Each field's type must implement the trait where the type
   parameters do (E0306 for `PartialEq`, rustc's E0369; E0341, E0277, for the others), and

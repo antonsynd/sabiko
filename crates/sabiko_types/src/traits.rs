@@ -620,14 +620,20 @@ impl ItemTypes {
     /// Whether `ty: tr<args>`, at types without variables, holds for coherence: at no crate
     /// that this one is used in, for [`Solution::No`].
     #[must_use]
-    pub(crate) fn holds_in_coherence(&self, ty: &Ty, tr: DefId, args: &[Ty]) -> Solution {
+    pub(crate) fn holds_in_coherence(
+        &self,
+        resolve: &ResolveResults,
+        ty: &Ty,
+        tr: DefId,
+        args: &[Ty],
+    ) -> Solution {
         let goal = Goal {
             ty: ty.clone(),
             trait_: tr,
             args: args.to_vec(),
         };
         Evaluator::new(self, &[], None)
-            .in_coherence()
+            .in_coherence(resolve)
             .hold(&[goal], 0)
     }
 
@@ -907,6 +913,14 @@ impl ItemTypes {
     #[must_use]
     pub fn builtin_goals(&self, ty: &Ty, tr: DefId, args: &[Ty]) -> Option<Vec<Goal>> {
         self.known_builtin_impl(ty, tr, args)?.goals_at(ty, args)
+    }
+
+    /// Whether what selection finds for `ty: tr<args>`, which holds at these concrete types,
+    /// is the built-in or derived impl, and not a block of the program: a block may be for
+    /// other arguments (`PartialEq<M>` for a tuple) or for a type whose derive's bounds fail.
+    #[must_use]
+    pub fn selects_builtin(&self, ty: &Ty, tr: DefId, args: &[Ty]) -> bool {
+        self.builtin_goals(ty, tr, args).is_some() && self.select_impl(tr, ty, args, &[]).is_none()
     }
 
     /// Whether the built-in impl of `tr` for `ty` is for two types, `impl<A, B>

@@ -356,7 +356,8 @@ fn GenOr<T>(o: GenOpt<T>, d: T) -> T { match o { GenOpt::Yes(v) => v, GenOpt::No
 /// picked by the trait's argument: `GenAs::<i32>::As(&b)` and `GenAsI32(&b)` are `0` or
 /// `1` (or `2`); `GenCompare(op, a, b)` and `GenCmp(a, b)` compare two values with the
 /// methods of `PartialOrd` and `Ord` (decision 126), and `GenCompareRefs(op, &a, &b)` and
-/// `GenCmpRefs(&a, &b)` their referents (decision 131); and `GenIt` (#117, decision 125) has
+/// `GenCmpRefs(&a, &b)` their referents (decision 131); tuples and `GenBy<T>` have
+/// `impl` blocks for each other, which do not compare field by field; and `GenIt` (#117, decision 125) has
 /// an associated type, `T` for `GenOnce<T>`, so that `(GenOnce { V: e }).Take()`,
 /// `GenTaken(GenOnce { V: e })` and `GenTaken(GenVia { I: GenOnce { V: e } })` are `e`,
 /// with its loans if it is a reference. One line each, at column 0, so no statement is
@@ -378,6 +379,13 @@ fn GenCompare<T: PartialOrd<U>, U>(op: i32, a: T, b: U) -> bool { match op { 0 =
 fn GenCmp<T: Ord>(a: T, b: T) -> i32 { a.cmp(&b) as i32 }\n\
 fn GenCompareRefs<T: PartialOrd>(op: i32, a: &T, b: &T) -> bool { match op { 0 => a.eq(b), 1 => a.ne(b), 2 => a.lt(b), 3 => a.le(b), 4 => a.gt(b), 5 => a.ge(b), _ => a.partial_cmp(b).is_some() } }\n\
 fn GenCmpRefs<T: Ord>(a: &T, b: &T) -> i32 { a.cmp(b) as i32 }\n\
+#[derive(PartialEq, PartialOrd)] struct GenBy<T> { V: T }\n\
+impl<T: PartialEq> PartialEq<GenBy<T>> for (T,) { fn eq(&self, o: &GenBy<T>) -> bool { self.0.ne(&o.V) } }\n\
+impl<T: PartialOrd> PartialOrd<GenBy<T>> for (T,) { fn partial_cmp(&self, o: &GenBy<T>) -> Option<Ordering> { o.V.partial_cmp(&self.0) } }\n\
+impl<T: PartialEq> PartialEq<GenBy<T>> for (T, T) { fn eq(&self, o: &GenBy<T>) -> bool { self.1.eq(&o.V) } }\n\
+impl<T: PartialOrd> PartialOrd<GenBy<T>> for (T, T) { fn partial_cmp(&self, o: &GenBy<T>) -> Option<Ordering> { self.1.partial_cmp(&o.V) } fn ge(&self, o: &GenBy<T>) -> bool { self.0.ge(&o.V) } }\n\
+impl<T: PartialEq> PartialEq<(T,)> for GenBy<T> { fn eq(&self, o: &(T,)) -> bool { self.V.ne(&o.0) } }\n\
+impl<T: PartialOrd> PartialOrd<(T,)> for GenBy<T> { fn partial_cmp(&self, o: &(T,)) -> Option<Ordering> { o.0.partial_cmp(&self.V) } }\n\
 trait GenIt { type Item; fn Take(self) -> Self::Item; }\n\
 struct GenOnce<T> { V: T }\n\
 struct GenVia<I> { I: I }\n\

@@ -15,8 +15,8 @@
 //!
 //! The comparison traits (decision 131): a struct, enum or tuple is compared field by field
 //! up to the first that decides ([`Builder::compare_value`]). A derive writes `eq`,
-//! `partial_cmp` and `cmp`; the others are the trait's provided methods. Tuples have all
-//! eight of their own.
+//! `partial_cmp` and `cmp`; the others are the trait's provided methods. A tuple has all
+//! eight of its own for the comparison with its own type.
 //!
 //! [`Builder`] holds what every shim needs: temporaries, calls, cleanup scopes.
 
@@ -96,19 +96,23 @@ impl<'a> Shims<'a> {
         }
     }
 
-    /// What a call of `func` at the generic arguments `args` needs a shim for. A derive has
-    /// no provided method of its own: `ne` of a derived `PartialEq` is the trait's.
+    /// What a call of `func` at the generic arguments `args` needs a shim for: a method of the
+    /// built-in or derived impl, where selection finds that one. A block of the program may
+    /// be for a tuple too (`impl PartialEq<M> for (i32,)`), whose `ne` is the trait's
+    /// provided one, as that of a derived `PartialEq` is.
     fn kind(&self, func: DefId, args: &[Ty]) -> Option<ShimKind> {
         if self.resolve.is_lang_method(func, LangItem::Clone) {
             return Some(ShimKind::Clone);
         }
         let method = self.resolve.def(func);
         let items = &self.typeck.items;
-        if !items.builtin_trait(method.parent?)?.is_comparison() {
+        let tr = method.parent?;
+        if !items.builtin_trait(tr)?.is_comparison() {
             return None;
         }
         let comparison = Comparison::of(&method.name)?;
-        let own = match args.first()? {
+        let (ty, trait_args) = args.split_first()?;
+        let own = match ty {
             Ty::Tuple(_) => true,
             Ty::Adt(..) => matches!(
                 comparison,
@@ -116,7 +120,7 @@ impl<'a> Shims<'a> {
             ),
             _ => false,
         };
-        own.then_some(ShimKind::Compare(comparison))
+        (own && items.selects_builtin(ty, tr, trait_args)).then_some(ShimKind::Compare(comparison))
     }
 
     /// Whether `func` at the generic arguments `args`, which a call names after its trait's

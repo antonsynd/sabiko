@@ -160,7 +160,7 @@ fn is_builtin(func: DefId, args: &[Ty], resolve: &ResolveResults, typeck: &Typec
         .is_some_and(BuiltinTrait::is_comparison)
         && args
             .split_first()
-            .is_some_and(|(ty, rest)| items.builtin_goals(ty, tr, rest).is_some())
+            .is_some_and(|(ty, rest)| items.selects_builtin(ty, tr, rest))
 }
 
 /// The block whose call is lowered: where what the call needs is computed.

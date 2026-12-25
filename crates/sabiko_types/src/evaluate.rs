@@ -21,10 +21,10 @@
 
 mod links;
 
-use sabiko_resolve::{DefId, PrimTy};
+use sabiko_resolve::{DefId, PrimTy, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 
-use crate::collect::{ImplDef, ItemTypes};
+use crate::collect::{heads_are_knowable, Head, ImplDef, ItemTypes};
 use crate::infer::{InferCtxt, VarKind};
 use crate::traits::{BuiltinImpl, Goal, Predicate, Solution, Stuck, DEPTH_LIMIT};
 use crate::ty::{Mutability, Ty, TyVid};
@@ -826,8 +826,8 @@ pub(crate) struct Evaluator<'a> {
     chosen: HashMap<TraitRef, Chosen>,
     walk: Walk,
     steps: usize,
-    /// Whether the question is coherence's ([`Self::in_coherence`]).
-    coherence: bool,
+    /// The program's definitions, if the question is coherence's ([`Self::in_coherence`]).
+    coherence: Option<&'a ResolveResults>,
     /// Whether the proof of a trait reference named an associated type of that reference.
     names_own_type: bool,
 }
@@ -850,7 +850,7 @@ impl<'a> Evaluator<'a> {
             chosen: HashMap::default(),
             walk: Walk::default(),
             steps: 0,
-            coherence: false,
+            coherence: None,
             names_own_type: false,
         }
     }
@@ -858,8 +858,10 @@ impl<'a> Evaluator<'a> {
     /// For coherence, which rustc judges by the types a proof decides, not by those a block
     /// writes: an associated type of a trait reference that is being proved is not known,
     /// and a bound with it may hold, as another crate could have a block for that type.
-    pub(crate) fn in_coherence(mut self) -> Self {
-        self.coherence = true;
+    /// Nor is it known that a trait reference fails which another crate could implement, how
+    /// deep below the question it may be: `(No, No): Clone` may hold some day.
+    pub(crate) fn in_coherence(mut self, resolve: &'a ResolveResults) -> Self {
+        self.coherence = Some(resolve);
         self
     }
 
@@ -1120,7 +1122,7 @@ impl<'a> Evaluator<'a> {
     /// Begins the evaluation of `r`; [`Self::leave`] takes what this returns.
     fn enter(&mut self, r: &TraitRef) -> usize {
         self.walk.stack.push(r.clone());
-        if self.coherence {
+        if self.coherence.is_some() {
             // An associated type met below `r` may be of `r`.
             self.projected.clear();
         }
@@ -1250,9 +1252,9 @@ impl<'a> Evaluator<'a> {
         let deciding = projected.iter().copied().find(|&at| stack[at] == known);
         let proving = (*floor..stack.len()).find(|&at| stack[at] == r);
         self.names_own_type |= deciding.or(proving).is_some();
-        if let Some(place) = deciding.or(proving.filter(|_| self.coherence)) {
+        if let Some(place) = deciding.or(proving.filter(|_| self.coherence.is_some())) {
             out.meets(Some(place));
-            if !self.coherence {
+            if self.coherence.is_none() {
                 out.proved.push(r);
             }
             return self.open_type(out);
@@ -1417,6 +1419,9 @@ impl<'a> Evaluator<'a> {
         let own = self.walk.stack.len();
         let added = self.enter(r);
         let mut found = self.evaluate_candidates(r, depth);
+        if found.answer == Answer::No && !self.is_knowable(r) {
+            found.answer = Answer::Open;
+        }
         self.leave(added, found.answer == Answer::No);
         if found.answer == Answer::Overflow {
             self.solved.entry(key).or_default().overflows_from = Some(depth);
@@ -1431,6 +1436,25 @@ impl<'a> Evaluator<'a> {
         self.walk.below.added.push((key.clone(), found.head));
         self.walk.below.provisional.insert(key, found);
         found
+    }
+
+    /// Whether no other crate could make `r` hold: always, but in coherence.
+    fn is_knowable(&self, r: &TraitRef) -> bool {
+        let Some(resolve) = self.coherence else {
+            return true;
+        };
+        let head = |&t: &TermId| {
+            let mut term = self.terms.get(t);
+            while let Term::Ref(_, _, inner) = term {
+                term = self.terms.get(*inner);
+            }
+            match term {
+                Term::Var(_) | Term::Assoc(..) => Head::Open,
+                Term::Adt(def, _) => Head::Adt(*def),
+                _ => Head::Language,
+            }
+        };
+        heads_are_knowable(resolve, r.trait_, r.tys.iter().map(head))
     }
 
     /// The answer the candidates of `r` give. Every one is evaluated, so it never depends on
@@ -1500,7 +1524,7 @@ impl<'a> Evaluator<'a> {
             for (i, r) in normal.proved.iter().chain([r]).enumerate() {
                 let head = normal.cycle.filter(|_| i == normal.proved.len());
                 let found = match head {
-                    Some(head) if self.coherence => Found {
+                    Some(head) if self.coherence.is_some() => Found {
                         head,
                         ..Found::anywhere(Answer::Open)
                     },

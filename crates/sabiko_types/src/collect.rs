@@ -2299,7 +2299,8 @@ fn never_holds(
     // never matters); with variables left, the bound fails when no block's header could
     // match it (`W<U>: Show` without a block for any `W<_>`).
     let fails = if concrete {
-        items.holds_in_coherence(&self_ty, pred.trait_, &args) == crate::traits::Solution::No
+        items.holds_in_coherence(resolve, &self_ty, pred.trait_, &args)
+            == crate::traits::Solution::No
     } else {
         !items.could_hold(pred.trait_, &self_ty, &args, vars)
     };
@@ -2478,23 +2479,46 @@ fn knowable(
     args: &[Ty],
     vars: &[DefId],
 ) -> bool {
-    // A type left open at the top (`T`, `&T`) could be a type of a crate depending on this
-    // one, which may implement even this file's trait for it (rustc's
-    // `Conflict::Downstream`).
-    let open = |ty: &Ty| {
+    let head = |ty: &Ty| {
         let mut ty = ty;
         while let Ty::Ref(_, inner) = ty {
             ty = inner;
         }
-        matches!(ty, Ty::Param(p) if vars.contains(p))
+        match ty {
+            Ty::Param(p) if vars.contains(p) => Head::Open,
+            Ty::Adt(def, _) => Head::Adt(*def),
+            _ => Head::Language,
+        }
     };
-    if open(self_ty) || args.iter().any(open) {
-        return false;
+    heads_are_knowable(resolve, tr, std::iter::once(self_ty).chain(args).map(head))
+}
+
+/// What a type is below its references, which the orphan rule looks through.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Head {
+    /// Any type: it could be one of a crate depending on this one, which may implement even
+    /// this file's trait for it (rustc's `Conflict::Downstream`).
+    Open,
+    Adt(DefId),
+    /// A type of the language.
+    Language,
+}
+
+/// [`knowable`] for a trait reference of `tr` whose types have the heads `heads`.
+pub(crate) fn heads_are_knowable(
+    resolve: &ResolveResults,
+    tr: DefId,
+    heads: impl Iterator<Item = Head>,
+) -> bool {
+    let mut local = !resolve.is_prelude(tr) && resolve.lang_of(tr).is_none();
+    for head in heads {
+        match head {
+            Head::Open => return false,
+            Head::Adt(def) => local |= !resolve.is_prelude(def),
+            Head::Language => {}
+        }
     }
-    let local = |ty: &Ty| matches!(ty, Ty::Adt(d, _) if !resolve.is_prelude(*d));
-    (!resolve.is_prelude(tr) && resolve.lang_of(tr).is_none())
-        || local(self_ty)
-        || args.iter().any(local)
+    local
 }
 
 /// The type of an `impl` block of a trait with supertraits must implement them (E0341,

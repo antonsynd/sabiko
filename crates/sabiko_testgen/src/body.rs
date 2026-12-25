@@ -1328,6 +1328,9 @@ impl<'a> BodyGen<'a> {
     /// 126): of the values, or of arrays, slices or references to arrays made of them.
     /// Each operand is a value or a temporary, so nothing of the program stays borrowed.
     fn trait_compare(&mut self, p: Prim, a: &str, b: &str) -> String {
+        if self.rng.chance(25) {
+            return self.other_operand_compare(a, b);
+        }
         let (a, b) = match self.rng.weighted(&[40, 20, 15, 15, 10]) {
             0 => (a.to_owned(), b.to_owned()),
             1 => (format!("[{a}]"), format!("[{b}]")),
@@ -1340,6 +1343,28 @@ impl<'a> BodyGen<'a> {
             return format!("(GenCmp({a}, {b}) {op} 0)");
         }
         format!("GenCompare({}, {a}, {b})", self.rng.range(0, 6))
+    }
+
+    /// A comparison of `a` and `b` in a tuple and a `GenBy`, two types with `impl` blocks for
+    /// each other, by a method that may be the trait's provided one.
+    fn other_operand_compare(&mut self, a: &str, b: &str) -> String {
+        let by = format!("GenBy {{ V: {b} }}");
+        let (a, b) = match self.rng.weighted(&[30, 30, 20, 20]) {
+            0 => (format!("({a},)"), by),
+            1 => (format!("({a}, {b})"), by),
+            2 => (by, format!("({a},)")),
+            _ => (format!("[({a},)]"), format!("[{by}]")),
+        };
+        // Arrays are only ordered with their own type.
+        if a.starts_with('[') {
+            let method = *self.rng.pick(&["eq", "ne"]);
+            return format!("{a}.{method}(&{b})");
+        }
+        if self.rng.chance(50) {
+            return format!("GenCompare({}, {a}, {b})", self.rng.range(0, 6));
+        }
+        let method = *self.rng.pick(&["eq", "ne", "lt", "le", "gt", "ge"]);
+        format!("({a}).{method}(&{b})")
     }
 
     /// A comparison of two structs, enums, tuples or arrays through the methods of the
