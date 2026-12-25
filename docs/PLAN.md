@@ -2901,8 +2901,8 @@ loans passed through associated types, 2300 over inference), of which six differ
 one way: a block's value that borrows the block's local and is never read is accepted, as
 without traits. 1050 more compare associated types with `PartialEq` and `PartialOrd`
 (decision 126); six differ, as `&&T` is not coerced to `&T`, with or without traits. 2000
-more copy types whose `Copy` impl bounds a parameter by an associated type (decision 127);
-none differs. Tests: 120 programs in `tests/differential/assoc_types`,
+more copy values under `Copy` impls that relate their parameters or not, many through an
+associated type (decision 127); none differs. Tests: 120 programs in `tests/differential/assoc_types`,
 `tests/ui/{parse,resolve,typeck}/assoc_types.sabi`, `typeck/assoc_type_of_enum.sabi`,
 `typeck/assoc_type_paths.sabi`, the round-trip test and the generator's `GenIt` helpers.
 Not yet: `T: Trait<Item = U>` (part 5b), `<T as Trait>::Item`, bounds, `where` clauses,
