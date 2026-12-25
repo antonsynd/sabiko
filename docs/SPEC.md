@@ -989,7 +989,8 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   decided by `impl G<i64> for W<i64>` beside `impl<T: M> G<u8> for W<T>` when no integer
   type is `M`. A bound at an associated type (`T: Tr<U::X>`) is judged at the type that
   stands for it. The order of blocks never matters, and that of
-  bounds only where it does for rustc; a chain of bounds 128
+  bounds only where it does for rustc, except below a block that takes its associated
+  type from itself (`type X = T::X;`, a gap in docs/PLAN.md); a chain of bounds 128
   deep, rustc's recursion limit, is E0353 (rustc's E0275), also where each asks for a
   larger type.
   The limit counts from the bound a use requires, however late inference decides the

@@ -3034,9 +3034,13 @@ programs in `tests/differential/traits` and `assoc_types`,
 `ui/typeck/no_candidate_left.sabi`, and arguments of 2^100 nodes in `selection_scaling.rs`,
 with the operators of 40 nested types. Gaps: a chain of 127 bounds that rustc rejects at the
 call is accepted, as before (#161); coherence still weighs a bound with a type variable left
-by headers (#264); where a block takes its associated type from itself (`impl<T: A +
-K<T::X>> A for T { type X = T::X; }`), bounds that name the type are E0353, though rustc
-rejects only the uses; two bounds that grow in different ways (`U: Lp<(T, T)> + Lp<(T,
+by headers (#264), and as the bound's variables are fresh now, `impl<Z, T: Mul<f64>>
+Mul<W<Z>> for W<T>` beside `impl<T: Mul<W<T>>> Mul<T> for W<T>` is E0215, which rustc
+accepts; a block told apart by a bound that cannot hold is accepted in a few cases where
+rustc reports E0119; where a block takes its associated type from itself (`impl<T: A +
+K<T::X>> A for T { type X = T::X; }`), bounds that name the type can be E0353 or leave a
+method unresolved (E0342) in programs that rustc accepts, and the order of the bounds can
+decide it; two bounds that grow in different ways (`U: Lp<(T, T)> + Lp<(T,
 u8)>`) are as many trait references as paths, twice as many at every level, in rustc too, so
 that 13 levels take seconds; an associated type like `(T::O, T::O)` doubles at every level,
 and is a tree here once a program uses it, where rustc shares it (16 levels: seconds, or
