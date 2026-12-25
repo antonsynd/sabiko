@@ -992,7 +992,7 @@ fn subst_rvalue(rvalue: &mut Rvalue, s: &impl Fn(&mut Ty)) {
             match kind {
                 AggregateKind::Array(ty) => s(ty),
                 AggregateKind::Adt(_, args) | AggregateKind::Variant(_, _, args) => {
-                    args.iter_mut().for_each(s);
+                    args.types.iter_mut().for_each(s);
                 }
                 AggregateKind::Tuple => {}
             }

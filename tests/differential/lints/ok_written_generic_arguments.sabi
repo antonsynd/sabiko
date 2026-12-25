@@ -1,0 +1,24 @@
+// Generic arguments written on the path that builds a value do not hide the value's constants
+// from the lints: no branch here is reported that is not taken.
+struct W<T> { V: T, D: u8 }
+enum E<T> { A { V: T, D: u8 }, B(u8, T), C }
+fn Options() {
+    let o = Option::<&&i32>::None;
+    if let Option::Some(_) = o { let k = 1 / 0; }
+    match Option::<&&i32>::None { Option::Some(_) => { let k = 1 / 0; } Option::None => {} }
+}
+fn Structs(r: &&i32) {
+    let w = W::<&&i32> { V: r, D: 1 };
+    let k = 1 / w.D;
+    if w.D == 0 { let j = 1 / 0; }
+}
+fn Variants(r: &&i32) {
+    let e = E::<&&i32>::B(1, r);
+    match e {
+        E::A { V: _, D: _ } => { let k = 1 / 0; }
+        E::B(d, _) => { let k = 1 / d; }
+        E::C => { let k = 2 / 0; }
+    }
+    let c = E::<&_>::A { V: r, D: 0 };
+    if let E::<&&i32>::C = c { let k = 1 / 0; }
+}

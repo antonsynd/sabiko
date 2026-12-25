@@ -75,3 +75,10 @@
     │         ───┬───  
     │            ╰───── attempt to compute `2_u8 - 3_u8`, which would overflow
 ────╯
+[E0600] Error: this arithmetic operation will overflow
+    ╭─[ tests/ui/lints/arithmetic_overflow.sabi:66:5 ]
+    │
+ 66 │     w.D + 100 //~ ERROR E0600 this arithmetic operation will overflow
+    │     ────┬────  
+    │         ╰────── attempt to compute `200_u8 + 100_u8`, which would overflow
+────╯

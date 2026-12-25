@@ -1,0 +1,7 @@
+// The signature gives `T: 'a` and `T: 'b`, but no single lifetime that outlives both and
+// that `T` outlives, which `n` would need.
+fn Reset<T>(a: &mut Option<&T>, b: &mut Option<&T>) {
+    let n: Option<&T> = Option::None;
+    *a = n;
+    *b = n;
+}

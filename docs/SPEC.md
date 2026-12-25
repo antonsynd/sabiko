@@ -456,8 +456,9 @@ dropped as rustc drops them (edition 2024, decision 74):
   initialiser is extending, and so are the operand of an extending `&` (`let d = &&&x;`),
   the elements of an extending tuple or array (`let a = [&F(), &G()];`), the tail of an
   extending block (`let r = { &Make() };`), the branches of an extending `if`/`else` or
-  `if let` (only the temporary of the path taken is made and dropped) and the arms of an
-  extending `match`. A `break` value, a call argument (`Id({ &Make() })`) and the
+  `if let` (only the temporary of the path taken is made and dropped), the arms of an
+  extending `match` and the operand of an extending `as` (`let r = &Make() as &D;`). A
+  `break` value, a call argument (`Id({ &Make() })`) and the
   right-hand side of `x = ..;` are not extending: there the temporary dies at the end of
   the statement (E0413). A destructuring assignment, `_ = ..;` included, is a `let` in a
   block of its own followed by assignments: its right-hand side is extending, and a
@@ -1828,8 +1829,10 @@ Signatures and lifetimes (E0414–E0416):
   `'a` must outlive a lifetime of the signature, the signature must imply that `T` outlives it,
   by a type of its own, the result's included, that has `T` inside a reference with that
   lifetime (`t: &T`, `&self` for the block's parameters): otherwise E0415, "the parameter type
-  `T` may not live long enough" (rustc's E0309 and E0311). This is checked without regard to
-  where in the body the lifetime is live. An associated type `T::Item` that no block decides is
+  `T` may not live long enough" (rustc's E0309 and E0311). If `'a` must outlive several, one
+  lifetime that the signature gives `T` must outlive them all: with `a: &mut Option<&T>` and
+  `b: &mut Option<&T>`, one `n: Option<&T>` cannot be stored in both. This is checked without
+  regard to where in the body the lifetime is live. An associated type `T::Item` that no block decides is
   asked the same. It outlives `'a` if the signature says so of it (`t: &T::Item`), or if all
   types in its trait reference do (`t: &T`); that `T::Item` does says nothing of `T`.
 

@@ -142,8 +142,9 @@ pub struct LocalDecl {
 }
 
 /// What the program says about the type of a local, by writing it: a type annotation (even
-/// `_`), or generic arguments on the path that builds or matches the value. rustc proves
-/// such a type well-formed, and not the types it only infers (decision 132).
+/// `_`), or generic arguments on the path that matches the value (for the path that builds
+/// it, see [`AdtArgs`]). rustc proves such a type well-formed, and not the types it only
+/// infers (decision 132).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ascribed {
     /// The local's type is the written one, or a part of it.
@@ -962,16 +963,43 @@ pub fn rvalue_places(rvalue: &Rvalue) -> impl Iterator<Item = &Place> {
 pub enum AggregateKind {
     /// A struct (a unit struct has no operands), with its generic arguments (empty for one
     /// that is not generic).
-    Adt(DefId, Box<[Ty]>),
+    Adt(DefId, AdtArgs),
     /// A tuple of at least one element; its type is the tuple of the operands' types
     /// (`()` is a constant, never an aggregate).
     Tuple,
     /// The variant `.1` of the enum `.0`, from the variant's fields, with the enum's
     /// generic arguments.
-    Variant(DefId, usize, Box<[Ty]>),
+    Variant(DefId, usize, AdtArgs),
     /// An array `[a, b, c]` of the given element type, from its elements in order (the
     /// type is needed for `[]`).
     Array(Ty),
+}
+
+/// The generic arguments of a struct or an enum that an [`Rvalue::Aggregate`] builds.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct AdtArgs {
+    pub types: Box<[Ty]>,
+    /// Whether the program wrote them, on the path that builds the value (`W::<&_> { V: r }`,
+    /// `Self { V: r }`), and their well-formedness relates lifetimes. For the borrow checker,
+    /// as [`Ascribed`].
+    pub ascribed: bool,
+}
+
+impl From<Box<[Ty]>> for AdtArgs {
+    fn from(types: Box<[Ty]>) -> Self {
+        Self {
+            types,
+            ascribed: false,
+        }
+    }
+}
+
+impl std::ops::Deref for AdtArgs {
+    type Target = [Ty];
+
+    fn deref(&self) -> &[Ty] {
+        &self.types
+    }
 }
 
 impl Rvalue {
@@ -992,7 +1020,7 @@ impl Rvalue {
             Rvalue::Aggregate(
                 AggregateKind::Adt(def, args) | AggregateKind::Variant(def, _, args),
                 _,
-            ) => Ty::Adt(*def, args.clone()),
+            ) => Ty::Adt(*def, args.types.clone()),
             Rvalue::Discriminant(_) => Ty::Prim(sabiko_resolve::PrimTy::Isize),
             Rvalue::Repeat(op, n) => Ty::Array(Box::new(op.ty(body)), *n),
             Rvalue::Len(_) => Ty::Prim(sabiko_resolve::PrimTy::Usize),

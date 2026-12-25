@@ -136,7 +136,10 @@ impl Fixture {
     }
 
     fn guard_aggregate(&self) -> Rvalue {
-        Rvalue::Aggregate(AggregateKind::Adt(self.guard, Box::new([])), vec![int(1)])
+        Rvalue::Aggregate(
+            AggregateKind::Adt(self.guard, sabiko_mir::AdtArgs::default()),
+            vec![int(1)],
+        )
     }
 
     fn check(&self, body: &Body) -> Vec<Diagnostic> {
@@ -379,7 +382,7 @@ fn mention(l: Local) -> StatementKind {
 
 fn point_aggregate(fx: &Fixture) -> Rvalue {
     Rvalue::Aggregate(
-        AggregateKind::Adt(fx.point, Box::new([])),
+        AggregateKind::Adt(fx.point, sabiko_mir::AdtArgs::default()),
         vec![int(1), int(2)],
     )
 }
@@ -2761,7 +2764,10 @@ fn a_copy_of_a_place_relates_origins_and_the_read_of_a_temporary_does_not() {
             bb,
             local(from),
             Rvalue::Aggregate(
-                AggregateKind::Adt(rel_def, [int_ref.clone(), int_ref.clone()].into()),
+                AggregateKind::Adt(
+                    rel_def,
+                    Box::<[Ty]>::from([int_ref.clone(), int_ref.clone()]).into(),
+                ),
                 vec![Operand::Copy(local(ref_a)), Operand::Copy(local(ref_b))],
             ),
         );

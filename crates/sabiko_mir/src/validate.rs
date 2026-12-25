@@ -645,7 +645,7 @@ impl Validator<'_> {
                         }
                     }
                 }
-                Some(Ty::Adt(*def, args.clone()))
+                Some(Ty::Adt(*def, args.types.clone()))
             }
             Rvalue::Aggregate(AggregateKind::Variant(def, index, args), operands) => {
                 let adt = self.typeck.items.adt(*def);
@@ -682,7 +682,7 @@ impl Validator<'_> {
                         }
                     }
                 }
-                Some(Ty::Adt(*def, args.clone()))
+                Some(Ty::Adt(*def, args.types.clone()))
             }
             Rvalue::Discriminant(place) => {
                 let ty = self.place_ty(bb, place)?;

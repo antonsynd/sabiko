@@ -337,7 +337,7 @@ pub fn generate(body: &Body, typeck: &TypeckResults) -> Result<Facts, FactsError
         uses_at: HashMap::default(),
         unrelated_bounds: Vec::new(),
         opaque_outlives: Vec::new(),
-        wf_everywhere: HashSet::default(),
+        ascribed_places: HashMap::default(),
         matched_temps: HashSet::default(),
         copy_links: HashMap::default(),
         field_copies: HashMap::default(),
@@ -378,8 +378,10 @@ struct Generator<'a> {
     /// The type parameters of the body, and associated types of them, that must outlive an
     /// origin, and where.
     opaque_outlives: Vec<(Ty, Origin, Location)>,
-    /// Pairs of origins, the longer first, related at every point.
-    wf_everywhere: HashSet<(Origin, Origin)>,
+    /// The locals a pattern with a written type is matched against, each with the pairs of
+    /// its origins, the longer first, that the type relates everywhere in the body
+    /// ([`Self::relate_ascribed`]).
+    ascribed_places: HashMap<Local, HashSet<(Origin, Origin)>>,
     /// The temporaries that hold the value a pattern is matched against.
     matched_temps: HashSet<Local>,
     /// [`copy_region_links`] of the types copied so far.
@@ -469,14 +471,53 @@ impl Generator<'_> {
             self.cfg_edges(location, &terminator.kind.successors());
             self.visit_terminator(&terminator.kind, location);
         }
-        let mut related: Vec<_> = self.wf_everywhere.iter().copied().collect();
-        if related.is_empty() {
+        self.relate_ascribed();
+    }
+
+    /// Relates the origins of the places in [`Self::ascribed_places`] everywhere in the body,
+    /// as rustc does. Where the local is neither live nor defined, its origins hold no loan
+    /// and nothing flows through them, so the relation is left out there: 600 `let _: T = m;`
+    /// would each cost as much as the whole body. A parameter's origins are always live.
+    fn relate_ascribed(&mut self) {
+        let places = std::mem::take(&mut self.ascribed_places);
+        if places.values().all(HashSet::is_empty) {
             return;
         }
-        related.sort_unstable();
-        for bb in self.body.block_ids() {
-            for index in 0..=self.body.block(bb).statements.len() {
-                let mid = self.table.mid(Location::new(bb, index));
+        let mut before: HashMap<Point, Vec<Point>> = HashMap::default();
+        for &(from, to) in &self.all.cfg_edge {
+            before.entry(to).or_default().push(from);
+        }
+        let mut uses: HashMap<Local, Vec<Point>> = HashMap::default();
+        for (&point, locals) in &self.uses_at {
+            for &local in locals.iter().filter(|local| places.contains_key(local)) {
+                uses.entry(local).or_default().push(point);
+            }
+        }
+        let mut definitions: HashMap<Local, HashSet<Point>> = HashMap::default();
+        for &(Variable(index), point) in &self.all.var_defined_at {
+            let local = Local(u32::try_from(index).expect("fewer than 2^32 locals"));
+            if places.contains_key(&local) {
+                definitions.entry(local).or_default().insert(point);
+            }
+        }
+        for (local, related) in places {
+            let points: HashSet<Point> = if self.has_signature_origins(local) {
+                before.keys().copied().collect()
+            } else {
+                let mut points = definitions.remove(&local).unwrap_or_default();
+                let defined = points.clone();
+                let mut live = HashSet::default();
+                let mut stack = uses.remove(&local).unwrap_or_default();
+                while let Some(point) = stack.pop() {
+                    if live.insert(point) {
+                        let before = before.get(&point).into_iter().flatten();
+                        stack.extend(before.filter(|point| !defined.contains(point)));
+                    }
+                }
+                points.extend(live);
+                points
+            };
+            for mid in points.into_iter().filter(|&p| LocationTable::is_mid(p)) {
                 let related = related.iter().map(|&(a, b)| (a, b, mid));
                 self.all.subset_base.extend(related);
             }
@@ -558,7 +599,8 @@ impl Generator<'_> {
                 let ty = place.ty(self.body);
                 let region = self.place_region_ty(place);
                 for (ty, region) in mut_referents(&ty, &region) {
-                    self.wf_everywhere.extend(wf_outlives(region));
+                    let related = self.ascribed_places.entry(place.local).or_default();
+                    related.extend(wf_outlives(region));
                     self.opaque_outlive(ty, region, location);
                 }
             }
@@ -881,7 +923,7 @@ impl Generator<'_> {
                 fields,
             ) => {
                 let tys: Vec<RegionTy> = fields.iter().map(|f| self.operand(f, location)).collect();
-                let ty = Ty::Adt(*def, args.clone());
+                let ty = Ty::Adt(*def, args.types.clone());
                 if !ty.has_ref() {
                     return RegionTy::Other;
                 }
@@ -900,6 +942,9 @@ impl Generator<'_> {
                             self.relate(src, dst, mid, false);
                         }
                     }
+                }
+                if args.ascribed {
+                    self.well_formed(&ty, &target, location);
                 }
                 target
             }
@@ -1032,9 +1077,10 @@ impl Generator<'_> {
     /// `location`, whose region types are `callee`'s.
     ///
     /// rustc proves this of the signature as written, `T::Item` and not the type it stands
-    /// for, so that of `T` too. A block writes no reference in the type it gives (Phase 9):
-    /// those of `T::Item` are `T`'s, one inside another as in `T`. So the normalised types,
-    /// which `callee` has the region types of, relate the same.
+    /// for, so that of `T` too. The normalised types, which `callee` has the region types of,
+    /// relate the same as long as neither a block writes a reference in the type it gives nor a
+    /// signature or an `impl` header one inside a projection (`<&T as Tr>::X`), both of Phase 9:
+    /// the references of `T::Item` are then `T`'s, one inside another as in `T`.
     fn signature_well_formed(
         &mut self,
         func: DefId,
@@ -1080,38 +1126,40 @@ impl Generator<'_> {
     /// them against the lifetimes of the signature that `'r` outlives anywhere in the body,
     /// whichever loan analysis it uses, so this follows every subset constraint without
     /// regard to its location. The signature implies `T: 'a` where its own types are
-    /// well-formed only if it holds, the return type included. An associated type outlives
-    /// what all types in its trait reference do.
+    /// well-formed only if it holds, the return type included. As in rustc, one such `'a` has
+    /// to outlive all of the lifetimes: `T: 'a` and `T: 'b` do not give `T: 'r` for an `'r` that
+    /// outlives both. An associated type outlives what all types in its trait reference do.
     fn short_types(&self, sig: &SigRegions, universal: &[UniversalOrigin]) -> Vec<(Location, Ty)> {
-        fn outlives(ty: &Ty, lifetime: Origin, implied: &HashSet<(Ty, Origin)>) -> bool {
-            match ty {
-                Ty::Param(_) => implied.contains(&(ty.clone(), lifetime)),
-                Ty::Assoc(_) if implied.contains(&(ty.clone(), lifetime)) => true,
-                _ => ty.parts().iter().all(|t| outlives(t, lifetime, implied)),
-            }
-        }
         if self.opaque_outlives.is_empty() || universal.is_empty() {
             return Vec::new();
         }
         let fn_sig = self.typeck.items.fn_sig(self.body.def);
         let inputs = fn_sig.inputs.iter().zip(&sig.inputs);
         let types = inputs.chain(sig.output.iter().map(|r| (&fn_sig.output, r)));
-        let mut implied: HashSet<(Ty, Origin)> = types
+        let implied: HashSet<(Ty, Origin)> = types
             .flat_map(|(ty, region)| wf_opaque_outlives(ty, region))
             .collect();
-        // `T: 'b` and `'b: 'a` give `T: 'a`; the second kind is closed already.
-        for (ty, longer) in implied.clone() {
-            let nested = self.all.known_placeholder_subset.iter();
-            let shorter = nested.filter(|(l, _)| *l == longer);
-            implied.extend(shorter.map(|(_, s)| (ty.clone(), *s)));
-        }
+        // Closed under transitivity already.
+        let nested: HashSet<(Origin, Origin)> =
+            self.all.known_placeholder_subset.iter().copied().collect();
+        // Whether one lifetime that `ty` outlives outlives all of `lifetimes`.
+        let outlives = |ty: &Ty, lifetimes: &[Origin]| {
+            lifetimes.is_empty()
+                || implied.iter().any(|(t, longer)| {
+                    let covers = |shorter: &Origin| {
+                        longer == shorter || nested.contains(&(*longer, *shorter))
+                    };
+                    t == ty && lifetimes.iter().all(covers)
+                })
+        };
         let mut longer_than: HashMap<Origin, Vec<Origin>> = HashMap::default();
         for &(longer, shorter, _) in &self.all.subset_base {
             longer_than.entry(shorter).or_default().push(longer);
         }
-        let mut out: Vec<(Location, Ty)> = Vec::new();
+        // For each requirement, the lifetimes of the signature that its origin outlives
+        // somewhere.
+        let mut required: Vec<Vec<Origin>> = vec![Vec::new(); self.opaque_outlives.len()];
         for lifetime in universal.iter().map(|u| u.origin) {
-            // The origins that outlive the signature's `lifetime` somewhere.
             let mut outliving = HashSet::default();
             let mut stack = vec![lifetime];
             while let Some(origin) = stack.pop() {
@@ -1119,14 +1167,20 @@ impl Generator<'_> {
                     stack.extend(longer_than.get(&origin).into_iter().flatten());
                 }
             }
-            for (ty, origin, location) in &self.opaque_outlives {
-                if !outliving.contains(origin) || outlives(ty, lifetime, &implied) {
-                    continue;
+            for ((_, origin, _), lifetimes) in self.opaque_outlives.iter().zip(&mut required) {
+                if outliving.contains(origin) {
+                    lifetimes.push(lifetime);
                 }
-                let short = (*location, ty.clone());
-                if !out.contains(&short) {
-                    out.push(short);
-                }
+            }
+        }
+        let mut out: Vec<(Location, Ty)> = Vec::new();
+        for ((ty, _, location), lifetimes) in self.opaque_outlives.iter().zip(&required) {
+            if opaque_outlives(ty, lifetimes, &outlives) {
+                continue;
+            }
+            let short = (*location, ty.clone());
+            if !out.contains(&short) {
+                out.push(short);
             }
         }
         out.sort_by_key(|(location, _)| *location);
@@ -1505,4 +1559,23 @@ pub fn places_conflict(
         return false;
     }
     kind.conflicts_with(loan_mutability)
+}
+
+/// Whether `ty` outlives `lifetimes`: `outlives` says so of it, a type parameter or an
+/// associated type, or it does of all types in it.
+fn opaque_outlives(
+    ty: &Ty,
+    lifetimes: &[Origin],
+    outlives: &impl Fn(&Ty, &[Origin]) -> bool,
+) -> bool {
+    let parts = || {
+        ty.parts()
+            .iter()
+            .all(|t| opaque_outlives(t, lifetimes, outlives))
+    };
+    match ty {
+        Ty::Param(_) => outlives(ty, lifetimes),
+        Ty::Assoc(_) => outlives(ty, lifetimes) || parts(),
+        _ => parts(),
+    }
 }

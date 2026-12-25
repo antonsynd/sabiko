@@ -312,7 +312,10 @@ impl<'a> Builder<'a> {
                     return self.for_each_enum_variant(*def, args, &value, f);
                 }
                 let tys = adt.all_field_tys().map(|t| adt.field_ty(t, args));
-                (AggregateKind::Adt(*def, args.clone()), fields(&value, tys))
+                (
+                    AggregateKind::Adt(*def, args.clone().into()),
+                    fields(&value, tys),
+                )
             }
             other => unreachable!("a shim over the fields of {other:?}"),
         };
@@ -341,7 +344,7 @@ impl<'a> Builder<'a> {
             let tys = variant.fields.iter().map(|x| adt.field_ty(&x.ty, args));
             f(
                 self,
-                AggregateKind::Variant(def, v, args.into()),
+                AggregateKind::Variant(def, v, Box::<[Ty]>::from(args).into()),
                 &fields(&value.clone().downcast(v), tys),
             );
             self.terminate(TerminatorKind::Goto { target: ret });

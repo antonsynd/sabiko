@@ -3015,11 +3015,12 @@ now proves the types of a call's signature and the types the program writes well
 rustc does, and checks that a type parameter, and an associated type of one (`T::Item`),
 outlives the lifetimes this asks of it. A call's types are taken after normalisation, so a
 `&I::Item` in a signature holds the loans of the type it stands for. The same change fixes
-`&x as &i32`, which lost the loan. About 340 small programs and 60,000 random functions agree
-with rustc 1.99.1 up to the differences already recorded (#106, #300, decision 23). The
-comparison operators are calls in rustc too but relate nothing here; that shows only for
-`&mut` operands to a tuple holding references, whose `==` is not supported yet (E0107).
-Tests: 76 programs in `tests/differential/well_formed`.
+`&x as &i32`, which lost the loan, and extends a temporary behind such a cast (`let v = &F()
+as &i32;`). About 400 small programs and 70,000 random functions agree with rustc 1.99.1 up
+to the differences already recorded (#106, #300, decision 23). The comparison operators are
+calls in rustc too but relate nothing here; that shows only for `&mut` operands to a tuple
+holding references, whose `==` is not supported yet (E0107). Tests: 83 programs in
+`tests/differential/well_formed`.
 
 Status (2026-12-24): bodies for the built-in and derived `Clone` (#117, second part,
 decision 122). `sabiko_mir::shims` builds the `clone` of a struct, an enum, a tuple or an

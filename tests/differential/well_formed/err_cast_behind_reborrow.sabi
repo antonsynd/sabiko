@@ -1,0 +1,6 @@
+// The operand of a `*` is not extending, so neither is a cast there.
+fn One() -> i32 { 1 }
+fn M() {
+    let v = &*(&One() as &i32);
+    PrintLine(*v);
+}

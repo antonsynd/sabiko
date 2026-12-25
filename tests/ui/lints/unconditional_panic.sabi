@@ -40,3 +40,11 @@ fn F(r: &[i32; 3]) -> i32 {
 fn G(s: &[i32]) -> i32 {
     s[5]
 }
+
+struct W<T> { V: T, D: i32 }
+
+fn H(r: &&i32) -> i32 {
+    // Generic arguments written on the path change nothing.
+    let w = W::<&&i32> { V: r, D: 0 };
+    1 / w.D //~ ERROR E0601 this operation will panic at runtime
+}

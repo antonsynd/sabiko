@@ -294,7 +294,7 @@ fn local(l: Local) -> Place {
 
 fn point_aggregate(fx: &Fixture) -> Rvalue {
     Rvalue::Aggregate(
-        AggregateKind::Adt(fx.point, Box::new([])),
+        AggregateKind::Adt(fx.point, sabiko_mir::AdtArgs::default()),
         vec![int(1), int(2)],
     )
 }
@@ -1248,7 +1248,10 @@ fn drop_of_a_maybe_uninitialised_immutable_local_is_accepted() {
     b.assign(
         then,
         local(g),
-        Rvalue::Aggregate(AggregateKind::Adt(fx.guard, Box::new([])), vec![int(1)]),
+        Rvalue::Aggregate(
+            AggregateKind::Adt(fx.guard, sabiko_mir::AdtArgs::default()),
+            vec![int(1)],
+        ),
     );
     b.goto(then, join);
     b.terminate(

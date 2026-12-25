@@ -57,3 +57,11 @@ fn Taken() -> u8 {
         0
     }
 }
+
+struct W<T> { V: T, D: u8 }
+
+fn Written(r: &&i32) -> u8 {
+    // Generic arguments written on the path change nothing.
+    let w = W::<&&i32> { V: r, D: 200 };
+    w.D + 100 //~ ERROR E0600 this arithmetic operation will overflow
+}

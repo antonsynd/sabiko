@@ -59,7 +59,7 @@ mod matches;
 use matches::{ascribes_type, has_or, BindMode};
 
 use crate::{
-    AggregateKind, Ascribed, BasicBlock, BasicBlockData, Body, BorrowKind, CleanupData,
+    AdtArgs, AggregateKind, Ascribed, BasicBlock, BasicBlockData, Body, BorrowKind, CleanupData,
     CleanupDrop, CleanupScope, Constant, FakeBorrowKind, FakeReadCause, Local, LocalDecl,
     LocalKind, Operand, Place, Rvalue, SliceBounds, Statement, StatementKind, Terminator,
     TerminatorKind,
@@ -1852,12 +1852,17 @@ impl<'a> Builder<'a> {
     /// (`lower_assign`).
     /// A struct or struct-variant literal: its operands in declaration order, evaluated in
     /// source order.
-    fn struct_literal(&mut self, expr: &Expr, fields: &[sabiko_ast::FieldInit]) -> Rvalue {
+    fn struct_literal(
+        &mut self,
+        expr: &Expr,
+        path: &sabiko_ast::Path,
+        fields: &[sabiko_ast::FieldInit],
+    ) -> Rvalue {
         let Res::Def(def) = self.resolve.res(expr.id) else {
             unreachable!("unresolved struct literal in a checked body")
         };
         let variant = self.types.variant_exprs.get(&expr.id).copied();
-        let generic = self.adt_args(expr);
+        let generic = self.adt_args(expr, Some(path));
         let (kind, adt, mut field_defs) = match variant {
             Some((adt, index)) => (
                 AggregateKind::Variant(adt, index, generic.clone()),
@@ -1893,21 +1898,6 @@ impl<'a> Builder<'a> {
             .map(|op| op.expect("every field is initialised in a checked body"))
             .collect();
         Rvalue::Aggregate(kind, operands)
-    }
-
-    /// `rvalue`, a struct or variant built by the expression `expr` with the path `path`.
-    /// Where the path has generic arguments that rustc records as written by the user, the
-    /// value goes through a temporary of that type, for the borrow checker.
-    fn ascribed_rvalue(&mut self, expr: &Expr, path: &sabiko_ast::Path, rvalue: Rvalue) -> Rvalue {
-        let ty = self.ty(expr).clone();
-        if !(ty.implies_outlives() && ascribes_type(path, &ty)) {
-            return rvalue;
-        }
-        let temp = self.new_temp(ty, expr.span);
-        self.assign(Place::local(temp), rvalue, expr.span);
-        self.temp_complete(temp);
-        self.body.ascribed.insert(temp, Ascribed::Value);
-        Rvalue::Use(self.place_operand(Place::local(temp)))
     }
 
     /// Records that the program wrote the type of the bindings of `pat`: `let pat: T`.
@@ -1946,11 +1936,16 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// The generic arguments of the struct or enum `expr` builds (its type's).
-    fn adt_args(&self, expr: &Expr) -> Box<[Ty]> {
-        match self.ty(expr) {
-            Ty::Adt(_, args) => args.clone(),
-            _ => Box::new([]),
+    /// The generic arguments of the struct or enum `expr` builds (its type's), through
+    /// `path`.
+    fn adt_args(&self, expr: &Expr, path: Option<&sabiko_ast::Path>) -> AdtArgs {
+        let ty = self.ty(expr);
+        let Ty::Adt(_, args) = ty else {
+            return AdtArgs::default();
+        };
+        AdtArgs {
+            types: args.clone(),
+            ascribed: ty.implies_outlives() && path.is_some_and(|path| ascribes_type(path, ty)),
         }
     }
 
@@ -1980,7 +1975,7 @@ impl<'a> Builder<'a> {
                 Rvalue::Aggregate(AggregateKind::Tuple, self.tuple_operands(expr, false))
             }
             ExprKind::Path(path) => {
-                let args = self.adt_args(expr);
+                let args = self.adt_args(expr, Some(path));
                 let kind = match self.resolve.res(expr.id) {
                     Res::Def(def) if self.def_kind(def) == DefKind::Struct => {
                         AggregateKind::Adt(def, args)
@@ -1991,26 +1986,22 @@ impl<'a> Builder<'a> {
                     }
                     _ => return None,
                 };
-                self.ascribed_rvalue(expr, path, Rvalue::Aggregate(kind, Vec::new()))
+                Rvalue::Aggregate(kind, Vec::new())
             }
             ExprKind::Call { callee, args } if self.types.variant_exprs.contains_key(&expr.id) => {
                 // `E::V(a, b)`: the variant's fields, in order. The arguments of the
                 // constructor call are call arguments: a reborrowed `&mut` one is
                 // two-phase, activated by the aggregate (#145).
                 let (adt, index) = self.types.variant_exprs[&expr.id];
-                let generic = self.adt_args(expr);
+                let path = match &strip_parens(callee).kind {
+                    ExprKind::Path(path) => Some(path),
+                    _ => None,
+                };
+                let generic = self.adt_args(expr, path);
                 let operands = args.iter().map(|a| self.coerced_operand(a, true)).collect();
-                let rvalue =
-                    Rvalue::Aggregate(AggregateKind::Variant(adt, index, generic), operands);
-                match &strip_parens(callee).kind {
-                    ExprKind::Path(path) => self.ascribed_rvalue(expr, path, rvalue),
-                    _ => rvalue,
-                }
+                Rvalue::Aggregate(AggregateKind::Variant(adt, index, generic), operands)
             }
-            ExprKind::Struct { path, fields, .. } => {
-                let rvalue = self.struct_literal(expr, fields);
-                self.ascribed_rvalue(expr, path, rvalue)
-            }
+            ExprKind::Struct { path, fields, .. } => self.struct_literal(expr, path, fields),
             _ => return None,
         };
         Some(rvalue)
@@ -2029,8 +2020,8 @@ impl<'a> Builder<'a> {
     /// Lowers `expr`, an *extending expression* of a `let` initialiser, into `dest`:
     /// rustc's temporary lifetime extension. The initialiser itself is one, and so are the
     /// elements of an extending tuple, the tail of an extending block, both branches of an
-    /// extending `if`/`else` and the arms of an extending `match`. The operand of `&` at
-    /// one of these positions lives as long as the `let`'s bindings, not to the end of its
+    /// extending `if`/`else`, the arms of an extending `match` and the operand of an extending
+    /// `as` (`let r = &F() as &i32;`). The operand of `&` at one of these positions lives as long as the `let`'s bindings, not to the end of its
     /// statement or its block (`let r = { &Make(1) };`, `let r = if c { &F() } else {
     /// &G() };`).
     fn extending_into(&mut self, dest: &Place, expr: &Expr) {
@@ -2045,8 +2036,14 @@ impl<'a> Builder<'a> {
         match &expr.kind {
             // `let p = (&<rvalue>, ..);` extends the rvalue too.
             ExprKind::Tuple(_) => self.tuple_into(dest, expr, true),
-            // A block, `if` or `match` coerced as a whole is still extending.
-            ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::Match { .. }
+            ExprKind::Cast(..) if !self.has_extended_borrow(expr) => {
+                self.expr_into_dest(dest, expr);
+            }
+            // A block, `if`, `match` or cast coerced as a whole is still extending.
+            ExprKind::Block(_)
+            | ExprKind::If { .. }
+            | ExprKind::Match { .. }
+            | ExprKind::Cast(..)
                 if self.is_adjusted(expr) =>
             {
                 let ty = self.ty(expr).clone();
@@ -2057,6 +2054,14 @@ impl<'a> Builder<'a> {
                     this.extending_into(place, expr);
                 });
                 self.coercing.remove(&strip_parens(expr).id);
+            }
+            ExprKind::Cast(inner, _) => {
+                let target = self.ty(expr).clone();
+                let operand = match self.extended_operand(inner) {
+                    Some(op) => op,
+                    None => self.as_operand(inner),
+                };
+                self.assign(dest.clone(), Rvalue::Cast(operand, target), span);
             }
             // `let a = [&F(), &G()];`
             ExprKind::Array(elems) => self.extending_array_into(dest, expr, elems),
@@ -2140,7 +2145,7 @@ impl<'a> Builder<'a> {
             return;
         }
         match &expr.kind {
-            ExprKind::Paren(inner) => self.extended_borrows(inner, out),
+            ExprKind::Paren(inner) | ExprKind::Cast(inner, _) => self.extended_borrows(inner, out),
             ExprKind::Tuple(elems) | ExprKind::Array(elems) => {
                 for e in elems {
                     self.extended_borrows(e, out);
@@ -2255,7 +2260,8 @@ impl<'a> Builder<'a> {
             ExprKind::Array(_)
             | ExprKind::Block(_)
             | ExprKind::If { .. }
-            | ExprKind::Match { .. } => self.has_extended_borrow(e),
+            | ExprKind::Match { .. }
+            | ExprKind::Cast(..) => self.has_extended_borrow(e),
             _ => false,
         };
         if nested {
@@ -2851,7 +2857,7 @@ impl<'a> Builder<'a> {
         self.assign(
             ret,
             Rvalue::Aggregate(
-                AggregateKind::Variant(ret_adt, break_index, ret_args),
+                AggregateKind::Variant(ret_adt, break_index, ret_args.into()),
                 operands,
             ),
             span,

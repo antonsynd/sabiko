@@ -1,0 +1,14 @@
+// The operand of `as` in an extending position of a `let` initialiser is extending.
+struct S { N: i32 }
+fn One() -> i32 { 1 }
+fn A() { let v = &One() as &i32; PrintLine(*v); }
+fn B() { let v = &mut One() as &mut i32; *v = 2; PrintLine(*v); }
+fn C() { let (a, _) = (&One() as &i32, 1); PrintLine(*a); }
+fn D() { let v = &S { N: 1 } as &S; PrintLine(v.N); }
+fn E() { let v: &i32 = &1 as &i32; PrintLine(*v); }
+fn F(c: bool) { let v = if c { &One() as &i32 } else { &One() }; PrintLine(*v); }
+fn G(c: bool) { let v = (if c { &One() } else { &One() }) as &i32; PrintLine(*v); }
+fn H() { let v = { &One() as &i32 }; PrintLine(*v); }
+fn I() { let v = [&One() as &i32, &One()]; PrintLine(*v[0]); }
+fn J() { let v = &(&One() as &i32); PrintLine(**v); }
+fn K() { let v: &[i32] = &[One(), 2] as &[i32; 2]; PrintLine(v[0]); }
