@@ -1,0 +1,112 @@
+// Arrays moved out of by patterns together with their built-in and derived `Clone` (#45,
+// #117): what is cloned, moved and dropped, and in which order.
+struct D {
+    V: i32,
+}
+impl Drop for D {
+    fn drop(&mut self) {
+        Print("d");
+        Print(self.V);
+        Print(" ");
+    }
+}
+impl Clone for D {
+    fn clone(&self) -> D {
+        Print("c");
+        Print(self.V);
+        Print(" ");
+        D { V: self.V + 10 }
+    }
+}
+#[derive(Clone)]
+struct W {
+    X: [D; 3],
+    Y: (D, [i32; 2]),
+}
+fn A() -> [D; 3] {
+    [D { V: 1 }, D { V: 2 }, D { V: 3 }]
+}
+fn Whole() {
+    let a = A();
+    let b = a.clone();
+    let [x, ..] = a;
+    let [.., y] = b;
+    Print("| ");
+}
+fn OfRest() {
+    let [x, rest @ ..] = A();
+    let c = rest.clone();
+    let [p, _] = c;
+    Print("| ");
+}
+fn RefRest() {
+    let a = A();
+    let [_, rest @ ..] = &a;
+    let c = rest.clone();
+    let [_, q] = c;
+    Print("| ");
+}
+fn Derived(c: bool) {
+    let w = W {
+        X: A(),
+        Y: (D { V: 7 }, [1, 2]),
+    };
+    let v = w.clone();
+    if c {
+        let W {
+            X: [_, m, _],
+            Y: (d, [i, ..]),
+        } = v;
+        Print(i);
+    }
+    let W {
+        X: [f, rest @ ..], ..
+    } = w;
+    Print("| ");
+}
+fn Nested() {
+    let a = [[D { V: 1 }, D { V: 2 }], [D { V: 3 }, D { V: 4 }]];
+    let b = a.clone();
+    let [[x, _], _] = b;
+    let [_, r @ ..] = a;
+    let s = r.clone();
+    Print("| ");
+}
+fn Loop(n: i32) {
+    let a = A();
+    let mut i = 0;
+    while i < n {
+        let [x, ..] = a.clone();
+        i = i + 1;
+        Print("; ");
+    }
+    let [_, y, _] = a;
+}
+fn Gen<T: Clone>(a: [T; 3]) -> T {
+    let [x, r @ ..] = a.clone();
+    let [_, y] = r;
+    let [z, ..] = a;
+    y
+}
+fn Main() {
+    Whole();
+    PrintLine("");
+    OfRest();
+    PrintLine("");
+    RefRest();
+    PrintLine("");
+    Derived(true);
+    PrintLine("");
+    Derived(false);
+    PrintLine("");
+    Nested();
+    PrintLine("");
+    Loop(2);
+    PrintLine("");
+    {
+        let g = Gen(A());
+        Print("| ");
+    }
+    PrintLine("");
+    PrintLine(Gen([1, 2, 3]));
+}

@@ -1,0 +1,39 @@
+// `fill` clones into the elements of a nested array one by one, seen through slice
+// patterns; the last clone panics.
+struct D {
+    V: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print("d");
+        PrintLine(self.V);
+    }
+}
+
+impl Clone for D {
+    fn clone(&self) -> D {
+        if self.V == 7 {
+            Print("c");
+        }
+        if self.V == 8 {
+            Panic("clone");
+        }
+        D { V: self.V }
+    }
+}
+
+fn Main() {
+    let mut a = [[D { V: 1 }, D { V: 2 }], [D { V: 3 }, D { V: 4 }]];
+    let [x, ..] = &mut a;
+    x.fill(D { V: 7 });
+    if let [_, [p, q]] = &a {
+        PrintLine(p.V + q.V);
+    }
+    let [[m, _], rest] = a;
+    PrintLine(m.V);
+    let [u, _] = &rest;
+    PrintLine(u.V);
+    let mut b = [D { V: 5 }, D { V: 6 }];
+    b[..].fill(D { V: 8 });
+}

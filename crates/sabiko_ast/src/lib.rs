@@ -426,10 +426,14 @@ pub enum PatKind {
     },
     /// `_`
     Wild,
-    /// `..` inside a tuple or tuple-variant pattern: any number of elements.
+    /// `..` inside a tuple, tuple-variant or slice pattern: any number of elements. In a
+    /// slice pattern it is also the subpattern of a binding (`rest @ ..`).
     Rest,
     /// `(a, (b, _))`, `(a,)`, `()`, `(a, ..)`. `(p)` without a comma is just `p`.
     Tuple(Vec<Pat>),
+    /// `[a, .., b]`, `[first, rest @ ..]`: an array or a slice (#45). See
+    /// [`split_slice_pat`].
+    Slice(Vec<Pat>),
     /// `E::V`, `Self::V`: a unit variant (or another path with `::`).
     Path(Path),
     /// `E::V(a, ..)`
@@ -487,10 +491,33 @@ impl RangeEnd {
     }
 }
 
+/// The elements of a slice pattern: those before its rest element (`..` or `x @ ..`), the
+/// rest element, and those after it. Without a rest element, all are before.
+#[must_use]
+pub fn split_slice_pat(elems: &[Pat]) -> (&[Pat], Option<&Pat>, &[Pat]) {
+    match elems.iter().position(Pat::is_slice_rest) {
+        Some(i) => (&elems[..i], Some(&elems[i]), &elems[i + 1..]),
+        None => (elems, None, &[]),
+    }
+}
+
 impl Pat {
+    /// Whether this element of a slice pattern stands for any number of elements: `..`, or
+    /// a binding of them, `x @ ..`.
+    #[must_use]
+    pub fn is_slice_rest(&self) -> bool {
+        match &self.kind {
+            PatKind::Rest => true,
+            PatKind::Ident { sub: Some(sub), .. } => matches!(sub.kind, PatKind::Rest),
+            _ => false,
+        }
+    }
+
     /// Calls `f` for every identifier pattern in `self` that may introduce a binding, in
-    /// source order (the first alternative of an or-pattern only), and for every
-    /// [`PatKind::Assignee`], which binds a fresh local unless it names a unit struct.
+    /// the order they are bound, the reverse of which they are dropped in (the first
+    /// alternative of an or-pattern only): source order, but the elements after the `..`
+    /// of a slice pattern from the last to the first, as in rustc (`[a, .., b, c]` binds
+    /// `a`, `c`, `b`). Likewise for every [`PatKind::Assignee`], which binds a fresh local unless it names a unit struct.
     pub fn walk_idents<'a>(&'a self, f: &mut impl FnMut(&'a Pat)) {
         match &self.kind {
             PatKind::Ident { sub, .. } => {
@@ -502,6 +529,12 @@ impl Pat {
             PatKind::Assignee(_) => f(self),
             PatKind::Tuple(elems) | PatKind::TupleStruct(_, elems) => {
                 for p in elems {
+                    p.walk_idents(f);
+                }
+            }
+            PatKind::Slice(elems) => {
+                let (before, rest, after) = split_slice_pat(elems);
+                for p in before.iter().chain(rest).chain(after.iter().rev()) {
                     p.walk_idents(f);
                 }
             }
@@ -529,7 +562,7 @@ impl Pat {
     pub fn walk_assignees<'a>(&'a self, f: &mut impl FnMut(&'a Pat, &'a Expr)) {
         match &self.kind {
             PatKind::Assignee(e) => f(self, e),
-            PatKind::Tuple(elems) | PatKind::TupleStruct(_, elems) => {
+            PatKind::Tuple(elems) | PatKind::TupleStruct(_, elems) | PatKind::Slice(elems) => {
                 for p in elems {
                     p.walk_assignees(f);
                 }

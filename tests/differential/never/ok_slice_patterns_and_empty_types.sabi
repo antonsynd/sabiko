@@ -1,0 +1,29 @@
+// Slice patterns beside calls and types without values (#45, #189): what follows such a call
+// is not checked, an array of an empty type needs no arm, and a variant holding one none.
+struct N { V: i32 }
+fn Take<T>(x: T) {}
+enum Void {}
+fn Fail() -> Void { loop {} }
+fn Many() -> [Void; 2] { loop {} }
+fn C() -> bool { true }
+
+fn MovedBeforeTheCall(p: [N; 3], c: bool) {
+    match p {
+        [x, ..] if c => { Take(x); Fail(); }
+        _ => {}
+    }
+    Take(p);
+}
+fn MovedAsTheScrutinee(p: [N; 2]) {
+    let q = match { let [x, _] = p; Many() } { [_, ..] => 1 };
+    Take(p);
+}
+fn NoArm(a: [Void; 2], n: [N; 1]) { let [x, ..] = n; match a {} }
+fn NoArmForCall() { match Many() {} }
+fn Empty(a: [Void; 0]) -> i32 { match a { [] => 1 } }
+fn EmptySlice(s: &[Void]) -> i32 { match s { [] => 1, [_, ..] => 2 } }
+fn Variant(r: Result<[i32; 2], [Void; 1]>) -> i32 { let Ok([a, b]) = r; a + b }
+fn VariantOfElement(r: [Result<i32, Void>; 2]) -> i32 { let [Ok(a), Ok(b)] = r; a + b }
+fn VariantOfSlice(s: &[Result<i32, Void>]) -> i32 {
+    match s { [Ok(a), ..] => *a, [Err(_), ..] => 1, [] => 0 }
+}

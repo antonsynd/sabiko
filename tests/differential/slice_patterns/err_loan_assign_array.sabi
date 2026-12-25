@@ -1,0 +1,8 @@
+// An array cannot be assigned while an element is borrowed.
+fn Take<T>(x: T) {}
+
+fn F(mut a: [i32; 4]) {
+    let [ref x, ..] = a;
+    a = [0; 4];
+    Take(*x);
+}

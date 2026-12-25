@@ -1,0 +1,9 @@
+// An element that is partly moved cannot be moved whole.
+struct S {
+    V: i32,
+}
+
+fn F(a: [[S; 2]; 2]) {
+    let [[x, _], _] = a;
+    let [q, _] = a;
+}

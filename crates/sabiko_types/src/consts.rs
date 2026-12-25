@@ -54,9 +54,9 @@ pub enum ConstValue {
 /// constants grow exponentially with their source.
 pub const MAX_CONST_VALUES: usize = 1 << 16;
 
-/// The most bytes a constant may take ([`byte_size`]): a .NET type cannot be larger. rustc
-/// has no such limit, but evaluates what it has memory for.
-const MAX_CONST_BYTES: u128 = i32::MAX as u128;
+/// The most bytes a constant may take ([`byte_size`]): the most a field may in .NET, whose
+/// runtime refuses to load the type otherwise. rustc evaluates what it has memory for.
+const MAX_CONST_BYTES: u128 = (1 << 27) - 8;
 
 /// How many bytes a value of the constant's type `ty` takes at run time, at most; 0 for a
 /// type no constant has a value of.
@@ -633,9 +633,9 @@ fn dropped_temporaries(
             }
             _ => place,
         };
-        let ty = body.expr_ty(expr.id);
-        if is_dropped && needs_drop(ty) {
-            found.push((expr.span, ty.clone()));
+        // Other expressions need not have a type (the range in `A[1..]`).
+        if is_dropped && needs_drop(body.expr_ty(expr.id)) {
+            found.push((expr.span, body.expr_ty(expr.id).clone()));
         }
     }
     found

@@ -1,0 +1,10 @@
+// The length of a slice cannot be read while a pattern borrows an element mutably.
+fn F(a: &mut [i32]) {
+    match *a {
+        [_, ref mut x @ .., _] => {
+            let n = a.len();
+            x[0] = 1;
+        },
+        _ => {},
+    }
+}

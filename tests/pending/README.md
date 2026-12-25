@@ -436,12 +436,13 @@ The staged programs were checked with rustc 1.99.1 (58cf8f9c3 2026-10-13), the v
 
 All eight run (or, for `unconditional_panic`, are rejected) under rustc; none was required
 by #9. `unconditional_panic.sabi` has since landed (#44, decision 73), and
-`arrays_of_references.sabi` (#43, decision 77).
+`arrays_of_references.sabi` (#43, decision 77) and `slice_patterns.sabi` (#45, decision
+123).
 
 | file | gap | rustc |
 | --- | --- | --- |
 | `range_indexing.sabi` | landed with #10 (decision 62): `tests/differential/run/arrays/range_indexing.sabi` | exit 0 |
-| `slice_patterns.sabi` | `let [a, b, c] = arr;`, `let [x, ..] = arr;`, `[first, .., last]` parameters: E0107 (#45) | exit 0 |
+| `slice_patterns.sabi` | landed with #45 (decision 123): `tests/differential/run/arrays/slice_patterns.sabi` | exit 0 |
 | `array_equality.sabi` | `==`, `!=`, `<` on arrays and slices, array against slice: E0107 until the Phase 6 comparison traits (#45) | exit 0 |
 | `const_array_items.sabi` | landed with #45 (decision 124): `tests/differential/run/arrays/const_array_items.sabi` | exit 0 |
 | `for_loops.sabi` | `for x in a`, `in &a`, `in s`, `in 0..a.len()`: no `for` until iterators (E0107) (#45) | exit 0 |

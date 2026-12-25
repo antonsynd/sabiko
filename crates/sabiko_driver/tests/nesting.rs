@@ -258,6 +258,21 @@ fn chains_of_constants_compile_or_are_an_error() {
             i + 1
         )
     };
+    let factor = |i: usize, n: usize| {
+        let (open, close) = ("1 * (".repeat(n), ")".repeat(n));
+        format!(
+            "const C{i}: usize = {open}[0u8; C{}].len(){close};\n",
+            i + 1
+        )
+    };
+    let factors = |i: usize, n: usize| {
+        let by_one = " * 1".repeat(n);
+        format!("const C{i}: usize = [0u8; C{}].len(){by_one};\n", i + 1)
+    };
+    let nested = |i: usize, _: usize| {
+        let c = i + 1;
+        format!("const C{i}: usize = [0u8; [0u8; [0u8; C{c}].len()].len()].len();\n")
+    };
     let ty = |i: usize, _: usize| format!("const C{i}: [u8; C{}.len()] = [0];\n", i + 1);
     let mixed = |i: usize, _: usize| {
         format!(
@@ -268,11 +283,14 @@ fn chains_of_constants_compile_or_are_an_error() {
     let one = "const C#: usize = 1;";
     let array = "const C#: [u8; 1] = [0];";
     for src in [
-        chain(125, value, one, 180),
-        chain(125, count, one, 90),
+        // About as far as rustc's own stack goes.
+        chain(120, value, one, 44),
+        chain(120, count, one, 22),
+        chain(60, factors, one, 100),
+        chain(120, factors, one, 44),
         chain(125, ty, array, 0),
         chain(125, mixed, one, 0),
-        chain(2000, value, one, 0),
+        chain(1300, value, one, 0),
     ] {
         let c = compile(&src);
         let shown = c.render_diagnostics(sabiko_diagnostics::Format::Human);
@@ -281,14 +299,63 @@ fn chains_of_constants_compile_or_are_an_error() {
     for src in [
         chain(500, value, one, 240),
         chain(500, count, one, 120),
+        chain(180, factors, one, 240),
+        chain(124, factor, one, 110),
+        chain(4000, nested, one, 0),
         chain(12_000, value, one, 0),
         chain(12_000, ty, array, 0),
         chain(6_000, mixed, one, 0),
     ] {
-        let c = compile(&src);
-        assert!(c.has_errors(), "{}", &src[..80]);
-        for d in &c.diagnostics {
-            assert_eq!(d.code, ErrorCode::CONST_EVAL_FAILED, "{}", d.message);
+        // Once, whatever the rest of the chain is evaluated for.
+        let codes = codes(&src);
+        assert_eq!(codes, [ErrorCode::CONST_EVAL_FAILED], "{}", &src[..80]);
+    }
+}
+
+/// Every expression counts towards the depth, whichever way the checker comes to it: a call
+/// of a function is no constant, but its arguments are checked, and they take the most
+/// stack.
+#[test]
+fn deep_calls_in_constants_are_an_error() {
+    const DEFS: &str = "fn F(x: usize) -> usize { x }\nfn H<T>(x: T) -> T { x }\n\
+        struct S { X: usize }\nimpl S { fn A(x: usize) -> usize { x } }\n\
+        trait M { fn M(&self, x: usize) -> usize; }\n\
+        impl M for usize { fn M(&self, x: usize) -> usize { x } }\n";
+    let shapes = [
+        ("F(", ")"),
+        ("H::<usize>(", ")"),
+        ("S::A(", ")"),
+        ("1usize.M(", ")"),
+        ("F(1 + ", ")"),
+        ("Some(", ").unwrap()"),
+        ("[1usize, 1][", "]"),
+        ("S { X: ", " }.X"),
+        ("{ let x = ", "; x }"),
+        ("match ", " { x => x }"),
+        ("if true { ", " } else { 1 }"),
+        ("loop { break ", "; }"),
+    ];
+    for (open, close) in shapes {
+        for (links, n) in [(124, 120), (180, 120), (1500, 4)] {
+            let (open, close) = (open.repeat(n), close.repeat(n));
+            let mut src = DEFS.to_owned();
+            for i in 0..links {
+                let c = i + 1;
+                src += &format!("const C{i}: usize = {open}[0u8; C{c}].len(){close};\n");
+            }
+            src += &format!("const C{links}: usize = 1;\nfn Main() {{}}\n");
+            let codes = codes(&src);
+            let deep = codes.iter().filter(|&&c| c == ErrorCode::CONST_EVAL_FAILED);
+            assert_eq!(deep.count(), 1, "{links} of {n} {open}: {codes:?}");
+            assert!(
+                codes.iter().all(|&c| c == ErrorCode::CONST_EVAL_FAILED
+                    || c == ErrorCode::NON_CONSTANT_EXPRESSION),
+                "{open}: {codes:?}"
+            );
         }
     }
+}
+
+fn codes(src: &str) -> Vec<ErrorCode> {
+    compile(src).diagnostics.iter().map(|d| d.code).collect()
 }

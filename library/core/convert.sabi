@@ -452,18 +452,12 @@ impl From<f32> for f64 {
     }
 }
 
-// Arrays of up to 12 elements and tuples of as many elements of one type, both ways. An
-// array into a tuple needs array patterns: its body is an intrinsic that is not yet
-// compiled (E0500 where a program reaches it).
-
-#[intrinsic]
-fn ArrayIntoTuple<A, T>(array: A) -> T {
-    loop {}
-}
+// Arrays of up to 12 elements and tuples of as many elements of one type, both ways.
 
 impl<T> From<[T; 1]> for (T,) {
     fn from(array: [T; 1]) -> (T,) {
-        ArrayIntoTuple(array)
+        let [e0] = array;
+        (e0,)
     }
 }
 
@@ -476,7 +470,8 @@ impl<T> From<(T,)> for [T; 1] {
 
 impl<T> From<[T; 2]> for (T, T) {
     fn from(array: [T; 2]) -> (T, T) {
-        ArrayIntoTuple(array)
+        let [e0, e1] = array;
+        (e0, e1)
     }
 }
 
@@ -489,7 +484,8 @@ impl<T> From<(T, T)> for [T; 2] {
 
 impl<T> From<[T; 3]> for (T, T, T) {
     fn from(array: [T; 3]) -> (T, T, T) {
-        ArrayIntoTuple(array)
+        let [e0, e1, e2] = array;
+        (e0, e1, e2)
     }
 }
 
@@ -502,7 +498,8 @@ impl<T> From<(T, T, T)> for [T; 3] {
 
 impl<T> From<[T; 4]> for (T, T, T, T) {
     fn from(array: [T; 4]) -> (T, T, T, T) {
-        ArrayIntoTuple(array)
+        let [e0, e1, e2, e3] = array;
+        (e0, e1, e2, e3)
     }
 }
 
@@ -515,7 +512,8 @@ impl<T> From<(T, T, T, T)> for [T; 4] {
 
 impl<T> From<[T; 5]> for (T, T, T, T, T) {
     fn from(array: [T; 5]) -> (T, T, T, T, T) {
-        ArrayIntoTuple(array)
+        let [e0, e1, e2, e3, e4] = array;
+        (e0, e1, e2, e3, e4)
     }
 }
 
@@ -528,7 +526,8 @@ impl<T> From<(T, T, T, T, T)> for [T; 5] {
 
 impl<T> From<[T; 6]> for (T, T, T, T, T, T) {
     fn from(array: [T; 6]) -> (T, T, T, T, T, T) {
-        ArrayIntoTuple(array)
+        let [e0, e1, e2, e3, e4, e5] = array;
+        (e0, e1, e2, e3, e4, e5)
     }
 }
 
@@ -541,7 +540,8 @@ impl<T> From<(T, T, T, T, T, T)> for [T; 6] {
 
 impl<T> From<[T; 7]> for (T, T, T, T, T, T, T) {
     fn from(array: [T; 7]) -> (T, T, T, T, T, T, T) {
-        ArrayIntoTuple(array)
+        let [e0, e1, e2, e3, e4, e5, e6] = array;
+        (e0, e1, e2, e3, e4, e5, e6)
     }
 }
 
@@ -554,7 +554,8 @@ impl<T> From<(T, T, T, T, T, T, T)> for [T; 7] {
 
 impl<T> From<[T; 8]> for (T, T, T, T, T, T, T, T) {
     fn from(array: [T; 8]) -> (T, T, T, T, T, T, T, T) {
-        ArrayIntoTuple(array)
+        let [e0, e1, e2, e3, e4, e5, e6, e7] = array;
+        (e0, e1, e2, e3, e4, e5, e6, e7)
     }
 }
 
@@ -567,7 +568,8 @@ impl<T> From<(T, T, T, T, T, T, T, T)> for [T; 8] {
 
 impl<T> From<[T; 9]> for (T, T, T, T, T, T, T, T, T) {
     fn from(array: [T; 9]) -> (T, T, T, T, T, T, T, T, T) {
-        ArrayIntoTuple(array)
+        let [e0, e1, e2, e3, e4, e5, e6, e7, e8] = array;
+        (e0, e1, e2, e3, e4, e5, e6, e7, e8)
     }
 }
 
@@ -580,7 +582,8 @@ impl<T> From<(T, T, T, T, T, T, T, T, T)> for [T; 9] {
 
 impl<T> From<[T; 10]> for (T, T, T, T, T, T, T, T, T, T) {
     fn from(array: [T; 10]) -> (T, T, T, T, T, T, T, T, T, T) {
-        ArrayIntoTuple(array)
+        let [e0, e1, e2, e3, e4, e5, e6, e7, e8, e9] = array;
+        (e0, e1, e2, e3, e4, e5, e6, e7, e8, e9)
     }
 }
 
@@ -593,7 +596,8 @@ impl<T> From<(T, T, T, T, T, T, T, T, T, T)> for [T; 10] {
 
 impl<T> From<[T; 11]> for (T, T, T, T, T, T, T, T, T, T, T) {
     fn from(array: [T; 11]) -> (T, T, T, T, T, T, T, T, T, T, T) {
-        ArrayIntoTuple(array)
+        let [e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10] = array;
+        (e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10)
     }
 }
 
@@ -606,7 +610,8 @@ impl<T> From<(T, T, T, T, T, T, T, T, T, T, T)> for [T; 11] {
 
 impl<T> From<[T; 12]> for (T, T, T, T, T, T, T, T, T, T, T, T) {
     fn from(array: [T; 12]) -> (T, T, T, T, T, T, T, T, T, T, T, T) {
-        ArrayIntoTuple(array)
+        let [e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11] = array;
+        (e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11)
     }
 }
 

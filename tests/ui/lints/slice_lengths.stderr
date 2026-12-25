@@ -1,0 +1,35 @@
+[E0330] Warning: unreachable pattern
+   ╭─[ tests/ui/lints/slice_lengths.sabi:8:9 ]
+   │
+ 8 │         _ => 1 / 0,
+   │         ┬  
+   │         ╰── no value can reach this
+───╯
+[E0601] Error: this operation will panic at runtime
+   ╭─[ tests/ui/lints/slice_lengths.sabi:8:14 ]
+   │
+ 8 │         _ => 1 / 0,
+   │              ──┬──  
+   │                ╰──── attempt to divide `1_i32` by zero
+───╯
+[E0330] Warning: unreachable pattern
+    ╭─[ tests/ui/lints/slice_lengths.sabi:18:9 ]
+    │
+ 18 │         _ => 1 / 0,
+    │         ┬  
+    │         ╰── no value can reach this
+────╯
+[E0601] Error: this operation will panic at runtime
+    ╭─[ tests/ui/lints/slice_lengths.sabi:18:14 ]
+    │
+ 18 │         _ => 1 / 0,
+    │              ──┬──  
+    │                ╰──── attempt to divide `1_i32` by zero
+────╯
+[E0330] Warning: unreachable pattern
+    ╭─[ tests/ui/lints/slice_lengths.sabi:27:9 ]
+    │
+ 27 │         [_] => 1 / 0, //~ WARN E0330 unreachable pattern
+    │         ─┬─  
+    │          ╰─── no value can reach this
+────╯

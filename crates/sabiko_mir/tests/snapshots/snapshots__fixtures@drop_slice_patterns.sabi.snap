@@ -1,0 +1,177 @@
+---
+source: crates/sabiko_mir/tests/snapshots.rs
+expression: "sabiko_mir::pretty::print_user_bodies(&bodies, &resolve, &typeck)"
+input_file: crates/sabiko_mir/tests/fixtures/drop_slice_patterns.sabi
+---
+fn <D as Drop>::drop(_1: &mut D) {
+    let mut _0: ();
+
+    bb0: {
+        _0 = const ();
+        goto -> bb1;
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+fn Moved(_1: [D; 5], _2: bool) {
+    let mut _0: ();
+    let mut _3: bool;
+    let _4: D;                           // x
+    cleanup c0: _1 => drop(_1);
+    cleanup c1 in c0: _4 => drop(_4);
+
+    bb0 (cleanup c0): {
+        StorageLive(_3);
+        _3 = copy _2;
+        switchInt(copy _3) -> [0: bb2, otherwise: bb1];
+    }
+
+    bb1 (cleanup c0): {
+        StorageDead(_3);
+        StorageLive(_4);
+        _4 = move _1[1 of 5];
+        goto -> bb3;
+    }
+
+    bb2 (cleanup c0): {
+        StorageDead(_3);
+        _0 = const ();
+        goto -> bb6;
+    }
+
+    bb3 (cleanup c1): {
+        _0 = const ();
+        goto -> bb4;
+    }
+
+    bb4 (cleanup c0): {
+        drop(_4) -> bb5;
+    }
+
+    bb5 (cleanup c0): {
+        StorageDead(_4);
+        goto -> bb6;
+    }
+
+    bb6: {
+        drop(_1) -> bb7;
+    }
+
+    bb7: {
+        return;
+    }
+}
+
+fn Rest(_1: [D; 3]) -> [D; 2] {
+    let mut _0: [D; 2];
+    let _2: [D; 2];                      // rest
+    cleanup c0: _1 => drop(_1);
+    cleanup c1 in c0: _2 => drop(_2);
+
+    bb0 (cleanup c0): {
+        StorageLive(_2);
+        _2 = move _1[1:3];
+        goto -> bb1;
+    }
+
+    bb1 (cleanup c1): {
+        _0 = move _2;
+        goto -> bb2;
+    }
+
+    bb2 (cleanup c0): {
+        drop(_2) -> bb3;
+    }
+
+    bb3: {
+        StorageDead(_2);
+        drop(_1) -> bb4;
+    }
+
+    bb4: {
+        return;
+    }
+}
+
+fn MaybeRest(_1: [D; 3], _2: bool) {
+    let mut _0: ();
+    let mut _3: bool;
+    let _4: [D; 2];                      // rest
+    cleanup c0: _1 => drop(_1);
+    cleanup c1 in c0: _4 => drop(_4);
+
+    bb0 (cleanup c0): {
+        StorageLive(_3);
+        _3 = copy _2;
+        switchInt(copy _3) -> [0: bb2, otherwise: bb1];
+    }
+
+    bb1 (cleanup c0): {
+        StorageDead(_3);
+        StorageLive(_4);
+        _4 = move _1[1:3];
+        goto -> bb3;
+    }
+
+    bb2 (cleanup c0): {
+        StorageDead(_3);
+        _0 = const ();
+        goto -> bb6;
+    }
+
+    bb3 (cleanup c1): {
+        _0 = const ();
+        goto -> bb4;
+    }
+
+    bb4 (cleanup c0): {
+        drop(_4) -> bb5;
+    }
+
+    bb5 (cleanup c0): {
+        StorageDead(_4);
+        goto -> bb6;
+    }
+
+    bb6: {
+        drop(_1) -> bb7;
+    }
+
+    bb7: {
+        return;
+    }
+}
+
+fn InElement(_1: [(D, D); 2]) {
+    let mut _0: ();
+    let _2: D;                           // x
+    cleanup c0: _1 => drop(_1);
+    cleanup c1 in c0: _2 => drop(_2);
+
+    bb0 (cleanup c0): {
+        StorageLive(_2);
+        _2 = move _1[0 of 2].1;
+        goto -> bb1;
+    }
+
+    bb1 (cleanup c1): {
+        _0 = const ();
+        goto -> bb2;
+    }
+
+    bb2 (cleanup c0): {
+        drop(_2) -> bb3;
+    }
+
+    bb3: {
+        StorageDead(_2);
+        drop(_1) -> bb4;
+    }
+
+    bb4: {
+        return;
+    }
+}

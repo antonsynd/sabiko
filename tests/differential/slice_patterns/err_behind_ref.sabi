@@ -1,0 +1,9 @@
+// No element is moved out of an array behind a reference.
+struct S {
+    V: i32,
+}
+
+fn F(a: [S; 3]) {
+    let r = &a;
+    let [x, ..] = *r;
+}

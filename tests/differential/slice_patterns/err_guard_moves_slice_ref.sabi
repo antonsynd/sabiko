@@ -1,0 +1,13 @@
+// A length is compared again after a guard that moved the reference.
+fn Take<T>(x: T) {}
+
+fn F(s: &mut [i32]) {
+    match *s {
+        [_, ..] if {
+            Take(s);
+            false
+        } => {},
+        [_] => {},
+        _ => {},
+    }
+}

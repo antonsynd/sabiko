@@ -1,0 +1,14 @@
+// An element moved in a loop is moved again in the next iteration.
+struct S {
+    V: i32,
+}
+
+fn C() -> bool {
+    true
+}
+
+fn F(a: [S; 3]) {
+    while C() {
+        let [x, ..] = a;
+    }
+}
