@@ -19,7 +19,7 @@
 use polonius_engine::Atom;
 use sabiko_mir::{Mutability, PlaceElem, Ty};
 
-use sabiko_resolve::DefId;
+use sabiko_resolve::{DefId, LangItem};
 use sabiko_span::fx::HashSet;
 use sabiko_types::traits::BuiltinImpl;
 use sabiko_types::{FnSig, ImplDef, ItemTypes, SelfKind};
@@ -124,15 +124,23 @@ impl RegionTy {
 
     /// The region type of an instance of the struct or enum `def` whose arguments have the
     /// region types `args`: each field's, with the type's parameters replaced by them.
-    fn adt(def: DefId, args: Vec<RegionTy>, items: &ItemTypes) -> Self {
+    /// Without `with_fields`, its fields are left out.
+    fn adt(def: DefId, args: Vec<RegionTy>, items: &ItemTypes, with_fields: bool) -> Self {
         if args.iter().all(|a| *a == RegionTy::Other) {
             return RegionTy::Other;
+        }
+        if !with_fields {
+            return RegionTy::Adt {
+                args,
+                fields: Vec::new(),
+            };
         }
         let adt = items.adt(def);
         let params = Params {
             defs: &adt.generics,
             args: &args,
             items,
+            with_fields,
         };
         let variants: Vec<&[sabiko_types::FieldDef]> = if adt.is_enum() {
             adt.variants().iter().map(|v| v.fields.as_slice()).collect()
@@ -327,6 +335,7 @@ pub fn signature_regions(
         defs: if args.is_empty() { &[] } else { &sig.generics },
         args: &args,
         items,
+        with_fields: true,
     };
     let inputs: Vec<RegionTy> = sig
         .inputs
@@ -415,14 +424,9 @@ pub fn bound_region_links(
         defs: generics,
         args: generic_regions,
         items,
+        with_fields: false,
     };
-    let mut links = Links {
-        items,
-        caller_env,
-        supply,
-        followed: HashSet::default(),
-        out: Vec::new(),
-    };
+    let mut links = Links::new(items, caller_env, supply);
     for pred in env {
         let (pred_ty, pred_args) =
             sabiko_types::traits::instantiate_pred(pred, generics, generic_args);
@@ -435,7 +439,63 @@ pub fn bound_region_links(
     Ok(links.out)
 }
 
-/// The proofs of one call's bounds, followed for [`bound_region_links`].
+/// The origins that copying a value of type `ty` makes equal: proving `ty: Copy` relates
+/// them, as rustc does wherever its MIR has a `copy` (decision 127). An origin is named by
+/// its index in [`RegionTy::origins`], so that one answer serves every place of the type.
+/// `env` are the bounds in scope. The relations are those of [`bound_region_links`]; they
+/// form classes, and each origin but the first of its class is paired with that one.
+///
+/// # Errors
+///
+/// When the type checker's proof of `ty: Copy` cannot be followed, as in
+/// [`bound_region_links`].
+pub fn copy_region_links(
+    items: &ItemTypes,
+    ty: &Ty,
+    env: &[sabiko_types::traits::Predicate],
+) -> Result<Vec<(usize, usize)>, String> {
+    let Some(copy) = items.lang_item(LangItem::Copy) else {
+        return Ok(Vec::new());
+    };
+    let mut supply = OriginSupply::default();
+    // The proof reads the arguments of an instance only, never its fields.
+    let params = Params {
+        with_fields: false,
+        ..Params::none(items)
+    };
+    // Origins are handed out in the order of `RegionTy::origins`, so an origin's number is
+    // its index there; the proof's own, if it makes any, come after them.
+    let region = params.fresh(ty, &mut supply);
+    let count = supply.next;
+    let mut links = Links::new(items, env, &mut supply);
+    links.follow(copy, vec![ty.clone()], vec![region], 0)?;
+    let pairs = links.out;
+
+    // The classes of a union-find whose root is the least member.
+    let mut parent: Vec<usize> = (0..supply.next).collect();
+    for (a, b) in &pairs {
+        for (x, y) in a.origins().into_iter().zip(b.origins()) {
+            let (x, y) = (root(&mut parent, x.0), root(&mut parent, y.0));
+            parent[x.max(y)] = x.min(y);
+        }
+    }
+    Ok((0..count)
+        .map(|i| (root(&mut parent, i), i))
+        .filter(|(first, i)| first != i)
+        .collect())
+}
+
+/// The root of `i` in the union-find `parent`, halving the path to it.
+fn root(parent: &mut [usize], mut i: usize) -> usize {
+    while parent[i] != i {
+        parent[i] = parent[parent[i]];
+        i = parent[i];
+    }
+    i
+}
+
+/// The proofs of one call's bounds, or of one type's `Copy`, followed for
+/// [`bound_region_links`] and [`copy_region_links`].
 struct Links<'a> {
     items: &'a ItemTypes,
     caller_env: &'a [sabiko_types::traits::Predicate],
@@ -447,7 +507,21 @@ struct Links<'a> {
     out: Vec<(RegionTy, RegionTy)>,
 }
 
-impl Links<'_> {
+impl<'a> Links<'a> {
+    fn new(
+        items: &'a ItemTypes,
+        caller_env: &'a [sabiko_types::traits::Predicate],
+        supply: &'a mut OriginSupply,
+    ) -> Self {
+        Links {
+            items,
+            caller_env,
+            supply,
+            followed: HashSet::default(),
+            out: Vec::new(),
+        }
+    }
+
     /// Follows the proof of the trait reference of `tr` at `tys` (`Self` first), whose
     /// region types are `regions`, `depth` blocks below the call's bound.
     fn follow(
@@ -521,6 +595,7 @@ impl Links<'_> {
             defs: &imp.generics,
             args: &bound,
             items: self.items,
+            with_fields: false,
         };
         for (pred, goal) in imp.preds.iter().zip(imp.goals(impl_args)) {
             let mut pred_regions = vec![params.fresh(&pred.self_ty, self.supply)];
@@ -647,6 +722,9 @@ struct Params<'a> {
     defs: &'a [DefId],
     args: &'a [RegionTy],
     items: &'a ItemTypes,
+    /// Whether an instance's region type gets its fields'. A proof of a bound needs only
+    /// the arguments', and the fields' double the type at every level (#156).
+    with_fields: bool,
 }
 
 impl<'a> Params<'a> {
@@ -656,6 +734,7 @@ impl<'a> Params<'a> {
             defs: &[],
             args: &[],
             items,
+            with_fields: true,
         }
     }
 
@@ -695,7 +774,7 @@ impl<'a> Params<'a> {
             // `RegionTy::adt` is `Other` when no argument holds a reference.
             Ty::Adt(def, args) => {
                 let args = args.iter().map(|a| self.fresh(a, supply)).collect();
-                RegionTy::adt(*def, args, self.items)
+                RegionTy::adt(*def, args, self.items, self.with_fields)
             }
             _ => RegionTy::Other,
         }
@@ -719,7 +798,7 @@ impl<'a> Params<'a> {
             // `RegionTy::adt` is `Other` when no argument holds a reference.
             Ty::Adt(def, args) => {
                 let args = args.iter().map(|a| self.uniform(a, origin)).collect();
-                RegionTy::adt(*def, args, self.items)
+                RegionTy::adt(*def, args, self.items, self.with_fields)
             }
             _ => RegionTy::Other,
         }

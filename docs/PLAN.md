@@ -2864,6 +2864,16 @@ locals, and that walk skipped the fields of a struct or enum without generic arg
 `D<i32>` `drop` nobody emitted (ILVerify's missing method). It now descends into them.
 Test: `tests/run-pass/structs/drop_glue_of_unbuilt_generic_field.sabi`.
 
+Update (2026-12-24), loans through a type's `Copy` impl (#284, decision 127). Using a value
+by copy proves its type `Copy`, and an `impl` block whose bounds or header relate the type's
+parameters then relates their loans; Sabiko did so for calls only, and accepted a write to
+a local that a copy still borrowed. Every copy of a place and every repeat of length above 1
+now does. Compared with rustc 1.99.1: 210 hand-written programs and 12000 random ones, with
+no difference in a copy's loans but this one: a copy on a path that does not reach the use
+(`if c { let s = r; return; }`) relates nothing there, while NLL's constraints hold for the
+whole body; rustc's Polonius mode accepts those programs too. Tests: 33 programs in
+`tests/differential/copy_bounds` and two unit tests in `crates/sabiko_borrowck/tests/loans.rs`.
+
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 
 Work

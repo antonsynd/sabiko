@@ -1,0 +1,13 @@
+// A copy of a field that holds such a value.
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+fn F() {
+    let mut a = 1;
+    let b = 2;
+    let p = (R { X: &a, Y: &b }, 1);
+    let s = p.0;
+    let q = s.Y;
+    a = 3;
+    PrintLine(*q);
+}

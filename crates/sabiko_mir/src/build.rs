@@ -2776,6 +2776,14 @@ impl<'a> Builder<'a> {
             Place::local(self.as_temp(init))
         };
         self.extend_at = None;
+        if matches!(pat.kind, PatKind::Ident { by_ref: false, .. })
+            && place.is_local()
+            && self.body.local_decl(place.local).kind == LocalKind::Temp
+        {
+            // `let s @ P { .. } = F();`: a name for the whole value is copied out of the
+            // temporary, which a mention marks as matched (rustc mentions every one).
+            self.push_stmt(StatementKind::PlaceMention(place.clone()), init.span);
+        }
         if self.ty(init).is_uninhabited() {
             // `let (a, b) = return;`: nothing to bind; the code after it is unreachable.
             self.declare_pattern_locals(pat);

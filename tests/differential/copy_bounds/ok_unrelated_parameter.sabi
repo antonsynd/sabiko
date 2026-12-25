@@ -1,0 +1,13 @@
+// Only the parameters the bounds relate are made equal: `C` stands apart.
+struct R<A, B, C> { X: A, Y: B, Z: C }
+impl<A: Into<B> + Copy, B: Copy, C: Copy> Clone for R<A, B, C> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy, C: Copy> Copy for R<A, B, C> {}
+fn F() {
+    let mut a = 1;
+    let b = 2;
+    let r = R { X: &b, Y: &b, Z: &a };
+    let s = r;
+    let q = s.Y;
+    a = 3;
+    PrintLine(*q);
+}

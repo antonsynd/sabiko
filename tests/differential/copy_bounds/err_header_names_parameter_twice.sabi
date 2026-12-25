@@ -1,0 +1,13 @@
+// The header `R<A, A>` itself makes the two origins equal.
+struct R<A, B> { X: A, Y: B }
+impl<A: Copy> Clone for R<A, A> { fn clone(&self) -> Self { loop {} } }
+impl<A: Copy> Copy for R<A, A> {}
+fn F() {
+    let mut a = 1;
+    let b = 2;
+    let r = R { X: &a, Y: &b };
+    let s = r;
+    let q = s.Y;
+    a = 3;
+    PrintLine(*q);
+}

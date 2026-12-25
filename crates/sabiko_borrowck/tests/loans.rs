@@ -8,7 +8,7 @@
 use std::fmt::Write as _;
 
 use sabiko_borrowck::loans::regions::{
-    bound_region_links, signature_regions, Origin, OriginSupply, RegionTy,
+    bound_region_links, copy_region_links, signature_regions, Origin, OriginSupply, RegionTy,
 };
 use sabiko_borrowck::loans::{check_loans, check_signatures};
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink};
@@ -2527,6 +2527,232 @@ fn drop_conflicts_with_a_live_shared_loan_of_a_field() {
             ["E0413 `g.Id` does not live long enough"],
             "mutable loan: {mutable_loan}"
         );
+    }
+}
+
+/// Types related by their `Copy` blocks: `Rel` holds between a type and itself, so
+/// copying an `R<&'1 i32, &'2 i32>` or an `H<&'1 i32, &'2 i32>` makes `'1` and `'2` equal.
+const COPY_SRC: &str = r"
+trait Rel<T> {}
+
+impl<T> Rel<T> for T {}
+
+struct R<A, B> {
+    X: A,
+    Y: B,
+}
+
+impl<A: Rel<B> + Copy, B: Copy> Clone for R<A, B> {
+    fn clone(&self) -> Self {
+        loop {}
+    }
+}
+
+impl<A: Rel<B> + Copy, B: Copy> Copy for R<A, B> {}
+
+struct H<A, B> {
+    X: A,
+    Y: B,
+}
+
+impl<A: Copy> Clone for H<A, A> {
+    fn clone(&self) -> Self {
+        loop {}
+    }
+}
+
+impl<A: Copy> Copy for H<A, A> {}
+
+struct K<A, B> {
+    X: A,
+    Y: B,
+}
+
+impl<A: Copy, B: Copy> Clone for K<A, B> {
+    fn clone(&self) -> Self {
+        loop {}
+    }
+}
+
+impl<A: Copy, B: Copy> Copy for K<A, B> {}
+
+#[derive(Clone, Copy)]
+struct G<T> {
+    V: T,
+}
+
+struct N<T> {
+    V: T,
+}
+
+fn Main() {}
+";
+
+/// The front end's results for [`COPY_SRC`] and its instance types.
+struct CopyTypes {
+    resolve: ResolveResults,
+    typeck: TypeckResults,
+}
+
+impl CopyTypes {
+    fn new() -> Self {
+        let mut sink = DiagnosticSink::new();
+        let mut ast = sabiko_parser::parse_file(FileId(0), COPY_SRC, &mut sink);
+        let resolve = sabiko_resolve::resolve(&mut ast, &mut sink);
+        let typeck = sabiko_types::typeck(&ast, &resolve, &mut sink);
+        assert!(!sink.has_errors(), "{:?}", sink.diagnostics());
+        Self { resolve, typeck }
+    }
+
+    fn def(&self, kind: DefKind, name: &str) -> DefId {
+        self.resolve
+            .defs_of_kind(kind)
+            .find(|&d| self.resolve.def(d).name == name)
+            .unwrap_or_else(|| panic!("no {kind:?} named {name}"))
+    }
+
+    fn of(&self, name: &str, args: &[Ty]) -> Ty {
+        Ty::Adt(self.def(DefKind::Struct, name), args.into())
+    }
+
+    fn links(&self, ty: &Ty) -> Result<Vec<(usize, usize)>, String> {
+        copy_region_links(&self.typeck.items, ty, &[])
+    }
+}
+
+#[test]
+fn copying_relates_the_origins_the_copy_blocks_relate() {
+    let tys = CopyTypes::new();
+    let r = || Ty::shared_ref(Ty::I32);
+    let pair = |a: Ty, b: Ty| Ty::Tuple(Box::new(vec![a, b]));
+    let rel = tys.of("R", &[r(), r()]);
+    for (ty, links) in [
+        (rel.clone(), vec![(0, 1)]),
+        (tys.of("H", &[r(), r()]), vec![(0, 1)]),
+        // The parts keep their own places, whatever holds them.
+        (pair(r(), rel.clone()), vec![(1, 2)]),
+        (tys.of("G", &[pair(rel.clone(), r())]), vec![(0, 1)]),
+        (tys.of("K", &[r(), rel.clone()]), vec![(1, 2)]),
+        (Ty::Array(Box::new(rel.clone()), 3), vec![(0, 1)]),
+        // Both arguments and the parts of each: one class of four.
+        (
+            tys.of("R", &[rel.clone(), rel.clone()]),
+            vec![(0, 1), (0, 2), (0, 3)],
+        ),
+        // Two instances side by side are two classes.
+        (
+            tys.of("K", &[rel.clone(), rel.clone()]),
+            vec![(0, 1), (2, 3)],
+        ),
+        // `A: Rel<B>` relates the pairs element by element.
+        (
+            tys.of("R", &[pair(r(), r()), pair(r(), r())]),
+            vec![(0, 2), (1, 3)],
+        ),
+        // Nothing relates two parameters here, a reference is `Copy` whatever it refers
+        // to, and there is nothing to relate without references.
+        (tys.of("K", &[r(), r()]), vec![]),
+        (tys.of("G", &[pair(r(), r())]), vec![]),
+        (Ty::shared_ref(rel), vec![]),
+        (tys.of("R", &[Ty::I32, Ty::I32]), vec![]),
+    ] {
+        assert_eq!(tys.links(&ty), Ok(links), "{}", ty.display(&tys.resolve));
+    }
+    // A type that is not `Copy` has no proof to follow: an error, never "no relation".
+    let err = tys.links(&tys.of("N", &[r()])).expect_err("not Copy");
+    assert!(err.contains("no `impl` block proves"), "{err}");
+}
+
+/// Where a value of type `R<&i32, &i32>` is before `q` is read out of `s`.
+#[derive(Clone, Copy, Debug)]
+enum Source {
+    User,
+    /// The temporary an expression was evaluated into: rustc's MIR moves out of it.
+    Temp,
+    /// A temporary a pattern is matched against, which the pattern copies out of.
+    MatchedTemp,
+    Repeat(u64),
+    /// A field of a temporary.
+    Field,
+}
+
+#[test]
+fn a_copy_of_a_place_relates_origins_and_the_read_of_a_temporary_does_not() {
+    let tys = CopyTypes::new();
+    let int_ref = Ty::shared_ref(Ty::I32);
+    let rel = tys.of("R", &[int_ref.clone(), int_ref.clone()]);
+    let rel_def = tys.def(DefKind::Struct, "R");
+    for (source, related) in [
+        (Source::User, true),
+        (Source::Temp, false),
+        (Source::MatchedTemp, true),
+        (Source::Repeat(1), false),
+        (Source::Repeat(2), true),
+        (Source::Field, true),
+    ] {
+        // a = 1; b = 2; from = R { X: &a, Y: &b }; s = copy from (or [copy from; n]);
+        // q = s.Y; a = 3; n = *q
+        let mut mir = BodyBuilder::for_fn(tys.def(DefKind::Fn, "Main"), "Main", Ty::Unit);
+        let a = mir.user("a", Ty::I32, Mutability::Mut);
+        let b = mir.user("b", Ty::I32, Mutability::Not);
+        let from = match source {
+            Source::User => mir.user("r", rel.clone(), Mutability::Not),
+            _ => mir.temp(rel.clone()),
+        };
+        let holder = mir.temp(Ty::Tuple(Box::new(vec![rel.clone()])));
+        let (ref_a, ref_b) = (mir.temp(int_ref.clone()), mir.temp(int_ref.clone()));
+        let s_ty = match source {
+            Source::Repeat(n) => Ty::Array(Box::new(rel.clone()), n),
+            _ => rel.clone(),
+        };
+        let s = mir.user("s", s_ty, Mutability::Not);
+        let q = mir.user("q", int_ref.clone(), Mutability::Not);
+        let (index, read) = (mir.temp(Ty::Prim(PrimTy::Usize)), mir.temp(Ty::I32));
+        let bb = mir.block();
+        mir.assign(bb, local(a), Rvalue::Use(int(1)));
+        mir.assign(bb, local(b), Rvalue::Use(int(2)));
+        mir.assign(bb, local(ref_a), shared(local(a)));
+        mir.assign(bb, local(ref_b), shared(local(b)));
+        mir.assign(
+            bb,
+            local(from),
+            Rvalue::Aggregate(
+                AggregateKind::Adt(rel_def, [int_ref.clone(), int_ref.clone()].into()),
+                vec![Operand::Copy(local(ref_a)), Operand::Copy(local(ref_b))],
+            ),
+        );
+        if let Source::MatchedTemp = source {
+            mir.stmt(bb, StatementKind::PlaceMention(local(from)));
+        }
+        let copied = Operand::Copy(match source {
+            Source::Field => {
+                let tuple =
+                    Rvalue::Aggregate(AggregateKind::Tuple, vec![Operand::Copy(local(from))]);
+                mir.assign(bb, local(holder), tuple);
+                local(holder).field(0, rel.clone())
+            }
+            _ => local(from),
+        });
+        let part = if let Source::Repeat(count) = source {
+            mir.assign(bb, local(s), Rvalue::Repeat(copied, count));
+            local(s).index(index)
+        } else {
+            mir.assign(bb, local(s), Rvalue::Use(copied));
+            local(s)
+        };
+        mir.assign(bb, local(q), use_copy(part.field(1, int_ref.clone())));
+        mir.assign(bb, local(a), Rvalue::Use(int(3)));
+        mir.assign(bb, local(read), use_copy(deref(q)));
+        mir.finish_unit(bb);
+        let mut sink = DiagnosticSink::new();
+        check_loans(&mir.finish(), &tys.resolve, &tys.typeck, &mut sink);
+        let messages: Vec<String> = sink.into_vec().iter().map(render).collect();
+        let expected: &[&str] = if related {
+            &["E0410 cannot assign to `a` because it is borrowed"]
+        } else {
+            &[]
+        };
+        assert_eq!(messages, expected, "{source:?}");
     }
 }
 
