@@ -1,0 +1,6 @@
+// A constant has a size.
+//@ rustc: E0277 E0308
+//@ sabiko: E0208 E0300
+const T: [i32] = [1];
+
+fn Main() {}

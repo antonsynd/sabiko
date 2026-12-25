@@ -1,0 +1,10 @@
+// A block whose bound only leads back to itself stays a candidate (#285): two may apply.
+//@ rustc: E0283
+//@ sabiko: E0313
+trait A {}
+impl<T: A> A for T {}
+struct S;
+trait G<U> { fn Go(&self) -> U; }
+impl<T: A> G<u8> for T { fn Go(&self) -> u8 { 1 } }
+impl G<i64> for S { fn Go(&self) -> i64 { 2 } }
+fn F() { PrintLine(S.Go()); }

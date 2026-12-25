@@ -1,0 +1,21 @@
+// An associated type given by another one of the block.
+
+trait A {
+    type X;
+    type Y;
+}
+
+struct S;
+
+impl A for S {
+    type X = Self::Y;
+    type Y = i32;
+}
+
+fn F() {
+    let x: i32 = G(S);
+}
+
+fn G<T: A>(t: T) -> T::X {
+    loop {}
+}

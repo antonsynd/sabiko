@@ -1,0 +1,17 @@
+// Whether `i32: A` holds depends on `i32: K<_>` at the type it would give `X`: another crate
+// could have a block for that, so the two blocks for `W<i32>` overlap.
+//@ rustc: E0119
+//@ sabiko: E0215
+struct W<T> {
+    V: T,
+}
+trait A {
+    type X;
+}
+trait K<P> {}
+trait B {}
+impl<T: A> B for W<T> {}
+impl B for W<i32> {}
+impl<T: A + K<T::X>> A for T {
+    type X = u8;
+}

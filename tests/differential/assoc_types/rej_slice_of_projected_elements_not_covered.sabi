@@ -1,0 +1,17 @@
+// A slice of one element is not covered, whatever `T::X` is.
+//@ rustc: E0004
+//@ sabiko: E0328
+
+trait It {
+    type X;
+    fn See(&self) -> &[Self::X];
+}
+
+fn Miss<T: It>(t: &T) -> i32 {
+    match t.See() {
+        [] => 0,
+        [_, _, ..] => 2,
+    }
+}
+
+fn Main() {}

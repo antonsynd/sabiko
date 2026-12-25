@@ -1,0 +1,12 @@
+// Each bound of a candidate is weighed on its own (#285): that `S: Mk<U>` makes `U` an
+// `i32`, which is not `Foo`, drops no block, and two may apply.
+//@ rustc: E0283
+//@ sabiko: E0313
+trait Mk<A> {}
+trait Foo {}
+struct S;
+impl Mk<i32> for S {}
+trait T1<U, R> { fn Go(&self) -> R; }
+impl<U: Foo, T: Mk<U>> T1<U, u8> for T { fn Go(&self) -> u8 { 1 } }
+impl T1<bool, i64> for S { fn Go(&self) -> i64 { 2 } }
+fn F() { PrintLine(S.Go()); }

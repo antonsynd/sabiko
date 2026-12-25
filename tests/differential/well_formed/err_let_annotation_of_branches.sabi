@@ -1,0 +1,22 @@
+// The annotated type of merged branches, one of them coerced.
+#[derive(Clone, Copy)]
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn Cond() -> bool {
+    true
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let r = R { N: 1, V: &x };
+    let mut z = r;
+    let w = &mut z;
+    let k: &R<_> = if Cond() { &r } else { w };
+    let n = &k.N;
+    x = 5;
+    *n
+}
+fn Main() {
+    M();
+}

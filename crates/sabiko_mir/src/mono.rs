@@ -12,15 +12,15 @@ use std::collections::hash_map::Entry;
 
 use sabiko_ast::{Item, ItemKind, SourceFile};
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
-use sabiko_resolve::{DefId, DefKind, LangItem, ResolveResults};
+use sabiko_resolve::{CoreItem, DefId, DefKind, Intrinsic, LangItem, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 use sabiko_types::{ConstValue, ItemTypes, Ty, TypeckResults};
 
 use crate::shims::Shims;
 use crate::{
-    AggregateKind, Body, CleanupScope, Operand, Place, PlaceElem, Rvalue, StatementKind,
-    TerminatorKind,
+    AggregateKind, Body, CleanupScope, Local, LocalKind, Operand, Place, PlaceElem, Rvalue,
+    StatementKind, TerminatorKind,
 };
 
 /// How deep a chain of instances may get, each instantiated from the one before at a
@@ -32,15 +32,6 @@ pub const RECURSION_LIMIT: usize = 128;
 /// monomorphisation gives up (`F::<T>` calling `F::<(T, T)>` doubles them at each step);
 /// lower than rustc's `type_length_limit` (about a million), so failing stays fast.
 pub const TYPE_LENGTH_LIMIT: usize = 1 << 16;
-
-/// The number of type nodes in `ty`.
-fn type_length(ty: &Ty) -> usize {
-    1 + match ty {
-        Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => type_length(inner),
-        Ty::Tuple(elems) => elems.iter().map(type_length).sum(),
-        _ => 0,
-    }
-}
 
 /// The name of an instance's method: the function's name, with the generic arguments
 /// (`Id<i32>`, `Swap<&str, (i32, bool)>`) when there are any. A function of a generic
@@ -240,18 +231,14 @@ pub fn monomorphize(
                     None => continue,
                 },
             };
-            let params = &typeck.items.fn_sig(def).generics;
-            let mut own = DiagnosticSink::new();
-            let mut instance =
-                instantiate(template, params, &args, resolve, typeck, &shims, &mut own);
-            instance.instantiated_at = Some(origin.user_call);
-            for mut d in own.into_vec() {
-                // An error found in a prelude body is the user's call's: point at it.
-                if resolve.is_prelude(def) {
-                    d = d.with_label(origin.user_call, "instantiated here");
-                }
-                sink.emit(d);
-            }
+            let instance =
+                match make_instance(template, &args, origin, resolve, typeck, &shims, sink) {
+                    Ok(instance) => instance,
+                    Err(limit) => {
+                        limits.hit(origin.root, resolve.is_prelude(def), limit, sink);
+                        continue;
+                    }
+                };
             enqueue(&instance, depth, origin, &shims, &mut queue, &mut seen);
             out.push(instance);
             origins.push(origin);
@@ -284,6 +271,37 @@ pub fn monomorphize(
     }
 }
 
+/// The instance of `template` at `args`, reached from `origin`, or E0502 when one of its
+/// types is past [`TYPE_LENGTH_LIMIT`].
+fn make_instance(
+    template: &Body,
+    args: &[Ty],
+    origin: Origin,
+    resolve: &ResolveResults,
+    typeck: &TypeckResults,
+    shims: &Shims,
+    sink: &mut DiagnosticSink,
+) -> Result<Body, Diagnostic> {
+    let def = template.def;
+    let params = &typeck.items.fn_sig(def).generics;
+    let mut own = DiagnosticSink::new();
+    let Some(mut instance) = instantiate(template, params, args, resolve, typeck, shims, &mut own)
+    else {
+        // The arguments of the next instance down a chain are nearly as long: not printed.
+        let name = &resolve.def(def).name;
+        return Err(limit_error("type-length", name, origin));
+    };
+    instance.instantiated_at = Some(origin.user_call);
+    for mut d in own.into_vec() {
+        // An error found in a prelude body is the user's call's: point at it.
+        if resolve.is_prelude(def) {
+            d = d.with_label(origin.user_call, "instantiated here");
+        }
+        sink.emit(d);
+    }
+    Ok(instance)
+}
+
 /// E0502 for the instance of `def` at `args`, reached `depth` instances deep, when it is
 /// past [`RECURSION_LIMIT`] or its arguments past [`TYPE_LENGTH_LIMIT`].
 fn limit_reached(
@@ -294,7 +312,7 @@ fn limit_reached(
     resolve: &ResolveResults,
     typeck: &TypeckResults,
 ) -> Option<Diagnostic> {
-    let length: usize = args.iter().map(type_length).sum();
+    let length: usize = args.iter().map(Ty::nodes).sum();
     if depth <= RECURSION_LIMIT && length <= TYPE_LENGTH_LIMIT {
         return None;
     }
@@ -307,13 +325,19 @@ fn limit_reached(
         // Too long to print.
         ("type-length", resolve.def(def).name.clone())
     };
-    let diagnostic = Diagnostic::error(
+    Some(
+        limit_error(limit, &shown, origin)
+            .with_note("each call instantiates the function at a larger type, without end"),
+    )
+}
+
+/// E0502: the instance `shown` is past the limit `limit`.
+fn limit_error(limit: &str, shown: &str, origin: Origin) -> Diagnostic {
+    Diagnostic::error(
         ErrorCode::INSTANTIATION_RECURSION_LIMIT,
         format!("reached the {limit} limit while instantiating `{shown}`"),
     )
     .with_label(origin.user_call, "instantiated here")
-    .with_note("each call instantiates the function at a larger type, without end");
-    Some(diagnostic)
 }
 
 /// The functions of the `core` prelude whose bodies type checking deferred (decision 98),
@@ -445,7 +469,7 @@ impl LimitReports {
 /// at the method that runs: the implementing block's, or the trait's provided one
 /// (decision 84). A call of a block's method that is not generic then names no instance;
 /// one still naming a method without a body names its shim (decision 122), unless it only
-/// copies.
+/// copies. A call of the prelude's `CloneFrom` becomes one of the function for its type.
 fn resolve_trait_calls(
     body: &mut Body,
     resolve: &ResolveResults,
@@ -453,10 +477,14 @@ fn resolve_trait_calls(
     shims: &Shims,
     sink: &mut DiagnosticSink,
 ) {
-    for data in &mut body.blocks {
+    let Body { blocks, locals, .. } = body;
+    for data in blocks {
         let term = data.terminator.as_mut().expect("block has a terminator");
         if let TerminatorKind::Call {
-            func, generic_args, ..
+            func,
+            generic_args,
+            args: operands,
+            ..
         } = &mut term.kind
         {
             if generic_args.is_empty() || generic_args.iter().any(Ty::has_param) {
@@ -467,19 +495,74 @@ fn resolve_trait_calls(
                 .resolve_trait_call(resolve, *func, generic_args);
             *func = f;
             *generic_args = args;
+            for (operand, ty) in clone_from_call(func, generic_args, operands, resolve, shims) {
+                let slice = Place::local(Local(
+                    u32::try_from(locals.len()).expect("fewer than 2^32 locals"),
+                ));
+                let coerced = match operand {
+                    Operand::Copy(_) => Operand::Copy(slice.clone()),
+                    _ => Operand::Move(slice.clone()),
+                };
+                let array = std::mem::replace(operand, coerced);
+                data.statements.push(crate::Statement {
+                    kind: StatementKind::Assign(slice, Rvalue::PointerCoercion(array, ty.clone())),
+                    span: term.span,
+                });
+                locals.push(crate::shims::local_decl(ty, LocalKind::Temp, term.span));
+            }
         }
         if let Some((copy, target)) = copying_clone(term, resolve, shims) {
             data.statements.push(copy);
             term.kind = TerminatorKind::Goto { target };
         }
-        let (statements, locals) = (&mut data.statements, &mut body.locals);
-        crate::comparison_calls::lower(term, statements, locals, resolve, typeck, sink);
+        crate::comparison_calls::lower(term, &mut data.statements, locals, resolve, typeck, sink);
     }
 }
 
+/// For `CloneFrom::<T>(dest, src)` at a concrete `T` (decision 124): makes it a call of the
+/// prelude's function that assigns as `<T as Clone>::clone_from` does. The operands to
+/// coerce first to the slices given: those of an array's. A type whose clone is a copy is
+/// left to [`copying_clone`].
+fn clone_from_call<'a>(
+    func: &mut DefId,
+    generic_args: &mut Vec<Ty>,
+    args: &'a mut [Operand],
+    resolve: &ResolveResults,
+    shims: &Shims,
+) -> Vec<(&'a mut Operand, Ty)> {
+    if resolve.intrinsic(*func) != Some(Intrinsic::CloneFrom)
+        || shims.clone_copies(&generic_args[0])
+    {
+        return Vec::new();
+    }
+    let ty = generic_args[0].clone();
+    let core = |def| resolve.core_item_of(def);
+    let (name, of) = match &ty {
+        Ty::Array(elem, _) => ("CloneFromSlice", vec![(**elem).clone()]),
+        Ty::Adt(def, of) if core(*def) == Some(CoreItem::Option) => {
+            ("CloneFromOption", of.to_vec())
+        }
+        Ty::Adt(def, of) if core(*def) == Some(CoreItem::Result) => {
+            ("CloneFromResult", of.to_vec())
+        }
+        _ => ("CloneFromValue", vec![ty.clone()]),
+    };
+    *func = resolve
+        .defs_of_kind(DefKind::Fn)
+        .find(|&f| resolve.is_prelude(f) && resolve.def(f).name == name)
+        .expect("a function of the prelude");
+    *generic_args = of;
+    let Ty::Array(elem, _) = ty else {
+        return Vec::new();
+    };
+    let slice = Ty::Slice(elem);
+    let tys = [Ty::mut_ref(slice.clone()), Ty::shared_ref(slice)];
+    args.iter_mut().zip(tys).collect()
+}
+
 /// For `Clone::clone(r)` at a `Self` that no `impl Clone` block implements and whose
-/// `clone` is a copy of `*r` ([`Shims::clone_copies`], decision 122): the statement making
-/// it, and the block to go to.
+/// `clone` is a copy of `*r` ([`Shims::clone_copies`], decision 122), and for
+/// `CloneFrom(dest, r)` at such a type: the statement making it, and the block to go to.
 fn copying_clone(
     term: &crate::Terminator,
     resolve: &ResolveResults,
@@ -496,14 +579,20 @@ fn copying_clone(
     else {
         return None;
     };
-    if !resolve.is_lang_method(*func, LangItem::Clone)
+    let assigns = resolve.intrinsic(*func) == Some(Intrinsic::CloneFrom);
+    if !(assigns || resolve.is_lang_method(*func, LangItem::Clone))
         || !generic_args.first().is_some_and(|t| shims.clone_copies(t))
     {
         return None;
     }
-    let r = args.first().and_then(Operand::place)?.clone();
+    let r = args.last().and_then(Operand::place)?.clone();
+    let destination = if assigns {
+        args[0].place()?.clone().deref()
+    } else {
+        destination.clone()
+    };
     let copy = crate::Statement {
-        kind: StatementKind::Assign(destination.clone(), Rvalue::Use(Operand::Copy(r.deref()))),
+        kind: StatementKind::Assign(destination, Rvalue::Use(Operand::Copy(r.deref()))),
         span: term.span,
     };
     Some((copy, *target))
@@ -592,7 +681,9 @@ fn generic_calls(body: &Body, resolve: &ResolveResults) -> Vec<(DefId, Vec<Ty>, 
 
 /// A copy of the generic `template` with `params` replaced by `args` everywhere. A drop of
 /// a place whose type turns out to have no drop glue (`T` instantiated as `i32`) becomes a
-/// jump to its target.
+/// jump to its target. The associated types (`T::Item`, #117) are the ones the arguments'
+/// `impl` blocks give: `None` where such a type is too long ([`TYPE_LENGTH_LIMIT`]) or
+/// never reached, which the caller reports.
 fn instantiate(
     template: &Body,
     params: &[DefId],
@@ -601,9 +692,20 @@ fn instantiate(
     typeck: &TypeckResults,
     shims: &Shims,
     sink: &mut DiagnosticSink,
-) -> Body {
+) -> Option<Body> {
     let mut body = template.clone();
-    let s = |ty: &mut Ty| *ty = ty.subst(params, args);
+    let stuck = std::cell::Cell::new(false);
+    let s = |ty: &mut Ty| {
+        let new = ty.subst(params, args);
+        if !new.has_assoc() {
+            *ty = new;
+            return;
+        }
+        match typeck.items.normalize(&new, &[]) {
+            Ok(new) if new.nodes() <= TYPE_LENGTH_LIMIT => *ty = new,
+            _ => stuck.set(true),
+        }
+    };
     for decl in &mut body.locals {
         s(&mut decl.ty);
     }
@@ -653,6 +755,9 @@ fn instantiate(
             }
         }
     }
+    if stuck.get() {
+        return None;
+    }
     // Drops of places without drop glue go: elaboration and code generation only expect
     // drops of types that have it.
     let glueless: Vec<usize> = body
@@ -680,7 +785,7 @@ fn instantiate(
     eval_assoc_consts(&mut body, resolve, typeck, true, sink);
     body.name = instance_name(resolve, &typeck.items, template.def, args);
     body.instance = args.to_vec();
-    body
+    Some(body)
 }
 
 /// Removes the cleanup scopes of locals whose type turns out to have no drop glue: their

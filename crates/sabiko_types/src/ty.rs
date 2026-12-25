@@ -63,6 +63,13 @@ pub enum Ty {
     /// function that declares it. Monomorphisation substitutes it before code generation
     /// (decision 82), so no later stage than borrow checking sees one.
     Param(DefId),
+    /// `<T as Trait<P..>>::Item` (#117): the associated type (its definition in the trait)
+    /// and the trait reference it is of, `Self` first, then the trait's arguments. Where a
+    /// bound in scope is what proves the reference the type is *rigid*: equal only to
+    /// itself, like a type parameter. Any other one stands for the type its `impl` block
+    /// gives, and [`crate::ItemTypes::normalize`] replaces it: signatures and bodies hold
+    /// rigid ones only, and substituting in them gives types to normalise again.
+    Assoc(Box<(DefId, Vec<Ty>)>),
     Infer(TyVid),
     /// Produced after an error was reported; unifies with everything silently.
     Error,
@@ -104,6 +111,7 @@ impl Ty {
             Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => inner.references_error(),
             Ty::Tuple(elems) => elems.iter().any(Ty::references_error),
             Ty::Adt(_, args) => args.iter().any(Ty::references_error),
+            Ty::Assoc(p) => p.1.iter().any(Ty::references_error),
             _ => false,
         }
     }
@@ -162,7 +170,7 @@ impl Ty {
             Ty::Tuple(elems) => elems.iter().all(Ty::is_copy),
             Ty::Array(elem, _) => elem.is_copy(),
             // A type parameter has no bounds yet, so nothing makes it `Copy` (rustc).
-            Ty::Adt(..) | Ty::Slice(_) | Ty::Infer(_) | Ty::Param(_) => false,
+            Ty::Adt(..) | Ty::Slice(_) | Ty::Infer(_) | Ty::Param(_) | Ty::Assoc(_) => false,
         }
     }
 
@@ -174,6 +182,7 @@ impl Ty {
             Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => inner.mentions(param),
             Ty::Tuple(elems) => elems.iter().any(|e| e.mentions(param)),
             Ty::Adt(_, args) => args.iter().any(|a| a.mentions(param)),
+            Ty::Assoc(p) => p.1.iter().any(|a| a.mentions(param)),
             _ => false,
         }
     }
@@ -186,8 +195,57 @@ impl Ty {
             Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => inner.has_param(),
             Ty::Tuple(elems) => elems.iter().any(Ty::has_param),
             Ty::Adt(_, args) => args.iter().any(Ty::has_param),
+            Ty::Assoc(p) => p.1.iter().any(Ty::has_param),
             _ => false,
         }
+    }
+
+    /// Whether the type holds an associated type of a trait reference, rigid or not
+    /// ([`Ty::Assoc`]).
+    #[must_use]
+    pub fn has_assoc(&self) -> bool {
+        matches!(self, Ty::Assoc(_)) || self.parts().iter().any(Ty::has_assoc)
+    }
+
+    /// The types directly in this one: a tuple's or an array's elements, a reference's
+    /// referent, a struct's or enum's type arguments, an associated type's trait reference.
+    #[must_use]
+    pub fn parts(&self) -> &[Ty] {
+        match self {
+            Ty::Tuple(elems) => elems,
+            Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => {
+                std::slice::from_ref(inner)
+            }
+            Ty::Adt(_, args) => args,
+            Ty::Assoc(p) => &p.1,
+            _ => &[],
+        }
+    }
+
+    /// The type with each of its [`Self::parts`] replaced by what `f` makes of it.
+    ///
+    /// # Errors
+    ///
+    /// The first error of `f`.
+    pub fn try_map_parts<E>(&self, mut f: impl FnMut(&Ty) -> Result<Ty, E>) -> Result<Ty, E> {
+        Ok(match self {
+            Ty::Ref(m, inner) => Ty::Ref(*m, Box::new(f(inner)?)),
+            Ty::Array(inner, n) => Ty::Array(Box::new(f(inner)?), *n),
+            Ty::Slice(inner) => Ty::Slice(Box::new(f(inner)?)),
+            Ty::Tuple(elems) => Ty::Tuple(Box::new(elems.iter().map(f).collect::<Result<_, E>>()?)),
+            Ty::Adt(def, args) => Ty::Adt(*def, args.iter().map(f).collect::<Result<_, E>>()?),
+            Ty::Assoc(p) => {
+                let args = p.1.iter().map(f).collect::<Result<_, E>>()?;
+                Ty::Assoc(Box::new((p.0, args)))
+            }
+            _ => self.clone(),
+        })
+    }
+
+    /// How many constructors the type has.
+    #[must_use]
+    pub fn nodes(&self) -> usize {
+        1 + self.parts().iter().map(Ty::nodes).sum::<usize>()
     }
 
     /// The type with each parameter `params[i]` replaced by `args[i]`; parameters not in
@@ -212,6 +270,10 @@ impl Ty {
                 Ty::Tuple(Box::new(elems.iter().map(|e| e.map_params(f)).collect()))
             }
             Ty::Adt(def, args) => Ty::Adt(*def, args.iter().map(|a| a.map_params(f)).collect()),
+            Ty::Assoc(p) => Ty::Assoc(Box::new((
+                p.0,
+                p.1.iter().map(|a| a.map_params(f)).collect(),
+            ))),
             _ => self.clone(),
         }
     }
@@ -223,19 +285,22 @@ impl Ty {
             Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => inner.has_infer(),
             Ty::Tuple(elems) => elems.iter().any(Ty::has_infer),
             Ty::Adt(_, args) => args.iter().any(Ty::has_infer),
+            Ty::Assoc(p) => p.1.iter().any(Ty::has_infer),
             _ => false,
         }
     }
 
     /// Whether the type contains a reference anywhere (directly, or in a tuple element, an
     /// array element, or a generic argument of a struct or enum: every type parameter
-    /// appears in a field, E0340).
+    /// appears in a field, E0340). The arguments of a rigid associated type count: what it
+    /// stands for may hold theirs.
     #[must_use]
     pub fn has_ref(&self) -> bool {
         match self {
             Ty::Ref(..) => true,
             Ty::Tuple(elems) => elems.iter().any(Ty::has_ref),
             Ty::Adt(_, args) => args.iter().any(Ty::has_ref),
+            Ty::Assoc(p) => p.1.iter().any(Ty::has_ref),
             Ty::Array(elem, _) | Ty::Slice(elem) => elem.has_ref(),
             _ => false,
         }
@@ -248,10 +313,9 @@ impl Ty {
     pub fn implies_outlives(&self) -> bool {
         match self {
             Ty::Ref(_, inner) => inner.has_ref() || inner.has_param(),
-            Ty::Tuple(elems) => elems.iter().any(Ty::implies_outlives),
-            Ty::Adt(_, args) => args.iter().any(Ty::implies_outlives),
-            Ty::Array(elem, _) | Ty::Slice(elem) => elem.implies_outlives(),
-            _ => false,
+            // A rigid one: its trait reference holds no reference.
+            Ty::Assoc(_) => false,
+            _ => self.parts().iter().any(Ty::implies_outlives),
         }
     }
 
@@ -298,6 +362,23 @@ impl Ty {
                     }
                     out.push('>');
                 }
+            }
+            Ty::Assoc(p) => {
+                let (item, args) = &**p;
+                let info = resolve.def(*item);
+                out.push('<');
+                args[0].write(resolve, out, symbol);
+                out.push_str(" as ");
+                out.push_str(&name(info.parent.expect("a trait's item")));
+                for (i, a) in args[1..].iter().enumerate() {
+                    out.push_str(if i == 0 { "<" } else { ", " });
+                    a.write(resolve, out, symbol);
+                }
+                if args.len() > 1 {
+                    out.push('>');
+                }
+                out.push_str(">::");
+                out.push_str(&info.name);
             }
             Ty::Ref(m, inner) => {
                 out.push('&');
@@ -389,6 +470,32 @@ mod tests {
         assert!(Ty::Slice(Box::new(tuple(vec![Ty::mut_ref(Ty::I32)]))).has_ref());
         assert!(!Ty::Array(Box::new(Ty::I32), 2).has_ref());
         assert!(!Ty::Slice(Box::new(Ty::BOOL)).has_ref());
+    }
+
+    /// An associated type holds what its trait reference's arguments hold, wherever it is.
+    #[test]
+    fn associated_types_hold_their_arguments() {
+        let of = |t: Ty| Ty::Assoc(Box::new((DefId(1), vec![Ty::BOOL, t])));
+        let p = DefId(2);
+        let nested = Ty::shared_ref(tuple(vec![of(Ty::Param(p))]));
+        assert!(nested.has_assoc() && nested.has_param() && nested.mentions(p));
+        assert!(!nested.mentions(DefId(3)) && !of(Ty::Param(p)).has_ref());
+        assert_eq!(
+            nested.subst(&[p], &[Ty::I32]),
+            Ty::shared_ref(tuple(vec![of(Ty::I32)]))
+        );
+        assert!(of(Ty::shared_ref(Ty::I32)).has_ref());
+        assert!(of(Ty::Infer(TyVid(0))).has_infer());
+        assert!(of(Ty::Error).references_error());
+        assert!(!of(Ty::I32).is_copy() && !of(Ty::Never).is_uninhabited());
+        for wrapped in [
+            Ty::Array(Box::new(of(Ty::I32)), 1),
+            Ty::Slice(Box::new(of(Ty::I32))),
+            Ty::Adt(DefId(0), vec![of(Ty::I32)].into()),
+        ] {
+            assert!(wrapped.has_assoc());
+        }
+        assert!(!tuple(vec![Ty::I32, Ty::Param(p)]).has_assoc());
     }
 
     #[test]

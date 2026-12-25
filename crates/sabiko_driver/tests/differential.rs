@@ -41,7 +41,15 @@ const RUSTC_BORROW_CODES: &[&str] = &[
 ];
 
 /// rustc errors without a code that are still borrow-checker verdicts.
-const RUSTC_UNCODED_BORROW_ERRORS: &[&str] = &["lifetime may not live long enough"];
+/// The ones after the first judge the bindings of a pattern after an `@` (#312).
+const RUSTC_UNCODED_BORROW_ERRORS: &[&str] = &[
+    "lifetime may not live long enough",
+    "borrow of moved value",
+    "cannot move out of value because it is borrowed",
+    "cannot borrow value as immutable because it is also borrowed as mutable",
+    "cannot borrow value as mutable because it is also borrowed as immutable",
+    "cannot borrow value as mutable more than once at a time",
+];
 
 /// Sabiko's borrow-checker code range (E0400..=E0420).
 const SABIKO_BORROW_CODES: std::ops::RangeInclusive<u16> = 400..=420;

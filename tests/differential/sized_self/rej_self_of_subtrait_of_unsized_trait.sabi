@@ -1,0 +1,14 @@
+//@ sabiko: E0208
+//@ rustc: E0277
+// A trait of the program is not `Sized`, nor is one below it.
+trait Base {
+    fn N(&self) -> i32;
+}
+
+trait Tr: Base {
+    fn Same(self) -> Self {
+        self
+    }
+}
+
+fn Main() {}

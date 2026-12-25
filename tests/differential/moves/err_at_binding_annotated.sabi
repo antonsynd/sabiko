@@ -1,0 +1,9 @@
+// Bound by move, with a reference into the value after the `@` (#312).
+struct D { I: i32 }
+impl Drop for D { fn drop(&mut self) {} }
+struct N { I: i32 }
+fn F(m: &mut Option<D>) {
+    let z @ Some(x): &mut Option<D> = m else { return; };
+    *z = None;
+    x.I += 1;
+}

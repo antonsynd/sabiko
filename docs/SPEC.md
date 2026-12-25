@@ -21,12 +21,12 @@ names which phase owns which section.
   4;`, #48), with attributes, doc comments and `pub` as on items; a function member may
   take `self`, `mut self`, `&self` or `&mut self` as its first parameter (a method). A
   `self` parameter outside an `impl` block, or not first, is E0110. Not yet supported
-  (E0107): associated types, `self: Type`, `&'a self`
+  (E0107): `self: Type`, `&'a self`; and, unstable in Rust, associated types here
 - Traits (Phase 6, #116, decision 84): `trait Name: Super1 + Super2 { fn Required(&self)
   -> T; fn Provided(&self) { .. } }`, whose members are methods and associated
   functions, required (no body, `;`) or provided (a body), each with any receiver and
   generic parameters of its own; and `impl<T: B> Name for Type where T: C { .. }`, whose
-  members are the trait's methods and constants. A required method's parameters are
+  members are the trait's methods, constants and associated types. A required method's parameters are
   `name: Type` or `_: Type`: any other pattern, `mut name` and a parenthesised `(name)`
   included, is E0115, and so is the receiver `mut self` (rustc's E0642 and its lint
   `patterns_in_fns_without_body`, decision 109). A trait may declare associated constants
@@ -34,20 +34,23 @@ names which phase owns which section.
   constant elsewhere needs its value (E0100, rustc's "free constant item without body").
   A trait may be generic (#117, decision 95): `trait From<T>`, `trait Add<Rhs = Self>`,
   with defaults only on a trait's parameters (elsewhere E0107), trailing (E0114), and no bounds on them
-  (E0107); it has no associated types (E0107); `?Sized` and lifetime bounds are E0107.
+  (E0107); `?Sized` and lifetime bounds are E0107. A trait may declare associated types
+  (#117, decision 125), `type Item;`, which each `impl` block gives, `type Item = T;`
+  (§11); a bound, a `where` clause, generic parameters or a default on one are E0107
   `Clone`, `Copy` and `Drop` are traits the compiler defines (§11.2), `From` and `Into`
   the `core` prelude, and so are the comparison traits (§3)
 - Bounds: `T: A + B` on the type parameters of functions and `impl` blocks, and `where
   T: A` clauses on functions and `impl` blocks whose types are type parameters (any
   other type is E0107), with a generic trait's arguments (`T: From<U>`; the parameters
   without a default are required, E0222, rustc's E0107). Bounds on the parameters of a
-  struct or an enum are E0107. `<T as Trait>::Name` paths are E0107
+  struct or an enum are E0107. `<T as Trait>::Name` paths and `T: Trait<Name = U>` are not
+  supported yet
 - Paths: `Type::Name` (exactly two segments) names an associated function or constant,
   or a primitive type's associated constant (`i32::MAX`) or prelude function
   (`i32::pow`, decision 117); `Self` (in a
   type, a struct literal, a path or as a unit-struct value) and `self` (a value) begin a
-  path like an identifier. Longer paths and `::` in types and struct literals are E0107
-  until modules (Phase 9)
+  path like an identifier. In a type, `T::Name` and `Self::Name` name an associated type;
+  longer paths are E0107 until modules (Phase 9)
 - Generic functions (Phase 6, #114, decision 82): `fn F<T, U>(..)`, free or in an `impl`
   block. Generic arguments may follow any path segment: `F::<i32, _>(..)` (turbofish) in
   expressions and patterns, `Name<A, B>` or `Name::<A, B>` in types and after a cast
@@ -167,7 +170,7 @@ Clone for Option<S>` or `impl Drop for Option<T>` is E0214 (E0117/E0120), and a 
 the file may be implemented for them. The rejected block is not used and is reported
 once: calls of its methods, and bounds it would have met, are not reported again. The
 prelude's private items (the trait `Debug`, the function `Pow`, the intrinsics `PanicDebug`,
-`MemReplace` and `PowMul`) are not visible
+`MemReplace`, `PowMul`, `SliceSwap` and `CloneFrom`) are not visible
 (E0201, E0202), nor is `Debug` anywhere in Rust's prelude. Library files may contain `pub
 use Enum::{A, B};` and write `!` in a signature; in a user file both stay E0107 until
 Phase 9. Diagnostics may point into the prelude (`library/core/option.sabi`, "variant
@@ -208,7 +211,14 @@ Methods, with Rust's names and panic messages (a panic reports the caller's loca
   where rustc's probe finds it, so a user trait's `len` implemented for an array wins on
   the array), `is_empty(&self)`, `get(&self, index: usize) -> Option<&T>` (`None`
   out of range, never a panic), `get_mut(&mut self, index) -> Option<&mut T>`,
-  `first(&self)`, `first_mut(&mut self)`, `last(&self)`, `last_mut(&mut self)`. A method
+  `first(&self)`, `first_mut(&mut self)`, `last(&self)`, `last_mut(&mut self)`; and with
+  decision 124 `swap(&mut self, a: usize, b: usize)` (panics at the caller with "index out of
+  bounds: ..", `a` checked first), `reverse(&mut self)`, `fill(&mut self, value: T) where T:
+  Clone` (assigns a clone to every element but the last as Rust's `clone_from` does, and
+  moves the value into the last; an empty slice drops it), `split_at(&self, mid: usize) ->
+  (&[T], &[T])` (panics at the caller with "mid > len"), `split_first(&self)` and
+  `split_last(&self)` `-> Option<(&T, &[T])>`. The `_mut` splits need two disjoint `&mut`
+  into one slice, which the language cannot express yet. A method
   call finds them on a slice and through references to one, and on an array, whose borrow
   is unsized to a slice as rustc's method probe does (after the array's own methods and the
   traits implemented for it): `a.get(1)` on `a: [i32; 3]` is `<[i32]>::get(&a as &[i32],
@@ -527,7 +537,8 @@ is a top-level `public sequential ansi sealed` value type extending `System.Valu
 with one public field per Sabiko field in declaration order (an empty struct gets
 `.size 1`). Functions are `public static` methods of one `public abstract sealed` class
 named after the module in PascalCase (`hello.sabi` gives `Hello`; `Module` is appended if a
-struct has that name). `const` items have no representation: their values are inlined.
+struct has that name). `const` items have no representation: their values are inlined,
+except arrays, which are static fields (below, decision 124).
 Every user identifier is quoted in the IL. ilasm takes a class, field or method name of at
 most 1023 bytes: a longer one, an instance's (`D<((i32, i32), (i32, i32))>` grows fast) or
 an identifier's own, is written as its first 200 bytes, `~` and the 128-bit FNV-1a hash of
@@ -636,7 +647,11 @@ literal is built in a scratch local through a span; `[x; N]` reads `x` once and 
 elements with `Span<T>.Fill`, or is `initobj` for a zero constant. Unsizing (`&[T; N]` to
 `&[T]`) is `CreateReadOnlySpan`/`CreateSpan` over the array's elements; `&mut [T]` to
 `&[T]` is `Span<T>`'s implicit conversion. `.len()` of an array is the constant `N`, of a
-slice the span's `Length`. An array with drop glue gets glue that drops its elements first
+slice the span's `Length`. A constant of array type is a static field `Value` of a class of
+its own (`'const N'`), filled by its static constructor from the method `Build`; equal
+constants from one source share it. A use loads the field, or its address where the value is
+only read, so `T[i]` copies nothing. An array holding strings cannot be in a static field:
+`Build` is called at each use (decision 124). An array with drop glue gets glue that drops its elements first
 to last, each in a protected region whose `fault` handler drops the remaining ones. Not
 lowered yet (E0500): arrays longer than `int32::MAX`, which the CLR cannot count (an
 inline array's length and a span's are an `int32`). The type is accepted by every check,
@@ -968,9 +983,16 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   with the arguments substituted: `trait Sub<T>: Sup<T>`). A trait member named through a
   type or a method call infers the trait's arguments (`c.Conv()` beside two blocks
   `Conv<i32>` and `Conv<bool>` takes them from the expected type, else E0313, rustc's
-  E0283); `Trait::<A>::Name` gives them. Of the blocks whose header matches, those whose
-  bounds fail are no candidates (rustc's winnowing), so the order of blocks never
-  matters; a chain of bounds 128 deep, rustc's recursion limit, is E0353 (rustc's E0275).
+  E0283); `Trait::<A>::Name` gives them. Of the blocks whose header matches, those with a
+  bound that can never hold, or whose own proof needs one, are no candidates (rustc's
+  winnowing, decision 130), also while a type is still inferred: `W { V: 1 }.Go()` is
+  decided by `impl G<i64> for W<i64>` beside `impl<T: M> G<u8> for W<T>` when no integer
+  type is `M`. A bound at an associated type (`T: Tr<U::X>`) is judged at the type that
+  stands for it. The order of blocks never matters, and that of
+  bounds only where it does for rustc, except below a block that takes its associated
+  type from itself (`type X = T::X;`, a gap in docs/PLAN.md); a chain of bounds 128
+  deep, rustc's recursion limit, is E0353 (rustc's E0275), also where each asks for a
+  larger type.
   The limit counts from the bound a use requires, however late inference decides the
   innermost type. A trait whose supertraits lead back to it is E0354 (rustc's E0391),
   whatever the arguments. Where a type must be known (a unary operator's operand, a
@@ -1078,6 +1100,30 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   generic arguments (`W::<Sq>::M`, `Self::M`), which must satisfy the block's bounds
   (E0341), so they may read a bounded parameter's constants. `<T as Trait>::N` is not
   supported yet (E0102).
+- Associated types of traits (#117, decision 125): a trait `impl` block gives each type
+  its trait declares (E0216, rustc's E0046), once (E0210) and no other (E0217, rustc's
+  E0437); its members may name it as `Self::Name` or as the type it stands for, and it may
+  not name a parameter of the block that the header leaves open (E0352). `T::Name` finds
+  the type through the bounds of the parameter `T` and their supertraits, `Self::Name`
+  through the trait's own or the traits of the block: E0212 (rustc's E0220) when there is
+  none, E0342 (E0221) when there are several, which is also the error for a path through
+  any other type (`S::Name`, `i32::Name`, `Trait::Name`; rustc's E0223), and for
+  `Self::Name` in a block for an enum with a variant `Name` (rustc's deny-by-default lint
+  `ambiguous_associated_items`); a clash nothing names is fine. It may be used in
+  signatures, bodies, a bound's arguments (`U: Sink<T::Item>`, wherever `T`'s bound is
+  written) and a supertrait's arguments, but not in an `impl` header, nor as a path in an
+  expression or a pattern (`Self::Name { .. }`), both E0107.
+  Where a bound of a generic function or block says that `T: Trait`, `T::Name` is a type
+  of its own, equal only to itself and without any property (not `Copy`), even beside a
+  blanket block that would give it. Everywhere else it is the type the one block that
+  proves the trait gives, found as soon as inference knows which; that type is never used
+  to choose the block (E0313). A block's type or bound that needs itself (`type X =
+  (Self::X,);`) or a larger type each time is E0353 (rustc's E0275), and bounds that name
+  each other's types (`T: V<T::X>` where `V` has `X`) are E0354 (E0391).
+  A reference that a type parameter stands for keeps its loans through the associated
+  type: for `impl<T> Iter for Once<T> { type Item = T; .. }`, the `I::Item` a generic
+  function returns for a `Once<&i32>` borrows what the reference in it borrows. A
+  signature's associated types do not count as references for elision.
 - `Clone`, `Copy` and `Drop` (#116, decision 86) are traits the compiler defines,
   `trait Clone { fn clone(&self) -> Self; }`, `trait Copy: Clone {}` and `trait Drop {
   fn drop(&mut self); }`, with Rust's lowercase method names; a user item of the same
@@ -1095,9 +1141,9 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   or one trait derived twice, E0215 (E0119), a derived `Copy` without `Clone` E0341 (E0277),
   and a `Copy` type needs `Copy`
   fields (E0417, E0204) and no `impl Drop` (E0324, E0184). `T: Copy` makes `T` copied in
-  generic code, `T: Clone` gives `x.clone()`, and a trait with `Clone` or `Copy` among
-  its supertraits has a `Sized` `Self`, as in rustc (a provided method may return `Self`
-  by value). `x.clone()` runs the type's `impl Clone`. The built-in `clone` of a tuple or an
+  generic code, `T: Clone` gives `x.clone()`, and a trait with `Clone`, `Copy`,
+  `From` or `Into` among its supertraits has a `Sized` `Self`, as in rustc (a provided
+  method may return `Self` by value). `x.clone()` runs the type's `impl Clone`. The built-in `clone` of a tuple or an
   array and a derived one clone each field or element once, in declaration order, through
   its own `clone` (decision 122), so a hand-written `clone` of a `Copy` type runs there
   too; an enum's clones the fields of the variant it holds. When one panics, those already
@@ -1169,8 +1215,9 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   expression: literals, `const` items (associated ones too) and constant arithmetic
   (another type is E0300,
   `-1` E0307, a local E0220); the constants are evaluated first, so a signature may use
-  them (`fn F(a: [i32; N])`). A constant of array type, and an array expression inside a
-  constant, are not supported yet (E0315). `[T]` is unsized: only `&[T]` and `&mut [T]`
+  them (`fn F(a: [i32; N])`). A length may name a constant whose own type has a length, in any
+  order, or an associated constant that is selected by a type with a length, in an `impl`
+  header or a bound too; a cycle is E0316 (rustc's E0391). Constants may be arrays (section 11.2, #45). `[T]` is unsized: only `&[T]` and `&mut [T]`
   exist, a `[T]` parameter, a binding of one by value (`let x = *s;`, one E0208 per
   binding, at the binding) or `*s` as a value is E0208, and its element type must be
   sized. A pattern that binds nothing by value only mentions its place, which may be
@@ -1201,8 +1248,9 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   `match` whose tail is coerced has the coerced type wherever it stands (`({ &a }, 1)` as
   `(&[i32], i32)`, `F({ &a })`, `[{ &a }]`), and an array literal borrowed where a `&[T]`
   is expected has `T` elements, each a coercion site (`let c: &[&[i32]] = &[&[1, 2],
-  &[3]];`, rustc's rvalue hint; #94). Arrays of `Copy`
-  elements are `Copy`. Arrays are not printable, have no arithmetic and do not cast;
+  &[3]];`, rustc's rvalue hint; #94), also as the value of a block, `if` or `match`
+  (`&{ [x, &[1]] }`), but not a repeat expression or a `loop`'s value, as in rustc.
+  Arrays of `Copy` elements are `Copy`. Arrays are not printable, have no arithmetic and do not cast;
   comparing arrays or slices (`==`, `<`, ...) is valid Rust but E0107 until the comparison
   traits (Phase 6). A struct containing itself through an array is E0206.
 - Strings and range slicing (#10, decision 62). `str` is a sequence of UTF-16 code units
@@ -1497,7 +1545,16 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   struct with a field that has drop glue it is E0417, as for any non-`Copy` field.
 - A `const` initialiser is evaluated at compile time. Allowed: literals, arithmetic,
   comparisons, logical operators, casts, references to other constants, tuples of these
-  and tuple fields of constants (`const Q: (i32, bool) = (P.1 * 2, true);`, #50). A tuple
+  and tuple fields of constants (`const Q: (i32, bool) = (P.1 * 2, true);`, #50), and
+  arrays (#45, decision 124): literals, repeats, `T[i]` and `T.len()` of an array. An index
+  out of range is E0316 (rustc's E0080), also in an array length; every element is
+  evaluated, read or not. Each use of an array constant is a fresh value, as in rustc:
+  `T[0] = 5;` changes a temporary. A constant of more than 65536 values (a repeated
+  element counts once, a tuple's elements count too) is E0315, as is one of more
+  than 134217720 bytes, and a chain of constants whose evaluation nests more than 14000
+  expressions is E0316. A temporary with a destructor, or of a type that may have one
+  (`[Self::X].len()` without `Self: Copy`), is E0315 (rustc's E0493). Not supported yet: array
+  constants in patterns (E0107), ranges of arrays and `is_empty` in constants (E0315). A tuple
   constant is built where it is used; in a pattern it matches like the tuple pattern of its
   elements (`P => ..` tests `p.0 == 1`, then `p.1 == 2`, and counts as `(1, 2)` for
   exhaustiveness), as in rustc. Overflow,
@@ -1633,11 +1690,32 @@ Moves (E0406, E0407):
   `match` arm is coerced to the type the first one decided and is reborrowed, unless the
   arm is a block or an `if`, whose tail has no expected type and moves it (`false => { s
   }`, as in rustc). Parentheses change nothing: `(r)` is reborrowed or moved as `r` is.
-  A `&mut` arm or element followed by a `&` one is still E0300 (#144). The
-  branches of an `if` or `match` whose expected type is still undecided are checked
+  The branches of an `if` or `match` whose expected type is still undecided are checked
   without it, so in `Id(if c { r } else { s })` the `else` block's tail `s` is moved.
   Using a moved `&mut` is E0406; when it was moved into a call's argument the error
   suggests `&mut *r`, as rustc does.
+- Coercions of references (decision 128). A `&mut T` is accepted where a `&T` is expected,
+  an array reference where a slice one is, and a reference to a reference where one to its
+  referent is (`&&T` as `&T`, `&mut &mut T` as `&mut T`; #293). Not both of the last two
+  (`&&[T; N]` is no `&[T]`), and never `& &mut T` as `&mut T` (E0300); `&mut &T` as `&mut T`
+  is E0404. The operand of `&` is not a coercion site: `&r` for `r: &mut u8` is no `&&u8`.
+  The pattern of an annotated `let` matches the coerced value (`let (x, y): &(i32, i32) =
+  m;` reborrows a `m: &mut (i32, i32)`), but with an explicit `ref` binding the initialiser
+  is not coerced and must have the annotated type (`let ref x: &i32 = &&5;` is E0300).
+- Bindings after an `@` (#312): what is copied is copied before the whole is bound, so
+  `let z @ (N { I: x }, _) = t;` is accepted. When the whole is moved to `z`, a part bound by
+  move or by reference is E0406 (`let z @ (x, y) = &mut *m;`), used later or not.
+- Where nothing gives the type of the branches of an `if` or `match`, of an array's elements
+  or of a `loop`'s `break` values, it is their least upper bound (#144, #302): each value is
+  coerced to the type merged so far or, failing that, all earlier ones are coerced to the
+  new value's type. So `if c { b } else { &b[..] }` is a slice in either order, and
+  `match c { true => r, _ => a }` with `r: &mut u8`, `a: &u8` is a `&u8` that reborrows `r`,
+  while `if c { r } else { a }` moves `r` (the site is the block). Two arrays of different
+  lengths have no bound (E0300). As in rustc, the first `break` value decides the type of a
+  `loop` that initialises a `let` without an annotation, is a scrutinee, or is an element of
+  a tuple. When an earlier value was already looked through twice or unsized and would have
+  to be coerced again (`&&&u8`, `&&u8`, `&u8` in this order), rustc 1.99.1 ends in an
+  internal error; Sabiko reports E0300.
 - A method call evaluates its receiver before its arguments: a by-value receiver is moved
   (or copied) first, so `p.Merge(p.X)` for a non-`Copy` `p` is E0406 at `p.X`, while
   `P::Merge(p, x)` after `let x = p.X` is fine; a receiver reached by a `&mut` (`m.Inc()`)
@@ -1677,10 +1755,11 @@ Loans (E0408–E0413):
 - A type `&'a T` is well-formed only if every reference inside `T` outlives `'a`, at any
   depth, and then the reference holds the loans inside `T` too (#305, decision 132). As in
   rustc, this holds for the types of a call's signature, parameters and result, at the call's
-  types (`F(&r)` with `fn F<T>(a: &T) -> &i32` and `r: &'b i32` borrows what `r` borrows), also
-  for the calls that slicing with a range and `?` are; and for each type the program writes: a
-  `let` annotation (even `let v: _ = &y;`), an `as` cast, generic arguments on the path of a
-  struct literal, of a variant or of a pattern (`W::<&_> { V: &y }`; not `W::<_>`), and `Self`
+  types (`F(&r)` with `fn F<T>(a: &T) -> &i32` and `r: &'b i32` borrows what `r` borrows; a
+  `&I::Item` holds the loans of the type the `impl` block gives), also for the calls that
+  slicing with a range and `?` are; and for each type the program writes: a `let` annotation
+  (even `let v: _ = &y;`), an `as` cast, generic arguments on the path of a struct literal, of a
+  variant or of a pattern (`W::<&_> { V: &y }`; not `W::<_>`), and `Self`
   in their place. It does not hold for a type that is only inferred: with `let v = &y;` or
   `W { V: &y }`, `let n = &v.N;` borrows `y` and not what `y` holds.
 - A call whose type has no values (`fn Fail() -> Void` for `enum Void {}`, `(i32, Void)`, a
@@ -1746,7 +1825,9 @@ Signatures and lifetimes (E0414–E0416):
   by a type of its own, the result's included, that has `T` inside a reference with that
   lifetime (`t: &T`, `&self` for the block's parameters): otherwise E0415, "the parameter type
   `T` may not live long enough" (rustc's E0309 and E0311). This is checked without regard to
-  where in the body the lifetime is live.
+  where in the body the lifetime is live. An associated type `T::Item` that no block decides is
+  asked the same. It outlives `'a` if the signature says so of it (`t: &T::Item`), or if all
+  types in its trait reference do (`t: &T`); that `T::Item` does says nothing of `T`.
 
 Patterns and `match` (#8, decision 57). A `match` evaluates its scrutinee once, into a
 temporary unless it is a place, and reads only what its arms test: a variant pattern of
@@ -1829,7 +1910,7 @@ postorder as rustc does:
 
 The two error families map onto rustc's as follows: E0406/E0407 ↔ E0382/E0507; E0408–E0412
 ↔ E0502/E0499/E0506/E0503/E0505; E0413 ↔ E0597 (E0716 for a temporary); E0414 ↔ E0515;
-E0415 ↔ the uncoded "lifetime may not live long enough" and E0309/E0311; E0416 ↔ E0106; E0417 ↔ E0204;
-E0418 ↔ E0509; E0419 ↔ E0510.
+E0415 ↔ the uncoded "lifetime may not live long enough" and E0309/E0311; E0416 ↔ E0106;
+E0417 ↔ E0204; E0418 ↔ E0509; E0419 ↔ E0510.
 The differential harness compares verdicts (accept vs borrow error), not codes. The
 mutability family maps as E0400 ↔ E0384, E0401/E0403 ↔ E0594, E0402/E0404 ↔ E0596.

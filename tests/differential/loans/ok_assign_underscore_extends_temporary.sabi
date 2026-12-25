@@ -1,0 +1,8 @@
+// `_ = e;` extends temporaries as `let _ = e;` does, also in a block and in branches.
+fn One() -> i32 { 1 }
+fn F(c: bool) {
+    _ = &One();
+    _ = { let x = 7; &One() };
+    _ = if c { [&One(), &One()] } else { [&One(), &One()] };
+    _ = match c { true => &One(), false => { { &One() } } };
+}

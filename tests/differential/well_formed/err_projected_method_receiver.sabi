@@ -1,0 +1,46 @@
+// A trait method's receiver, with an associated type that holds nothing.
+#[derive(Clone, Copy)]
+struct R<T> {
+    N: i32,
+    V: T,
+}
+struct W<T> {
+    V: T,
+}
+trait It {
+    type Item;
+    fn Pt(&self) -> &i32;
+    fn Tk(self) -> Self::Item;
+}
+impl<T: Copy> It for W<T> {
+    type Item = T;
+    fn Pt(&self) -> &i32 {
+        loop {}
+    }
+    fn Tk(self) -> T {
+        self.V
+    }
+}
+struct P<T> {
+    V: T,
+}
+impl<T: Copy> It for P<T> {
+    type Item = i32;
+    fn Pt(&self) -> &i32 {
+        loop {}
+    }
+    fn Tk(self) -> i32 {
+        1
+    }
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let r = R { N: 1, V: &x };
+    let w = P { V: r };
+    let n = w.Pt();
+    x = 5;
+    *n
+}
+fn Main() {
+    M();
+}

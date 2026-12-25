@@ -1,0 +1,96 @@
+// A length that needs an `impl` block, a trait's argument or a bound holding an array: the
+// lengths in these are evaluated first, and the constant is that of the block they select.
+trait Tr {
+    const K: [i32; 3];
+    const N: usize;
+}
+
+impl Tr for [i32; 2] {
+    const K: [i32; Self::N] = [1; 3];
+    const N: usize = 3;
+}
+
+trait Has {
+    const N: usize;
+    const A: [u8; 2];
+    fn F(a: [i32; 2]) -> i32;
+}
+
+struct W<T> {
+    X: T,
+}
+
+impl Has for W<[i32; 3]> {
+    const N: usize = 4;
+    const A: [u8; Self::N - 2] = [3; Self::N - 2];
+    fn F(a: [i32; Self::N - 2]) -> i32 {
+        a[0]
+    }
+}
+
+impl Has for W<[i32; 2]> {
+    const N: usize = 2;
+    const A: [u8; Self::N] = [2; Self::N];
+    fn F(a: [i32; Self::N]) -> i32 {
+        a[1]
+    }
+}
+
+trait C<X> {
+    const N: usize;
+}
+
+struct S;
+
+impl C<[i32; 2]> for S {
+    const N: usize = 5;
+}
+
+impl C<[i32; 3]> for S {
+    const N: usize = 6;
+}
+
+impl<T: C<[i32; 3]>> W<T> {
+    const M: usize = T::N;
+}
+
+const CHOSEN: [i32; W::<S>::M] = [7; 6];
+
+struct Field {
+    A: [i32; W::<S>::M],
+}
+
+// Each header's length comes from the block before.
+trait Step {
+    const N: usize;
+}
+
+impl Step for W<u8> {
+    const N: usize = 1;
+}
+
+impl Step for W<[u8; W::<u8>::N]> {
+    const N: usize = 2;
+}
+
+impl Step for W<[i8; W::<[u8; 1]>::N]> {
+    const N: usize = 3;
+}
+
+const STEPS: [i32; W::<[i8; 2]>::N] = [1, 2, 3];
+
+fn G<T: Has>() -> u8 {
+    T::A[1]
+}
+
+fn Main() {
+    PrintLine(W::<[i32; 3]>::A[1]);
+    PrintLine(W::<[i32; 2]>::A[1]);
+    PrintLine(W::<[i32; 3]>::F([10, 11]));
+    PrintLine(W::<[i32; 2]>::F([10, 11]));
+    PrintLine(G::<W<[i32; 3]>>() + G::<W<[i32; 2]>>());
+    PrintLine(CHOSEN.len());
+    let f = Field { A: CHOSEN };
+    PrintLine(f.A[5]);
+    PrintLine(STEPS[2]);
+}

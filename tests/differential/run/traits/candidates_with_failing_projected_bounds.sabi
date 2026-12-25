@@ -1,0 +1,111 @@
+// The candidates of a trait reference are weighed by bounds that name associated types too
+// (#285, #117): the type is what the one block left for it says, whether the block for it
+// needs weighing itself, its type is another's, or it is rigid.
+struct N;
+
+struct W<T> {
+    V: T,
+}
+
+trait Item {
+    type X;
+    fn Get(self) -> Self::X;
+}
+
+impl Item for u8 {
+    type X = bool;
+    fn Get(self) -> bool {
+        true
+    }
+}
+
+impl Item for i64 {
+    type X = u8;
+    fn Get(self) -> u8 {
+        7
+    }
+}
+
+impl<T: Item> Item for W<T> {
+    type X = T::X;
+    fn Get(self) -> T::X {
+        self.V.Get()
+    }
+}
+
+impl<T: Item> Item for (T, T) {
+    type X = (T::X, T::X);
+    fn Get(self) -> (T::X, T::X) {
+        (self.0.Get(), self.1.Get())
+    }
+}
+
+trait Is<T> {}
+
+impl Is<bool> for N {}
+
+impl<T: Is<bool>> Is<(bool, bool)> for T {}
+
+impl Is<bool> for i64 {}
+
+impl Is<u8> for u8 {}
+
+impl Is<u8> for i64 {}
+
+trait G<A, R> {
+    fn Go(&self, a: A) -> R;
+}
+
+impl<A: Item, T: Is<A::X>> G<A, u8> for T {
+    fn Go(&self, a: A) -> u8 {
+        1
+    }
+}
+
+impl<A: Item + Is<A::X>> G<A, i64> for N {
+    fn Go(&self, a: A) -> i64 {
+        2
+    }
+}
+
+trait Gives<T> {}
+
+impl Gives<bool> for u8 {}
+
+impl<T: Gives<bool>> Gives<(bool, bool)> for (T, T) {}
+
+// Two blocks for one type, told apart by a type that depends on another weighed block.
+trait Pick<R> {
+    type P;
+    fn Pick(self) -> R;
+}
+
+impl<T: Item + Is<T::X>> Pick<u8> for T {
+    type P = T::X;
+    fn Pick(self) -> u8 {
+        3
+    }
+}
+
+impl<T: Item + Gives<T::X>> Pick<i64> for W<T> {
+    type P = (T::X, T);
+    fn Pick(self) -> i64 {
+        4
+    }
+}
+
+fn Rigid<I: Item, T: Is<I::X>>(i: I, t: T) -> u8 {
+    t.Go(i)
+}
+
+fn Main() {
+    PrintLine(N.Go(3u8));
+    PrintLine(N.Go((3u8, 4u8)));
+    PrintLine(N.Go(W { V: (3u8, 4u8) }));
+    PrintLine(N.Go(5i64));
+    PrintLine(5i64.Go(W { V: 3u8 }));
+    PrintLine(5i64.Pick());
+    PrintLine(W { V: 3u8 }.Pick());
+    PrintLine(W { V: (1u8, 2u8) }.Pick());
+    PrintLine(Rigid(3u8, N));
+}

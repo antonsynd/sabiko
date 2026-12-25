@@ -1,0 +1,42 @@
+// `Self::Name` in a trait `impl` block for an enum whose variant is called `Name` too
+// (#117, decision 125): E0342 for rustc's deny-by-default lint
+// `ambiguous_associated_items`. A clash nothing names is fine, and so is the variant in an
+// expression or a pattern.
+trait It {
+    type Item;
+    fn Get(self) -> Self::Item;
+}
+
+enum E { Item, B }
+
+impl It for E {
+    type Item = i32;
+    fn Get(self) -> Self::Item { //~ ERROR E0342 ambiguous associated item `Item`
+        let x: Self::Item = 3; //~ ERROR E0342 ambiguous associated item `Item`
+        x
+    }
+}
+
+trait More: It { fn Take(self, x: Self::Item); }
+impl More for E { fn Take(self, x: Self::Item) {} } //~ ERROR E0342 ambiguous associated item `Item`
+
+trait P<T> {}
+trait Has { type Some; }
+impl<T: P<Self::Some>> Has for Option<T> { type Some = i32; } //~ ERROR E0342 ambiguous associated item `Some`
+
+enum Fine { Item(i32), Named { X: i32 } }
+trait Both { type Item; type Named; fn Get(&self) -> i32; fn Make() -> Self; }
+impl Both for Fine {
+    type Item = i32;
+    type Named = bool;
+    fn Get(&self) -> i32 {
+        match self {
+            Self::Item(x) => *x,
+            Self::Named { X } => *X,
+        }
+    }
+    fn Make() -> Self {
+        let named = Self::Named { X: 1 };
+        Self::Item(named.Get())
+    }
+}

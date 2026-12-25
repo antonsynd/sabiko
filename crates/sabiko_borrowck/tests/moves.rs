@@ -1161,8 +1161,9 @@ fn copy_struct_is_never_reported() {
 }
 
 #[test]
-fn temporaries_are_tracked_but_never_reported() {
-    // _t = Point {..}; l.A = move _t; TakeLine(l);  and a (malformed) double move of _t.
+fn a_temporary_used_after_its_move_is_reported() {
+    // _t = Point {..}; l.A = move _t; _u = move _t; as `let z @ (x, _) = F();` moves the
+    // temporary and then what is in it (#312).
     let fx = Fixture::new();
     let mut mir = BodyBuilder::new(&fx, Ty::Unit);
     let l = mir.user("l", fx.line_ty(), Mutability::Mut);
@@ -1179,7 +1180,10 @@ fn temporaries_are_tracked_but_never_reported() {
     mir.call(bb1, fx.take_line, vec![mv(local(l))], local(unit_t), end);
     mir.assign(end, local(Local::RETURN), unit());
     mir.ret(end);
-    fx.assert_clean(&mir.finish());
+    assert_eq!(
+        fx.messages(&mir.finish()),
+        ["E0406 use of moved value: value"]
+    );
 }
 
 // ----------------------------------------------------------------------------------------

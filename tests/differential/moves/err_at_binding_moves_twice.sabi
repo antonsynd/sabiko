@@ -1,0 +1,4 @@
+// The whole and a part of it, both bound by move.
+struct N { I: i32 }
+fn Mk() -> (N, N) { loop {} }
+fn F() { let z @ (x, _) = Mk(); }

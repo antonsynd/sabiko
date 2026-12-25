@@ -50,9 +50,9 @@ use sabiko_span::Span;
 use sabiko_types::TypeckResults;
 
 use super::regions::{
-    bound_region_links, copy_region_links, mut_referents, signature_regions, wf_outlives,
-    wf_param_outlives, Loan, Origin, OriginClasses, OriginSupply, Path, Point, RegionTy,
-    SigRegions, SiteElem, Variable,
+    bound_region_links, call_regions, copy_region_links, mut_referents, signature_regions,
+    wf_opaque_outlives, wf_outlives, Loan, Origin, OriginClasses, OriginSupply, Path, Point,
+    RegionTy, SigRegions, SiteElem, Variable,
 };
 use crate::dataflow::{self, Dominators, Location};
 use crate::index::{index_base_read, BaseRead};
@@ -265,9 +265,10 @@ pub struct Facts {
     /// but this pass could not relate the regions of (decisions 95 and 127): an internal
     /// error, never a silent "no relation".
     pub unrelated_bounds: Vec<(Span, String)>,
-    /// The type parameters of the body that must outlive a lifetime of its signature, and
-    /// where, although the signature does not imply it (rustc's E0309 and E0311).
-    pub short_params: Vec<(Location, DefId)>,
+    /// The type parameters of the body, and associated types of them, that must outlive a
+    /// lifetime of its signature, and where, although the signature does not imply it
+    /// (rustc's E0309 and E0311).
+    pub short_types: Vec<(Location, Ty)>,
 }
 
 impl Facts {
@@ -289,12 +290,15 @@ pub enum FactsError {
 /// Generates the facts of `body`.
 pub fn generate(body: &Body, typeck: &TypeckResults) -> Result<Facts, FactsError> {
     let mut supply = OriginSupply::default();
-    let sig = signature_regions(
-        typeck.items.fn_sig(body.def),
-        &body.instance,
-        &typeck.items,
-        &mut supply,
-    );
+    let fn_sig = typeck.items.fn_sig(body.def);
+    let sig = if body.instance.is_empty() {
+        signature_regions(fn_sig, &typeck.items, &mut supply)
+    } else {
+        // Of the instances only a shim (decision 122) is checked, whose signature is that
+        // of a language trait's method.
+        call_regions(fn_sig, &body.instance, &typeck.items, &[], &mut supply)
+            .expect("a language trait's method names no associated type")
+    };
     let Some(output) = sig.output.clone() else {
         return Err(FactsError::MissingLifetime {
             input_origins: sig.input_origins,
@@ -332,7 +336,7 @@ pub fn generate(body: &Body, typeck: &TypeckResults) -> Result<Facts, FactsError
         invalidations: HashMap::default(),
         uses_at: HashMap::default(),
         unrelated_bounds: Vec::new(),
-        param_outlives: Vec::new(),
+        opaque_outlives: Vec::new(),
         wf_everywhere: HashSet::default(),
         matched_temps: HashSet::default(),
         copy_links: HashMap::default(),
@@ -342,7 +346,7 @@ pub fn generate(body: &Body, typeck: &TypeckResults) -> Result<Facts, FactsError
     generator.merge_copied_origins();
     let universal = generator.universal_regions(&sig);
     generator.visit_body();
-    let short_params = generator.short_params(&sig, &universal);
+    let short_types = generator.short_types(&sig, &universal);
     Ok(Facts {
         all: generator.all,
         table: generator.table,
@@ -352,7 +356,7 @@ pub fn generate(body: &Body, typeck: &TypeckResults) -> Result<Facts, FactsError
         invalidations: generator.invalidations,
         uses_at: generator.uses_at,
         unrelated_bounds: generator.unrelated_bounds,
-        short_params,
+        short_types,
     })
 }
 
@@ -371,8 +375,9 @@ struct Generator<'a> {
     invalidations: HashMap<(Point, Loan), Invalidation>,
     uses_at: HashMap<Point, Vec<Local>>,
     unrelated_bounds: Vec<(Span, String)>,
-    /// The type parameters of the body that must outlive an origin, and where.
-    param_outlives: Vec<(DefId, Origin, Location)>,
+    /// The type parameters of the body, and associated types of them, that must outlive an
+    /// origin, and where.
+    opaque_outlives: Vec<(Ty, Origin, Location)>,
     /// Pairs of origins, the longer first, related at every point.
     wf_everywhere: HashSet<(Origin, Origin)>,
     /// The temporaries that hold the value a pattern is matched against.
@@ -554,7 +559,7 @@ impl Generator<'_> {
                 let region = self.place_region_ty(place);
                 for (ty, region) in mut_referents(&ty, &region) {
                     self.wf_everywhere.extend(wf_outlives(region));
-                    self.params_outlive(ty, region, location);
+                    self.opaque_outlive(ty, region, location);
                 }
             }
             // A match test reusing an earlier test's copy reads the place again in rustc.
@@ -590,39 +595,45 @@ impl Generator<'_> {
                     self.write_dest(destination, location);
                     return;
                 }
-                let callee = signature_regions(
-                    self.typeck.items.fn_sig(*func),
+                let items = &self.typeck.items;
+                let caller_env = items.param_env(self.body.def);
+                let callee = match call_regions(
+                    items.fn_sig(*func),
                     generic_args,
-                    &self.typeck.items,
+                    items,
+                    caller_env,
                     &mut self.supply,
-                );
+                ) {
+                    Ok(callee) => callee,
+                    Err(why) => {
+                        let span = self.body.blocks[location.block.index()].terminator().span;
+                        self.unrelated_bounds.push((span, why));
+                        self.write_dest(destination, location);
+                        return;
+                    }
+                };
                 let mid = self.table.mid(location);
                 for (arg, param) in arg_tys.iter().zip(&callee.inputs) {
                     self.relate(arg, param, mid, false);
                 }
-                // The types of the signature are well-formed at the call's types.
-                let sig = self.typeck.items.fn_sig(*func);
-                let types = sig.inputs.iter().zip(&callee.inputs);
-                for (ty, region) in types.chain(callee.output.iter().map(|r| (&sig.output, r))) {
-                    let ty = ty.subst(&sig.generics, generic_args);
-                    self.well_formed(&ty, region, location);
-                }
+                self.signature_well_formed(*func, generic_args, &callee, location);
                 // The callee's bounds, proved at the call's types, relate the generic
                 // arguments as the blocks proving them require (decision 95).
-                let items = &self.typeck.items;
                 let links = bound_region_links(
                     items,
                     &items.fn_sig(*func).generics,
                     items.param_env(*func),
                     generic_args,
                     &callee.generic,
-                    items.param_env(self.body.def),
-                    &mut self.supply,
+                    caller_env,
                 );
                 match links {
                     Ok(links) => {
+                        for (a, b) in &callee.links {
+                            self.relate(a, b, mid, true);
+                        }
                         for (a, b) in links {
-                            self.relate(&a, &b, mid, true);
+                            self.all.subset_base.extend([(a, b, mid), (b, a, mid)]);
                         }
                     }
                     Err(why) => {
@@ -997,20 +1008,60 @@ impl Generator<'_> {
     /// Relates the origins of `region`, the region type of `ty`, as the well-formedness of
     /// `ty` requires: what is inside a reference outlives it. So a loan held inside the
     /// referent is held by the reference too. For the body's own type parameters inside a
-    /// reference, the requirement is recorded and checked by [`Self::short_params`].
+    /// reference, the requirement is recorded and checked by [`Self::short_types`].
     fn well_formed(&mut self, ty: &Ty, region: &RegionTy, location: Location) {
+        self.regions_well_formed(region, location);
+        self.opaque_outlive(ty, region, location);
+    }
+
+    fn regions_well_formed(&mut self, region: &RegionTy, location: Location) {
         let mid = self.table.mid(location);
         let related = wf_outlives(region).into_iter();
         self.all
             .subset_base
             .extend(related.map(|(a, b)| (a, b, mid)));
-        self.params_outlive(ty, region, location);
     }
 
-    fn params_outlive(&mut self, ty: &Ty, region: &RegionTy, location: Location) {
-        let params = wf_param_outlives(ty, region).into_iter();
-        self.param_outlives
-            .extend(params.map(|(p, o)| (p, o, location)));
+    fn opaque_outlive(&mut self, ty: &Ty, region: &RegionTy, location: Location) {
+        let types = wf_opaque_outlives(ty, region).into_iter();
+        self.opaque_outlives
+            .extend(types.map(|(t, o)| (t, o, location)));
+    }
+
+    /// The types of the signature of `func` are well-formed at the types of the call at
+    /// `location`, whose region types are `callee`'s.
+    ///
+    /// rustc proves this of the signature as written, `T::Item` and not the type it stands
+    /// for, so that of `T` too. A block writes no reference in the type it gives (Phase 9):
+    /// those of `T::Item` are `T`'s, one inside another as in `T`. So the normalised types,
+    /// which `callee` has the region types of, relate the same.
+    fn signature_well_formed(
+        &mut self,
+        func: DefId,
+        generic_args: &[Ty],
+        callee: &SigRegions,
+        location: Location,
+    ) {
+        let regions = callee.inputs.iter().chain(&callee.output);
+        for region in regions.clone() {
+            self.regions_well_formed(region, location);
+        }
+        // Only a generic argument can name the body's type parameters.
+        if !generic_args.iter().any(Ty::has_param) {
+            return;
+        }
+        let items = &self.typeck.items;
+        let env = items.param_env(self.body.def);
+        let sig = items.fn_sig(func);
+        for (ty, region) in sig.inputs.iter().chain([&sig.output]).zip(regions) {
+            match items.normalize(&ty.subst(&sig.generics, generic_args), env) {
+                Ok(ty) => self.opaque_outlive(&ty, region, location),
+                Err(_) => self.unrelated_bounds.push((
+                    location.span(self.body),
+                    format!("no single type is known for `{ty:?}` of the signature here"),
+                )),
+            }
+        }
     }
 
     /// The region type of a value of type `ty` that flows from `region` through a
@@ -1029,32 +1080,36 @@ impl Generator<'_> {
     /// them against the lifetimes of the signature that `'r` outlives anywhere in the body,
     /// whichever loan analysis it uses, so this follows every subset constraint without
     /// regard to its location. The signature implies `T: 'a` where its own types are
-    /// well-formed only if it holds, the return type included.
-    fn short_params(
-        &self,
-        sig: &SigRegions,
-        universal: &[UniversalOrigin],
-    ) -> Vec<(Location, DefId)> {
-        if self.param_outlives.is_empty() || universal.is_empty() {
+    /// well-formed only if it holds, the return type included. An associated type outlives
+    /// what all types in its trait reference do.
+    fn short_types(&self, sig: &SigRegions, universal: &[UniversalOrigin]) -> Vec<(Location, Ty)> {
+        fn outlives(ty: &Ty, lifetime: Origin, implied: &HashSet<(Ty, Origin)>) -> bool {
+            match ty {
+                Ty::Param(_) => implied.contains(&(ty.clone(), lifetime)),
+                Ty::Assoc(_) if implied.contains(&(ty.clone(), lifetime)) => true,
+                _ => ty.parts().iter().all(|t| outlives(t, lifetime, implied)),
+            }
+        }
+        if self.opaque_outlives.is_empty() || universal.is_empty() {
             return Vec::new();
         }
         let fn_sig = self.typeck.items.fn_sig(self.body.def);
         let inputs = fn_sig.inputs.iter().zip(&sig.inputs);
         let types = inputs.chain(sig.output.iter().map(|r| (&fn_sig.output, r)));
-        let mut implied: HashSet<(DefId, Origin)> = types
-            .flat_map(|(ty, region)| wf_param_outlives(ty, region))
+        let mut implied: HashSet<(Ty, Origin)> = types
+            .flat_map(|(ty, region)| wf_opaque_outlives(ty, region))
             .collect();
         // `T: 'b` and `'b: 'a` give `T: 'a`; the second kind is closed already.
-        for (param, longer) in implied.clone() {
+        for (ty, longer) in implied.clone() {
             let nested = self.all.known_placeholder_subset.iter();
             let shorter = nested.filter(|(l, _)| *l == longer);
-            implied.extend(shorter.map(|(_, s)| (param, *s)));
+            implied.extend(shorter.map(|(_, s)| (ty.clone(), *s)));
         }
         let mut longer_than: HashMap<Origin, Vec<Origin>> = HashMap::default();
         for &(longer, shorter, _) in &self.all.subset_base {
             longer_than.entry(shorter).or_default().push(longer);
         }
-        let mut out = Vec::new();
+        let mut out: Vec<(Location, Ty)> = Vec::new();
         for lifetime in universal.iter().map(|u| u.origin) {
             // The origins that outlive the signature's `lifetime` somewhere.
             let mut outliving = HashSet::default();
@@ -1064,14 +1119,17 @@ impl Generator<'_> {
                     stack.extend(longer_than.get(&origin).into_iter().flatten());
                 }
             }
-            for &(param, origin, location) in &self.param_outlives {
-                if outliving.contains(&origin) && !implied.contains(&(param, lifetime)) {
-                    out.push((location, param));
+            for (ty, origin, location) in &self.opaque_outlives {
+                let short = (*location, ty.clone());
+                if outliving.contains(origin)
+                    && !outlives(ty, lifetime, &implied)
+                    && !out.contains(&short)
+                {
+                    out.push(short);
                 }
             }
         }
-        out.sort_unstable_by_key(|(location, param)| (*location, *param));
-        out.dedup();
+        out.sort_by_key(|(location, _)| *location);
         out
     }
 

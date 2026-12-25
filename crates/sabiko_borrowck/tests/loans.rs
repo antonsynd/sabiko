@@ -2814,7 +2814,7 @@ fn a_copy_of_a_place_relates_origins_and_the_read_of_a_temporary_does_not() {
     }
 }
 
-type Links = Vec<(RegionTy, RegionTy)>;
+type Links = Vec<(Origin, Origin)>;
 
 /// `bound_region_links` for the call `G::<B<&i32>, &i32>` of `fn G<X: L{n}<T>, T>`, with
 /// `impl<T> L0<T> for B<T>` and `impl<T, U: L{i-1}<T>> L{i}<T> for U` up to `n`: the
@@ -2864,7 +2864,6 @@ fn chain_links(n: usize, regions: usize) -> Result<Links, String> {
         &args,
         &generic_regions,
         &[],
-        &mut supply,
     )
 }
 
@@ -2945,7 +2944,7 @@ fn implied_bounds_relate_each_referent_to_its_reference() {
         .find(|&d| resolve.def(d).name == "F")
         .unwrap();
     let items = &typeck.items;
-    let sig = signature_regions(items.fn_sig(f), &[], items, &mut OriginSupply::default());
+    let sig = signature_regions(items.fn_sig(f), items, &mut OriginSupply::default());
     assert_eq!(
         sig.implied_bounds(),
         [

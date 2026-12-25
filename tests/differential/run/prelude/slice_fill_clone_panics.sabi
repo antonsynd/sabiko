@@ -1,0 +1,26 @@
+// A `clone` that panics in `fill` leaves the elements assigned so far and the old ones,
+// which the unwinding drops with the value.
+struct D {
+    N: i32,
+}
+
+impl Clone for D {
+    fn clone(&self) -> D {
+        if self.N == 21 {
+            Panic("no clone of 21");
+        }
+        D { N: self.N + 100 }
+    }
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print(" d");
+        Print(self.N);
+    }
+}
+
+fn Main() {
+    let mut a = [[D { N: 1 }, D { N: 2 }], [D { N: 3 }, D { N: 4 }]];
+    a.fill([D { N: 20 }, D { N: 21 }]);
+}

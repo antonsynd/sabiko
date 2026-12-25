@@ -1,0 +1,56 @@
+// The element types of constant arrays (#45): every integer width at its limits, floats,
+// booleans, characters and strings.
+const A: [i8; 2] = [-128, 127];
+const B: [u8; 2] = [255, 0];
+const C: [i64; 2] = [-9223372036854775808, 9];
+const D: [u128; 2] = [340282366920938463463374607431768211455, 1];
+const E: [f32; 4] = [0.1, 16777217.0, 1.0 / 0.0, -0.0];
+const F: [f64; 2] = [E[0] as f64, 0.0 / 0.0];
+const G: [bool; 3] = [true, !G2[0], 1 < 2];
+const G2: [bool; 1] = [true];
+const H: [i128; 1] = [i128::MIN];
+const I: [usize; 1] = [usize::MAX];
+const J: [u16; 2] = [65535, 7];
+const K: [char; 3] = [K0, 'é', (66u8 as char)];
+const K0: char = (65u8 as char);
+const S: [&str; 3] = ["a", "", "héllo\n"];
+
+fn PrintAll(s: &[&str]) {
+    let mut i = 0;
+    while i < s.len() {
+        Print(s[i]);
+        Print("|");
+        i += 1;
+    }
+    PrintLine(s.len());
+}
+
+fn Main() {
+    PrintLine(A[0]);
+    PrintLine(A[1]);
+    PrintLine(B[0]);
+    PrintLine(C[0]);
+    PrintLine(D[0]);
+    PrintLine(E[0]);
+    PrintLine(E[1]);
+    PrintLine(E[2]);
+    PrintLine(E[3]);
+    PrintLine(F[0]);
+    PrintLine(F[1]);
+    PrintLine(G[0]);
+    PrintLine(G[1]);
+    PrintLine(G[2]);
+    PrintLine(H[0]);
+    PrintLine(I[0]);
+    PrintLine(J[0]);
+    PrintLine(K[0]);
+    PrintLine(K[1]);
+    PrintLine(K[2]);
+    PrintAll(&S);
+    PrintAll(&S[1..]);
+    let mut own = S;
+    own[1] = "z";
+    PrintAll(&own);
+    PrintLine(S[1].len());
+    PrintLine(&S[0][..1]);
+}

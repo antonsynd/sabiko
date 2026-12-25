@@ -1,0 +1,29 @@
+// `(A, B): PartialEq` compares two values of one type, so their lifetimes are one.
+
+trait It {
+    type X;
+    fn Get(self) -> Self::X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> It for W<T> {
+    type X = (T, i32);
+    fn Get(self) -> (T, i32) {
+        (self.V, 1)
+    }
+}
+
+fn F<T: PartialEq<U::X>, U: It>(t: T, u: U) -> T {
+    t
+}
+
+fn Main() {
+    let mut a = 1;
+    let b = 2;
+    let r = F((&b, 1), W { V: &a });
+    a = 3;
+    PrintLine(*r.0);
+}

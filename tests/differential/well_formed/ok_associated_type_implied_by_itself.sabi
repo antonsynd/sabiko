@@ -1,0 +1,14 @@
+// A parameter `&T::Item` implies it.
+trait It {
+    type Item;
+}
+fn Len<T>(x: &T) -> &i32 {
+    loop {}
+}
+fn Other<A, B>(x: &A) -> &B {
+    loop {}
+}
+fn G<T: It>(t: &T::Item) -> &i32 {
+    Len(t)
+}
+fn Main() {}

@@ -1,0 +1,12 @@
+// `T: PartialEq<U::X>` says nothing of `U::X`.
+//@ rustc: E0599
+//@ sabiko: E0319
+
+trait It {
+    type X;
+    fn Get(&self) -> Self::X;
+}
+
+fn F<T: PartialEq<U::X>, U: It>(t: T, u: U) -> bool {
+    u.Get().eq(&t)
+}

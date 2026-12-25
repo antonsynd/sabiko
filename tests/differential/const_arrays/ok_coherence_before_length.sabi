@@ -1,0 +1,66 @@
+// Two blocks of the trait whose constant `CY` is, in whose headers rustc finds a difference
+// before it needs `CY`: in lengths written as literals, wherever they are, or in what comes
+// before.
+trait Q<A> {
+    const M: usize;
+}
+
+struct S;
+
+struct T0;
+
+struct R<T> {
+    V: T,
+}
+
+impl<T: Q<i32>> R<T> {
+    const M: usize = T::M;
+}
+
+impl Q<i32> for T0 {
+    const M: usize = 1;
+}
+
+const CY: usize = R::<T0>::M;
+
+const TWO: usize = 2;
+
+const THREE: usize = 3;
+
+struct G<T> {
+    V: T,
+}
+
+impl Q<[[u8; CY]; 2]> for S {
+    const M: usize = 1;
+}
+
+impl Q<[[u8; 1]; 3]> for S {
+    const M: usize = 1;
+}
+
+impl Q<([u8; TWO], [u8; CY])> for T0 {
+    const M: usize = 1;
+}
+
+impl Q<([u8; THREE], [u8; 1])> for T0 {
+    const M: usize = 1;
+}
+
+impl Q<[u8; CY]> for G<i32> {
+    const M: usize = 1;
+}
+
+impl Q<[u8; 1]> for G<u8> {
+    const M: usize = 1;
+}
+
+impl<T> Q<(T, T, [u8; CY])> for bool {
+    const M: usize = 1;
+}
+
+impl Q<(i32, u8, [u8; 1])> for bool {
+    const M: usize = 1;
+}
+
+fn Main() {}

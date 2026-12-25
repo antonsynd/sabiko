@@ -1,0 +1,6 @@
+// Only the last element of a tuple may be unsized (#45).
+//@ rustc: E0277
+//@ sabiko: E0208
+trait Tr {
+    const A: (Self, i32);
+}

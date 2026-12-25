@@ -1,0 +1,7 @@
+// Arithmetic on elements overflows in a constant.
+//@ rustc: E0080
+//@ sabiko: E0316
+const A: [u8; 3] = [255; 3];
+const S: u8 = A[0] + A[1];
+
+fn Main() {}

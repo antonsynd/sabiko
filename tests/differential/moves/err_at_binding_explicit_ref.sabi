@@ -1,0 +1,4 @@
+// Bound by move, with a reference into the value after the `@` (#312).
+struct N { I: i32 }
+fn Mk() -> (N, N) { loop {} }
+fn F() { let z @ (ref x, _) = Mk(); }

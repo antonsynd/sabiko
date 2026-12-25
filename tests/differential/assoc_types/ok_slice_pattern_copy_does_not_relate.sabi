@@ -1,0 +1,54 @@
+// `Loose` relates nothing, so `y` borrows `b` only.
+
+trait It {
+    type X;
+    fn Get(self) -> Self::X;
+}
+
+#[derive(Clone, Copy)]
+struct Id<T> {
+    V: T,
+}
+
+impl<T> It for Id<T> {
+    type X = T;
+    fn Get(self) -> T {
+        self.V
+    }
+}
+
+trait Loose<T> {}
+
+impl<T, U> Loose<T> for U {}
+
+struct R<A, B> {
+    X: A,
+    Y: B,
+}
+
+impl<A: Clone, B: Clone> Clone for R<A, B> {
+    fn clone(&self) -> Self {
+        loop {}
+    }
+}
+
+impl<A: Loose<B::X> + Copy, B: It + Copy> Copy for R<A, B> {}
+
+fn Main() {
+    let mut a = 1;
+    let b = 2;
+    let p = [
+        R {
+            X: &a,
+            Y: Id { V: &b },
+        },
+        R {
+            X: &a,
+            Y: Id { V: &b },
+        },
+    ];
+    let [s @ .., _] = p;
+    let y = s[0].Y.V;
+    a = 3;
+    PrintLine(*y);
+}

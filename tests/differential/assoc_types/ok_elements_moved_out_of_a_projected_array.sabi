@@ -1,0 +1,24 @@
+// Slice patterns move elements of type `T::X` out of an array one by one (decision 123).
+
+trait It {
+    type X;
+    fn Two(self) -> [Self::X; 2];
+}
+
+fn First<T: It>(t: T) -> T::X {
+    let [x, _] = t.Two();
+    x
+}
+
+fn Both<T: It>(a: [T::X; 2]) -> (T::X, T::X) {
+    let [x, _] = a;
+    let [_, y] = a;
+    (x, y)
+}
+
+fn Rest<T: It>(a: [T::X; 3]) -> [T::X; 2] {
+    let [_, r @ ..] = a;
+    r
+}
+
+fn Main() {}

@@ -1,0 +1,25 @@
+// The methods' signatures agree up to the parameter's name, through its associated type.
+
+trait A {
+    type X;
+}
+
+trait T1 {
+    fn F<U: A>(&self, x: U::X) -> U::X;
+}
+
+struct S;
+
+impl T1 for S {
+    fn F<Q: A>(&self, x: Q::X) -> Q::X {
+        x
+    }
+}
+
+impl A for i32 {
+    type X = bool;
+}
+
+fn Main() {
+    PrintLine(S.F::<i32>(true));
+}

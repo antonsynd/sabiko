@@ -1,0 +1,27 @@
+// The outer reference of `&Self::Item` is the receiver's.
+
+trait It {
+    type Item;
+    fn P(&self) -> &Self::Item;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> It for W<T> {
+    type Item = T;
+    fn P(&self) -> &T {
+        &self.V
+    }
+}
+
+fn F() {
+    let x = 1;
+    let r;
+    {
+        let w = W { V: &x };
+        r = w.P();
+    }
+    r;
+}

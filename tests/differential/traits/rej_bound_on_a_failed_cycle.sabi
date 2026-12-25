@@ -1,0 +1,18 @@
+// `S: X` fails, so `S: R` does, though a cycle through `S: H` counted on it.
+//@ rustc: E0277
+//@ sabiko: E0341
+struct S;
+trait H {}
+trait K {}
+trait R {}
+trait X {}
+trait Z {}
+impl<T: K + R> H for T {}
+impl<T: X> K for T {}
+impl K for S {}
+impl<T: R + Z> X for T {}
+impl<T: X + H> R for T {}
+fn Need<T: H>(t: T) {}
+fn Main() {
+    Need(S);
+}

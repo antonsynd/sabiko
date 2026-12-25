@@ -621,7 +621,7 @@ impl<'a> Lints<'a> {
                 }
             }
             // A type parameter's layout is unknown until monomorphisation.
-            Ty::Slice(_) | Ty::Param(_) | Ty::Infer(_) | Ty::Error => return None,
+            Ty::Slice(_) | Ty::Param(_) | Ty::Assoc(_) | Ty::Infer(_) | Ty::Error => return None,
         })
     }
 
@@ -1397,7 +1397,11 @@ impl<'a> Lints<'a> {
 fn constant(value: &ConstValue) -> Option<Value> {
     match value {
         // A generic function's trait constant has a value only in its instances.
-        ConstValue::Str(_) | ConstValue::Tuple(_) | ConstValue::Unevaluated(..) => None,
+        ConstValue::Str(_)
+        | ConstValue::Tuple(_)
+        | ConstValue::Array(_)
+        | ConstValue::Repeat(..)
+        | ConstValue::Unevaluated(..) => None,
         v => Some(Value::Scalar(v.clone())),
     }
 }

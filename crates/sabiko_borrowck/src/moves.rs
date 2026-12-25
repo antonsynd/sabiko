@@ -1081,14 +1081,8 @@ impl MoveChecker<'_> {
         location: Location,
         span: Span,
     ) {
-        // Temporaries are moved exactly once by construction and the return place is never
-        // moved from; a user never wrote those uses.
-        if !matches!(
-            self.body.local_decl(used.local).kind,
-            LocalKind::User | LocalKind::Arg
-        ) {
-            return;
-        }
+        // A temporary is used after its move where a pattern binds it and, after the `@`,
+        // what is in it (`let z @ (x, y) = &mut *m;`, #312).
         let sites = self.find_move_sites(location, moved);
         if sites.is_empty() {
             return;

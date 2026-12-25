@@ -51,7 +51,7 @@ use sabiko_diagnostics::DiagnosticSink;
 use sabiko_resolve::{Builtin, CoreItem, DefId, DefKind, LocalId, PrimTy, Res, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
-use sabiko_types::{BodyTypes, ConstValue, Mutability, Ty, TypeckResults};
+use sabiko_types::{BodyTypes, ConstValue, Mutability, Reborrow, Ty, TypeckResults};
 
 mod match_tree;
 mod matches;
@@ -238,6 +238,10 @@ struct Builder<'a> {
     /// lowered, bound before the guard (rustc's `RefWithinGuard`): binding the candidate
     /// for its arm leaves them as they are.
     bound_for_guard: Vec<Local>,
+    /// The bindings [`Self::bind_pat`] makes in the current walk.
+    bind_part: matches::BindPart,
+    /// Whether that walk is below an `@` whose binding moved the value.
+    under_move: bool,
     /// While a `match` arm's candidates are lowered: what their `let` guards hold when they
     /// hold (#98), the scrutinee temporaries and bindings of the guard's `let`s, which the
     /// arm's body scope takes over.
@@ -370,6 +374,8 @@ impl<'a> Builder<'a> {
             coercing: sabiko_span::fx::HashSet::default(),
             guard_places: HashMap::default(),
             bound_for_guard: Vec::new(),
+            bind_part: matches::BindPart::All,
+            under_move: false,
             guard_held: Vec::new(),
             prepared_lets: HashMap::default(),
             place_mutability: Mutability::Not,
@@ -937,15 +943,59 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// How the place expression `expr` of type `&mut T` is reborrowed where it is coerced
-    /// (`&mut *p`, or `&*p` where a `&T` is expected, which leaves other shared borrows of
-    /// `*p` usable), as the type checker decided (`BodyTypes::reborrows`, #132); `None`
-    /// when it is moved, or is not such a place.
-    fn reborrow(&self, expr: &Expr) -> Option<Mutability> {
-        if !is_place_expr(self.resolve, expr) {
-            return None;
+    /// How the reference `expr` is reborrowed where it is coerced, as the type checker
+    /// decided (`BodyTypes::reborrows`): the place expression of a `&mut T` (`&mut *p`, or
+    /// `&*p` where a `&T` is expected, which leaves other shared borrows of `*p` usable,
+    /// #132), or any value of which more than its `&mut` changes hands: a `&mut T` that
+    /// becomes a `&T` (then covariant in `T`) and a reference that is looked through
+    /// (`&**p`, #293). `None` when it is moved or copied, or is being evaluated to be
+    /// reborrowed.
+    fn reborrow(&self, expr: &Expr) -> Option<Reborrow> {
+        let reborrow = self.types.reborrow(expr)?;
+        let applies = is_place_expr(self.resolve, expr)
+            || !reborrow.is_plain_mut() && !self.coercing.contains(&strip_parens(expr).id);
+        applies.then_some(reborrow)
+    }
+
+    /// The type of `expr`'s value where it is used, after its adjustments.
+    fn adjusted_ty(&self, expr: &Expr) -> Ty {
+        if let Some(target) = self.types.coercion(expr) {
+            return target.clone();
         }
-        self.types.reborrow(expr)
+        let mut ty = self.ty(expr);
+        let Some(reborrow) = self.types.reborrow(expr) else {
+            return ty.clone();
+        };
+        for _ in 0..reborrow.derefs {
+            let Ty::Ref(_, referent) = ty else {
+                unreachable!("only a reference is reborrowed")
+            };
+            ty = referent;
+        }
+        Ty::Ref(reborrow.mutability, Box::new(ty.clone()))
+    }
+
+    /// The type of the value that lowering `expr` now gives: adjusted, unless `expr` is
+    /// being evaluated to be adjusted.
+    fn value_ty(&self, expr: &Expr) -> Ty {
+        if self.coercing.contains(&strip_parens(expr).id) {
+            self.ty(expr).clone()
+        } else {
+            self.adjusted_ty(expr)
+        }
+    }
+
+    /// Whether `expr`'s value is adjusted where it stands, so that it is a new value even
+    /// when `expr` is a place.
+    fn is_adjusted(&self, expr: &Expr) -> bool {
+        self.reborrow(expr).is_some() || self.has_pending_coercion(expr)
+    }
+
+    /// Whether `expr`, an initialiser or a scrutinee, is matched, or only mentioned, where
+    /// it is: a place that is not adjusted. rustc reborrows a coerced one into a temporary
+    /// (`let (x, y): &(i32, i32) = m;`).
+    fn is_matched_in_place(&self, expr: &Expr) -> bool {
+        is_place_expr(self.resolve, expr) && !self.is_adjusted(expr)
     }
 
     /// `expr`'s value as an operand, as [`Self::as_operand`] gives it: a `&mut T` place the
@@ -958,44 +1008,54 @@ impl<'a> Builder<'a> {
     /// call of the constructor function), activated by the aggregate (#145); a struct
     /// literal's field, a tuple's or an array's element is not.
     fn coerced_operand(&mut self, expr: &Expr, call_arg: bool) -> Operand {
-        if let Some(mutability) = self.reborrow(expr) {
-            if let Ty::Ref(Mutability::Mut, referent) = self.ty(expr) {
-                let referent = (**referent).clone();
-                let place = self.as_place(expr);
-                if place.local != Local::RETURN || !place.projection.is_empty() {
-                    let temp = self.new_temp(Ty::Ref(mutability, Box::new(referent)), expr.span);
-                    // A reborrow that is coerced at once (`&mut [T; N]` to `&mut [T]`) is
-                    // used, so activated, right there: an ordinary borrow.
-                    let coerced = self.types.coercion(expr).is_some();
-                    let kind = match mutability {
-                        Mutability::Mut => BorrowKind::Mut {
-                            two_phase: call_arg && !coerced,
-                        },
-                        Mutability::Not => BorrowKind::Shared,
-                    };
-                    self.assign(
-                        Place::local(temp),
-                        Rvalue::Ref(kind, place.deref()),
-                        expr.span,
-                    );
-                    let op = self.place_operand(Place::local(temp));
-                    return self.pointer_coercion(expr, op);
-                }
+        if let Some(reborrow) = self.reborrow(expr) {
+            self.coercing.insert(strip_parens(expr).id);
+            let place = self.as_place_mut(expr, reborrow.mutability);
+            self.coercing.remove(&strip_parens(expr).id);
+            if place.local != Local::RETURN || !place.projection.is_empty() {
+                // A reborrow that is coerced at once (`&mut [T; N]` to `&mut [T]`) is
+                // used, so activated, right there: an ordinary borrow.
+                let two_phase = call_arg && self.types.coercion(expr).is_none();
+                let op = self.reborrow_place(place, reborrow, two_phase, expr.span);
+                return self.pointer_coercion(expr, op);
             }
         }
         self.as_operand_moved(expr)
     }
 
-    /// Applies the pointer coercion the type checker recorded for `expr` (unsizing, or
-    /// `&mut [T]` to `&[T]`) to `op`, `expr`'s value (reborrowed), into a temporary.
+    /// Reborrows the reference in `place` as `reborrow` says, into a temporary.
+    fn reborrow_place(
+        &mut self,
+        mut place: Place,
+        reborrow: Reborrow,
+        two_phase: bool,
+        span: Span,
+    ) -> Operand {
+        for _ in 0..reborrow.derefs {
+            place = place.deref();
+        }
+        let referent = Box::new(place.ty(&self.body));
+        let temp = self.new_temp(Ty::Ref(reborrow.mutability, referent), span);
+        let kind = match reborrow.mutability {
+            Mutability::Mut => BorrowKind::Mut { two_phase },
+            Mutability::Not => BorrowKind::Shared,
+        };
+        self.assign(Place::local(temp), Rvalue::Ref(kind, place), span);
+        self.place_operand(Place::local(temp))
+    }
+
+    /// Applies the pointer coercion the type checker recorded for `expr` (unsizing)
+    /// to `op`, `expr`'s value (reborrowed), into a temporary.
     fn pointer_coercion(&mut self, expr: &Expr, op: Operand) -> Operand {
-        let Some(target) = self.types.coercion(expr).cloned() else {
+        let target = self.types.coercion(expr).cloned();
+        self.coerce_pointer(target, op, self.span_of(expr))
+    }
+
+    /// Coerces `op` to `target`, when there is one it does not have yet, into a temporary.
+    fn coerce_pointer(&mut self, target: Option<Ty>, op: Operand, span: Span) -> Operand {
+        let Some(target) = target.filter(|t| op.ty(&self.body) != *t) else {
             return op;
         };
-        if op.ty(&self.body) == target {
-            return op;
-        }
-        let span = self.span_of(expr);
         let temp = self.new_temp(target.clone(), span);
         self.assign(
             Place::local(temp),
@@ -1011,6 +1071,45 @@ impl<'a> Builder<'a> {
         let op = self.as_operand(expr);
         self.coercing.remove(&strip_parens(expr).id);
         op
+    }
+
+    /// Lowers into `dest` a value of type `ty` that `lower` writes, adjusted as a whole: a
+    /// block, `if` or `match` coerced as one site.
+    fn adjusted_into(
+        &mut self,
+        dest: &Place,
+        ty: Ty,
+        (reborrow, target): (Option<Reborrow>, Option<Ty>),
+        span: Span,
+        lower: impl FnOnce(&mut Self, &Place),
+    ) {
+        let reborrow = reborrow.filter(|r| !r.is_plain_mut());
+        if reborrow.is_none() && target.is_none() {
+            lower(self, dest);
+            return;
+        }
+        let value = Place::local(self.new_temp(ty, span));
+        lower(self, &value);
+        let op = self.adjusted_value(value, (reborrow, None), span);
+        let rvalue = match target {
+            Some(target) => Rvalue::PointerCoercion(op, target),
+            None => Rvalue::Use(op),
+        };
+        self.assign(dest.clone(), rvalue, span);
+    }
+
+    /// The reference in the temporary `value`, reborrowed and coerced as given.
+    fn adjusted_value(
+        &mut self,
+        value: Place,
+        (reborrow, target): (Option<Reborrow>, Option<Ty>),
+        span: Span,
+    ) -> Operand {
+        let op = match reborrow {
+            Some(reborrow) => self.reborrow_place(value, reborrow, false, span),
+            None => self.place_operand(value),
+        };
+        self.coerce_pointer(target, op, span)
     }
 
     /// Whether `expr` has a pointer coercion still to apply.
@@ -1350,7 +1449,7 @@ impl<'a> Builder<'a> {
             self.place_mutability = saved;
             return temp;
         }
-        let ty = self.ty(expr).clone();
+        let ty = self.value_ty(expr);
         let temp = if operand {
             self.new_operand_temp(ty, expr.span)
         } else {
@@ -1447,11 +1546,14 @@ impl<'a> Builder<'a> {
                     | DefKind::Enum
                     | DefKind::TyParam
                     | DefKind::Trait
-                    | DefKind::Impl => {
+                    | DefKind::Impl
+                    | DefKind::AssocType => {
                         unreachable!("functions, enums and type parameters as values are rejected")
                     }
                 },
-                Res::Prim(_) | Res::Err => unreachable!("unresolved path in a checked body"),
+                Res::Prim(_) | Res::AssocTy | Res::Err => {
+                    unreachable!("unresolved path in a checked body")
+                }
             },
             ExprKind::Unary(UnOp::Neg, _) if self.negated_literal(expr).is_some() => {
                 let c = self.negated_literal(expr).expect("checked above");
@@ -1931,10 +2033,19 @@ impl<'a> Builder<'a> {
         match &expr.kind {
             // `let p = (&<rvalue>, ..);` extends the rvalue too.
             ExprKind::Tuple(_) => self.tuple_into(dest, expr, true),
-            // A coerced value (`let s: &[i32] = { &[1, 2] };` unsizes the block's value)
-            // is not extended: lowered as usual, rustc's extension of it is rejected
-            // (E0413), never miscompiled.
-            _ if self.has_pending_coercion(expr) => self.expr_into_dest(dest, expr),
+            // A block, `if` or `match` coerced as a whole is still extending.
+            ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::Match { .. }
+                if self.is_adjusted(expr) =>
+            {
+                let ty = self.ty(expr).clone();
+                let target = self.types.coercion(expr).cloned();
+                let adjustment = (self.reborrow(expr), target);
+                self.coercing.insert(strip_parens(expr).id);
+                self.adjusted_into(dest, ty, adjustment, span, |this, place| {
+                    this.extending_into(place, expr);
+                });
+                self.coercing.remove(&strip_parens(expr).id);
+            }
             // `let a = [&F(), &G()];`
             ExprKind::Array(elems) => self.extending_array_into(dest, expr, elems),
             ExprKind::Paren(inner) => {
@@ -2020,9 +2131,6 @@ impl<'a> Builder<'a> {
             }
             return;
         }
-        if !matches!(expr.kind, ExprKind::Tuple(_)) && self.has_pending_coercion(expr) {
-            return;
-        }
         match &expr.kind {
             ExprKind::Paren(inner) => self.extended_borrows(inner, out),
             ExprKind::Tuple(elems) | ExprKind::Array(elems) => {
@@ -2059,15 +2167,13 @@ impl<'a> Builder<'a> {
         let temp = self.extended_referent(inner);
         let mutability = Mutability::from_bool(mutable);
         let borrow = Rvalue::Ref(BorrowKind::new(mutability), Place::local(temp));
-        if let Some(target) = self.types.coercion(expr).cloned() {
-            // `let s: &[i32] = &[1, 2];`: the borrow is unsized.
-            let r = self.new_temp(Ty::Ref(mutability, Box::new(ty)), expr.span);
-            self.assign(Place::local(r), borrow, expr.span);
-            let op = self.place_operand(Place::local(r));
-            self.assign(dest.clone(), Rvalue::PointerCoercion(op, target), expr.span);
-        } else {
-            self.assign(dest.clone(), borrow, expr.span);
-        }
+        // The borrow is looked through in `let r: &i32 = &&F();`, unsized in `let s: &[i32] =
+        // &[1, 2];`.
+        let adjustment = (self.reborrow(expr), self.types.coercion(expr).cloned());
+        let ty = Ty::Ref(mutability, Box::new(ty));
+        self.adjusted_into(dest, ty, adjustment, expr.span, |this, place| {
+            this.assign(place.clone(), borrow, expr.span);
+        });
     }
 
     /// `[a, b, ...]` in an extending position, into `dest`: as for an array anywhere else
@@ -2133,8 +2239,8 @@ impl<'a> Builder<'a> {
     /// block: `&<rvalue>` (the rvalue goes into a block-scoped temporary) or a tuple
     /// holding one. `None` for anything else, which is lowered as usual.
     fn extended_operand(&mut self, e: &Expr) -> Option<Operand> {
-        if let Some(temp) = self.extended_ref(e) {
-            return Some(self.place_operand(Place::local(temp)));
+        if let Some(place) = self.extended_ref(e) {
+            return Some(self.place_operand(place));
         }
         let nested = match strip_parens(e).kind {
             ExprKind::Tuple(_) => true,
@@ -2146,7 +2252,7 @@ impl<'a> Builder<'a> {
         };
         if nested {
             // `let p = ((&F(), 1), { &G() });`
-            let ty = self.ty(e).clone();
+            let ty = self.adjusted_ty(e);
             let temp = self.new_operand_temp(ty, e.span);
             self.extending_into(&Place::local(temp), e);
             self.temp_complete(temp);
@@ -2159,7 +2265,7 @@ impl<'a> Builder<'a> {
     /// as long as the enclosing block, and returns a statement temporary holding the
     /// reference to it. `None` when `e` is not such a borrow (or borrows a diverging
     /// expression, which has nothing to keep).
-    fn extended_ref(&mut self, e: &Expr) -> Option<Local> {
+    fn extended_ref(&mut self, e: &Expr) -> Option<Place> {
         let (mutable, inner) = self
             .ref_of_temporary(e)
             .filter(|(_, inner)| !self.ty(inner).is_never())?;
@@ -2174,18 +2280,10 @@ impl<'a> Builder<'a> {
             ),
             e.span,
         );
-        if let Some(target) = self.types.coercion(e).cloned() {
-            // An unsized borrow (`&[1, 2]` as a `&[i32]` element).
-            let op = self.place_operand(Place::local(temp));
-            let coerced = self.new_temp(target.clone(), e.span);
-            self.assign(
-                Place::local(coerced),
-                Rvalue::PointerCoercion(op, target),
-                e.span,
-            );
-            return Some(coerced);
-        }
-        Some(temp)
+        // `&[1, 2]` as a `&[i32]` element is unsized, `&&F()` as a `&i32` one reborrowed.
+        let adjustment = (self.reborrow(e), self.types.coercion(e).cloned());
+        let op = self.adjusted_value(Place::local(temp), adjustment, e.span);
+        op.place().cloned()
     }
 
     /// Lowers an expression whose value is not needed (an expression statement). The
@@ -2201,6 +2299,12 @@ impl<'a> Builder<'a> {
             ExprKind::Assign(..) | ExprKind::AssignOp(..) => self.lower_assign(expr),
             ExprKind::DestructuringAssign(pat, rhs) => {
                 self.lower_destructuring_assign(pat, rhs, span);
+            }
+            // The values may be coerced to one another, which is checked, so evaluated.
+            ExprKind::If { .. } | ExprKind::Match { .. } | ExprKind::Loop { .. }
+                if matches!(self.ty(expr), Ty::Ref(..)) =>
+            {
+                self.as_temp(expr);
             }
             ExprKind::Block(block) => self.lower_block_discard(block),
             ExprKind::If { cond, then, els } => {
@@ -2385,15 +2489,10 @@ impl<'a> Builder<'a> {
     fn lower_destructuring_assign(&mut self, pat: &Pat, rhs: &Expr, span: Span) {
         self.push_scope();
         let saved = self.push_temp_scope();
-        if let PatKind::Wild = pat.kind {
-            // `_ = e;` is `let _ = e;`: a place is only mentioned.
-            if is_place_expr(self.resolve, rhs) {
-                let place = self.as_place(rhs);
-                self.push_stmt(StatementKind::PlaceMention(place), rhs.span);
-            } else {
-                let temp = self.as_temp(rhs);
-                self.read_for_let(&Place::local(temp), rhs.span);
-            }
+        if matches!(pat.kind, PatKind::Wild) && self.is_matched_in_place(rhs) {
+            // `_ = place;` is `let _ = place;`: the place is only mentioned.
+            let place = self.as_place(rhs);
+            self.push_stmt(StatementKind::PlaceMention(place), rhs.span);
         } else {
             self.lower_let_tuple(pat, Some(rhs), false);
         }
@@ -2429,15 +2528,13 @@ impl<'a> Builder<'a> {
             self.assign(Place::local(temp), Rvalue::Use(value), target.span);
             value = self.place_operand(Place::local(temp));
         }
-        if let Some(ty) = self.types.assignee_coercion(assignee).cloned() {
-            let temp = self.new_temp(ty.clone(), target.span);
-            self.assign(
-                Place::local(temp),
-                Rvalue::PointerCoercion(value, ty),
-                target.span,
-            );
-            value = self.place_operand(Place::local(temp));
+        // A `&mut` that stays one is moved: nothing else uses the part.
+        let reborrow = self.types.assignee_reborrow(assignee);
+        if let Some(reborrow) = reborrow.filter(|r| !r.is_plain_mut()) {
+            value = self.reborrow_place(Place::local(local), reborrow, false, target.span);
         }
+        let coercion = self.types.assignee_coercion(assignee).cloned();
+        value = self.coerce_pointer(coercion, value, target.span);
         let target_ty = self.ty(target).clone();
         let place = self.as_place_mut(target, Mutability::Mut);
         if place.has_index() && self.typeck.items.needs_drop(&target_ty) {
@@ -2556,7 +2653,7 @@ impl<'a> Builder<'a> {
         let (then_block, else_block) = self.branch_on(cond, span);
         self.enter(then_block);
         self.in_temp_scope(then.span, |this| match dest {
-            Some(dest) => this.lower_block_into(dest.place, then, dest.extending),
+            Some(dest) => this.lower_then_into(dest, then),
             None => this.lower_block_discard(then),
         });
         let then_end = self.current;
@@ -2800,6 +2897,21 @@ impl<'a> Builder<'a> {
         self.pop_scope(block.span);
     }
 
+    /// Lowers the `then` block of an `if` into `dest`, coerced as the type checker merged
+    /// it with the `else` branch. Its tail alone is not coerced then, so its type is the
+    /// block's.
+    fn lower_then_into(&mut self, dest: ValueDest, then: &Block) {
+        let (reborrow, target) = self.types.block_coercion(then);
+        let adjustment = (reborrow, target.cloned());
+        let ty = match &then.tail {
+            Some(tail) => self.ty(tail).clone(),
+            None => Ty::Unit,
+        };
+        self.adjusted_into(dest.place, ty, adjustment, then.span, |this, place| {
+            this.lower_block_into(place, then, dest.extending);
+        });
+    }
+
     /// Lowers a block whose value is not needed.
     fn lower_block_discard(&mut self, block: &Block) {
         self.push_scope();
@@ -2830,7 +2942,7 @@ impl<'a> Builder<'a> {
         // Extended temporaries go before the bindings, in the order they are made.
         let block_scope = self.temp_scope - 1;
         self.extend_at = Some((block_scope, self.scopes[block_scope].len()));
-        let place = if is_place_expr(self.resolve, init) {
+        let place = if self.is_matched_in_place(init) {
             let place = self.as_place_mut(init, Mutability::from_bool(matches::binds_ref_mut(pat)));
             if place.has_index() {
                 // `let ref x = a[i];`: the index is checked at the initialiser, as in
@@ -2841,23 +2953,26 @@ impl<'a> Builder<'a> {
                 );
             }
             place
-        } else if let Some(temp) = self.extended_ref(init) {
-            Place::local(temp)
+        } else if let Some(place) = self.extended_ref(init) {
+            place
         } else if matches!(strip_parens(init).kind, ExprKind::Tuple(_))
             || self.has_extended_borrow(init)
         {
             // `let (a, b) = (&F(), 1);`, `let (a, b) = { (&F(), 1) };`
-            let ty = self.ty(init).clone();
+            let ty = self.value_ty(init);
             let temp = if extending {
                 self.new_temp_in_block_scope(ty, init.span)
             } else {
                 self.new_temp(ty, init.span)
             };
+            if !writes_once(init) {
+                self.open_pending(temp);
+            }
             self.extending_into(&Place::local(temp), init);
             self.temp_complete(temp);
             Place::local(temp)
         } else if extending {
-            let ty = self.ty(init).clone();
+            let ty = self.value_ty(init);
             let temp = self.new_temp_in_block_scope(ty, init.span);
             if !writes_once(init) {
                 self.open_pending(temp);
@@ -2935,21 +3050,14 @@ impl<'a> Builder<'a> {
                 // `let _ = place;` only mentions the place, as in rustc (#37): no read, move
                 // or initialisation check, a liveness use of its local (`let _ = p;` leaves
                 // a non-Copy `p` usable). Any other initialiser is evaluated into a
-                // temporary that dies with the statement.
-                PatKind::Wild => {
-                    if let Some(init) = &l.init {
-                        let place = if is_place_expr(self.resolve, init) {
-                            let place = self.as_place(init);
-                            self.push_stmt(StatementKind::PlaceMention(place.clone()), init.span);
-                            place
-                        } else {
-                            let temp = Place::local(self.as_temp(init));
-                            self.read_for_let(&temp, init.span);
-                            temp
-                        };
-                        if l.ty.is_some() {
-                            self.ascribe_place(&place, init.span);
-                        }
+                // temporary that dies with the statement, but a borrowed one is extended as
+                // for any pattern (`let _ = &F();`).
+                PatKind::Wild if l.init.as_ref().is_some_and(|e| self.is_matched_in_place(e)) => {
+                    let init = l.init.as_ref().expect("checked above");
+                    let place = self.as_place(init);
+                    self.push_stmt(StatementKind::PlaceMention(place.clone()), init.span);
+                    if l.ty.is_some() {
+                        self.ascribe_place(&place, init.span);
                     }
                 }
                 _ => self.lower_let_tuple(&l.pat, l.init.as_ref(), l.ty.is_some()),

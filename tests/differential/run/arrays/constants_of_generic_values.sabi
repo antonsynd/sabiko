@@ -1,0 +1,38 @@
+// Constants made of values of a type parameter: without a destructor to run (the type is
+// `Copy`, the array is empty or a repeat of none), or moved whole (decision 124).
+trait Tr: Copy {
+    const X: Self;
+    const N: usize = [Self::X, Self::X].len();
+    const Y: Self = (Self::X, 1).0;
+}
+
+trait Cl: Clone {
+    const X: Self;
+    const E: [Self; 0] = [];
+    const N: usize = Self::E.len() + [Self::X; 0].len();
+    const P: (Self, [Self; 1]) = (Self::X, [Self::X]);
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: Cl> W<T> {
+    const R: [T; 2] = [T::X; 2];
+}
+
+impl Tr for i32 {
+    const X: i32 = 9;
+}
+
+impl Cl for u8 {
+    const X: u8 = 4;
+}
+
+fn Main() {
+    PrintLine(i32::N);
+    PrintLine(i32::Y);
+    PrintLine(u8::N);
+    PrintLine(u8::P.1[0]);
+    PrintLine(W::<u8>::R[1]);
+}

@@ -1,0 +1,5 @@
+// An array's later elements are checked with the first one's type as their hint, which a
+// block's tail is coerced to.
+//@ rustc: E0308
+//@ sabiko: E0300
+fn F(r: &mut u8, a: &u8) { let x = [r, { a }]; }

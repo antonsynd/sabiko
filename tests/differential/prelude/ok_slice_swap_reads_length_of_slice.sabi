@@ -1,0 +1,11 @@
+// A slice is reborrowed two-phase, so the arguments may read it (#45).
+fn Last(s: &mut [i32]) {
+    s.swap(0, s.len() - 1);
+    s.fill(s[0]);
+}
+
+fn Main() {
+    let mut a = [1, 2, 3];
+    Last(&mut a);
+    PrintLine(a[2]);
+}

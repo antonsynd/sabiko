@@ -456,7 +456,7 @@ impl<'a> Builder<'a> {
 }
 
 /// A compiler-made local.
-fn local_decl(ty: Ty, kind: LocalKind, span: Span) -> LocalDecl {
+pub(crate) fn local_decl(ty: Ty, kind: LocalKind, span: Span) -> LocalDecl {
     LocalDecl {
         ty,
         mutability: Mutability::Mut,

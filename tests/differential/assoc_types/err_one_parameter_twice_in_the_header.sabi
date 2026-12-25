@@ -1,0 +1,23 @@
+// `(A, A)` holds both loans in `A`.
+
+trait Sw {
+    type Out;
+    fn S(self) -> Self::Out;
+}
+
+impl<A> Sw for (A, A) {
+    type Out = A;
+    fn S(self) -> A {
+        self.0
+    }
+}
+
+fn F() {
+    let x = 1;
+    let r;
+    {
+        let y = 2;
+        r = (&x, &y).S();
+    }
+    r;
+}

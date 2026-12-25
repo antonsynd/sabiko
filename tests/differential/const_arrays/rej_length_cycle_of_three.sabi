@@ -1,0 +1,8 @@
+// A cycle through the types and the values of three constants.
+//@ rustc: E0391
+//@ sabiko: E0316
+const A: [i32; B.len()] = [1, 2];
+const B: [i32; C[0]] = [1, 2];
+const C: [usize; 1] = [A.len()];
+
+fn Main() {}

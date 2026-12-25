@@ -1,0 +1,39 @@
+//@ sabiko: E0316
+//@ rustc: E0391
+// rustc compares the element of an array before its length, so it needs `CY`, a value of
+// the trait whose blocks it compares, though the lengths differ.
+trait Q<A> {
+    const M: usize;
+}
+
+struct S;
+
+struct T0;
+
+struct R<T> {
+    V: T,
+}
+
+impl<T: Q<i32>> R<T> {
+    const M: usize = T::M;
+}
+
+impl Q<i32> for T0 {
+    const M: usize = 1;
+}
+
+const CY: usize = R::<T0>::M;
+
+const TWO: usize = 2;
+
+const THREE: usize = 3;
+
+impl Q<[[u8; CY]; TWO]> for S {
+    const M: usize = 1;
+}
+
+impl Q<[[u8; 1]; THREE]> for S {
+    const M: usize = 1;
+}
+
+fn Main() {}

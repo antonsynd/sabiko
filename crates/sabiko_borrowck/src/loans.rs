@@ -50,7 +50,7 @@ pub fn check_signatures(
             continue;
         }
         let sig = typeck.items.fn_sig(def);
-        let regions = signature_regions(sig, &[], &typeck.items, &mut OriginSupply::default());
+        let regions = signature_regions(sig, &typeck.items, &mut OriginSupply::default());
         if regions.output.is_none() {
             report_missing_lifetime(sig, regions.input_origins, sink);
         }
@@ -80,12 +80,16 @@ pub fn check_loans(
             .with_note("this is a bug in the Sabiko compiler; please report it"),
         );
     }
-    for (location, param) in &facts.short_params {
-        let name = resolve.def(*param).name.as_str();
+    for (location, ty) in &facts.short_types {
+        let name = ty.display(resolve);
+        let kind = match ty {
+            Ty::Assoc(_) => "associated",
+            _ => "parameter",
+        };
         sink.emit(
             Diagnostic::error(
                 ErrorCode::LIFETIME_TOO_SHORT,
-                format!("the parameter type `{name}` may not live long enough"),
+                format!("the {kind} type `{name}` may not live long enough"),
             )
             .with_label(
                 location.span(body),

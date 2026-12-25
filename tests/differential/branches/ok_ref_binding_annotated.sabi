@@ -1,0 +1,10 @@
+// An initialiser with the annotated type itself, for an explicit `ref` binding.
+fn F(m: &mut i32, a: &[u8; 2], b: &[u8], c: bool, s: &[i32]) {
+    let ref x: u8 = 5;
+    let (ref y, z): (u8, i64) = (1, 2);
+    let ref w: [&[u8]; 2] = [b, a];
+    let ref v: &[u8] = if c { b } else { a };
+    let ref u: [i32] = *s;
+    let ref t: &mut i32 = m;
+    let Some(ref mut r): Option<u8> = Some(1) else { return; };
+}

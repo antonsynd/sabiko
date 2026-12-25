@@ -1,0 +1,27 @@
+//@ rustc: E0308
+//@ sabiko: E0300
+
+trait A {
+    type X;
+    fn G(&self) -> Self::X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> A for W<T> {
+    type X = i32;
+    fn G(&self) -> i32 {
+        1
+    }
+}
+
+impl<T> W<T> {
+    fn H(&self) -> i32
+    where
+        Self: A,
+    {
+        self.G()
+    }
+}

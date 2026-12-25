@@ -1,0 +1,24 @@
+// Paths to associated types (#117, decision 125): `T::X` and `Self::X` find the type
+// through the bounds in scope, or in the block's traits. Sabiko codes for rustc's: E0212
+// for E0220, E0342 for E0221 and E0223, E0203 for E0573. rustc reports E0223 for `Nested`,
+// E0107 for `Arguments` and E0599 for `AsValue`.
+trait A { type X; fn F(); }
+trait B { type X; const C: i32; }
+
+struct P { V: i32 }
+impl A for P { type X = Self; fn F() {} }
+enum E { V }
+
+fn Unbounded<T>(x: T::X) {} //~ ERROR E0212
+fn OtherName<T: A>(x: T::Y) {} //~ ERROR E0212
+fn TwoTraits<T: A + B>(x: T::X) {} //~ ERROR E0342
+fn OfStruct(x: P::X) {} //~ ERROR E0342
+fn OfPrimitive(x: i32::X) {} //~ ERROR E0342
+fn OfTrait(x: A::X) {} //~ ERROR E0342
+fn Variant(x: E::V) {} //~ ERROR E0203
+fn Nested<T: A>(x: T::X::X) {} //~ ERROR E0107 not yet supported: paths with `::`
+fn Arguments<T: A>(x: T::X<i32>) {} //~ ERROR E0223
+fn AsValue<T: A>() { T::X; } //~ ERROR E0107 not yet supported: an associated type in an expression or a pattern
+impl P { fn G(x: Self::X) {} } //~ ERROR E0342
+struct Field<T> { V: T::X } //~ ERROR E0212
+impl B for P { const C: i32 = 1; type X = Self::Y; } //~ ERROR E0212

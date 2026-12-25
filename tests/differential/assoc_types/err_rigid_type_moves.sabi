@@ -1,0 +1,12 @@
+// An associated type nothing decides is not `Copy`.
+
+trait A {
+    type X;
+    fn G(&self) -> Self::X;
+}
+
+fn F<T: A>(t: T) {
+    let x = t.G();
+    let y = x;
+    let z = x;
+}

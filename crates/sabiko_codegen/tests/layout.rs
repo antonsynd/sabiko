@@ -106,7 +106,8 @@ fn methods(il: &str) -> Vec<(String, Vec<&str>)> {
                 out.push(m);
             }
             // `... 'Name'(params) cil managed`: the quoted name right before `(`; the
-            // constructor of a generated tuple type is `.ctor`.
+            // constructor of a generated tuple type is `.ctor` and the static one of a
+            // constant array's class `.cctor`.
             // Generated tuple types are quoted names with parentheses (`'(&i32, u8)'`) and
             // may appear in the return and parameter types, so the parameter list is found
             // as the balanced parentheses ending the line.
@@ -125,8 +126,11 @@ fn methods(il: &str) -> Vec<(String, Vec<&str>)> {
                 })
                 .map(|(i, _)| i)
                 .expect("parameter list");
-            let name = if head[..open].ends_with(" .ctor") {
-                ".ctor".to_owned()
+            let special = [".ctor", ".cctor"]
+                .into_iter()
+                .find(|name| head[..open].ends_with(&format!(" {name}")));
+            let name = if let Some(name) = special {
+                name.to_owned()
             } else {
                 let end = open - 1;
                 let start = head[..end].rfind('\'').expect("quoted method name") + 1;

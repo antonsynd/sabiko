@@ -59,6 +59,6 @@ impl<T> Tr for (W<T>, i32) where Self: Copy { fn M(&self) -> i32 { 1 } } //~ ERR
 fn Main() {
     let k = W::<bool>::K; //~ ERROR E0341 the trait bound `W<bool>: Tr` is not satisfied
     let n = W { A: 1 }.Get();
-    let u: bool = S { A: 1 }.Open(); //~ ERROR E0341 the trait bound `S: Conv<bool>` is not satisfied
+    let u: bool = S { A: 1 }.Open(); //~ ERROR E0341 the trait bound `S: Conv<_>` is not satisfied
     W { A: true }.Get(); //~ ERROR E0341 the trait bound `W<bool>: Tr` is not satisfied
 }

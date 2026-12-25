@@ -1,0 +1,55 @@
+// A bound whose argument doubles at every level of its proof (#286) still decides the types it
+// names, and relates only the references its blocks relate: the loans of the others end.
+struct S;
+
+struct V<U> {
+    X: U,
+}
+
+trait L<T, R> {}
+
+impl<T> L<T, i64> for S {}
+
+impl<T, R, U: L<(T, T), R>> L<T, R> for V<U> {}
+
+fn Decide<T: L<U, R>, U, R>(t: &T, u: U) -> Option<R> {
+    None
+}
+
+trait K<T> {}
+
+impl<T> K<T> for S {}
+
+impl<T, U: K<(T, T)>> K<T> for V<U> {}
+
+fn Second<T: K<U>, U>(t: T, u: U) -> U {
+    u
+}
+
+fn Main() {
+    let r = Decide(&V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: S } } } } } } } } } } } } }, 1u8);
+    match r {
+        Some(x) => PrintLine(x + 5000000000),
+        None => PrintLine(0),
+    }
+    // Neither is it decided by the size of a literal's type.
+    let r = Decide(&V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: S } } } } } } } } } } } } }, 1);
+    match r {
+        Some(x) => PrintLine(x + 5000000000),
+        None => PrintLine(1),
+    }
+    let a = 1;
+    let kept;
+    {
+        let b = 2;
+        kept = Second(V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: S } } } } } } } } } } } } }, (&a, &b)).0;
+    }
+    PrintLine(*kept);
+    let inner;
+    {
+        let b = 3;
+        let pair = Second(V { X: S }, (V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: V { X: &a } } } } } } } } } } } }, &b));
+        inner = pair.0;
+    }
+    PrintLine(*inner.X.X.X.X.X.X.X.X.X.X.X.X);
+}

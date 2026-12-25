@@ -5,16 +5,9 @@
     │     ────┬───  
     │         ╰───── cannot be compiled yet
     │ 
- 30 │     w.Value.len() //~ ERROR E0500 an array of more than 2147483647 elements
-    │     ───┬───  
-    │        ╰───── instantiated here
-────╯
-[E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
-    ╭─[ tests/ui/codegen/huge_array_instances.sabi:30:5 ]
-    │
- 30 │     w.Value.len() //~ ERROR E0500 an array of more than 2147483647 elements
-    │     ───┬───  
-    │        ╰───── cannot be compiled yet
+ 29 │ fn InWrap(w: &Wrap<[u8; 2147483648]>) -> usize {
+    │           ─────────────┬────────────  
+    │                        ╰────────────── instantiated here
 ────╯
 [E0500] Error: an array of more than 2147483647 elements is not yet supported by code generation
     ╭─[ tests/ui/codegen/huge_array_instances.sabi:37:5 ]

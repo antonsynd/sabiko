@@ -1,0 +1,4 @@
+// The operand of `&` is not a coercion site: `&r` is a `&&mut u8`.
+//@ rustc: E0308
+//@ sabiko: E0300
+fn F(r: &mut u8) { let x: &&u8 = &r; }

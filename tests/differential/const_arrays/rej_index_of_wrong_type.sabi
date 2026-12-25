@@ -1,0 +1,8 @@
+// An array is indexed by `usize` in a constant too.
+//@ rustc: E0277
+//@ sabiko: E0335
+const T: [i32; 3] = [1, 2, 3];
+const I: i32 = 1;
+const X: i32 = T[I];
+
+fn Main() {}

@@ -1101,9 +1101,9 @@ impl<'a> Checker<'a> {
             }
             Ty::Ref(..) => CtorSet::Ref,
             Ty::Never => CtorSet::NoCtors,
-            // A type parameter's values are opaque: only a wildcard or a binding matches
-            // one, as for a struct without fields.
-            Ty::Unit | Ty::FnDef(_) | Ty::Param(_) | Ty::Infer(_) | Ty::Error => {
+            // A type parameter's values are opaque, and so are a rigid associated type's:
+            // only a wildcard or a binding matches one, as for a struct without fields.
+            Ty::Unit | Ty::FnDef(_) | Ty::Param(_) | Ty::Assoc(_) | Ty::Infer(_) | Ty::Error => {
                 CtorSet::Struct { empty: false }
             }
         }

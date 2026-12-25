@@ -1,0 +1,89 @@
+// Annotated `let`s whose initialiser is adjusted: what the bindings see, when an ignored
+// temporary is dropped, and writes through a pattern of a `&mut &mut T`.
+struct D { I: i32 }
+
+impl Drop for D {
+    fn drop(&mut self) { PrintLine(self.I); }
+}
+
+fn Make(i: i32) -> D { D { I: i } }
+
+fn Next(m: &mut (i32, i32)) -> &mut (i32, i32) { m.0 += 1; m }
+
+fn Sums(a: &&(i32, i32), m: &mut (i32, i32)) {
+    let (x, y): &(i32, i32) = Next(m);
+    PrintLine(*x * 10 + *y);
+    let (x, y): &(i32, i32) = a;
+    PrintLine(*x * 10 + *y);
+    let (x, _): &mut (i32, i32) = &mut Next(m);
+    *x = 40;
+    PrintLine(m.0);
+    let ((1, x) | (x, _)): &(i32, i32) = &mut *m;
+    PrintLine(*x);
+    let &(x, 5): &(i32, i32) = a else { PrintLine("else"); return; };
+    PrintLine(x);
+}
+
+fn Slices(m: &mut [i32]) {
+    let ([x, .., y] | [x @ y]): &[i32] = m else { PrintLine("empty"); return; };
+    PrintLine(*x * 10 + *y);
+    let [first, rest @ ..]: &mut [i32] = &mut *m else { return; };
+    *first = 7;
+    PrintLine(rest.len());
+    PrintLine(m[0]);
+}
+
+fn Unsized(q: &[i32; 2]) -> i32 {
+    let k: &[i32] = q else { return 1 };
+    k[0] + k[1]
+}
+
+struct N { I: i32 }
+
+fn Copied(m: &mut (i32, i32)) {
+    let z @ &mut (x, y) = &mut *m;
+    z.0 = y;
+    z.1 = x;
+    let w @ (N { I: i }, _) = (N { I: 6 }, 1);
+    PrintLine(w.0.I * 10 + i);
+}
+
+const Fixed: [i32; 2] = [8, 5];
+
+fn Halves(c: bool, m: &mut [i32]) -> i32 {
+    let k = &Fixed;
+    if c { m.fill(4) } else { m.reverse() }
+    let s = if c { k } else { m.split_at(1).1 };
+    let [x, ..]: &[i32] = k else { return 0; };
+    s[0] * 10 + *x
+}
+
+fn Main() {
+    PrintLine(Halves(true, &mut [1, 2, 3]));
+    PrintLine(Halves(false, &mut [1, 2, 3]));
+    let mut pair = (1, 2);
+    Copied(&mut pair);
+    PrintLine(pair.0 * 10 + pair.1);
+    PrintLine(Unsized(&[20, 3]));
+    Slices(&mut [1, 2, 3]);
+    Slices(&mut [4]);
+    Slices(&mut []);
+    let [x, y]: &[i32; 2] = &&[8, 9];
+    PrintLine(*x + *y);
+    let _ = &Make(10);
+    let _ = (Make(11), &Make(12));
+    let mut p = (1, 2);
+    Sums(&&(3, 5), &mut p);
+    Sums(&&(3, 6), &mut p);
+    let _: &D = &mut Make(1);
+    PrintLine("after 1");
+    let _: &D = &&Make(2);
+    PrintLine("after 2");
+    let _: &[D] = &[Make(3), Make(4)];
+    PrintLine("after 3");
+    let D { I: i }: &D = &mut Make(5);
+    PrintLine("bound");
+    PrintLine(*i);
+    let e: [&D; 0] = [&&Make(6); 0];
+    PrintLine(e.len());
+}

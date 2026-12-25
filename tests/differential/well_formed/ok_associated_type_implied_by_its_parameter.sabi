@@ -1,0 +1,15 @@
+// `T: 'a` implies `T::Item: 'a`.
+trait It {
+    type Item;
+}
+fn Len<T>(x: &T) -> &i32 {
+    loop {}
+}
+fn Other<A, B>(x: &A) -> &B {
+    loop {}
+}
+fn G<T: It>(t: &T) -> &i32 {
+    let k: &T::Item = Other(t);
+    Len(k)
+}
+fn Main() {}
