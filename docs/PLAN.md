@@ -2005,7 +2005,8 @@ E0308. The prelude's `Some(r)` moves `r` and `let o: Option<&mut u8> = Some(r);`
 reborrows it (`differential/moves/reborrow/*prelude*`). Gaps, all older than #132 and
 filed: least-upper-bound coercion goes one way only, so `match c { true => r, false => &a
 }`, `if c { r } else { &a }` and `[r, &a]` with `r: &mut u8` are E0300 where rustc
-accepts them (#144, since fixed, decision 128); a variant constructor's `&mut` argument is not two-phase, so `let e:
+accepts them (#144, since fixed, decision 128); a variant constructor's `&mut` argument is
+not two-phase, so `let e:
 E<&mut P> = E::V(m, m.X);` is E0411 where rustc accepts it (#145, since fixed, decision
 101); `_` in a generic
 argument of a type written in a body (`let x: Opt<_> = Wrap(300);`) lowers to `Error`
@@ -2939,8 +2940,8 @@ number of dereferences. Also fixed: `let x: _ = { return; };` (E0313), and an ar
 `run/refs/branch_least_upper_bound`, `run/refs/deref_coercion` and UI
 `typeck/branch_lub_twice_adjusted`. Gaps: a `&'static` constant initialised with a `&&T`
 (E0315, references in constants), the right operand of an ordering operator (`p < q` with
-`p: &T`, `q: &&T` is E0306; the method form is accepted), and invariant lifetimes of a merged value that is never
-read (accepted; rustc reports a lifetime error).
+`p: &T`, `q: &&T` is E0306; the method form is accepted), and invariant lifetimes of a merged
+value that is never read (accepted; rustc reports a lifetime error).
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 
