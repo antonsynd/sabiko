@@ -2847,8 +2847,8 @@ ranges; moves out of arrays with the drops of what is left in rustc's order; and
 `From<[T; N]>` for tuples. Compared with rustc 1.99.1: a table of 315 small programs,
 and random functions: 10800 for exhaustiveness, 20800 for borrow checking, 5000 for the
 output and drop order of patterns that move, and 5000 for arrays moved in the arms of any
-`match` or `if let` (the review had found arms wrongly kept or dropped there), and 580
-for arrays in the payloads of enums, moved on the way out of a function or loop. The
+`match` or `if let` (the review had found arms wrongly kept or dropped there), and 700
+for arrays in the payloads of enums, moved on the one way out of a function or loop. The
 differences known are the gaps below. Tests: `tests/differential/slice_patterns/`,
 `tests/differential/run/arrays/slice_pattern*`, UI tests `slice_pattern*`, unit tests
 of `usefulness` and `match_tree`, and the generator (`programs_use_slice_patterns`).
