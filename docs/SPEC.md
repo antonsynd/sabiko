@@ -1545,6 +1545,12 @@ Moves (E0406, E0407):
   (`let r = &x; x = 2; let _ = r;` and `let _ = *r;` there are E0410), but the mention
   itself conflicts with no loan. A value initialiser (`let _ = F();`) is evaluated into a
   temporary that dies at the end of the statement.
+- Every other `let` with an initialiser is such a use of its variable, or of the place its
+  pattern is matched against, at the end of the initialiser: after the initialiser's blocks
+  end, before the statement's temporaries do (#301, decision 133; rustc's
+  `FakeRead(ForLet)` and `PlaceMention`). So `let v = { let a = 1; &a };` is E0413 although
+  nothing reads `v`, `let (_, _) = r;` keeps the loans of `r` live, and `let v = Id(&F());`
+  is fine as long as `v` is not used.
 - Every place through an index reads each indexed place for its bounds check, before the
   access and at the index expression (#164, decisions 96 and 107), as rustc does: an
   array by `FakeRead(ForIndex, a)`, a slice `*s` of a local `s: &[T]` by reading `s`,

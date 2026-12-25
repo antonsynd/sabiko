@@ -1,6 +1,6 @@
 ---
 source: crates/sabiko_mir/tests/snapshots.rs
-expression: "sabiko_mir::pretty::print_bodies(&bodies, &resolve, &typeck)"
+expression: "sabiko_mir::pretty::print_user_bodies(&bodies, &resolve, &typeck)"
 input_file: crates/sabiko_mir/tests/fixtures/ref_compare.sabi
 ---
 fn Shared(_1: &i32, _2: &i32) -> bool {
@@ -103,6 +103,7 @@ fn Main() {
         _2 = const 2_i32;
         StorageLive(_3);
         _3 = &mut _2;
+        FakeRead(ForLet, _3);
         StorageLive(_4);
         StorageLive(_5);
         _5 = &(*_3);

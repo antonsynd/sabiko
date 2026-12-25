@@ -2907,6 +2907,20 @@ as in rustc, so moves, loans and uninitialised uses after it are no longer repor
 closes the gap named in the entries on matched places above. Tests: seven programs in
 `tests/differential/never` and four in `tests/differential/run/panics`.
 
+Update (2026-12-25), variables that nothing reads (#301,
+decision 133). rustc's MIR uses the variable of a
+`let` at the end of its initialiser (`FakeRead(ForLet)`), and mentions the place a pattern is
+matched against; Sabiko did so only for `let _ = place;`, so a loan held by a variable nothing
+reads was not live there, and `let v = { let a = 1; &a };` or two `&mut` parameters joined in
+an unused `let x = if c { p } else { q };` were accepted. MIR building now emits
+`FakeRead(ForLet, place)` for every `let` and destructuring assignment whose value has a
+reference in its type; it is removed before code generation. Of the programs compared with
+rustc 1.99.1, what still differs is what `-Zpolonius=legacy` accepts too (decision 23), and its
+form with a parameter, `fn C(mut p: &&i32, q: &i32) { let mut v = p; p = v; v = &q; }`: each
+mode rejects that with a check that ignores locations (`next` in its region errors, `legacy`
+in what a `return` ends), and they agree on no error. Tests: 20 programs in
+`tests/differential/loans`.
+
 Status (2026-12-24): bodies for the built-in and derived `Clone` (#117, second part,
 decision 122). `sabiko_mir::shims` builds the `clone` of a struct, an enum, a tuple or an
 array when monomorphisation reaches it: each field cloned through its own `clone`, in

@@ -1,6 +1,6 @@
 ---
 source: crates/sabiko_mir/tests/snapshots.rs
-expression: "sabiko_mir::pretty::print_bodies(&bodies, &resolve, &typeck)"
+expression: "sabiko_mir::pretty::print_user_bodies(&bodies, &resolve, &typeck)"
 input_file: crates/sabiko_mir/tests/fixtures/methods.sabi
 ---
 fn P::New(_1: i32) -> P {
@@ -193,6 +193,7 @@ fn Main() {
         StorageDead(_2);
         StorageLive(_6);
         _6 = &mut _1;
+        FakeRead(ForLet, _6);
         StorageLive(_7);
         StorageLive(_8);
         _8 = &two_phase mut (*_6);

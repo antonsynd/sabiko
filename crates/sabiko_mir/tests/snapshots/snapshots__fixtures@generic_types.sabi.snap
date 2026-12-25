@@ -1,6 +1,6 @@
 ---
 source: crates/sabiko_mir/tests/snapshots.rs
-expression: "sabiko_mir::pretty::print_bodies(&bodies, &resolve, &typeck)"
+expression: "sabiko_mir::pretty::print_user_bodies(&bodies, &resolve, &typeck)"
 input_file: crates/sabiko_mir/tests/fixtures/generic_types.sabi
 ---
 fn Pair::Swap<A, B>(_1: Pair<A, B>) -> Pair<B, A> {
@@ -143,6 +143,7 @@ fn Main() {
         StorageLive(_5);
         _5 = &_3;
         _4 = Opt::Some { 0: copy _5 };
+        FakeRead(ForLet, _4);
         StorageDead(_5);
         StorageLive(_6);
         StorageLive(_7);
@@ -164,6 +165,7 @@ fn Main() {
     }
 
     bb3 (cleanup c0): {
+        FakeRead(ForLet, _8);
         StorageDead(_11);
         StorageDead(_10);
         StorageDead(_9);

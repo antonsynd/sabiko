@@ -1,0 +1,4 @@
+// `break` ends the storage of the loop body's local.
+fn F() {
+    let v = loop { let a = 1; break &a; };
+}

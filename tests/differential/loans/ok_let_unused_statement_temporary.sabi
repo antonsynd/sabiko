@@ -1,0 +1,6 @@
+// The temporary of the statement itself dies after the `let` uses the variable.
+fn One() -> i32 { 1 }
+fn Id<T>(t: T) -> T { t }
+fn F() {
+    let v = Id(&One());
+}

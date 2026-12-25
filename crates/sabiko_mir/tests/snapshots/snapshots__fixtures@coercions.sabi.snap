@@ -1,6 +1,6 @@
 ---
 source: crates/sabiko_mir/tests/snapshots.rs
-expression: "sabiko_mir::pretty::print_bodies(&bodies, &resolve, &typeck)"
+expression: "sabiko_mir::pretty::print_user_bodies(&bodies, &resolve, &typeck)"
 input_file: crates/sabiko_mir/tests/fixtures/coercions.sabi
 ---
 fn Read(_1: &i32, _2: &i32) -> i32 {
@@ -88,6 +88,7 @@ fn Generic(_1: &mut i32) -> i32 {
     }
 
     bb1: {
+        FakeRead(ForLet, _2);
         StorageDead(_3);
         (*_2) = Add(copy (*_2), const 1_i32);
         StorageLive(_4);
@@ -97,6 +98,7 @@ fn Generic(_1: &mut i32) -> i32 {
     }
 
     bb2: {
+        FakeRead(ForLet, _4);
         StorageDead(_5);
         _0 = copy (*_4);
         StorageDead(_4);
@@ -140,6 +142,7 @@ fn Main() {
         _1 = const 1_i32;
         StorageLive(_2);
         _2 = &mut _1;
+        FakeRead(ForLet, _2);
         StorageLive(_3);
         StorageLive(_4);
         _4 = &two_phase mut (*_2);
@@ -164,9 +167,11 @@ fn Main() {
         StorageLive(_9);
         _9 = &(*_2);
         _8 = copy _9;
+        FakeRead(ForLet, _8);
         StorageDead(_9);
         StorageLive(_10);
         _10 = &_5;
+        FakeRead(ForLet, _10);
         StorageLive(_11);
         _11 = &(*_2);
         _10 = copy _11;
@@ -183,6 +188,7 @@ fn Main() {
         StorageLive(_16);
         _16 = &mut (*_2);
         _15 = move _16;
+        FakeRead(ForLet, _15);
         StorageDead(_16);
         StorageLive(_17);
         StorageLive(_18);
@@ -191,6 +197,7 @@ fn Main() {
     }
 
     bb3: {
+        FakeRead(ForLet, _17);
         StorageDead(_18);
         StorageLive(_19);
         StorageLive(_20);
@@ -202,6 +209,7 @@ fn Main() {
         StorageDead(_20);
         StorageLive(_22);
         _22 = move _2;
+        FakeRead(ForLet, _22);
         StorageLive(_23);
         _23 = copy _19;
         (*_22) = copy _23;

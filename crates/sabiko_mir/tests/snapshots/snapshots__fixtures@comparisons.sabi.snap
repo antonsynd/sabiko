@@ -149,6 +149,7 @@ fn Main() {
         _1 = const 1_i32;
         StorageLive(_2);
         _2 = &_1;
+        FakeRead(ForLet, _2);
         StorageLive(_3);
         _3 = Eq2::<i32, i32>(const 1_i32, const 2_i32) -> bb1;
     }

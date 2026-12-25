@@ -1,0 +1,5 @@
+// The end of a `let`'s initialiser uses the variable (rustc's `FakeRead(ForLet)`), after the
+// block's locals are gone: the loan of `a` is live there although nothing reads `v`.
+fn F() {
+    let v = { let a = 1; let r = &a; r };
+}

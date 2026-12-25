@@ -1,0 +1,4 @@
+// A pattern that binds nothing still mentions what it is matched against.
+fn F() {
+    let (_, _) = { let a = 1; (&a, 2) };
+}

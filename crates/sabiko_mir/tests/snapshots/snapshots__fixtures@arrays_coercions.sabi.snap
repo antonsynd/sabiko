@@ -165,6 +165,7 @@ fn Fill(_1: &mut [i32], _2: i32) -> i32 {
         StorageLive(_6);
         _6 = &(*_1);
         _5 = copy _6;
+        FakeRead(ForLet, _5);
         StorageDead(_6);
         StorageLive(_7);
         StorageLive(_8);
@@ -183,6 +184,7 @@ fn Fill(_1: &mut [i32], _2: i32) -> i32 {
 
     bb2: {
         _9 = move _10 as &[i32] (pointer coercion);
+        FakeRead(ForLet, _9);
         StorageDead(_11);
         StorageDead(_10);
         StorageLive(_12);
@@ -285,6 +287,7 @@ fn CoercedTails(_1: &[i32; 2], _2: bool) -> usize {
         StorageLive(_6);
         _6 = copy _2;
         _3 = (copy _4, copy _6);
+        FakeRead(ForLet, _3);
         StorageDead(_6);
         StorageDead(_4);
         StorageLive(_7);
@@ -316,6 +319,7 @@ fn CoercedTails(_1: &[i32; 2], _2: bool) -> usize {
 
     bb3: {
         _7 = (copy _8,);
+        FakeRead(ForLet, _7);
         StorageDead(_8);
         StorageLive(_13);
         StorageLive(_14);
@@ -335,6 +339,7 @@ fn CoercedTails(_1: &[i32; 2], _2: bool) -> usize {
         StorageLive(_21);
         _21 = &_14;
         _13 = copy _21 as &[&[i32]] (pointer coercion);
+        FakeRead(ForLet, _13);
         StorageDead(_21);
         StorageDead(_20);
         StorageDead(_19);
@@ -428,11 +433,13 @@ fn Main() {
         StorageLive(_5);
         _5 = &_2;
         _4 = copy _5 as &[[u8; 2]] (pointer coercion);
+        FakeRead(ForLet, _4);
         StorageDead(_5);
         StorageLive(_6);
         StorageLive(_7);
         _7 = &_2;
         _6 = copy _7 as &[[u8; 2]] (pointer coercion);
+        FakeRead(ForLet, _6);
         StorageDead(_7);
         StorageLive(_8);
         StorageLive(_9);
@@ -444,6 +451,7 @@ fn Main() {
         StorageLive(_12);
         _12 = copy _11 as &[i32] (pointer coercion);
         _8 = [copy _10, copy _12];
+        FakeRead(ForLet, _8);
         StorageDead(_12);
         StorageDead(_11);
         StorageDead(_10);
@@ -454,6 +462,7 @@ fn Main() {
         StorageLive(_15);
         _15 = copy _14 as &[i32] (pointer coercion);
         _13 = [copy _15; 2];
+        FakeRead(ForLet, _13);
         StorageDead(_15);
         StorageDead(_14);
         StorageLive(_16);

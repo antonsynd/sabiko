@@ -558,7 +558,7 @@ impl MoveChecker<'_> {
             // A mention is not a use: `let _ = p;` after a move of `p` is fine. A match
             // test reusing an earlier test's read reads nothing a guard could have moved.
             StatementKind::PlaceMention(_)
-            | StatementKind::FakeRead(FakeReadCause::ForMatchTest, _)
+            | StatementKind::FakeRead(FakeReadCause::ForMatchTest | FakeReadCause::ForLet, _)
             | StatementKind::StorageLive(_)
             | StatementKind::StorageDead(_)
             | StatementKind::Nop => {}

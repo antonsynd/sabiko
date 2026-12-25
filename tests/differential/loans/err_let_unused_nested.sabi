@@ -1,0 +1,4 @@
+// The `let` is itself in an initialiser that does not use its variable.
+fn F() {
+    let v = { let u = { let a = 1; &a }; 3 };
+}
