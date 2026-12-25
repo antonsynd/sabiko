@@ -559,7 +559,7 @@ impl MoveChecker<'_> {
             // test reusing an earlier test's read reads nothing a guard could have moved.
             StatementKind::PlaceMention(_)
             | StatementKind::FakeRead(
-                FakeReadCause::ForMatchTest | FakeReadCause::ForAscription,
+                FakeReadCause::ForMatchTest | FakeReadCause::ForLet | FakeReadCause::ForAscription,
                 _,
             )
             | StatementKind::StorageLive(_)

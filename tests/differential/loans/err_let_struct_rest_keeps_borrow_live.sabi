@@ -1,0 +1,8 @@
+// A struct pattern of `..` alone.
+struct W<T> { V: T }
+fn F() {
+    let mut x = 1;
+    let r = W { V: &x };
+    x = 2;
+    let W { .. } = r;
+}

@@ -182,6 +182,7 @@ fn Main() {
     }
 
     bb14 (cleanup c9): {
+        FakeRead(ForLet, _11);
         StorageDead(_14);
         StorageDead(_13);
         StorageDead(_12);

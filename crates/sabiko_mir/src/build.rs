@@ -2391,7 +2391,8 @@ impl<'a> Builder<'a> {
                 let place = self.as_place(rhs);
                 self.push_stmt(StatementKind::PlaceMention(place), rhs.span);
             } else {
-                self.as_temp(rhs);
+                let temp = self.as_temp(rhs);
+                self.read_for_let(&Place::local(temp), rhs.span);
             }
         } else {
             self.lower_let_tuple(pat, Some(rhs), false);
@@ -2868,14 +2869,7 @@ impl<'a> Builder<'a> {
             Place::local(self.as_temp(init))
         };
         self.extend_at = None;
-        if matches!(pat.kind, PatKind::Ident { by_ref: false, .. })
-            && place.is_local()
-            && self.body.local_decl(place.local).kind == LocalKind::Temp
-        {
-            // `let s @ P { .. } = F();`: a name for the whole value is copied out of the
-            // temporary, which a mention marks as matched (rustc mentions every one).
-            self.push_stmt(StatementKind::PlaceMention(place.clone()), init.span);
-        }
+        self.read_for_let(&place, init.span);
         if ascribed {
             self.ascribe_place(&place, init.span);
         }
@@ -2889,6 +2883,18 @@ impl<'a> Builder<'a> {
         let edges = self.unmatched_reads(&[(pat, false)], &place, init.span);
         debug_assert!(edges.is_none(), "a `let` has no guard");
         self.bind_pat(pat, place, &matches::Choice::default(), BindMode::Declare);
+    }
+
+    /// The use of `place`, the value of a `let`, that rustc's `FakeRead(ForLet)` or
+    /// `PlaceMention` makes there. Only the origins in the type of the place's local make a
+    /// difference, so nothing is emitted when it holds no reference.
+    fn read_for_let(&mut self, place: &Place, span: Span) {
+        if self.body.local_decl(place.local).ty.has_ref() {
+            self.push_stmt(
+                StatementKind::FakeRead(FakeReadCause::ForLet, place.clone()),
+                span,
+            );
+        }
     }
 
     /// Lowers one statement. Temporaries it creates die when it ends.
@@ -2922,6 +2928,7 @@ impl<'a> Builder<'a> {
                     }
                     if let Some(init) = &l.init {
                         self.extending_into(&Place::local(local), init);
+                        self.read_for_let(&Place::local(local), init.span);
                     }
                     self.extend_at = None;
                 }
@@ -2936,7 +2943,9 @@ impl<'a> Builder<'a> {
                             self.push_stmt(StatementKind::PlaceMention(place.clone()), init.span);
                             place
                         } else {
-                            Place::local(self.as_temp(init))
+                            let temp = Place::local(self.as_temp(init));
+                            self.read_for_let(&temp, init.span);
+                            temp
                         };
                         if l.ty.is_some() {
                             self.ascribe_place(&place, init.span);

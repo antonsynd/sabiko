@@ -127,7 +127,7 @@ impl Checker<'_> {
             // match test reusing an earlier test's read was checked at that read.
             StatementKind::PlaceMention(_)
             | StatementKind::FakeRead(
-                FakeReadCause::ForMatchTest | FakeReadCause::ForAscription,
+                FakeReadCause::ForMatchTest | FakeReadCause::ForLet | FakeReadCause::ForAscription,
                 _,
             )
             | StatementKind::StorageLive(_)

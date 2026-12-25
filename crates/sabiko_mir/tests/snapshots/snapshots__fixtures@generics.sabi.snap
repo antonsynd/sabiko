@@ -1,6 +1,6 @@
 ---
 source: crates/sabiko_mir/tests/snapshots.rs
-expression: "sabiko_mir::pretty::print_bodies(&bodies, &resolve, &typeck)"
+expression: "sabiko_mir::pretty::print_user_bodies(&bodies, &resolve, &typeck)"
 input_file: crates/sabiko_mir/tests/fixtures/generics.sabi
 ---
 fn <D as Drop>::drop(_1: &mut D) {
@@ -176,6 +176,7 @@ fn Main() {
     }
 
     bb2: {
+        FakeRead(ForLet, _2);
         StorageDead(_4);
         StorageDead(_3);
         StorageLive(_5);
@@ -207,6 +208,7 @@ fn Main() {
         StorageLive(_10);
         _10 = copy _1;
         _8 = (copy _9, copy _10);
+        FakeRead(ForLet, _8);
         StorageDead(_10);
         StorageDead(_9);
         _0 = const ();

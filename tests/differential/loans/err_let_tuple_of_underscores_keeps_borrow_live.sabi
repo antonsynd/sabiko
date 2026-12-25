@@ -1,0 +1,7 @@
+// So it does when that is a place.
+fn F() {
+    let mut x = 1;
+    let r = (&x, 1);
+    x = 2;
+    let (_, _) = r;
+}

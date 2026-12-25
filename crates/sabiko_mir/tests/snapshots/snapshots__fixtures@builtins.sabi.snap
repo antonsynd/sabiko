@@ -1,6 +1,6 @@
 ---
 source: crates/sabiko_mir/tests/snapshots.rs
-expression: "sabiko_mir::pretty::print_bodies(&bodies, &resolve, &typeck)"
+expression: "sabiko_mir::pretty::print_user_bodies(&bodies, &resolve, &typeck)"
 input_file: crates/sabiko_mir/tests/fixtures/builtins.sabi
 ---
 fn Checked(_1: i32) -> i32 {
@@ -59,6 +59,7 @@ fn Main() {
     bb0: {
         StorageLive(_1);
         _1 = const "text";
+        FakeRead(ForLet, _1);
         StorageLive(_2);
         _2 = const 7_u8;
         StorageLive(_3);

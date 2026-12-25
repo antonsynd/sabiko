@@ -1,0 +1,4 @@
+// The initialiser never gives the variable a value.
+fn F() {
+    let v: &i32 = { let a = 1; let r = &a; return };
+}

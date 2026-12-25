@@ -1,0 +1,4 @@
+// With an annotation, `mut` and a mutable borrow.
+fn F() {
+    let mut v: &mut i32 = { let mut a = 1; &mut a };
+}

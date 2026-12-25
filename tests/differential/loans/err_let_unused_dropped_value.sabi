@@ -1,0 +1,6 @@
+// The value is dropped at the end of the block while the variable borrows from it.
+struct D { X: i32 }
+impl Drop for D { fn drop(&mut self) {} }
+fn F() {
+    let v = { let d = D { X: 1 }; &d };
+}
