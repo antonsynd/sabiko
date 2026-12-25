@@ -2882,7 +2882,9 @@ than copy (E0500, #288; a loop needs a cleanup that drops the first `n` elements
 `drop` that panics while unwinding aborts at once, where rustc first drops the rest of the
 array or struct (#281, older than this change). A panic in a field's `#[track_caller]`
 `clone` is located at the derive, or in the prelude for a tuple or an array
-(`run/clone/location_*`).
+(`run/clone/location_*`). Fixed on the way: `PrintLine(s)` for an `s: &&mut str` copied
+the `&mut str`, which the MIR validator rejects with a panic
+(`run/strings/print_mut_str_through_references.sabi`).
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

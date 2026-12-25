@@ -48,7 +48,7 @@ enum ShimKind {
 /// Decides which calls need a shim, and builds the shims.
 #[derive(Debug)]
 pub struct Shims<'a> {
-    resolve: &'a ResolveResults,
+    pub(crate) resolve: &'a ResolveResults,
     typeck: &'a TypeckResults,
     /// What [`Shims::clone_copies`] found for each struct and enum: without it, a type
     /// that uses another at two fields would be walked twice for each.

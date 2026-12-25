@@ -192,7 +192,7 @@ pub fn monomorphize(
     let mut origins: Vec<Origin> = Vec::new();
     for body in &out {
         let origin = Origin::root(body.span);
-        enqueue(body, 0, origin, resolve, &mut queue, &mut seen);
+        enqueue(body, 0, origin, &shims, &mut queue, &mut seen);
         origins.push(origin);
     }
     let mut limits = LimitReports::default();
@@ -214,7 +214,7 @@ pub fn monomorphize(
             if shims.is_shim(def) {
                 if let Some(mut shim) = shims.build(def, &args, origin.user_call, sink) {
                     resolve_trait_calls(&mut shim, resolve, typeck, &shims);
-                    enqueue(&shim, depth - 1, origin, resolve, &mut queue, &mut seen);
+                    enqueue(&shim, depth - 1, origin, &shims, &mut queue, &mut seen);
                     out.push(shim);
                     origins.push(origin);
                 }
@@ -256,7 +256,7 @@ pub fn monomorphize(
                 }
                 sink.emit(d);
             }
-            enqueue(&instance, depth, origin, resolve, &mut queue, &mut seen);
+            enqueue(&instance, depth, origin, &shims, &mut queue, &mut seen);
             out.push(instance);
             origins.push(origin);
         }
@@ -535,24 +535,30 @@ fn copying_clone(
 }
 
 /// Queues the instances of generic functions `body` calls that are not made yet, `body`
-/// being reached along `origin` (a chain starts at each call of a body at `depth` 0).
+/// being reached along `origin` (a chain starts at each call of a body at `depth` 0). A
+/// shim's calls are no code of the program: they keep the origin of the shim itself.
 fn enqueue(
     body: &Body,
     depth: usize,
     origin: Origin,
-    resolve: &ResolveResults,
+    shims: &Shims,
     queue: &mut Vec<Pending>,
     seen: &mut HashSet<(DefId, Vec<Ty>)>,
 ) {
-    let user_body = !resolve.is_prelude(body.def);
-    for (def, args, span) in generic_calls(body, resolve) {
+    let shim = shims.is_shim(body.def);
+    let user_body = !shim && !shims.resolve.is_prelude(body.def);
+    for (def, args, span) in generic_calls(body, shims.resolve) {
         if seen.insert((def, args.clone())) {
             queue.push(Pending {
                 def,
                 args,
                 depth: depth + 1,
                 origin: Origin {
-                    root: if depth == 0 { span } else { origin.root },
+                    root: if depth == 0 && !shim {
+                        span
+                    } else {
+                        origin.root
+                    },
                     user_call: if user_body { span } else { origin.user_call },
                 },
             });
