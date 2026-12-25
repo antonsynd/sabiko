@@ -1,0 +1,11 @@
+// The bound on `Self` decides a trait's arguments, and an open `Self`, before an `impl`
+// block does (#224).
+//@ rustc: E0308
+//@ sabiko: E0300
+trait Conv<U> { fn Conv(&self) -> U; }
+trait Mk { fn Mk() -> Self; }
+struct W<T> { A: T }
+impl<T> Conv<bool> for W<T> { fn Conv(&self) -> bool { true } }
+impl Mk for W<i32> { fn Mk() -> Self { W { A: 1 } } }
+impl<T> W<T> where Self: Conv<i32> { fn F(&self) -> bool { let c: bool = self.Conv(); c } }
+impl<T> W<T> where Self: Mk { fn G() -> i32 { let w: W<i32> = W::Mk(); w.A } }

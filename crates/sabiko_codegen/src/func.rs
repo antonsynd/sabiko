@@ -806,9 +806,7 @@ impl FnCx<'_, '_> {
     /// `src` into `*dest` and then stores the old value into `destination`, which may be
     /// `*dest` itself; a `T` without a value needs no code. `PowMul::<T>(a, b)` is the
     /// multiplication `a * b` of the integer type `T`, whose overflow check fails as
-    /// [`Check::ExponentiateOverflow`]. `SliceSwap::<T>(slice, a, b)` reads `slice[a]`,
-    /// stores `slice[b]` there and the value read in `slice[b]`, each index checked before
-    /// anything is written.
+    /// [`Check::ExponentiateOverflow`].
     fn intrinsic_call(
         &mut self,
         func: DefId,
@@ -898,30 +896,7 @@ impl FnCx<'_, '_> {
                 self.store(&target, span, |this| this.operand(&args[1], span));
                 self.store(destination, span, |this| this.ldloc(old));
             }
-            Some(Intrinsic::SliceSwap) => {
-                let element = |index: &Operand| {
-                    let (Some(slice), Some(index)) = (args[0].place(), index.place()) else {
-                        unreachable!("the prelude passes variables")
-                    };
-                    let mut place = slice.clone();
-                    place.projection.push(PlaceElem::Deref);
-                    place.projection.push(PlaceElem::Index(index.local));
-                    place
-                };
-                let (a, b) = (element(&args[1]), element(&args[2]));
-                let ty = &generic_args[0];
-                if types::has_no_value(ty) {
-                    // Only the indices are checked.
-                    self.load(&a, span);
-                    self.load(&b, span);
-                    return;
-                }
-                let old = self.scratch(ty, span);
-                self.load(&a, span);
-                self.stloc(old);
-                self.store(&a, span, |this| this.load(&b, span));
-                self.store(&b, span, |this| this.ldloc(old));
-            }
+            Some(Intrinsic::SliceSwap) => self.slice_swap(&generic_args[0], args, span),
             Some(Intrinsic::PowMul) => {
                 let p = generic_args[0]
                     .as_prim()
@@ -939,6 +914,36 @@ impl FnCx<'_, '_> {
             }
             None => unreachable!("not an intrinsic"),
         }
+    }
+
+    /// `SliceSwap::<T>(slice, a, b)` reads `slice[a]`, stores `slice[b]` there and the
+    /// value read in `slice[b]`, each index checked before anything is written.
+    fn slice_swap(&mut self, ty: &Ty, args: &[Operand], span: Span) {
+        let element = |index: &Operand| {
+            let (Some(slice), Some(index)) = (args[0].place(), index.place()) else {
+                unreachable!("the prelude passes variables")
+            };
+            let mut place = slice.clone();
+            place.projection.push(PlaceElem::Deref);
+            place.projection.push(PlaceElem::Index(index.local));
+            place
+        };
+        let (a, b) = (element(&args[1]), element(&args[2]));
+        if types::has_no_value(ty) {
+            // Only the indices are checked.
+            self.load(&a, span);
+            self.load(&b, span);
+            return;
+        }
+        // A local of its own, as for `MemReplace`.
+        let name = format!("$old{}", self.locals.len());
+        let Slot::Local(old) = self.new_local(ty, &name, span) else {
+            unreachable!()
+        };
+        self.load(&a, span);
+        self.stloc(old);
+        self.store(&a, span, |this| this.load(&b, span));
+        self.store(&b, span, |this| this.ldloc(old));
     }
 
     /// The instruction that pushes the location (`file:line:column`) a panic at `span`

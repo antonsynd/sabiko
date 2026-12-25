@@ -1,0 +1,21 @@
+// Once the tuple's `Clone` made the literal an `i64`, using it as an `i32` is the error,
+// not the bound (#250).
+//@ rustc: E0308
+//@ sabiko: E0300
+struct W<T> { V: T }
+
+trait Tr {}
+
+impl Tr for i64 {}
+
+impl<T: Tr> Clone for W<T> {
+    fn clone(&self) -> Self { loop {} }
+}
+
+fn NeedClone<T: Clone>(x: &T) {}
+
+fn F() {
+    let t = (W { V: 5 }, true);
+    NeedClone(&t);
+    let x: i32 = t.0.V;
+}

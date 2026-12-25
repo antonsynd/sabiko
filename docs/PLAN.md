@@ -886,8 +886,8 @@ benchmark (a sieve over `&mut [bool]`, insertion sort over `&mut [i32]`, a 64×6
 product) runs at 0.96x (release) and 0.99x (checked) of C#'s time in process and 1.24x per
 launch, allocating only for printing an `f64`. Known gaps (`tests/pending/arrays/known_gap/`):
 range indexing and slicing (ranges are not expressions yet), slice patterns, `for` loops,
-`==`/`<` on arrays and slices (Phase 6), `const` items of array type (E0315), slice
-methods other than `len()`, arrays and slices of references (E0500 then; lowered since
+`==`/`<` on arrays and slices (Phase 6), `const` items of array type (E0315; since
+decision 124 they can), slice methods other than `len()`, arrays and slices of references (E0500 then; lowered since
 #43, decision 77), and rustc's deny-by-default
 `unconditional_panic` lint for constant out-of-bounds indices, which Sabiko did not run
 (it had no constant-propagation lints, like `arithmetic_overflow`; both since #44, decision
@@ -1639,7 +1639,8 @@ compile-time programs
 `drop_duplicate_impl` moved to `typeck/`), and the generator's `GenCopied<T: Copy>`,
 `GenCloned<T: Clone>` and `.clone()` of `Copy` values. Not yet, after #116: generic traits
 (#117), associated types, blocks for types holding references or unsized types, `where`
-clauses on types other than parameters, `where Self: Sized`, bounds on struct and enum
+clauses on types other than parameters (`Self` in an inherent block came with decision
+120), `where Self: Sized`, bounds on struct and enum
 parameters, `<T as Trait>::` paths, the derived or built-in `clone` of a type that is not
 `Copy` (#117).
 
@@ -1945,8 +1946,8 @@ redundant code, removed or rewritten: `tied_to_reported_impl` with its two helpe
 pins at rustc's recursion limit. One was a fix: a `Copy` or `Clone` block is confirmed in
 selection like any other block (decision 114), so its bound decides a literal as in
 rustc; a block reached through a built-in rule (a tuple, an array, a derive, the
-prelude's `Option` and `Result`) or required by a repeat operand still does not, as
-before (#250). No exclusion was added and the stale `check_if` one is gone; the
+prelude's `Option` and `Result`) or required by a repeat operand still did not (#250,
+done in decision 121). No exclusion was added and the stale `check_if` one is gone; the
 threshold stays at 98. All 129 mutants of the functions touched are caught or unviable.
 The crate stays below its minimum until the other parts of #166 land (103 of the 145 are
 theirs). Found on the way: a generic argument naming `&[Self]`, `&W<Self>` or `&(Self, i32)` in a
@@ -2806,6 +2807,43 @@ resolver reports (a free function, `Trait::Name`) can add an E0313 that rustc do
 give (#159). A block's member of the wrong kind (a constant for a required method) is not
 also reported as missing, where rustc gives E0323 and E0046 (#213).
 
+Update (2026-12-24), `Self` in `impl` headers and recursive generic types (#224, #199,
+decision 120). `Self` in the type of a header is one error per header, in the trait's
+arguments it is the block's type (both were wrong: E0900, and E0201 on valid Rust), and in
+an inherent block's bounds it is the block's type too, where it was an unreported error
+type. `where Self: Trait` on an inherent block or its functions was dropped, so that
+Sabiko accepted `impl S where Self: Copy` without `S: Copy`; it is now a bound like a type
+parameter's. `enum L<T> { A(L<W<T>>) }` was reported as E0206 but its drop glue was then
+expanded without end, and now passes over the fields of a cycle. Type arguments on `Self`
+(`Self<i32>`) were dropped and are E0223. About 220 small programs were compared with
+rustc. Tests: `tests/ui/resolve/self_in_impl_header.sabi`, `self_with_arguments.sabi`, `tests/ui/typeck/self_bounds.sabi`,
+`recursive_generic_types.sabi` and `unused_parameter_beside_errors.sabi`, 13 programs in
+`tests/differential` (`traits`, `where_clauses`, `generics`) and
+`tests/differential/run/traits/self_bounds.sabi`. Not yet: a `where` clause on another type
+(`W<T>: Copy`, `Option<Self>: Copy`) or on `Self` in a trait's `impl` block, and `Self:
+Sized` (E0107); `Self` in a struct's own fields is E0201 where rustc has E0072.
+
+Update (2026-12-24), selection of built-in impls and after the fallback (#250, #206,
+decision 121), the groundwork for the comparison traits and derives of #117. Built-in and
+derived `Copy` and `Clone` impls are confirmed in selection and register the trait of
+their parts as nested obligations, a repeat operand's `Copy` is an obligation, and the
+literals' and never-type fallback is followed by another selection before ambiguities are
+reported. A trait joins with an arm in `ItemTypes::builtin_impl`. Nested bounds that
+doubled at every level of a type, which hung the compiler at 20 levels, are proved once.
+Compared with rustc 1.99.1: 232 hand-written programs, with three verdicts that differ,
+none new (`v = 1u8 + v` with `v` open, #207; a tuple comparison, not supported yet; a
+repeat operand's `Copy` block that relates two loans, which the borrow checker does not
+follow), and 21400 random ones over trait systems with literals, derives, tuples, arrays,
+repeats and diverging values, with no inferred type of a local that differs and one
+verdict, a comparison of two `Option`s (#117); mainline differs on 71 verdicts of the
+first 3500. The number of errors differs on about 3% of the random programs (it was 23%),
+mostly where rustc reports a method call once (E0599) and Sabiko each bound that fails
+(#159). Tests: twelve programs in
+`tests/differential/traits`, `run/traits/selection_after_fallback.sabi`,
+`tests/ui/typeck/builtin_impl_nested_bounds.sabi` and 40-level types in
+`selection_scaling.rs`. A block whose bounds ask for two different instances at each level
+(`impl<T, U: Lp<V<T>> + Lp<W<T>>> Lp<T> for D<U>`) stays exponential, as in rustc.
+
 Update (2026-12-24), three ways input made the compiler or ilasm fail (#270, #229, #203,
 decision 119). A binding in an array length outside a function panicked the resolver
 (#270): it is now the E0315 the same length gets in a function. The lints' size estimate
@@ -2825,6 +2863,21 @@ locals, and that walk skipped the fields of a struct or enum without generic arg
 `struct S { F: D<i32> }`, taken by a function but built nowhere, had glue that called a
 `D<i32>` `drop` nobody emitted (ILVerify's missing method). It now descends into them.
 Test: `tests/run-pass/structs/drop_glue_of_unbuilt_generic_field.sabi`.
+
+Update (2026-12-24), constants of array type and slice methods (#45, decision 124). `const`
+items and associated constants may be arrays: literals, repeats, nested arrays, arrays of
+tuples, strings and scalars, read with `T[i]` and `T.len()` in constants and array lengths.
+The type of a constant may need a constant whose type needs a length, so both are now
+evaluated on demand, with E0316 for a cycle; before, every length came first. Each constant
+array is a static field, which `T[i]` reads in place; one holding strings is rebuilt at each
+use. A constant is limited to 65536 values (E0315; a repeated element counts once). The
+prelude has `swap`, `reverse`, `fill`, `split_at`, `split_first` and `split_last`. Range
+indexing, also in #45, was done with #10. Known gaps: array constants in patterns (E0107),
+ranges, references, `is_empty`, structs and enums in constants (E0315), `&T` outliving its
+statement (E0413, promotion, #106), `split_at_mut` and the other `_mut` splits, `contains`,
+`==` and `for`. `fill` clones an element that is itself an array as a whole, where rustc
+clones and drops its elements one by one (`clone_from`): the order differs once arrays that
+are not `Copy` can be cloned (E0500 now).
 
 ### Phase 7: Ownership runtime: Box, Gc, Cell/RefCell, arenas
 

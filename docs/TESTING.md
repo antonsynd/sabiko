@@ -212,7 +212,12 @@ Sabiko is a syntactic subset of Rust, so `rustc` is a free second implementation
   (`BodyGen::try_value`); an element of an array of references is now and then read
   through `(*[a, b].get(i).unwrap())`, and a length through a slice method's answer
   (`(x.get(2).is_some() as usize)`, `is_empty`, `first`, `last`).
-  `programs_use_try_and_slice_methods` counts them. With generic traits (decision 95), the
+  `programs_use_try_and_slice_methods` counts them. Constants of array type (#45,
+  `Program::tables`) are used as values, indexed, ranged and measured, and scalar
+  constants are read from them; `x.swap(i, j);`, `x.reverse();` and `x.fill(v);` are
+  statements and `x.split_at(i).0.len()` is a length
+  (`programs_use_constant_arrays_and_slice_writes`). TODO(#106): a constant array is never
+  borrowed. With generic traits (decision 95), the
   trait helpers add `trait GenAs<T>` with blocks `GenAs<i32>` and `GenAs<bool>` for `bool`
   (an integer made by `GenAs::<i32>::As(&b)` or the bounded `GenAsI32(&b)`), and the
   prelude helpers `GenTryFrom` (`?` into the user error type `GenErr` through `impl

@@ -26,6 +26,10 @@ fn Main() {
     let mut b = [1u8, 2, 3];
     b.swap(2, 0);
     PrintLine(b[0]);
+    let mut z = [10usize, 20, 30, 40];
+    z.swap(3, 1);
+    z.reverse();
+    PrintLine(z[0] * 1000000 + z[1] * 10000 + z[2] * 100 + z[3]);
     let mut c = ["a", "b"];
     c.swap(0, 1);
     PrintLine(c[0]);

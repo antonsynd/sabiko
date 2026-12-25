@@ -1,0 +1,69 @@
+// The bound that fails below a built-in or derived `Clone` or `Copy` is reported, for each
+// part that lacks the trait, required for the types around it.
+
+struct S;
+struct S2;
+
+#[derive(Clone, Copy)]
+struct D<T> {
+    X: T,
+}
+
+fn NeedClone<T: Clone>(x: &T) {}
+
+fn Mk<T>() -> T {
+    loop {}
+}
+
+fn Parts() {
+    NeedClone(&(S, S2, S, 1i32)); //~ ERROR E0341 the trait bound `S: Clone` is not satisfied
+    //~^ ERROR E0341 the trait bound `S2: Clone` is not satisfied
+    NeedClone(&(S, 1)); //~ ERROR E0341 the trait bound `S: Clone` is not satisfied
+    NeedClone(&Some([D { X: S }])); //~ ERROR E0341 the trait bound `S: Clone` is not satisfied
+}
+
+fn Repeats() {
+    let a = [(D { X: S }, 1); 2]; //~ ERROR E0334 the trait bound `S: Copy` is not satisfied
+}
+
+// One report: the derive leaves `_: Clone`, whose type is the argument's.
+fn Open() {
+    NeedClone(&D { X: Mk() }); //~ ERROR E0313 type annotations needed
+}
+
+struct Q<T> {
+    V: T,
+}
+
+// One report where a failure could be the other once the literal is decided.
+fn Same() {
+    NeedClone(&(Q { V: 1.5 }, Q { V: 1f32 })); //~ ERROR E0341 the trait bound `Q<{float}>: Clone` is not satisfied
+}
+
+trait Get<U> {
+    fn Get(&self) -> U;
+}
+
+impl Get<u8> for i32 {
+    fn Get(&self) -> u8 {
+        1
+    }
+}
+
+impl Get<u16> for i64 {
+    fn Get(&self) -> u16 {
+        1
+    }
+}
+
+fn Via<T: Get<U>, U>(t: &T) -> U {
+    t.Get()
+}
+
+// The bound that fails leaves `x` open: it is the error, not `x`.
+fn Before() {
+    let x = Via(&S); //~ ERROR E0341 the trait bound `S: Get<_>` is not satisfied
+    let y = x.clone();
+}
+
+fn Main() {}

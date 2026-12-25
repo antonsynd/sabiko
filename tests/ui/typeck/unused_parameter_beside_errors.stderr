@@ -1,0 +1,41 @@
+[E0201] Error: cannot find type `Missing` in this scope
+   ╭─[ tests/ui/typeck/unused_parameter_beside_errors.sabi:3:22 ]
+   │
+ 3 │ struct Drops<T> { X: Missing } //~ ERROR E0201 cannot find type `Missing` in this scope
+   │                      ───┬───  
+   │                         ╰───── not found in this scope
+───╯
+[E0201] Error: cannot find type `Missing` in this scope
+   ╭─[ tests/ui/typeck/unused_parameter_beside_errors.sabi:5:30 ]
+   │
+ 5 │ struct Deep<T, U> { X: (i32, Missing<U>), Y: Pass<T> } //~ ERROR E0201 cannot find type `Missing` in this scope
+   │                              ───┬───  
+   │                                 ╰───── not found in this scope
+───╯
+[E0340] Error: type parameter `T` is never used
+   ╭─[ tests/ui/typeck/unused_parameter_beside_errors.sabi:8:14 ]
+   │
+ 8 │ struct First<T> { X: Second<T> } //~ ERROR E0340 type parameter `T` is never used
+   │              ┬  
+   │              ╰── unused type parameter
+   │ 
+   │ Note: use `T` in a field of `First`, or remove it
+───╯
+[E0340] Error: type parameter `T` is never used
+   ╭─[ tests/ui/typeck/unused_parameter_beside_errors.sabi:9:15 ]
+   │
+ 9 │ struct Second<T> { X: Last<T, i32> } //~ ERROR E0340 type parameter `T` is never used
+   │               ┬  
+   │               ╰── unused type parameter
+   │ 
+   │ Note: use `T` in a field of `Second`, or remove it
+───╯
+[E0340] Error: type parameter `T` is never used
+    ╭─[ tests/ui/typeck/unused_parameter_beside_errors.sabi:10:13 ]
+    │
+ 10 │ struct Last<T, U> { X: U } //~ ERROR E0340 type parameter `T` is never used
+    │             ┬  
+    │             ╰── unused type parameter
+    │ 
+    │ Note: use `T` in a field of `Last`, or remove it
+────╯

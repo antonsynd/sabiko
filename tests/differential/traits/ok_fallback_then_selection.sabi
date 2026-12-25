@@ -1,0 +1,40 @@
+// The literals' fallback selects impls, whose arguments decide open operations, casts,
+// indexes and printed values (#206).
+struct W<T> { X: T }
+
+trait Tr<U> { fn Go(&self) -> U; }
+
+impl Tr<u8> for W<i32> { fn Go(&self) -> u8 { 1 } }
+impl Tr<u16> for W<i64> { fn Go(&self) -> u16 { 2 } }
+impl Tr<usize> for W<f64> { fn Go(&self) -> usize { 0 } }
+impl Tr<f32> for W<f32> { fn Go(&self) -> f32 { 1.0 } }
+
+trait Lv<U> {}
+
+impl Lv<W<i64>> for i32 {}
+impl Lv<W<i32>> for u8 {}
+
+fn Two<T: Lv<U>, U: Tr<V>, V>(t: T) -> V { loop {} }
+
+fn Uses() {
+    let r = W { X: 1 }.Go();
+    let a = r + 1u8;
+    let b = 1 << r;
+    let c = r as i64;
+    let d = &r == &2u8;
+    PrintLine(r);
+    let i = W { X: 1.5 }.Go();
+    let e = [1, 2][i];
+}
+
+fn Rounds() {
+    let v = Two(1);
+    let w: u16 = v;
+}
+
+fn Never() {
+    let y = return;
+    let r = y + 1;
+    let q = W { X: r }.Go();
+    let z: i64 = y;
+}

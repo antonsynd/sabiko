@@ -1,0 +1,9 @@
+// `Self` takes no arguments: these were dropped, and the bounds read as on `W<T>` (#224).
+//@ rustc: E0109
+//@ sabiko: E0223
+struct W<T> { A: T }
+trait Tr { fn M(&self) -> i32 { 1 } }
+impl Tr for W<i32> { }
+impl<T> W<T> where Self<i32>: Tr { fn F(&self) -> i32 { self.M() } }
+impl<T: Into<Self<i32>>> W<T> { fn G(self) -> Self<i32> { self } }
+impl<T> W<T> { fn H(self) { let y: Self<bool> = self; } }

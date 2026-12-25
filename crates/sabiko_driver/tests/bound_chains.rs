@@ -142,13 +142,11 @@ fn bound_chains_keep_loans_up_to_the_recursion_limit() {
 }
 
 /// One overflow per item whose bound reaches the limit, as rustc reports them: at depth
-/// 128 `G`'s bound, at 130 also the bounds of the blocks for `L129` and `L130`; and the
-/// call in `Main`, whose proof is as deep. (rustc 1.99 reports no overflow in a body once
-/// one in a signature was reported, so it shows only the items' errors; with `G`'s bound
-/// at 127 and the call at 128 it reports the call's.)
+/// 128 `G`'s bound, at 130 also the bounds of the blocks for `L129` and `L130`. The call in
+/// `Main`, whose proof is as deep, goes through blocks reported there and adds none.
 #[test]
 fn a_chain_as_deep_as_the_limit_is_an_overflow_per_item() {
-    for (n, errors) in [(128, 2), (130, 4)] {
+    for (n, errors) in [(128, 1), (130, 3)] {
         let c = compile_str("chain.sabi", &bound_chain(n, true), Options::default());
         let codes: Vec<ErrorCode> = c.diagnostics.iter().map(|d| d.code).collect();
         assert_eq!(

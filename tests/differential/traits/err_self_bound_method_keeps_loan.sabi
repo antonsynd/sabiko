@@ -1,0 +1,10 @@
+// A call whose callee is bounded on `Self` relates the regions its proof does (#224).
+struct W<T> { A: T }
+impl<T> From<W<T>> for Option<T> { fn from(w: W<T>) -> Self { Some(w.A) } }
+impl<T> W<T> where Self: Into<Option<T>> { fn Out(self) -> Option<T> { self.into() } }
+fn F() -> i32 {
+    let mut a = 1;
+    let o = W { A: &a }.Out();
+    a = 2;
+    match o { Some(p) => *p, None => 0 }
+}

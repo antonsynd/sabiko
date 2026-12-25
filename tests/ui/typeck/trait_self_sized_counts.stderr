@@ -7,12 +7,12 @@
     │ 
     │ Note: in a trait's provided method, `Self` is taken and returned behind a reference; `where Self: Sized` is not supported yet
 ────╯
-[E0341] Error: the trait bound `i32: Show` is not satisfied
+[E0341] Error: the trait bound `{integer}: Show` is not satisfied
     ╭─[ tests/ui/typeck/trait_self_sized_counts.sabi:29:9 ]
     │
- 29 │         G(1); //~ ERROR E0341 the trait bound `i32: Show` is not satisfied
+ 29 │         G(1); //~ ERROR E0341 the trait bound `{integer}: Show` is not satisfied
     │         ┬  
-    │         ╰── the trait `Show` is not implemented for `i32`
+    │         ╰── the trait `Show` is not implemented for `{integer}`
 ────╯
 [E0313] Error: type annotations needed
     ╭─[ tests/ui/typeck/trait_self_sized_counts.sabi:35:13 ]

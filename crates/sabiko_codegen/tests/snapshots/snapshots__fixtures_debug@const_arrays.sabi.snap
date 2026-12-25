@@ -628,8 +628,8 @@ input_file: crates/sabiko_codegen/tests/fixtures/const_arrays.sabi
     .maxstack 4
     .locals init (
       [0] valuetype [System.Runtime]System.Span`1<int32> '_4',
-      [1] int32 '$tmp0',
-      [2] valuetype [System.Runtime]System.Span`1<int32> '$tmp1'
+      [1] int32 '$old1',
+      [2] valuetype [System.Runtime]System.Span`1<int32> '$tmp0'
     )
   BB0:
     ldarg.0

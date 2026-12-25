@@ -1,0 +1,12 @@
+// A tuple's `Clone` relates nothing between its elements: `a` may change while the other
+// element's reference is used.
+fn Tie<T: Clone>(t: T) -> T { t }
+
+fn F() {
+    let mut a = 1;
+    let b = 2;
+    let p = Tie((&a, &b));
+    let q = p.1;
+    a = 3;
+    PrintLine(*q);
+}
