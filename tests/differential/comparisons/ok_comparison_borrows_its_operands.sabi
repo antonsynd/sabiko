@@ -1,0 +1,12 @@
+// A comparison borrows: both operands can be moved after it.
+struct S { V: i32 }
+
+impl PartialEq for S {
+    fn eq(&self, other: &S) -> bool { self.V == other.V }
+}
+
+fn F(a: S, b: S) -> S {
+    let same = a.eq(&b);
+    let c = b;
+    if same { a } else { c }
+}

@@ -1,0 +1,17 @@
+//@ rustc: E0283
+//@ sabiko: E0313
+// Several impls could apply to an open operand of these: `str` (`std` has `String` and
+// others), an array, a reference, and `i32` once a block compares it with a type of the
+// program.
+fn Mk<T>() -> T { loop {} }
+
+struct N;
+
+impl PartialEq<N> for i32 {
+    fn eq(&self, other: &N) -> bool { true }
+}
+
+fn A(a: &str) -> bool { a.eq(Mk()) }
+fn B(a: [i32; 2]) -> bool { a.eq(&Mk()) }
+fn C(a: &i32) -> bool { PartialEq::eq(&a, &Mk()) }
+fn D(a: i32) -> bool { a.eq(&Mk()) }

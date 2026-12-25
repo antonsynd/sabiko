@@ -1,0 +1,57 @@
+// A program's own `Ordering`, `PartialEq`, `Eq` and `cmp` hide `core`'s names, as items
+// hide `std`'s prelude. The hidden traits' methods stay in scope for method calls, as in
+// Rust, so a call that both could answer goes through the path or a bound.
+enum Ordering {
+    Up,
+    Down,
+}
+
+trait PartialEq {
+    fn eq(&self, other: &Self) -> bool;
+}
+
+impl PartialEq for i32 {
+    fn eq(&self, other: &i32) -> bool {
+        Print("mine ");
+        *self == *other
+    }
+}
+
+struct Eq {
+    V: i32,
+}
+
+fn cmp(a: i32) -> i32 {
+    a + 1
+}
+
+struct S;
+
+impl S {
+    fn cmp(&self, o: i32) -> i32 {
+        o
+    }
+
+    fn lt(&self) -> bool {
+        true
+    }
+}
+
+fn Mine<T: PartialEq>(a: T, b: T) -> bool {
+    a.eq(&b)
+}
+
+fn Main() {
+    let o = Ordering::Up;
+    match o {
+        Ordering::Up => PrintLine("up"),
+        Ordering::Down => PrintLine("down"),
+    }
+    PrintLine(PartialEq::eq(&1, &1));
+    PrintLine(Mine(1, 2));
+    PrintLine(cmp(Eq { V: 3 }.V));
+    PrintLine(S.cmp(4));
+    PrintLine(S.lt());
+    PrintLine(1.cmp(&2) as i32);
+    PrintLine(1.lt(&2));
+}

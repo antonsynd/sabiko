@@ -1,0 +1,5 @@
+// A bound's method wins over the built-in impl's.
+trait Cmp { fn cmp(&self, o: &Self) -> i32; }
+impl Cmp for i32 { fn cmp(&self, o: &i32) -> i32 { *self - *o } }
+fn G<T: Cmp>(a: T, b: T) -> i32 { a.cmp(&b) }
+fn Main() { PrintLine(G(3, 1)); }

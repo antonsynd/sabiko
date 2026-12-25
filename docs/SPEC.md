@@ -36,7 +36,7 @@ names which phase owns which section.
   with defaults only on a trait's parameters (elsewhere E0107), trailing (E0114), and no bounds on them
   (E0107); it has no associated types (E0107); `?Sized` and lifetime bounds are E0107.
   `Clone`, `Copy` and `Drop` are traits the compiler defines (§11.2), `From` and `Into`
-  the `core` prelude (§3)
+  the `core` prelude, and so are the comparison traits (§3)
 - Bounds: `T: A + B` on the type parameters of functions and `impl` blocks, and `where
   T: A` clauses on functions and `impl` blocks whose types are type parameters (any
   other type is E0107), with a generic trait's arguments (`T: From<U>`; the parameters
@@ -287,6 +287,27 @@ impl that could convert it, as rustc's selection does: `Err(5)?` in a function r
   fundamental); a block overlapping the prelude's (`impl From<S> for S`) is E0215
   (rustc's E0119). A reference in a program's `impl` header or in a bound's trait
   arguments is E0107 until lifetimes.
+- `PartialEq<Rhs = Self>` (`eq`, `ne`), `Eq`, `PartialOrd<Rhs = Self>` (`partial_cmp`,
+  `lt`, `le`, `gt`, `ge`), `Ord` (`cmp`) and the enum `Ordering` (`library/core/cmp.sabi`,
+  decision 126), with Rust's supertraits and provided methods. `a.eq(&b)`, `a.cmp(&b)`,
+  `Ord::cmp(&a, &b)` and calls under a bound (`T: Ord`) work for a program's own impls and
+  for the built-in ones: each primitive and `()` with itself; `&A` and `&mut A` with a
+  reference to what `A` compares with, by the referents' method, of either mutability for
+  `PartialEq` and the same one for `PartialOrd`; arrays and slices, of different lengths
+  too for slices, element by element and then by length (`eq` compares the lengths first),
+  an array with a slice only for `PartialEq`; `Ordering`. The floats are not `Eq` or `Ord`,
+  and NaN has no order (`partial_cmp` is `None`). `str` compares by code unit (§6). `Rhs`
+  may be unsized (`T: PartialEq<str>`, `PartialEq::<str>::eq(a, b)`). An operand still
+  unknown is decided by the only impl that could apply (`1.eq(&x)`), or is E0313 where
+  there are several (`s.eq(Mk())` for a `str`), as in rustc. A program implements the traits for its own types, or for others
+  with one of its own as `Rhs` (`impl PartialEq<Meters> for f64`). Not yet: comparing two
+  tuples (E0500, though the bound holds for up to 12 elements), `#[derive(..)]` of the four
+  (E0107), impls for `Option` and `Result`, `Ord::max`, `min` and `clamp` (they need `where
+  Self: Sized`), `Ordering`'s own methods, `impl PartialEq<str> for S` (E0107), and the
+  operators, which do not use the traits: `a == b` on a program's type stays E0306.
+- `Ordering` is `std::cmp::Ordering` in Rust, outside its prelude. Until a program can
+  write `use` (Phase 9) its name is visible as if imported with a glob: a program's own
+  item of the name hides it.
 
 ## 4. Types (Phase 2, 5, 6)
 - Primitive mapping to the .NET Common Type System
@@ -1169,8 +1190,8 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   `(&[i32], i32)`, `F({ &a })`, `[{ &a }]`), and an array literal borrowed where a `&[T]`
   is expected has `T` elements, each a coercion site (`let c: &[&[i32]] = &[&[1, 2],
   &[3]];`, rustc's rvalue hint; #94), also as the value of a block, `if` or `match`
-  (`&{ [x, &[1]] }`), but not a repeat expression or a `loop`'s value, as in rustc. Arrays of `Copy`
-  elements are `Copy`. Arrays are not printable, have no arithmetic and do not cast;
+  (`&{ [x, &[1]] }`), but not a repeat expression or a `loop`'s value, as in rustc.
+  Arrays of `Copy` elements are `Copy`. Arrays are not printable, have no arithmetic and do not cast;
   comparing arrays or slices (`==`, `<`, ...) is valid Rust but E0107 until the comparison
   traits (Phase 6). A struct containing itself through an array is E0206.
 - Strings and range slicing (#10, decision 62). `str` is a sequence of UTF-16 code units
@@ -1588,8 +1609,7 @@ Moves (E0406, E0407):
   `match` arm is coerced to the type the first one decided and is reborrowed, unless the
   arm is a block or an `if`, whose tail has no expected type and moves it (`false => { s
   }`, as in rustc). Parentheses change nothing: `(r)` is reborrowed or moved as `r` is.
-  The
-  branches of an `if` or `match` whose expected type is still undecided are checked
+  The branches of an `if` or `match` whose expected type is still undecided are checked
   without it, so in `Id(if c { r } else { s })` the `else` block's tail `s` is moved.
   Using a moved `&mut` is E0406; when it was moved into a call's argument the error
   suggests `&mut *r`, as rustc does.

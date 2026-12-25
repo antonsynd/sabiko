@@ -1,0 +1,14 @@
+// `&A: PartialEq<&B>` asks for `A: PartialEq<B>`, which relates no regions of `i32`: the
+// result may outlive the other operand.
+fn Pick<A: PartialEq<B>, B>(a: A, b: B) -> A {
+    if a.eq(&b) { a } else { Panic("different") }
+}
+
+fn F() -> bool {
+    let x = 1;
+    let r = {
+        let y = 2;
+        Pick(&x, &y)
+    };
+    *r == 1
+}

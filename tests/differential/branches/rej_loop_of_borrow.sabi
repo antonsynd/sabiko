@@ -1,0 +1,10 @@
+// The operand of a `&` whose referent a trait call leaves open is a `loop` with a variable
+// as its type too.
+//@ rustc: E0308
+//@ sabiko: E0300
+trait Sz<K> { fn Size(&self, k: K) -> usize; }
+impl<T> Sz<i32> for T { fn Size(&self, k: i32) -> usize { 1usize } }
+impl<T> Sz<bool> for T { fn Size(&self, k: bool) -> usize { 2usize } }
+fn F(b: &[i32; 2], c: bool) -> usize {
+    Sz::Size(&loop { if c { break b; } break &b[..]; }, 1)
+}

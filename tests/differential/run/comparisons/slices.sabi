@@ -1,0 +1,116 @@
+// Arrays and slices compare element by element, then by length; `eq` is false for
+// different lengths before any element is compared (the calls are counted).
+struct N {
+    V: i32,
+}
+
+impl PartialEq for N {
+    fn eq(&self, other: &N) -> bool {
+        Print("e");
+        Print(self.V);
+        self.V == other.V
+    }
+
+    fn ne(&self, other: &N) -> bool {
+        Print("n");
+        Print(self.V);
+        self.V != other.V
+    }
+}
+
+impl Eq for N {}
+
+impl PartialOrd for N {
+    fn partial_cmp(&self, other: &N) -> Option<Ordering> {
+        Print("p");
+        Print(self.V);
+        self.V.partial_cmp(&other.V)
+    }
+
+    fn lt(&self, other: &N) -> bool {
+        Print("never");
+        false
+    }
+}
+
+impl Ord for N {
+    fn cmp(&self, other: &N) -> Ordering {
+        Print("c");
+        Print(self.V);
+        self.V.cmp(&other.V)
+    }
+}
+
+fn Mk(v: i32) -> N {
+    N { V: v }
+}
+
+fn Sign(o: Option<Ordering>) -> i32 {
+    match o {
+        Some(o) => o as i32,
+        None => 9,
+    }
+}
+
+fn All(a: &[N], b: &[N]) {
+    PrintLine(a.eq(b));
+    PrintLine(a.ne(b));
+    PrintLine(a.lt(b));
+    PrintLine(a.le(b));
+    PrintLine(a.gt(b));
+    PrintLine(a.ge(b));
+    PrintLine(Sign(a.partial_cmp(b)));
+    PrintLine(a.cmp(b) as i32);
+}
+
+fn Main() {
+    let a = [Mk(1), Mk(2), Mk(3)];
+    let b = [Mk(1), Mk(5), Mk(3)];
+    All(&a, &b);
+    All(&a, &a);
+    All(&a[..2], &a);
+    All(&a, &a[..1]);
+    All(&a[..0], &b[..0]);
+    PrintLine(a.eq(&b));
+    PrintLine(a.ne(&b));
+    PrintLine(a.lt(&b));
+    PrintLine(a.cmp(&b) as i32);
+    PrintLine(Sign(a.partial_cmp(&a)));
+
+    // Arrays and slices, and references to slices.
+    let xs = [1, 2, 3];
+    let s = &xs[..];
+    PrintLine(xs.eq(s));
+    PrintLine(xs.eq(&s));
+    PrintLine(s.eq(&xs));
+    PrintLine(PartialEq::eq(&s, &xs));
+    PrintLine(PartialEq::ne(&s, &[1, 2, 4]));
+    PrintLine(s.lt(&[1, 3]));
+    let mut ys = [1, 2, 3];
+    let m = &mut ys[..];
+    PrintLine(PartialEq::eq(&m, &xs));
+    PrintLine(PartialEq::eq(&xs, &m));
+    m[0] = 9;
+    PrintLine(m[..].gt(&xs));
+
+    // Unordered elements, and nesting.
+    let f = [1.0, f64::NAN, 3.0];
+    PrintLine(f.eq(&f));
+    PrintLine(f.ne(&f));
+    PrintLine(f.lt(&f));
+    PrintLine(f.ge(&f));
+    PrintLine(Sign(f.partial_cmp(&f)));
+    PrintLine(Sign(f.partial_cmp(&[0.5, f64::NAN, 3.0])));
+    PrintLine(Sign(f[..1].partial_cmp(&f)));
+    let g = [[1, 2], [3, 4]];
+    PrintLine(g.eq(&[[1, 2], [3, 4]]));
+    PrintLine(g.cmp(&[[1, 2], [3, 5]]) as i32);
+    let w = ["b", "a"];
+    PrintLine(w.gt(&["a", "b"]));
+    PrintLine(w.eq(&["b", "a"]));
+    let e: [i32; 0] = [];
+    PrintLine(e.eq(&[]));
+    PrintLine(e.cmp(&[]) as i32);
+    let u = [(), ()];
+    PrintLine(u.eq(&[(), ()]));
+}

@@ -181,7 +181,7 @@ pub fn monomorphize(
         if is_generic(body.def) {
             generic.insert(body.def, body);
         } else {
-            resolve_trait_calls(&mut body, resolve, typeck, &shims);
+            resolve_trait_calls(&mut body, resolve, typeck, &shims, sink);
             out.push(body);
         }
     }
@@ -213,7 +213,7 @@ pub fn monomorphize(
             // the program's functions, which count. rustc's limit is per function too.
             if shims.is_shim(def) {
                 if let Some(mut shim) = shims.build(def, &args, origin.user_call, sink) {
-                    resolve_trait_calls(&mut shim, resolve, typeck, &shims);
+                    resolve_trait_calls(&mut shim, resolve, typeck, &shims, sink);
                     enqueue(&shim, depth - 1, origin, &shims, &mut queue, &mut seen);
                     out.push(shim);
                     origins.push(origin);
@@ -479,6 +479,7 @@ fn resolve_trait_calls(
     resolve: &ResolveResults,
     typeck: &TypeckResults,
     shims: &Shims,
+    sink: &mut DiagnosticSink,
 ) {
     for data in &mut body.blocks {
         let term = data.terminator.as_mut().expect("block has a terminator");
@@ -499,6 +500,8 @@ fn resolve_trait_calls(
             data.statements.push(copy);
             term.kind = TerminatorKind::Goto { target };
         }
+        let (statements, locals) = (&mut data.statements, &mut body.locals);
+        crate::comparison_calls::lower(term, statements, locals, resolve, typeck, sink);
     }
 }
 
@@ -701,7 +704,7 @@ fn instantiate(
     }
     prune_cleanups(&mut body, typeck);
     copy_copy_operands(&mut body, typeck);
-    resolve_trait_calls(&mut body, resolve, typeck, shims);
+    resolve_trait_calls(&mut body, resolve, typeck, shims, sink);
     eval_assoc_consts(&mut body, resolve, typeck, true, sink);
     body.name = instance_name(resolve, &typeck.items, template.def, args);
     body.instance = args.to_vec();
@@ -804,7 +807,7 @@ fn rvalue_operands_mut(rvalue: &mut Rvalue, mut f: impl FnMut(&mut Operand)) {
 }
 
 /// The type of `place` given the body's locals.
-fn place_ty(place: &Place, locals: &[crate::LocalDecl]) -> Ty {
+pub(crate) fn place_ty(place: &Place, locals: &[crate::LocalDecl]) -> Ty {
     let mut ty = locals[place.local.index()].ty.clone();
     for elem in &place.projection {
         ty = match (elem, ty) {

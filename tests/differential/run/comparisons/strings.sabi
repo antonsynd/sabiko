@@ -1,0 +1,31 @@
+// `str` compares by code unit, not by culture, as its operators do. (A character above
+// U+FFFF against one from U+E000 differs from rustc: decision 62.)
+fn Show(a: &str, b: &str) {
+    Print(a.cmp(b) as i32);
+    Print(" ");
+    Print(a.eq(b));
+    Print(" ");
+    Print(a.lt(b));
+    Print(" ");
+    Print(a.ge(b));
+    Print(" ");
+    Print(PartialEq::ne(&a, &b));
+    Print(" ");
+    PrintLine(match a.partial_cmp(b) {
+        Some(o) => o as i32,
+        None => 9,
+    });
+}
+
+fn Main() {
+    Show("", "");
+    Show("a", "B");
+    Show("a", "aa");
+    Show("\u{10000}", "\u{D7FF}");
+    Show("\u{E9}", "e\u{301}");
+    Show("z", "\u{E9}");
+    Show("a\0", "a");
+    let s = "hello world";
+    Show(&s[0..5], "hello");
+    Show(&s[6..], &s[..5]);
+}
