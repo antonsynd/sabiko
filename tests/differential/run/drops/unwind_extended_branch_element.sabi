@@ -1,0 +1,27 @@
+// A panic after an element of an extending tuple was written by one branch of an `if`: the
+// element is dropped, and then the temporary borrowed in that branch.
+struct D { X: i32 }
+
+impl Drop for D {
+    fn drop(&mut self) {
+        PrintLine(self.X);
+    }
+}
+
+fn Mk(x: i32) -> D {
+    D { X: x }
+}
+
+fn Fail(xs: [i32; 2], i: usize) -> D {
+    Mk(xs[i])
+}
+
+fn F(c: bool, i: usize) {
+    _ = (if c { (&Mk(1), Mk(2)) } else { (&Mk(3), Mk(4)) }, Fail([5, 6], i));
+    PrintLine(900);
+}
+
+fn Main() {
+    F(true, 1);
+    F(false, 7);
+}

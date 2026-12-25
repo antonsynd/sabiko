@@ -3001,9 +3001,12 @@ p; p = v; v = &q; }`: each mode rejects that with a check that ignores locations
 its region errors, `legacy` in what a `return` ends), and they agree on no error. The gaps
 #106 and #300 now also show where nothing reads the variable (`let v = { &F()[0] };` is
 E0413). `_ = e;` extends temporaries as `let _ = e;` does, which also corrects the order of
-drops, and `let (a, _) = if c { (&F(), G()) } else { .. };` with a value that needs dropping
-no longer panics the MIR validator. Tests: 25 programs in `tests/differential/loans` and one
-in `tests/differential/run/drops`.
+drops, also where the assignment is part of another `let`'s initialiser. A value that needs
+dropping and is written by the branches of an `if` or `match` no longer panics the MIR
+validator where the initialiser is extending: `let (a, _) = if c { (&F(), G()) } else
+{ (&G(), F()) };`, or an element, `let p = (if c { .. } else { .. }, 5);`. Still open:
+`let .. else`, and a `let` with an or-pattern, extends no temporaries. Tests: 25 programs in
+`tests/differential/loans` and four in `tests/differential/run/drops`.
 
 Status (2026-12-24): bodies for the built-in and derived `Clone` (#117, second part,
 decision 122). `sabiko_mir::shims` builds the `clone` of a struct, an enum, a tuple or an

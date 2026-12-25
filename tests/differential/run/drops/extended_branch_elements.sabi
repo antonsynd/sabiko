@@ -1,0 +1,78 @@
+// An element of an extending tuple or array that is an `if` or a `match` is written on
+// several paths, while the temporaries borrowed in it live as long as the `let`.
+struct D { X: i32 }
+
+impl Drop for D {
+    fn drop(&mut self) {
+        PrintLine(self.X);
+    }
+}
+
+fn Mk(x: i32) -> D {
+    D { X: x }
+}
+
+fn InTuple(c: bool) {
+    let p = (if c { (&Mk(1), Mk(2)) } else { (&Mk(3), Mk(4)) }, 5);
+    PrintLine((p.0).0.X + p.1);
+}
+
+fn InArray(c: bool) {
+    let p = [if c { (&Mk(1), Mk(2)) } else { (&Mk(3), Mk(4)) }, (&Mk(5), Mk(6))];
+    PrintLine(p[0].0.X);
+}
+
+fn Underscore(c: bool) {
+    let _ = (if c { (&Mk(1), Mk(2)) } else { (&Mk(3), Mk(4)) }, 5);
+    PrintLine(900);
+}
+
+fn Assigned(c: bool) {
+    _ = (if c { (&Mk(1), Mk(2)) } else { (&Mk(3), Mk(4)) }, 5);
+    PrintLine(900);
+}
+
+fn AssignedArray(c: bool) {
+    _ = [if c { (&Mk(1), Mk(2)) } else { (&Mk(3), Mk(4)) }];
+    PrintLine(900);
+}
+
+fn Returns(c: bool) {
+    let p = (
+        match c {
+            true => (&Mk(1), Mk(2)),
+            false => return,
+        },
+        Mk(3),
+    );
+    PrintLine((p.0).0.X);
+}
+
+fn Nested(c: bool, d: bool) {
+    let mut y = 0;
+    let p = (
+        if c {
+            (if d { (&Mk(1), Mk(2)) } else { (&Mk(3), Mk(4)) }, (y, _) = (1, Mk(5)))
+        } else {
+            ((&Mk(6), Mk(7)), _ = if d { (&Mk(8), Mk(9)) } else { (&Mk(10), Mk(11)) })
+        },
+        Mk(12),
+    );
+    PrintLine(((p.0).0).0.X + y);
+}
+
+fn Run(c: bool) {
+    InTuple(c);
+    InArray(c);
+    Underscore(c);
+    Assigned(c);
+    AssignedArray(c);
+    Returns(c);
+    Nested(c, true);
+    Nested(c, false);
+}
+
+fn Main() {
+    Run(true);
+    Run(false);
+}
