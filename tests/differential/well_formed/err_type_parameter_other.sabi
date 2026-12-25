@@ -1,0 +1,7 @@
+// Only `T: 'a` is implied, not `U: 'a`.
+fn O<T>(a: Option<&T>, t: T) -> &i32 {
+    loop {}
+}
+fn G<T, U>(t: T, u: U, b: &T) -> &i32 {
+    O(Option::None, u)
+}

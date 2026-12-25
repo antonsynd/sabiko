@@ -1,0 +1,15 @@
+// Behind a `&mut`, an annotated `_` relates the place's own origins.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = R { N: 1, V: &x };
+    let mut v = &y;
+    let m = &mut v;
+    let _: &mut &R<&i32> = m;
+    let n = &m.N;
+    x = 5;
+    *n
+}

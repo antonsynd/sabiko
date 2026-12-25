@@ -1,0 +1,19 @@
+// The receiver of a trait's method.
+trait K {
+    fn G(&self) -> &i32;
+}
+struct R<T> {
+    V: T,
+}
+impl<T> K for R<T> {
+    fn G(&self) -> &i32 {
+        loop {}
+    }
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let r = R { V: &x };
+    let v = r.G();
+    x = 5;
+    *v
+}

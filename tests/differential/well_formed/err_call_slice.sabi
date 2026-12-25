@@ -1,0 +1,11 @@
+// A slice of references.
+fn F<T>(a: &[T]) -> &i32 {
+    loop {}
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = [&x];
+    let v = F(&y);
+    x = 5;
+    *v
+}

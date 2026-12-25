@@ -1,0 +1,13 @@
+// An annotated or-pattern.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = R { N: 1, V: &x };
+    let (Result::Ok(v) | Result::Err(v)): Result<&R<&i32>, &R<&i32>> = Result::Ok(&y);
+    let n = &v.N;
+    x = 5;
+    *n
+}

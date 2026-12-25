@@ -1,0 +1,7 @@
+// The same for an elided return lifetime (rustc's E0311).
+fn O<T>(a: Option<&T>, t: T) -> &i32 {
+    loop {}
+}
+fn G<T>(t: T, b: &i32) -> &i32 {
+    O(Option::None, t)
+}

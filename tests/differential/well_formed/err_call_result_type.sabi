@@ -1,0 +1,17 @@
+// The result type is well-formed too: only it relates `T` to the elided lifetime.
+struct R<T> {
+    V: T,
+}
+fn F<T>(a: &i32, t: T) -> R<&T> {
+    loop {}
+}
+fn N(a: R<&&i32>) -> i32 {
+    1
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let z = 1;
+    let v = F(&z, &x);
+    x = 5;
+    N(v)
+}

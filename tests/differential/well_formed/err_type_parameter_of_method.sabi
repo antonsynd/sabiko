@@ -1,0 +1,13 @@
+// But not for the method's own.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn O<T>(a: Option<&T>, t: T) -> &i32 {
+    loop {}
+}
+impl<T> R<T> {
+    fn G<U>(&self, t: U) -> &i32 {
+        O(Option::None, t)
+    }
+}

@@ -1,0 +1,8 @@
+// The body's own type parameter must outlive the lifetime that `O` needs, and nothing says so
+// (rustc's E0309).
+fn O<T>(a: Option<&T>, t: T) -> &i32 {
+    loop {}
+}
+fn G<T>(t: T, b: &mut &i32) {
+    *b = O(Option::None, t);
+}

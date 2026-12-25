@@ -2921,6 +2921,17 @@ mode rejects that with a check that ignores locations (`next` in its region erro
 in what a `return` ends), and they agree on no error. Tests: 20 programs in
 `tests/differential/loans`.
 
+Update (2026-12-25), well-formed types (#305, decision 132). A call did not relate the
+references inside the instance of a type parameter to the reference around it, so with `fn
+F<T>(a: &T) -> &i32` and `r = R { V: &x }`, `F(&r)` did not borrow `x`. The borrow checker
+now proves the types of a call's signature and the types the program writes well-formed, as
+rustc does, and checks that a type parameter outlives the lifetimes this asks of it. The
+same change fixes `&x as &i32`, which lost the loan. About 230 small programs and 15,000
+random functions agree with rustc 1.99.1 up to the differences already recorded (#106,
+#300, decision 23). The comparison operators are calls in rustc too but relate nothing
+here; that shows only for `&mut` operands to a tuple holding references, whose `==` is not
+supported yet (E0107). Tests: 57 programs in `tests/differential/well_formed`.
+
 Status (2026-12-24): bodies for the built-in and derived `Clone` (#117, second part,
 decision 122). `sabiko_mir::shims` builds the `clone` of a struct, an enum, a tuple or an
 array when monomorphisation reaches it: each field cloned through its own `clone`, in

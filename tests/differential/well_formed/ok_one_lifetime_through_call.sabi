@@ -1,0 +1,7 @@
+// With one there is nothing to relate.
+fn O<T>(a: Option<&T>, t: T) -> &i32 {
+    loop {}
+}
+fn G(b: &i32) -> &i32 {
+    O(Option::None, b)
+}

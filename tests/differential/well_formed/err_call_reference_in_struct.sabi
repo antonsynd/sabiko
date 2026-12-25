@@ -1,0 +1,14 @@
+// The reference to `T` is inside the parameter's struct.
+struct R<T> {
+    V: T,
+}
+fn F<T>(a: R<&T>) -> &i32 {
+    loop {}
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = &x;
+    let v = F(R { V: &y });
+    x = 5;
+    *v
+}

@@ -1,0 +1,7 @@
+// A cast of a reference keeps its loan.
+fn M() -> i32 {
+    let mut x = 0;
+    let v = &x as &i32;
+    x = 5;
+    *v
+}

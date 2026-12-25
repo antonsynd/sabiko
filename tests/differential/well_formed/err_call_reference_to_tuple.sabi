@@ -1,0 +1,11 @@
+// `T` is an element of what the parameter refers to.
+fn F<T, U>(a: &(T, U)) -> &i32 {
+    loop {}
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = (1, &x);
+    let v = F(&y);
+    x = 5;
+    *v
+}

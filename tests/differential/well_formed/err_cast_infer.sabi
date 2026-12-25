@@ -1,0 +1,14 @@
+// A cast writes its type, even as `_`.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = R { N: 1, V: &x };
+    let v = &y as _;
+    let q: &R<&i32> = v;
+    let n = &q.N;
+    x = 5;
+    *n
+}

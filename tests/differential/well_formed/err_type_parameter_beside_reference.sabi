@@ -1,0 +1,11 @@
+// `T` beside a reference is not implied to outlive it.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn O<T>(a: Option<&T>, t: T) -> &i32 {
+    loop {}
+}
+fn G<T>(t: T, b: R<(&i32, T)>) -> &i32 {
+    O(Option::None, t)
+}

@@ -1,0 +1,23 @@
+// `Self` names a type with its arguments.
+#[derive(Clone, Copy)]
+struct R<T> {
+    N: i32,
+    V: T,
+}
+struct W<T> {
+    V: T,
+}
+impl<T> W<T> {
+    fn Mk(self) -> Self {
+        let Self { V: q } = self;
+        Self { V: q }
+    }
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = R { N: 1, V: &x };
+    let v = W { V: &y }.Mk();
+    let n = &v.V.N;
+    x = 5;
+    *n
+}

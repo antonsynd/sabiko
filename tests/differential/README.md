@@ -6,7 +6,7 @@ compiles every file with both compilers and classifies each verdict:
 
 - `accept`: no errors;
 - `borrow-error`: errors, all of them from the borrow checker (Sabiko E0400–E0420; rustc
-  E0381/E0382/E0384, E0499–E0510, E0515, E0594–E0597, E0106, E0716, and the uncoded
+  E0381/E0382/E0384, E0499–E0510, E0515, E0594–E0597, E0106, E0309/E0311, E0716, and the uncoded
   "lifetime may not live long enough");
 - `OTHER-ERROR`: anything else. This always fails the test: the corpus must be valid in
   both languages up to borrow checking, so a parse, resolution or type error in either
@@ -48,7 +48,10 @@ of one name in two traits named through a type (#205, decision 118), and generic
 arguments after such a name that fit another trait's member (#225) or after a trait's
 `Self` or type parameter in a type. `comparisons/` pins the comparison traits' built-in
 impls: which exist, which leave an operand open and which relate lifetimes (decision 126).
-`moves/` also pins
+`well_formed/` has the types
+whose well-formedness relates lifetimes, a call's and those the program writes, next to the
+inferred ones, which relate nothing, and the type parameters that a lifetime of the signature
+asks something of (#305, decision 132). `moves/` also pins
 the read of a match's or `let`'s scrutinee where no pattern matched, which a partly moved
 scrutinee fails: the `*_unmatched_read_*` programs are the shapes of rustc's decision
 tree that decide whether that read is reached (a switch's `otherwise` edge, a test made

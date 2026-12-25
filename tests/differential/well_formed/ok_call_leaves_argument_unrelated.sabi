@@ -1,0 +1,15 @@
+// A call relates the origins of its own signature, not those of the argument it copies.
+struct R<T> {
+    N: i32,
+    V: T,
+}
+fn Use<T>(a: &T) {}
+fn M() -> i32 {
+    let mut x = 0;
+    let y = R { N: 1, V: &x };
+    let v = &y;
+    Use(v);
+    let n = &v.N;
+    x = 5;
+    *n
+}

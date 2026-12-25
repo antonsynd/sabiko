@@ -1,0 +1,18 @@
+// What the second element of a result relates does not reach the first.
+fn F<T>(a: &i32) -> (&i32, Option<&T>) {
+    loop {}
+}
+fn M() -> i32 {
+    let mut x = 0;
+    let z = 1;
+    let mut k = Option::None;
+    let q = F(&z);
+    let v = q.0;
+    k = q.1;
+    let r = &x;
+    if false {
+        k = Option::Some(&r);
+    }
+    x = 5;
+    *v
+}
