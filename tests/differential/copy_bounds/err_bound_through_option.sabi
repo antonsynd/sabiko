@@ -1,0 +1,13 @@
+// `Option<&'2 i32>: From<&'1 i32>` relates the origins.
+struct R<A, B> { X: A, Y: B }
+impl<A: Copy, B: From<A> + Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Copy, B: From<A> + Copy> Copy for R<A, B> {}
+fn F() {
+    let mut a = 1;
+    let b = 2;
+    let r = R { X: &a, Y: Some(&b) };
+    let s = r;
+    let q = s.Y.unwrap();
+    a = 3;
+    PrintLine(*q);
+}

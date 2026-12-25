@@ -1,0 +1,13 @@
+// A length above one given by a constant expression.
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+const N: usize = 1 + 1;
+fn F() {
+    let mut a = 1;
+    let b = 2;
+    let p = [R { X: &a, Y: &b }; N];
+    let q = p[0].Y;
+    a = 3;
+    PrintLine(*q);
+}

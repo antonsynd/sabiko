@@ -1,0 +1,15 @@
+// The same with the bound on the method, and through `Clone`, which `Copy` implies.
+#[derive(Clone, Copy)]
+struct G<T> { V: T }
+fn N<T: Copy>(t: T) -> T { t }
+fn C<T: Clone>(t: T) {}
+impl<T> G<T> {
+    fn Copied(self, z: &i32) -> i32 where Self: Copy {
+        let t = (self, G { V: z });
+        let u = t;
+        let w = [t; 2];
+        *N(t).1.V
+    }
+    fn Cloned(self, z: &i32) where Self: Clone { C((self, z)); }
+    fn ClonedByCopy(self, z: &i32) where Self: Copy { C((self, z)); }
+}

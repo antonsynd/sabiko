@@ -11,6 +11,9 @@
 //!   rustc, since a shared reference's referent is only copied out).
 //! - Assignments, call arguments and call results relate the source's [`RegionTy`] to the
 //!   destination's, covariantly, with both directions below a `&mut`.
+//! - Copying a value proves its type `Copy`, which makes origins of it equal as the `impl`
+//!   blocks of the proof require (decision 127), as a call's bounds do. Equal origins of a
+//!   local's type are one origin (`Generator::merge_copied_origins`).
 //! - An access invalidates every live loan whose place it conflicts with (see
 //!   [`places_conflict`]); the kind of access is remembered for the diagnostic. A loan of a
 //!   place reached through a shared reference conflicts with nothing (rustc's
@@ -30,19 +33,21 @@
 //!   place against every other live loan. "In between" is rustc's dominance test: the
 //!   point is dominated by the reservation's successor but not by the activation.
 
+use std::rc::Rc;
+
 use polonius_engine::{AllFacts, FactTypes};
 use sabiko_mir::{
     AggregateKind, BasicBlock, Body, FakeBorrowKind, FakeReadCause, Local, LocalKind, Mutability,
     Operand, Place, PlaceElem, Rvalue, StatementKind, TerminatorKind, Ty,
 };
 use sabiko_resolve::Builtin;
-use sabiko_span::fx::HashMap;
+use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 use sabiko_types::TypeckResults;
 
 use super::regions::{
-    bound_region_links, signature_regions, Loan, Origin, OriginSupply, Path, Point, RegionTy,
-    SigRegions, SiteElem, Variable,
+    bound_region_links, copy_region_links, signature_regions, Loan, Origin, OriginClasses,
+    OriginSupply, Path, Point, RegionTy, SigRegions, SiteElem, Variable,
 };
 use crate::dataflow::{self, Dominators, Location};
 use crate::index::{index_base_read, BaseRead};
@@ -251,8 +256,9 @@ pub struct Facts {
     pub invalidations: HashMap<(Point, Loan), Invalidation>,
     /// The locals read at each point (`var_used_at`, indexed).
     pub uses_at: HashMap<Point, Vec<Local>>,
-    /// Calls whose callee's bounds the type checker proved but this pass could not relate
-    /// the regions of (decision 95): an internal error, never a silent "no relation".
+    /// Calls whose callee's bounds, and copies whose type's `Copy`, the type checker proved
+    /// but this pass could not relate the regions of (decisions 95 and 127): an internal
+    /// error, never a silent "no relation".
     pub unrelated_bounds: Vec<(Span, String)>,
 }
 
@@ -318,8 +324,12 @@ pub fn generate(body: &Body, typeck: &TypeckResults) -> Result<Facts, FactsError
         invalidations: HashMap::default(),
         uses_at: HashMap::default(),
         unrelated_bounds: Vec::new(),
+        matched_temps: HashSet::default(),
+        copy_links: HashMap::default(),
+        field_copies: HashMap::default(),
     };
     generator.collect_loans();
+    generator.merge_copied_origins();
     let universal = generator.universal_regions(&sig);
     generator.visit_body();
     Ok(Facts {
@@ -349,10 +359,18 @@ struct Generator<'a> {
     invalidations: HashMap<(Point, Loan), Invalidation>,
     uses_at: HashMap<Point, Vec<Local>>,
     unrelated_bounds: Vec<(Span, String)>,
+    /// The temporaries that hold the value a pattern is matched against.
+    matched_temps: HashSet<Local>,
+    /// [`copy_region_links`] of the types copied so far.
+    copy_links: HashMap<Ty, Rc<[(usize, usize)]>>,
+    /// For each copied place below a field, the region type its last field has in the
+    /// copies ([`Self::relate_copy`]).
+    field_copies: HashMap<Place, RegionTy>,
 }
 
 impl Generator<'_> {
-    /// Numbers every borrow in the body; accesses anywhere may invalidate any of them. A
+    /// Numbers every borrow in the body, and finds the temporaries a pattern is matched
+    /// against (MIR building mentions them); accesses anywhere may invalidate any of them. A
     /// two-phase borrow is activated where its temporary is used: MIR building gives it
     /// at most one use, as a call argument or a variant constructor's operand (the
     /// validator checks this); none when an operand after it diverges, and then it is never
@@ -383,6 +401,11 @@ impl Generator<'_> {
                         behind_shared_ref: is_behind_shared_ref(self.body, place),
                     });
                 }
+                if let StatementKind::PlaceMention(place) = &statement.kind {
+                    if place.is_local() {
+                        self.matched_temps.insert(place.local);
+                    }
+                }
             }
         }
     }
@@ -406,12 +429,8 @@ impl Generator<'_> {
     }
 
     fn visit_body(&mut self) {
-        for (local, region_ty) in self.locals.iter().enumerate() {
-            for origin in region_ty.origins() {
-                self.all
-                    .use_of_var_derefs_origin
-                    .push((Variable(local), origin));
-            }
+        for (local, region) in self.locals.iter().enumerate() {
+            declare_origins(&mut self.all, local, region);
         }
         for bb in self.body.block_ids() {
             let data = self.body.block(bb);
@@ -563,8 +582,7 @@ impl Generator<'_> {
                         }
                     }
                     Err(why) => {
-                        let span = self.body.blocks[location.block.index()].terminator().span;
-                        self.unrelated_bounds.push((span, why));
+                        self.unrelated_bounds.push((location.span(self.body), why));
                     }
                 }
                 self.write_dest(destination, location);
@@ -625,7 +643,12 @@ impl Generator<'_> {
             Operand::Copy(place) => {
                 self.use_local(place.local, location);
                 self.access(place, AccessKind::Read, location);
-                self.place_region_ty(place)
+                let ty = self.place_region_ty(place);
+                if self.is_source_copy(place) {
+                    self.relate_copy(place, ty, location)
+                } else {
+                    ty
+                }
             }
             Operand::Move(place) => {
                 self.use_local(place.local, location);
@@ -636,6 +659,133 @@ impl Generator<'_> {
                 RegionTy::fresh(&constant.ty, &self.typeck.items, &mut self.supply)
             }
         }
+    }
+
+    /// Whether a `copy` of `place` is one in rustc's MIR too. An expression's value is
+    /// moved out of the temporary it was evaluated into, once, whatever its type; Sabiko's
+    /// MIR writes `copy` there as well when the type is `Copy`. A pattern copies the value
+    /// it is matched against, which may be in a temporary (`match F() { s => .. }`).
+    fn is_source_copy(&self, place: &Place) -> bool {
+        !place.is_local()
+            || self.body.local_decl(place.local).kind != LocalKind::Temp
+            || self.matched_temps.contains(&place.local)
+    }
+
+    /// The pairs of origins, by index, that a copy at `location` of a `place` with the
+    /// region type `region` makes equal: the proof that its type is `Copy` requires them to
+    /// be (decision 127). For `R<&'1 i32, &'2 i32>` under
+    /// `impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B>` that is `'1` and `'2`.
+    fn copy_links(
+        &mut self,
+        place: &Place,
+        region: &RegionTy,
+        location: Location,
+    ) -> Rc<[(usize, usize)]> {
+        // Without a reference there is no origin, and a shared reference is `Copy` whatever
+        // it refers to.
+        if matches!(region, RegionTy::Other | RegionTy::Ref(..)) {
+            return Rc::default();
+        }
+        let ty = place.ty(self.body);
+        if let Some(links) = self.copy_links.get(&ty) {
+            return Rc::clone(links);
+        }
+        let items = &self.typeck.items;
+        let links: Rc<[_]> = copy_region_links(items, &ty, items.param_env(self.body.def))
+            .unwrap_or_else(|why| {
+                self.unrelated_bounds.push((location.span(self.body), why));
+                Vec::new()
+            })
+            .into();
+        self.copy_links.insert(ty, Rc::clone(&links));
+        links
+    }
+
+    /// Makes the origins that the copies of a local relate one origin of the local's type.
+    /// rustc's constraints hold for the whole body, and this one is about the local's own
+    /// regions, so they are equal everywhere there too; and `n` equal origins would cost
+    /// facts for each of them at every copy. The origins of the signature stay apart: that
+    /// a body needs two of them equal is an error to report ([`Self::relate_copy`]).
+    fn merge_copied_origins(&mut self) {
+        let mut classes = OriginClasses::default();
+        let mut seen: HashSet<&Place> = HashSet::default();
+        for (place, repeated, location) in copied_places(self.body) {
+            if !(repeated || self.is_source_copy(place))
+                || last_field(place).is_some()
+                || self.has_signature_origins(place.local)
+                || !seen.insert(place)
+            {
+                continue;
+            }
+            let region = self.place_region_ty(place);
+            let links = self.copy_links(place, &region, location);
+            if !links.is_empty() {
+                classes.unite_linked(&region.origins(), &links);
+            }
+        }
+        if !classes.is_empty() {
+            for region in &mut self.locals {
+                region.map_origins(&mut |origin| classes.root(origin));
+            }
+        }
+    }
+
+    /// Whether the origins of `local`'s type are the signature's: a parameter's or the
+    /// return place's.
+    fn has_signature_origins(&self, local: Local) -> bool {
+        matches!(
+            self.body.local_decl(local).kind,
+            LocalKind::Arg | LocalKind::Return
+        )
+    }
+
+    /// The region type of a copy of `place`, whose own is `region`, where the copy asks for
+    /// `Copy`. The origins the proof makes equal are one already
+    /// ([`Self::merge_copied_origins`]), or the signature's, which are related here.
+    ///
+    /// Below a field the proof is not about the origins of the local's type. rustc's MIR
+    /// writes a field's type at each use, with regions of its own there, which the
+    /// field's flow into as in an assignment; the elements after the last field project
+    /// that type. So the proof for `p.0` leaves the origins of `p` alone, and the one for
+    /// `*p.0` with a `&mut` in the field does not: below a `&mut` the regions are equal.
+    ///
+    /// All copies of a place share one such type here: what flows back into it from one
+    /// copy, through an invariant position, flows into the place too. It is live as long as
+    /// the place's local, as origins that die at every copy cost the solver the square of
+    /// their number there.
+    fn relate_copy(&mut self, place: &Place, region: RegionTy, location: Location) -> RegionTy {
+        let links = self.copy_links(place, &region, location);
+        if links.is_empty() {
+            return region;
+        }
+        let mid = self.table.mid(location);
+        let Some(last_field) = last_field(place) else {
+            let origins = region.origins();
+            let pairs = links.iter().map(|&(a, b)| (origins[a], origins[b]));
+            for (a, b) in pairs.filter(|(a, b)| a != b) {
+                self.all.subset_base.extend([(a, b, mid), (b, a, mid)]);
+            }
+            return region;
+        };
+        let (to_field, below) = place.projection.split_at(last_field + 1);
+        let field = Place {
+            local: place.local,
+            projection: to_field.to_vec(),
+        };
+        let used = if let Some(used) = self.field_copies.get(place) {
+            used.clone()
+        } else {
+            let ty = field.ty(self.body);
+            let mut used = RegionTy::fresh(&ty, &self.typeck.items, &mut self.supply);
+            let mut classes = OriginClasses::default();
+            classes.unite_linked(&used.project(below).origins(), &links);
+            used.map_origins(&mut |origin| classes.root(origin));
+            declare_origins(&mut self.all, place.local.index(), &used);
+            self.field_copies.insert(place.clone(), used.clone());
+            used
+        };
+        self.relate(&self.place_region_ty(&field), &used, mid, false);
+        used.project(below).clone()
     }
 
     /// Evaluates the rvalue's reads and borrows, returning its region type.
@@ -714,9 +864,12 @@ impl Generator<'_> {
                 }
                 RegionTy::Tuple(vec![target])
             }
-            Rvalue::Repeat(operand, _) => match self.operand(operand, location) {
+            Rvalue::Repeat(operand, count) => match self.operand(operand, location) {
                 RegionTy::Other => RegionTy::Other,
-                ty => RegionTy::Tuple(vec![ty]),
+                ty => RegionTy::Tuple(vec![match operand.place() {
+                    Some(place) if *count > 1 => self.relate_copy(place, ty, location),
+                    _ => ty,
+                }]),
             },
             Rvalue::Ref(kind, place) => self.borrow(kind.mutability(), place, location),
             Rvalue::Discriminant(place) | Rvalue::Len(place) => {
@@ -767,7 +920,7 @@ impl Generator<'_> {
             else {
                 break;
             };
-            self.all.subset_base.push((base_origin, origin, mid));
+            self.all.subset_base.push((*base_origin, origin, mid));
             if !base_mutability.is_mut() {
                 break;
             }
@@ -802,9 +955,11 @@ impl Generator<'_> {
     fn relate(&mut self, src: &RegionTy, dst: &RegionTy, point: Point, invariant: bool) {
         match (src, dst) {
             (RegionTy::Ref(m, src_origin, src_inner), RegionTy::Ref(_, dst_origin, dst_inner)) => {
-                self.all.subset_base.push((*src_origin, *dst_origin, point));
-                if invariant {
-                    self.all.subset_base.push((*dst_origin, *src_origin, point));
+                if src_origin != dst_origin {
+                    self.all.subset_base.push((*src_origin, *dst_origin, point));
+                    if invariant {
+                        self.all.subset_base.push((*dst_origin, *src_origin, point));
+                    }
                 }
                 self.relate(src_inner, dst_inner, point, invariant || m.is_mut());
             }
@@ -828,7 +983,9 @@ impl Generator<'_> {
     }
 
     fn place_region_ty(&self, place: &Place) -> RegionTy {
-        self.locals[place.local.index()].project(&place.projection)
+        self.locals[place.local.index()]
+            .project(&place.projection)
+            .clone()
     }
 
     fn define(&mut self, local: Local, location: Location) {
@@ -977,6 +1134,48 @@ fn operand_uses(body: &Body) -> HashMap<Local, Vec<Location>> {
         }
     }
     uses
+}
+
+/// Makes the origins of `region` live wherever the local with index `local` is.
+fn declare_origins(all: &mut AllFacts<SabikoFacts>, local: usize, region: &RegionTy) {
+    let mut origins = region.origins();
+    origins.sort_unstable();
+    origins.dedup();
+    all.use_of_var_derefs_origin
+        .extend(origins.into_iter().map(|origin| (Variable(local), origin)));
+}
+
+/// The places that `copy` operands read, where, and whether the operand is repeated more
+/// than once. A `switchInt`'s discriminant has no origins and is left out.
+fn copied_places(body: &Body) -> Vec<(&Place, bool, Location)> {
+    let mut operands: Vec<(&Operand, bool, Location)> = Vec::new();
+    for bb in body.block_ids() {
+        let data = body.block(bb);
+        for (index, statement) in data.statements.iter().enumerate() {
+            if let StatementKind::Assign(_, rvalue) = &statement.kind {
+                let repeated = matches!(rvalue, Rvalue::Repeat(_, 2..));
+                let at = Location::new(bb, index);
+                operands.extend(rvalue.operands().into_iter().map(|op| (op, repeated, at)));
+            }
+        }
+        if let Some(TerminatorKind::Call { args, .. }) = data.terminator.as_ref().map(|t| &t.kind) {
+            let at = Location::terminator_of(body, bb);
+            operands.extend(args.iter().map(|op| (op, false, at)));
+        }
+    }
+    let copied = operands
+        .into_iter()
+        .filter_map(|(op, repeated, at)| match op {
+            Operand::Copy(place) => Some((place, repeated, at)),
+            _ => None,
+        });
+    copied.collect()
+}
+
+/// The position of the last `Field` in the projection of `place`.
+fn last_field(place: &Place) -> Option<usize> {
+    let is_field = |elem: &PlaceElem| matches!(elem, PlaceElem::Field(..));
+    place.projection.iter().rposition(is_field)
 }
 
 /// Whether `place` goes through a `Deref` of a shared reference (rustc's `ignore_borrow`).

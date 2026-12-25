@@ -1,0 +1,6 @@
+// `Option<Void>` has the value `None`.
+struct N { V: i32 }
+fn Take(n: N) {}
+enum Void {}
+fn Make() -> Option<Void> { None }
+fn F(n: N) { Take(n); Make(); Take(n); }

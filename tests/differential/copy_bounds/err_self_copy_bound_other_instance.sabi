@@ -1,0 +1,17 @@
+// `G<T>: Copy` in scope does not prove it of another instance of `G`.
+#[derive(Clone, Copy)]
+struct G<T> { V: T }
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+impl<T> G<T> where Self: Copy {
+    fn F(self) {
+        let mut a = 1;
+        let b = 2;
+        let g = G { V: R { X: &a, Y: &b } };
+        let h = g;
+        let q = h.V.Y;
+        a = 3;
+        PrintLine(*q);
+    }
+}

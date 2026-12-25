@@ -1,0 +1,7 @@
+// The arguments before the call are evaluated.
+struct N { V: i32 }
+fn Take(n: N) {}
+enum Void {}
+fn Fail() -> Void { loop {} }
+fn Two(n: N, v: Void) {}
+fn F(n: N) { Take(n); Two(n, Fail()); }

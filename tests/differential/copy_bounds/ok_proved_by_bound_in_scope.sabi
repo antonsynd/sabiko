@@ -1,0 +1,22 @@
+// In a generic body a bound in scope proves `A: Into<B>`, and equal origins stay equal.
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+fn Bound<A: Into<B> + Copy, B: Copy>(a: A, b: B) -> B {
+    let r = R { X: a, Y: b };
+    let s = r;
+    let t = [r; 2];
+    s.Y
+}
+
+fn OneOrigin(a: &i32) -> R<&i32, &i32> {
+    let r = R { X: a, Y: a };
+    let s = r;
+    r
+}
+
+fn Locals(a: &i32, b: &i32) -> i32 {
+    let r = R { X: a, Y: b };
+    let s = r;
+    *s.X + *r.Y
+}
