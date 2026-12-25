@@ -1289,6 +1289,11 @@ impl<'a> BodyGen<'a> {
                 return e;
             }
         }
+        if self.prog.traits && self.rng.chance(15) {
+            if let Some(e) = self.aggregate_compare(d) {
+                return e;
+            }
+        }
         let a = self.prim_expr(p, d);
         let b = self.prim_expr(p, d);
         if self.prog.traits && self.rng.chance(20) {
@@ -1313,6 +1318,46 @@ impl<'a> BodyGen<'a> {
             return format!("(GenCmp({a}, {b}) {op} 0)");
         }
         format!("GenCompare({}, {a}, {b})", self.rng.range(0, 6))
+    }
+
+    /// A comparison of two structs, enums, tuples or arrays through the methods of the
+    /// comparison traits (decision 131), as a method call or through a bound: the left
+    /// operand a borrow, whose loans are held while the right one, a borrow or a
+    /// temporary, is generated. `None` when no reference to the type drawn is in reach.
+    fn aggregate_compare(&mut self, depth: u32) -> Option<Expr> {
+        let ty = self.random_val_ty();
+        if matches!(ty, ValTy::Prim(_)) {
+            return None;
+        }
+        let a = self.ref_expr(false, ty, depth)?;
+        self.lock(&a.roots);
+        let b = if self.rng.chance(70) {
+            self.ref_expr(false, ty, depth)
+        } else {
+            None
+        };
+        let b = b.map_or_else(
+            || format!("&({})", self.val_expr(ty, depth).text),
+            |b| b.text,
+        );
+        self.unlock(&a.roots);
+        // Either may be a `&mut` local, reborrowed as shared: the bounded functions'
+        // parameters do so themselves.
+        let a = a.text;
+        let text = if self.prog.is_ord(ty) && self.rng.chance(40) {
+            let op = *self.rng.pick(&["==", "<", ">="]);
+            if self.rng.chance(50) {
+                format!("(GenCmpRefs({a}, {b}) {op} 0)")
+            } else {
+                format!("(((&*{a}).cmp(&*{b}) as i32) {op} 0)")
+            }
+        } else if self.rng.chance(50) {
+            format!("GenCompareRefs({}, {a}, {b})", self.rng.range(0, 6))
+        } else {
+            let method = *self.rng.pick(&["eq", "ne", "lt", "le", "gt", "ge"]);
+            format!("(&*{a}).{method}(&*{b})")
+        };
+        Some(Expr::value(text))
     }
 
     /// `(a op b)` between two `&p` operands, which compares the referents: borrows of

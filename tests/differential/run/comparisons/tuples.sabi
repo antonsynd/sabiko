@@ -1,0 +1,128 @@
+// Tuples have all eight methods: `ne` calls each element's `ne`; `lt` calls `partial_cmp` on
+// every element but the last and `lt` on that; an unordered element makes all four false.
+struct N { V: i32 }
+
+impl PartialEq for N {
+    fn eq(&self, other: &N) -> bool {
+        Trace("eq", self, other);
+        self.V.eq(&other.V)
+    }
+
+    fn ne(&self, other: &N) -> bool {
+        Trace("ne", self, other);
+        self.V.ne(&other.V)
+    }
+}
+
+impl Eq for N {}
+
+/// 9 has no order with anything, for `partial_cmp` alone.
+impl PartialOrd for N {
+    fn partial_cmp(&self, other: &N) -> Option<Ordering> {
+        Trace("partial_cmp", self, other);
+        if self.V == 9 || other.V == 9 {
+            None
+        } else {
+            self.V.partial_cmp(&other.V)
+        }
+    }
+
+    fn lt(&self, other: &N) -> bool {
+        Trace("lt", self, other);
+        self.V < other.V
+    }
+
+    fn le(&self, other: &N) -> bool {
+        Trace("le", self, other);
+        self.V <= other.V
+    }
+
+    fn gt(&self, other: &N) -> bool {
+        Trace("gt", self, other);
+        self.V > other.V
+    }
+
+    fn ge(&self, other: &N) -> bool {
+        Trace("ge", self, other);
+        self.V >= other.V
+    }
+}
+
+impl Ord for N {
+    fn cmp(&self, other: &N) -> Ordering {
+        Trace("cmp", self, other);
+        self.V.cmp(&other.V)
+    }
+}
+
+fn Trace(method: &str, a: &N, b: &N) {
+    Print(method);
+    Print("(");
+    Print(a.V);
+    Print(",");
+    Print(b.V);
+    Print(") ");
+}
+
+fn Mk(v: i32) -> N {
+    N { V: v }
+}
+
+fn Name(o: Ordering) -> i32 {
+    match o {
+        Ordering::Less => -1,
+        Ordering::Equal => 0,
+        Ordering::Greater => 1,
+    }
+}
+
+fn Partial<T: PartialOrd>(name: &str, a: T, b: T) {
+    Print("-- ");
+    PrintLine(name);
+    PrintLine(a.eq(&b));
+    PrintLine(a.ne(&b));
+    PrintLine(a.lt(&b));
+    PrintLine(a.le(&b));
+    PrintLine(a.gt(&b));
+    PrintLine(a.ge(&b));
+    PrintLine(match a.partial_cmp(&b) {
+        Some(o) => Name(o),
+        None => 9,
+    });
+}
+
+fn All<T: Ord>(name: &str, a: T, b: T) {
+    PrintLine(Name(a.cmp(&b)));
+    Partial(name, a, b);
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct D { A: N, B: N }
+
+fn MkD(a: i32, b: i32) -> D {
+    D { A: Mk(a), B: Mk(b) }
+}
+
+fn Main() {
+    All("two", (Mk(1), Mk(2)), (Mk(1), Mk(3)));
+    All("two, first", (Mk(2), Mk(2)), (Mk(1), Mk(3)));
+    All("three", (Mk(1), Mk(2), Mk(3)), (Mk(1), Mk(2), Mk(3)));
+    All("unordered", (Mk(1), Mk(9), Mk(3)), (Mk(1), Mk(2), Mk(3)));
+    All("last unordered", (Mk(1), Mk(9)), (Mk(1), Mk(2)));
+    All("one", (Mk(1),), (Mk(1),));
+    All("nested first", ((Mk(1), Mk(2)), Mk(3)), ((Mk(1), Mk(2)), Mk(3)));
+    All("nested last", (Mk(3), (Mk(1), Mk(2))), (Mk(3), (Mk(1), Mk(2))));
+    All("references", (&Mk(1), &Mk(2)), (&Mk(1), &Mk(2)));
+    All("arrays", ([Mk(1), Mk(2)], [Mk(3)]), ([Mk(1), Mk(2)], [Mk(4)]));
+    All("derived", (MkD(1, 2), MkD(1, 2)), (MkD(1, 2), MkD(1, 2)));
+    All("in an array", [(Mk(1), Mk(2)), (Mk(3), Mk(4))], [(Mk(1), Mk(2)), (Mk(3), Mk(5))]);
+    let nan = 0.0 / 0.0;
+    Partial("nan first", (nan, Mk(1)), (1.0, Mk(1)));
+    Partial("nan last", (1.0, nan), (1.0, nan));
+    Partial("nan after", (1.0, nan), (2.0, nan));
+    Partial("f32", (1.5f32, 2), (1.5f32, 1));
+    All("strings", ("a", 1), ("b", 0));
+    All("scalars", (1u8, 'c', true, -5i64, 7u64, 1i128), (1u8, 'c', true, -5i64, 8u64, 0i128));
+    All("unit", ((), 1), ((), 1));
+    All("twelve", (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, Mk(1)), (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, Mk(2)));
+}

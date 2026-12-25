@@ -15,7 +15,7 @@
 //! with `where Self: Sized`, not supported yet.
 
 /// What comparing two values with [`Ord::cmp`] says.
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Eq, PartialOrd, Ord, PartialEq)]
 #[std_path]
 pub enum Ordering {
     /// The first value is less than the second.
@@ -85,28 +85,6 @@ pub trait PartialOrd<Rhs = Self>: PartialEq<Rhs> {
 pub trait Ord: Eq + PartialOrd {
     /// How `self` compares with `other`.
     fn cmp(&self, other: &Self) -> Ordering;
-}
-
-// Rust derives these four; deriving them arrives with a later part of #117.
-
-impl PartialEq for Ordering {
-    fn eq(&self, other: &Ordering) -> bool {
-        (*self as i32) == (*other as i32)
-    }
-}
-
-impl Eq for Ordering {}
-
-impl PartialOrd for Ordering {
-    fn partial_cmp(&self, other: &Ordering) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for Ordering {
-    fn cmp(&self, other: &Ordering) -> Ordering {
-        PrimCmp(&(*self as i32), &(*other as i32))
-    }
 }
 
 // What monomorphisation calls for the methods of the built-in implementations that are

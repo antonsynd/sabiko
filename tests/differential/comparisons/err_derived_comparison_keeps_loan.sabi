@@ -1,0 +1,11 @@
+// A derived `==` is with the same type, so both operands' loans meet in it.
+#[derive(PartialEq)]
+struct W<T> { V: T }
+fn Tie<T: PartialEq>(a: T, b: T) -> T { if a.eq(&b) { a } else { b } }
+fn F0() -> i32 {
+    let mut x = 1;
+    let y = 2;
+    let w = Tie(W { V: &x }, W { V: &y });
+    x = 3;
+    *w.V
+}

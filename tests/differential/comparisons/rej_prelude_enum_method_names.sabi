@@ -1,0 +1,6 @@
+//@ rustc: E0034
+//@ sabiko: E0342
+// `Option` has `PartialOrd`, so a program's own `lt` for it is a second candidate.
+trait Mine { fn lt(&self, other: &i32) -> bool; }
+impl<T> Mine for Option<T> { fn lt(&self, other: &i32) -> bool { true } }
+fn F0() -> bool { Some(1).lt(&2) }

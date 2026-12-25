@@ -1,0 +1,66 @@
+// The derives of the comparison traits (decision 131): a field without the trait, a missing
+// supertrait, a block beside the derive, and traits that cannot be derived yet.
+struct No {
+    V: i32,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Fields {
+    A: No, //~ ERROR E0306 binary operation `==` cannot be applied to type `No`
+    //~^ ERROR E0341 the trait bound `No: Eq` is not satisfied
+    //~^^ ERROR E0341 the trait bound `No: Ord` is not satisfied
+    B: i32,
+    // `Eq` is asserted once for each type written as a plain name; `partial_cmp`, which is
+    // `cmp` here, asks nothing of the fields.
+    C: No, //~ ERROR E0306 binary operation `==` cannot be applied to type `No`
+    //~^ ERROR E0341 the trait bound `No: Ord` is not satisfied
+}
+
+#[derive(PartialEq, PartialOrd)]
+enum Payloads<T> {
+    A,
+    B(T, Option<No>), //~ ERROR E0306 binary operation `==` cannot be applied to type `Option<No>`
+    //~^ ERROR E0341 the trait bound `Option<No>: PartialOrd` is not satisfied
+}
+
+#[derive(PartialEq, Eq)]
+struct Float {
+    V: f64, //~ ERROR E0341 the trait bound `f64: Eq` is not satisfied
+}
+
+#[derive(Eq)] //~ ERROR E0341 the trait bound `NoPartialEq: PartialEq` is not satisfied
+struct NoPartialEq {
+    V: i32,
+}
+
+#[derive(PartialEq, PartialOrd, Ord)] //~ ERROR E0341 the trait bound `NoEq<T>: Eq` is not satisfied
+struct NoEq<T> {
+    V: T,
+}
+
+#[derive(PartialEq)]
+struct Both<T> {
+    V: T,
+}
+
+impl PartialEq for Both<i32> { //~ ERROR E0215 conflicting implementations of trait `PartialEq` for type `Both<i32>`
+    fn eq(&self, other: &Both<i32>) -> bool {
+        true
+    }
+}
+
+#[derive(PartialEq, PartialEq)] //~ ERROR E0215 conflicting implementations of trait `PartialEq` for type `Twice`
+struct Twice {
+    V: i32,
+}
+
+#[derive(PartialEq, Debug)] //~ ERROR E0107 not yet supported: `#[derive(Debug)]`
+struct Shown {
+    V: i32,
+}
+
+fn Main() {
+    Both { V: 1u8 }.eq(&Both { V: 2 });
+    Both { V: No { V: 1 } }.eq(&Both { V: No { V: 1 } }); //~ ERROR E0319 no method named `eq` found for struct `Both<No>`
+    Twice { V: 1 }.lt(&Twice { V: 1 }); //~ ERROR E0319 no method named `lt` found for struct `Twice`
+}

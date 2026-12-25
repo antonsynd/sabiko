@@ -181,7 +181,7 @@ pub fn monomorphize(
         if is_generic(body.def) {
             generic.insert(body.def, body);
         } else {
-            resolve_trait_calls(&mut body, resolve, typeck, &shims, sink);
+            resolve_trait_calls(&mut body, resolve, typeck, &shims);
             out.push(body);
         }
     }
@@ -211,9 +211,9 @@ pub fn monomorphize(
             // A shim calls methods only at the types its own type is made of, so it adds
             // nothing to the depth of a chain: one without end goes through instances of
             // the program's functions, which count. rustc's limit is per function too.
-            if shims.is_shim(def) {
+            if shims.is_shim(def, &args) {
                 if let Some(mut shim) = shims.build(def, &args, origin.user_call, sink) {
-                    resolve_trait_calls(&mut shim, resolve, typeck, &shims, sink);
+                    resolve_trait_calls(&mut shim, resolve, typeck, &shims);
                     enqueue(&shim, depth - 1, origin, &shims, &mut queue, &mut seen);
                     out.push(shim);
                     origins.push(origin);
@@ -479,7 +479,6 @@ fn resolve_trait_calls(
     resolve: &ResolveResults,
     typeck: &TypeckResults,
     shims: &Shims,
-    sink: &mut DiagnosticSink,
 ) {
     for data in &mut body.blocks {
         let term = data.terminator.as_mut().expect("block has a terminator");
@@ -501,7 +500,7 @@ fn resolve_trait_calls(
             term.kind = TerminatorKind::Goto { target };
         }
         let (statements, locals) = (&mut data.statements, &mut body.locals);
-        crate::comparison_calls::lower(term, statements, locals, resolve, typeck, sink);
+        crate::comparison_calls::lower(term, statements, locals, resolve, typeck);
     }
 }
 
@@ -548,7 +547,7 @@ fn enqueue(
     queue: &mut Vec<Pending>,
     seen: &mut HashSet<(DefId, Vec<Ty>)>,
 ) {
-    let shim = shims.is_shim(body.def);
+    let shim = shims.is_shim(body.def, &body.instance);
     let user_body = !shim && !shims.resolve.is_prelude(body.def);
     for (def, args, span) in generic_calls(body, shims.resolve) {
         if seen.insert((def, args.clone())) {
@@ -704,7 +703,7 @@ fn instantiate(
     }
     prune_cleanups(&mut body, typeck);
     copy_copy_operands(&mut body, typeck);
-    resolve_trait_calls(&mut body, resolve, typeck, shims, sink);
+    resolve_trait_calls(&mut body, resolve, typeck, shims);
     eval_assoc_consts(&mut body, resolve, typeck, true, sink);
     body.name = instance_name(resolve, &typeck.items, template.def, args);
     body.instance = args.to_vec();

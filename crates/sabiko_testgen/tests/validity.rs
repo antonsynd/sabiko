@@ -180,10 +180,12 @@ fn programs_have_the_expected_shape() {
         let lines = src.lines().count();
         total_lines += lines;
         // The line budget covers the bodies; a struct's `impl Drop` adds seven item lines,
-        // an enum at most eight and its `impl Drop` at most eleven, and a `match` started
+        // an enum at most eight and its `impl Drop` at most eleven, each its derives two,
+        // every third struct at most 30 for comparisons that print, and a `match` started
         // near the end of the budget may run past it by a few arms.
+        let structs = 9 * knobs.max_structs + 30 * knobs.max_structs.div_ceil(3);
         assert!(
-            lines <= knobs.max_lines + 40 + 7 * knobs.max_structs + 19 * knobs.max_enums,
+            lines <= knobs.max_lines + 40 + structs + 21 * knobs.max_enums,
             "seed {seed}: {lines} lines\n{src}"
         );
     }
@@ -1068,6 +1070,7 @@ fn programs_use_trait_helpers() {
     let (mut consts, mut copies, mut as_paths, mut as_bounds) = (0, 0, 0, 0);
     let mut printing_clones = 0;
     let (mut compares, mut orders) = (0, 0);
+    let (mut bounded, mut called, mut printing) = (0, 0, 0);
     for seed in coverage_seeds() {
         let src = generate(seed, &knobs);
         // After the helpers' last line.
@@ -1094,6 +1097,13 @@ fn programs_use_trait_helpers() {
         // The comparison traits' (decision 126), whose definitions have type parameters.
         compares += usize::from(src.contains("GenCompare("));
         orders += usize::from(src.contains("GenCmp("));
+        // Of derived types, tuples and arrays (decision 131).
+        let through = src.contains("GenCompareRefs(") || src.contains("GenCmpRefs(");
+        let calls = ["eq", "ne", "lt", "le", "gt", "ge", "cmp"];
+        let direct = calls.iter().any(|m| body.contains(&format!(").{m}(&*")));
+        bounded += usize::from(through);
+        called += usize::from(direct);
+        printing += usize::from((through || direct) && src.contains("PrintLine(\"eq "));
         let clones = body.contains(").clone()") || body.contains("GenCloned(");
         copies += usize::from(clones || body.contains("GenCopied("));
         printing_clones += usize::from(clones && src.contains("PrintLine(\"clone "));
@@ -1114,6 +1124,9 @@ fn programs_use_trait_helpers() {
             ("`GenAsI32`", as_bounds, 3),
             ("`GenCompare`", compares, 55),
             ("`GenCmp`", orders, 17),
+            ("an aggregate compared through a bound", bounded, 1),
+            ("an aggregate compared by a method call", called, 1),
+            ("one beside an `eq` that prints", printing, 1),
         ],
     );
 }

@@ -1,0 +1,33 @@
+// As `location_derived_eq`, for an enum's `partial_cmp` reached through its `lt` and a
+// tuple's.
+struct N {
+    V: i32,
+}
+
+impl PartialEq for N {
+    fn eq(&self, other: &N) -> bool {
+        self.V == other.V
+    }
+}
+
+impl PartialOrd for N {
+    #[track_caller]
+    fn partial_cmp(&self, other: &N) -> Option<Ordering> {
+        if self.V == 9 {
+            Panic("cannot compare 9");
+        }
+        self.V.partial_cmp(&other.V)
+    }
+}
+
+#[derive(PartialEq,
+    PartialOrd)]
+enum E {
+    A,
+    B(N),
+}
+
+fn Main() {
+    PrintLine((1, E::B(N { V: 1 })).lt(&(1, E::A)));
+    PrintLine((1, E::B(N { V: 9 })).lt(&(1, E::B(N { V: 1 }))));
+}

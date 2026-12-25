@@ -29,7 +29,8 @@ fn Bounds(x: f64, o: Option<i32>) {
     NeedEq([(1, x)]); //~ ERROR E0341 the trait bound `f64: Eq` is not satisfied
     NeedPartialEq(S); //~ ERROR E0341 the trait bound `S: PartialEq` is not satisfied
     NeedPartialEq([&S]); //~ ERROR E0341 the trait bound `S: PartialEq` is not satisfied
-    NeedPartialEq(o); //~ ERROR E0341 the trait bound `Option<i32>: PartialEq` is not satisfied
+    NeedPartialEq(o);
+    NeedPartialEq(Some(S)); //~ ERROR E0341 the trait bound `S: PartialEq` is not satisfied
     Same(1u8, 1i8); //~ ERROR E0300 mismatched types
     Same(P { X: 1 }, 1); //~ ERROR E0341 the trait bound `P: PartialEq<_>` is not satisfied
     Same([1, 2], [1, 2, 3]); //~ ERROR E0341

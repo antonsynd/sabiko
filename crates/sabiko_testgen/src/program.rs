@@ -123,6 +123,9 @@ pub struct StructDef {
     /// (#117) rather than derived: every struct with an `impl Drop`, and a third of the
     /// `Copy` ones, so that the output shows each `clone` a derived or built-in one calls.
     pub prints_clone: bool,
+    /// Whether its comparison traits are `impl` blocks that print the method's and the
+    /// struct's name and compare the fields (decision 131) rather than derived.
+    pub prints_compare: bool,
 }
 
 /// The payload of an enum variant.
@@ -338,7 +341,9 @@ fn GenOr<T>(o: GenOpt<T>, d: T) -> T { match o { GenOpt::Yes(v) => v, GenOpt::No
 /// `-2..=2`; the generic trait `GenAs<T>` (#117, decision 95) has two impls for `bool`,
 /// picked by the trait's argument: `GenAs::<i32>::As(&b)` and `GenAsI32(&b)` are `0` or
 /// `1` (or `2`); `GenCompare(op, a, b)` and `GenCmp(a, b)` compare two values with the
-/// methods of `PartialOrd` and `Ord` (decision 126). One line each, at column 0, so no statement is ever inserted into them.
+/// methods of `PartialOrd` and `Ord` (decision 126), and `GenCompareRefs(op, &a, &b)` and
+/// `GenCmpRefs(&a, &b)` their referents (decision 131). One line each, at column 0, so no
+/// statement is ever inserted into them.
 pub const TRAIT_HELPERS: &str = "trait GenKeep { fn Keep(self) -> Self; fn KeepRef(&self) -> &Self { self } }\n\
 impl<T> GenKeep for T { fn Keep(self) -> Self { self } }\n\
 fn GenKept<T: GenKeep>(x: T) -> T { x.Keep() }\n\
@@ -353,7 +358,9 @@ impl GenAs<i32> for bool { fn As(&self) -> i32 { if *self { 1 } else { 0 } } }\n
 impl GenAs<bool> for bool { fn As(&self) -> bool { !*self } }\n\
 fn GenAsI32<T: GenAs<i32>>(t: &T) -> i32 { t.As() + t.AsTwice().1 }\n\
 fn GenCompare<T: PartialOrd<U>, U>(op: i32, a: T, b: U) -> bool { match op { 0 => a.eq(&b), 1 => a.ne(&b), 2 => a.lt(&b), 3 => a.le(&b), 4 => a.gt(&b), 5 => a.ge(&b), _ => a.partial_cmp(&b).is_some() } }\n\
-fn GenCmp<T: Ord>(a: T, b: T) -> i32 { a.cmp(&b) as i32 }\n";
+fn GenCmp<T: Ord>(a: T, b: T) -> i32 { a.cmp(&b) as i32 }\n\
+fn GenCompareRefs<T: PartialOrd>(op: i32, a: &T, b: &T) -> bool { match op { 0 => a.eq(b), 1 => a.ne(b), 2 => a.lt(b), 3 => a.le(b), 4 => a.gt(b), 5 => a.ge(b), _ => a.partial_cmp(b).is_some() } }\n\
+fn GenCmpRefs<T: Ord>(a: &T, b: &T) -> i32 { a.cmp(b) as i32 }\n";
 
 /// Generic functions using `?` (decision 93) that the bodies of a program with
 /// [`Program::prelude`] wrap expressions in, each transparent to the scope model (see
@@ -388,6 +395,74 @@ impl Program {
             Ty::Val(ValTy::Str)
             | Ty::Ref { mutable: true, .. }
             | Ty::RefRef { outer: true, .. } => false,
+        }
+    }
+
+    /// Whether values of type `v` have a total order (`Ord`): there is no float in them.
+    pub fn is_ord(&self, v: ValTy) -> bool {
+        match v {
+            ValTy::Prim(p) => !p.is_float(),
+            ValTy::Struct(s) => self.structs[s].fields.iter().all(|f| self.is_ord(f.ty)),
+            ValTy::Tuple(t) => self.tuples[t].iter().all(|&e| self.is_ord(e)),
+            ValTy::Enum(e) => self.enums[e]
+                .variants
+                .iter()
+                .all(|v| v.elems().iter().all(|&(_, t)| self.is_ord(t))),
+            ValTy::Array(a) => self.is_ord(self.arrays[a].elem),
+            ValTy::Str => true,
+        }
+    }
+
+    /// The comparison traits of struct or enum `v`, as `derive` attributes. Those of a
+    /// `Copy` type derive `Ord` after `PartialOrd`, whose `partial_cmp` then compares the
+    /// fields itself instead of being `cmp`.
+    fn comparison_derives(&self, v: ValTy, copy: bool) -> &'static str {
+        match (self.is_ord(v), copy) {
+            (false, _) => "#[derive(PartialEq, PartialOrd)]\n",
+            (true, false) => "#[derive(PartialEq, Eq, PartialOrd, Ord)]\n",
+            (true, true) => "#[derive(PartialEq, PartialOrd)]\n#[derive(Eq, Ord)]\n",
+        }
+    }
+
+    /// The comparison traits of a struct with [`StructDef::prints_compare`].
+    fn render_comparisons(&self, s: &StructDef, total: bool, out: &mut String) {
+        let name = &s.name;
+        let last = s.fields.len() - 1;
+        let eq: Vec<String> = s
+            .fields
+            .iter()
+            .map(|f| format!("self.{0}.eq(&other.{0})", f.name))
+            .collect();
+        // Each field in order, up to the first that decides.
+        let lexicographic = |method: &str, equal: &str| {
+            let mut text = String::new();
+            for (i, f) in s.fields.iter().enumerate() {
+                let call = format!("self.{0}.{method}(&other.{0})", f.name);
+                if i == last {
+                    text += &format!("        {call}\n");
+                } else {
+                    text +=
+                        &format!("        match {call} {{ {equal} => {{}}, o => return o, }}\n");
+                }
+            }
+            text
+        };
+        let _ = writeln!(
+            out,
+            "impl PartialEq for {name} {{\n    fn eq(&self, other: &{name}) -> bool {{\n        PrintLine(\"eq {name}\");\n        {}\n    }}\n}}\n",
+            eq.join(" && ")
+        );
+        let _ = writeln!(
+            out,
+            "impl PartialOrd for {name} {{\n    fn partial_cmp(&self, other: &{name}) -> Option<Ordering> {{\n        PrintLine(\"partial_cmp {name}\");\n{}    }}\n}}\n",
+            lexicographic("partial_cmp", "Some(Ordering::Equal)")
+        );
+        if total {
+            let _ = writeln!(
+                out,
+                "impl Ord for {name} {{\n    fn cmp(&self, other: &{name}) -> Ordering {{\n        PrintLine(\"cmp {name}\");\n{}    }}\n}}\n",
+                lexicographic("cmp", "Ordering::Equal")
+            );
         }
     }
 
@@ -649,7 +724,13 @@ impl Program {
     /// Renders the items that precede the function bodies.
     pub fn render_items(&self) -> String {
         let mut out = String::new();
-        for s in &self.structs {
+        for (i, s) in self.structs.iter().enumerate() {
+            let total = self.is_ord(ValTy::Struct(i));
+            if !s.prints_compare {
+                out.push_str(self.comparison_derives(ValTy::Struct(i), s.copy));
+            } else if total {
+                out.push_str("#[derive(Eq)]\n");
+            }
             match (s.copy, s.prints_clone) {
                 (true, false) => out.push_str("#[derive(Copy, Clone)]\n"),
                 (true, true) => out.push_str("#[derive(Copy)]\n"),
@@ -661,6 +742,9 @@ impl Program {
                 let _ = writeln!(out, "    {}: {},", f.name, self.val_name(f.ty));
             }
             out.push_str("}\n\n");
+            if s.prints_compare {
+                self.render_comparisons(s, total, &mut out);
+            }
             if s.prints_clone {
                 let fields: Vec<String> = s
                     .fields
@@ -682,7 +766,8 @@ impl Program {
                 );
             }
         }
-        for e in &self.enums {
+        for (i, e) in self.enums.iter().enumerate() {
+            out.push_str(self.comparison_derives(ValTy::Enum(i), e.copy));
             self.render_enum(e, &mut out);
         }
         for c in &self.consts {
@@ -1001,6 +1086,7 @@ fn gen_struct(rng: &mut Rng, program: &mut Program, used: &mut Vec<String>) {
         drop: None,
         // Without a draw, so that every other choice stays as it was.
         prints_clone: copy && program.structs.len() % 3 == 2,
+        prints_compare: program.structs.len() % 3 == 1,
     });
     if !copy && rng.chance(50) {
         let index = program.structs.len() - 1;

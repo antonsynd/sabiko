@@ -106,22 +106,32 @@ impl FnSig {
 pub struct FieldDef {
     pub name: String,
     pub ty: Ty,
+    /// Whether its type is written as the name of a scalar type but `isize` and `usize`:
+    /// a derived `eq` compares such fields before the others (decision 131).
+    pub scalar_name: bool,
     pub span: Span,
 }
 
-/// The traits a struct or enum derives (decision 122).
+/// The traits a struct or enum derives (decisions 122, 131).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DeriveSet {
-    /// One bit per [`LangItem`].
-    traits: u8,
+    /// Where each trait is named in the derive, by [`BuiltinTrait`].
+    spans: [Option<Span>; BuiltinTrait::ALL.len()],
     clone_copies: bool,
-    clone_span: Option<Span>,
+    partial_cmp_is_cmp: bool,
 }
 
 impl DeriveSet {
     #[must_use]
-    pub fn contains(self, item: LangItem) -> bool {
-        self.traits & (1 << item as u8) != 0
+    pub fn contains(self, tr: BuiltinTrait) -> bool {
+        self.span(tr).is_some()
+    }
+
+    /// The name of `tr` in the derive, where rustc locates the calls its method makes;
+    /// `None` when it is not derived.
+    #[must_use]
+    pub fn span(self, tr: BuiltinTrait) -> Option<Span> {
+        self.spans[tr as usize]
     }
 
     /// Whether the derived `clone` is `*self` and calls no field's `clone`: rustc's, for a
@@ -132,15 +142,12 @@ impl DeriveSet {
         self.clone_copies
     }
 
-    /// The name `Clone` in the derive, where rustc locates the calls its `clone` makes;
-    /// `None` when `Clone` is not derived.
+    /// Whether the derived `partial_cmp` is `Some(self.cmp(other))` and calls no field's
+    /// `partial_cmp`: rustc's, for a type without type parameters whose `Ord` derive is in
+    /// the attribute of its `PartialOrd` derive or in one before it.
     #[must_use]
-    pub fn clone_span(self) -> Option<Span> {
-        self.clone_span
-    }
-
-    fn insert(&mut self, item: LangItem) {
-        self.traits |= 1 << item as u8;
+    pub fn partial_cmp_is_cmp(self) -> bool {
+        self.partial_cmp_is_cmp
     }
 }
 
@@ -539,6 +546,14 @@ impl ItemTypes {
         self.builtin_traits.get(&def).copied()
     }
 
+    /// The definition of a trait with built-in impls.
+    #[must_use]
+    pub fn builtin_trait_def(&self, tr: BuiltinTrait) -> Option<DefId> {
+        self.builtin_traits
+            .iter()
+            .find_map(|(&def, &t)| (t == tr).then_some(def))
+    }
+
     /// Which language trait `def` is, if any.
     #[must_use]
     pub fn lang_of(&self, def: DefId) -> Option<LangItem> {
@@ -548,9 +563,8 @@ impl ItemTypes {
     }
 }
 
-/// Reads `#[derive(...)]` attributes (decision 86): `Copy` and `Clone`; every other trait
-/// waits for #117 (E0107). A trait derived twice conflicts with itself (E0215, rustc's
-/// E0119).
+/// Reads `#[derive(...)]` attributes (decisions 86, 131); a trait the compiler cannot derive
+/// is E0107. One derived twice conflicts with itself (E0215, rustc's E0119).
 fn derives(
     item: &sabiko_ast::Item,
     def: DefId,
@@ -567,7 +581,7 @@ fn derives(
             .trim()
             .trim_start_matches('(')
             .trim_end_matches(')');
-        let had_clone = set.contains(LangItem::Clone);
+        let before = set;
         // Where the next name starts, in the file (the args are its text).
         let opened = attr.args.len() - attr.args.trim_start_matches('(').len();
         let mut next = attr.args_span.start as usize + opened;
@@ -578,37 +592,35 @@ fn derives(
             if derived.is_empty() {
                 continue;
             }
-            let item = match derived {
-                "Copy" => LangItem::Copy,
-                "Clone" => LangItem::Clone,
-                other => {
-                    sink.emit(
-                        Diagnostic::error(
-                            ErrorCode::UNSUPPORTED_SYNTAX,
-                            format!("not yet supported: `#[derive({other})]`"),
-                        )
-                        .with_label(attr.span, "only `Copy` and `Clone` can be derived for now")
-                        .with_note("the comparison traits and their derives arrive with #117; see docs/PLAN.md"),
-                    );
-                    continue;
-                }
+            let Some(tr) = (BuiltinTrait::ALL.into_iter()).find(|t| t.name() == derived) else {
+                sink.emit(
+                    Diagnostic::error(
+                        ErrorCode::UNSUPPORTED_SYNTAX,
+                        format!("not yet supported: `#[derive({derived})]`"),
+                    )
+                    .with_label(attr.span, "this trait cannot be derived yet")
+                    .with_note("`Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd` and `Ord` can be derived; see docs/PLAN.md"),
+                );
+                continue;
             };
-            if set.contains(item) {
+            if set.contains(tr) {
                 sink.emit(
                     conflicting_derive(derived, &resolve.def(def).name)
                         .with_label(attr.span, format!("`{derived}` is derived twice")),
                 );
+                continue;
             }
-            set.insert(item);
-            if item == LangItem::Clone && set.clone_span.is_none() {
-                let at = |offset| u32::try_from(offset).expect("source files are below 4 GiB");
-                let (start, end) = (at(start), at(start + derived.len()));
-                set.clone_span = Some(Span::new(attr.args_span.file, start, end));
-            }
+            let at = |offset| u32::try_from(offset).expect("source files are below 4 GiB");
+            let (start, end) = (at(start), at(start + derived.len()));
+            set.spans[tr as usize] = Some(Span::new(attr.args_span.file, start, end));
         }
-        if !had_clone && set.contains(LangItem::Clone) {
-            set.clone_copies = set.contains(LangItem::Copy) && resolve.generics(def).is_empty();
-        }
+        // rustc's derives of `Clone` and `PartialOrd` see the traits derived so far.
+        let generic = !resolve.generics(def).is_empty();
+        let seen = |set: DeriveSet, tr, other| {
+            !before.contains(tr) && set.contains(tr) && set.contains(other) && !generic
+        };
+        set.clone_copies |= seen(set, BuiltinTrait::Clone, BuiltinTrait::Copy);
+        set.partial_cmp_is_cmp |= seen(set, BuiltinTrait::PartialOrd, BuiltinTrait::Ord);
     }
     set
 }
@@ -679,7 +691,21 @@ fn field_def(
     FieldDef {
         name,
         ty: lowered,
+        scalar_name: is_scalar_name(ty),
         span,
+    }
+}
+
+/// Whether `ty` is written as the name of a scalar type, without parentheses, that rustc's
+/// derives take for one: all but `isize` and `usize`. (`()` is another, which never
+/// differs.)
+fn is_scalar_name(ty: &Type) -> bool {
+    match &ty.kind {
+        TypeKind::Path(path) if path.is_single() && path.span == ty.span => {
+            PrimTy::from_name(&path.segments[0].name)
+                .is_some_and(|p| !matches!(p, PrimTy::Isize | PrimTy::Usize | PrimTy::Str))
+        }
+        _ => false,
     }
 }
 
@@ -1135,6 +1161,8 @@ fn collect_traits(
     collect_impls(file, resolve, lens, items, sink);
     collect_param_envs(resolve, items);
     items.conflicting = check_overlap(resolve, items, check_prelude, sink);
+    let with_derives = check_derive_overlap(resolve, items, sink);
+    items.conflicting.extend(with_derives);
     let mut overflowing = check_bound_overflow(resolve, items, &items.conflicting, sink);
     overflowing.extend(check_concrete_bounds(resolve, items, sink));
     items.conflicting.extend(overflowing);
@@ -1874,6 +1902,37 @@ fn bounds_exclude(
     })
 }
 
+/// Whether some trait reference matches the headers of both `earlier` and `later`, `impl`s
+/// of one trait, and no bound of either excludes it: their parameters, and what the headers'
+/// unification makes of them.
+fn overlap(
+    resolve: &ResolveResults,
+    items: &ItemTypes,
+    earlier: &ImplDef,
+    later: &ImplDef,
+) -> Option<(Vec<DefId>, HashMap<DefId, Ty>)> {
+    // A block whose bound was dropped (E0107) may look wider than it is.
+    if resolve.has_incomplete_bounds(earlier.def) || resolve.has_incomplete_bounds(later.def) {
+        return None;
+    }
+    // Most pairs differ at the head of a type (`From<u8> for u16`, `From<u8> for u32`): skip
+    // them before building anything.
+    let mut pairs = std::iter::once((&earlier.self_ty, &later.self_ty))
+        .chain(earlier.trait_args.iter().zip(&later.trait_args));
+    if pairs.any(|(a, b)| crate::traits::heads_differ(a, b, &earlier.generics, &later.generics)) {
+        return None;
+    }
+    let mut vars = earlier.generics.clone();
+    vars.extend(later.generics.iter().copied());
+    let header = |imp: &ImplDef| {
+        let mut tys = vec![imp.self_ty.clone()];
+        tys.extend(imp.trait_args.iter().cloned());
+        tys
+    };
+    let subst = crate::traits::unify_headers(&header(earlier), &header(later), &vars)?;
+    (!bounds_exclude(resolve, items, [earlier, later], &vars, &subst)).then_some((vars, subst))
+}
+
 /// Two `impl` blocks of one trait whose headers some trait reference matches both
 /// (E0215, rustc's E0119), reported at the later one: their types and trait arguments
 /// unify, and no bound of either fails at the unified types where only this file could
@@ -1897,11 +1956,7 @@ fn check_overlap(
     for (j, later) in items.impls.iter().enumerate() {
         let compared = if check_prelude { j } else { j.min(own) };
         for earlier in &items.impls[..compared] {
-            // A block whose bound was dropped (E0107) may look wider than it is.
-            if earlier.trait_ != later.trait_
-                || resolve.has_incomplete_bounds(earlier.def)
-                || resolve.has_incomplete_bounds(later.def)
-            {
+            if earlier.trait_ != later.trait_ {
                 continue;
             }
             // The prelude's blocks come after the user's: a user's block that conflicts
@@ -1912,30 +1967,9 @@ fn check_overlap(
             } else {
                 (earlier, later)
             };
-            // Most pairs differ at the head of a type (`From<u8> for u16`, `From<u8> for
-            // u32`): skip them before building anything.
-            let pairs = std::iter::once((&earlier.self_ty, &later.self_ty))
-                .chain(earlier.trait_args.iter().zip(&later.trait_args));
-            if pairs
-                .into_iter()
-                .any(|(a, b)| crate::traits::heads_differ(a, b, &earlier.generics, &later.generics))
-            {
-                continue;
-            }
-            let mut vars = earlier.generics.clone();
-            vars.extend(later.generics.iter().copied());
-            let header = |imp: &ImplDef| {
-                let mut tys = vec![imp.self_ty.clone()];
-                tys.extend(imp.trait_args.iter().cloned());
-                tys
-            };
-            let Some(subst) = crate::traits::unify_headers(&header(earlier), &header(later), &vars)
-            else {
+            let Some((vars, subst)) = overlap(resolve, items, earlier, later) else {
                 continue;
             };
-            if bounds_exclude(resolve, items, [earlier, later], &vars, &subst) {
-                continue;
-            }
             let self_ty = crate::traits::apply(&later.self_ty, &vars, &subst);
             let args: Vec<Ty> = later
                 .trait_args
@@ -2060,38 +2094,48 @@ fn knowable(
 /// rustc's E0277), where the block's bounds hold.
 fn check_supertraits(resolve: &ResolveResults, items: &ItemTypes, sink: &mut DiagnosticSink) {
     for imp in &items.impls {
-        let name = &items.traits[&imp.trait_].name;
-        let t = &items.traits[&imp.trait_];
-        let mut params = vec![t.self_param];
-        params.extend(&t.params);
-        let mut subst = vec![imp.self_ty.clone()];
-        subst.extend(imp.trait_args.iter().cloned());
-        for (sup, args) in &t.supertraits {
-            let (sup, args): (DefId, Vec<Ty>) = (
-                *sup,
-                args.iter().map(|a| a.subst(&params, &subst)).collect(),
-            );
-            let solution = items.implements(&imp.self_ty, sup, &args, &imp.preds);
-            if solution == crate::traits::Solution::Yes {
-                continue;
-            }
-            let ty = imp.self_ty.display(resolve);
-            let sup_name = items.trait_ref_for(resolve, &imp.self_ty, sup, &args);
-            if solution == crate::traits::Solution::Overflow {
-                // One error per root cause: an overflowing block's own bound was reported.
-                let culprits = items.overflowing_impls(&imp.self_ty, sup, &args, &imp.preds);
-                if !culprits.iter().any(|&d| items.is_reported_impl(d)) {
-                    sink.emit(crate::traits::overflow_error(imp.span, &ty, &sup_name));
-                }
-                continue;
-            }
-            sink.emit(
-                crate::traits::unsatisfied_error(imp.span, &ty, &sup_name).with_note(format!(
-                    "required by a bound in `{name}`: `trait {name}: {}`",
-                    resolve.def(sup).name
-                )),
-            );
+        check_supertraits_of(resolve, items, imp, sink);
+    }
+}
+
+/// [`check_supertraits`] for one block, or a derived impl ([`derived_impl`]).
+fn check_supertraits_of(
+    resolve: &ResolveResults,
+    items: &ItemTypes,
+    imp: &ImplDef,
+    sink: &mut DiagnosticSink,
+) {
+    let name = &items.traits[&imp.trait_].name;
+    let t = &items.traits[&imp.trait_];
+    let mut params = vec![t.self_param];
+    params.extend(&t.params);
+    let mut subst = vec![imp.self_ty.clone()];
+    subst.extend(imp.trait_args.iter().cloned());
+    for (sup, args) in &t.supertraits {
+        let (sup, args): (DefId, Vec<Ty>) = (
+            *sup,
+            args.iter().map(|a| a.subst(&params, &subst)).collect(),
+        );
+        let solution = items.implements(&imp.self_ty, sup, &args, &imp.preds);
+        if solution == crate::traits::Solution::Yes {
+            continue;
         }
+        let ty = imp.self_ty.display(resolve);
+        let sup_name = items.trait_ref_for(resolve, &imp.self_ty, sup, &args);
+        if solution == crate::traits::Solution::Overflow {
+            // One error per root cause: an overflowing block's own bound was reported.
+            let culprits = items.overflowing_impls(&imp.self_ty, sup, &args, &imp.preds);
+            if !culprits.iter().any(|&d| items.is_reported_impl(d)) {
+                sink.emit(crate::traits::overflow_error(imp.span, &ty, &sup_name));
+            }
+            continue;
+        }
+        sink.emit(
+            crate::traits::unsatisfied_error(imp.span, &ty, &sup_name).with_note(format!(
+                "required by a bound in `{name}`: `trait {name}: {}`",
+                resolve.def(sup).name
+            )),
+        );
     }
 }
 
@@ -2552,38 +2596,25 @@ fn check_unused_params(resolve: &ResolveResults, items: &ItemTypes, sink: &mut D
 /// own parameters, in order (E0348, rustc's E0366), with no bounds of its own (E0349,
 /// E0367).
 fn check_lang_impls(resolve: &ResolveResults, items: &ItemTypes, sink: &mut DiagnosticSink) {
-    let lang = |item| items.lang_item(item);
     for def in adt_defs(resolve) {
         let adt = items.adt(def);
         let own = adt.own_ty(def);
-        let block = |item| {
-            lang(item).and_then(|tr| {
-                items
-                    .impls_of(tr)
-                    .find(|i| matches!(&i.self_ty, Ty::Adt(d, _) if *d == def))
-            })
-        };
-        for item in [LangItem::Copy, LangItem::Clone] {
-            if let (true, Some(imp)) = (adt.derives.contains(item), block(item)) {
-                let name = item.name();
-                sink.emit(
-                    conflicting_derive(name, &adt.name)
-                        .with_label(
-                            imp.span,
-                            format!("conflicting implementation for `{}`", adt.name),
-                        )
-                        .with_label(
-                            adt.span,
-                            format!("first implementation here, by `#[derive({name})]`"),
-                        ),
-                );
+        for tr in BuiltinTrait::ALL {
+            let Some(imp) = derived_impl(items, def, tr) else {
+                continue;
+            };
+            if tr.is_comparison() {
+                check_supertraits_of(resolve, items, &imp, sink);
+            }
+            // `Copy` asks more of the fields, below.
+            if tr != BuiltinTrait::Copy {
+                check_derived_fields(resolve, items, def, tr, &imp, sink);
             }
         }
-        check_derived_clone(resolve, items, def, &own, sink);
-        if !adt.derives.contains(LangItem::Copy) {
+        let Some(copy) = derived_impl(items, def, BuiltinTrait::Copy) else {
             continue;
-        }
-        let env = derive_env(items, adt, &own, LangItem::Copy);
+        };
+        let env = copy.preds;
         check_copy_type(
             resolve,
             items,
@@ -2594,7 +2625,7 @@ fn check_lang_impls(resolve: &ResolveResults, items: &ItemTypes, sink: &mut Diag
             "`Copy` derived here",
             sink,
         );
-        if let Some(clone) = lang(LangItem::Clone) {
+        if let Some(clone) = items.lang_item(LangItem::Clone) {
             if items.implements(&own, clone, &[], &env) == crate::traits::Solution::No {
                 sink.emit(
                     Diagnostic::error(
@@ -2633,14 +2664,17 @@ fn check_lang_impls(resolve: &ResolveResults, items: &ItemTypes, sink: &mut Diag
     }
 }
 
-/// The bounds under which the derived `impl` of the trait `item` for `own`, the struct or
-/// enum `adt` at its own parameters, holds: what [`ItemTypes::builtin_goals`] asks of the
-/// parameters wherever the impl is used.
-fn derive_env(items: &ItemTypes, adt: &AdtDef, own: &Ty, item: LangItem) -> Vec<Predicate> {
-    items
-        .lang_item(item)
-        .and_then(|tr| items.builtin_goals(own, tr, &[]))
-        .unwrap_or_default()
+/// The impl of `tr` the struct or enum `def` derives, as the block rustc expands the derive
+/// to: for the type at its own parameters, under the bounds [`ItemTypes::builtin_impl`] asks
+/// of them wherever the impl is used.
+fn derived_impl(items: &ItemTypes, def: DefId, tr: BuiltinTrait) -> Option<ImplDef> {
+    let adt = items.adt(def);
+    let span = adt.derives.span(tr)?;
+    let trait_ = items.builtin_trait_def(tr)?;
+    let own = adt.own_ty(def);
+    let trait_args = vec![own.clone(); items.trait_param_count(trait_)];
+    let goals = items.builtin_goals(&own, trait_, &trait_args)?;
+    let preds = goals
         .into_iter()
         .map(|goal| Predicate {
             self_ty: goal.ty,
@@ -2648,52 +2682,112 @@ fn derive_env(items: &ItemTypes, adt: &AdtDef, own: &Ty, item: LangItem) -> Vec<
             args: goal.args,
             span: adt.span,
         })
-        .collect()
+        .collect();
+    Some(ImplDef {
+        def,
+        trait_,
+        trait_args,
+        generics: adt.generics.clone(),
+        self_ty: own,
+        preds,
+        span,
+    })
 }
 
-/// A derived `Clone` clones each field, so each field's type is `Clone` where the type
-/// parameters are (E0341 at the field, rustc's E0277). Where the derived `clone` only
-/// copies, rustc asserts it once for each type written as a plain name.
-fn check_derived_clone(
+/// A derive and an `impl` block of the program that overlap (E0215, rustc's E0119), as two
+/// blocks do ([`check_overlap`]). Returns the blocks.
+fn check_derive_overlap(
+    resolve: &ResolveResults,
+    items: &ItemTypes,
+    sink: &mut DiagnosticSink,
+) -> HashSet<DefId> {
+    let mut conflicting = HashSet::default();
+    let blocks = (items.impls.iter())
+        .take_while(|imp| !resolve.is_prelude(imp.def))
+        .filter_map(|imp| Some((imp, items.builtin_trait(imp.trait_)?)));
+    for (imp, tr) in blocks {
+        let Ty::Adt(def, _) = imp.self_ty else {
+            continue;
+        };
+        let Some(derive) = derived_impl(items, def, tr) else {
+            continue;
+        };
+        if overlap(resolve, items, &derive, imp).is_none() {
+            continue;
+        }
+        let (name, shown) = (tr.name(), imp.self_ty.display(resolve));
+        sink.emit(
+            conflicting_derive(name, &shown)
+                .with_label(
+                    imp.span,
+                    format!("conflicting implementation for `{shown}`"),
+                )
+                .with_label(
+                    items.adt(def).span,
+                    format!("first implementation here, by `#[derive({name})]`"),
+                ),
+        );
+        conflicting.insert(imp.def);
+    }
+    conflicting
+}
+
+/// A derived method calls its trait's on each field, so each field's type implements the
+/// trait where the bounds of the derived impl `imp` of `tr` hold: E0341 at the field
+/// (rustc's E0277), and for `PartialEq`, which rustc's derive compares with `==`, E0306
+/// (E0369). Where the method calls nothing (`Eq`, and a `clone` that only copies), rustc
+/// asserts it once for each type written as a plain name; a `partial_cmp` that is `cmp` asks
+/// nothing of the fields.
+fn check_derived_fields(
     resolve: &ResolveResults,
     items: &ItemTypes,
     def: DefId,
-    own: &Ty,
+    tr: BuiltinTrait,
+    imp: &ImplDef,
     sink: &mut DiagnosticSink,
 ) {
     let adt = items.adt(def);
-    let Some(clone) = items
-        .lang_item(LangItem::Clone)
-        .filter(|_| adt.derives.contains(LangItem::Clone))
-    else {
+    if tr == BuiltinTrait::PartialOrd && adt.derives.partial_cmp_is_cmp() {
         return;
-    };
-    let env = derive_env(items, adt, own, LangItem::Clone);
+    }
+    let once = tr == BuiltinTrait::Eq || tr == BuiltinTrait::Clone && adt.derives.clone_copies();
     let mut asserted: HashSet<DefId> = HashSet::default();
     for (k, field) in adt.all_fields().enumerate() {
         // E0206 is that field's error.
         if items.is_recursive_field(def, k) {
             continue;
         }
-        if let (true, Ty::Adt(d, args)) = (adt.derives.clone_copies(), &field.ty) {
+        if let (true, Ty::Adt(d, args)) = (once, &field.ty) {
             if args.is_empty() && !asserted.insert(*d) {
                 continue;
             }
         }
-        if items.implements(&field.ty, clone, &[], &env) == crate::traits::Solution::Yes {
+        let args = vec![field.ty.clone(); imp.trait_args.len()];
+        if items.implements(&field.ty, imp.trait_, &args, &imp.preds)
+            == crate::traits::Solution::Yes
+        {
             continue;
         }
         let shown = field.ty.display(resolve);
-        sink.emit(
-            Diagnostic::error(
+        let name = tr.name();
+        let (code, message) = if tr == BuiltinTrait::PartialEq {
+            (
+                ErrorCode::INVALID_BINARY_OP,
+                format!("binary operation `==` cannot be applied to type `{shown}`"),
+            )
+        } else {
+            (
                 ErrorCode::UNSATISFIED_BOUND,
-                format!("the trait bound `{shown}: Clone` is not satisfied"),
+                format!("the trait bound `{shown}: {name}` is not satisfied"),
             )
-            .with_label(
-                field.span,
-                format!("the trait `Clone` is not implemented for `{shown}`"),
-            )
-            .with_label(adt.span, "`Clone` derived here"),
+        };
+        sink.emit(
+            Diagnostic::error(code, message)
+                .with_label(
+                    field.span,
+                    format!("the trait `{name}` is not implemented for `{shown}`"),
+                )
+                .with_label(adt.span, format!("`{name}` derived here")),
         );
     }
 }

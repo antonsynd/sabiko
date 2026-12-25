@@ -1,0 +1,113 @@
+// `Option`, `Result` and `Ordering` compare: `None` before `Some`, `Ok` before `Err`.
+struct N { V: i32 }
+
+impl PartialEq for N {
+    fn eq(&self, other: &N) -> bool {
+        Trace("eq", self, other);
+        self.V.eq(&other.V)
+    }
+
+    fn ne(&self, other: &N) -> bool {
+        Trace("ne", self, other);
+        self.V.ne(&other.V)
+    }
+}
+
+impl Eq for N {}
+
+/// 9 has no order with anything, for `partial_cmp` alone.
+impl PartialOrd for N {
+    fn partial_cmp(&self, other: &N) -> Option<Ordering> {
+        Trace("partial_cmp", self, other);
+        if self.V == 9 || other.V == 9 {
+            None
+        } else {
+            self.V.partial_cmp(&other.V)
+        }
+    }
+
+    fn lt(&self, other: &N) -> bool {
+        Trace("lt", self, other);
+        self.V < other.V
+    }
+
+    fn le(&self, other: &N) -> bool {
+        Trace("le", self, other);
+        self.V <= other.V
+    }
+
+    fn gt(&self, other: &N) -> bool {
+        Trace("gt", self, other);
+        self.V > other.V
+    }
+
+    fn ge(&self, other: &N) -> bool {
+        Trace("ge", self, other);
+        self.V >= other.V
+    }
+}
+
+impl Ord for N {
+    fn cmp(&self, other: &N) -> Ordering {
+        Trace("cmp", self, other);
+        self.V.cmp(&other.V)
+    }
+}
+
+fn Trace(method: &str, a: &N, b: &N) {
+    Print(method);
+    Print("(");
+    Print(a.V);
+    Print(",");
+    Print(b.V);
+    Print(") ");
+}
+
+fn Mk(v: i32) -> N {
+    N { V: v }
+}
+
+fn Name(o: Ordering) -> i32 {
+    match o {
+        Ordering::Less => -1,
+        Ordering::Equal => 0,
+        Ordering::Greater => 1,
+    }
+}
+
+fn Partial<T: PartialOrd>(name: &str, a: T, b: T) {
+    Print("-- ");
+    PrintLine(name);
+    PrintLine(a.eq(&b));
+    PrintLine(a.ne(&b));
+    PrintLine(a.lt(&b));
+    PrintLine(a.le(&b));
+    PrintLine(a.gt(&b));
+    PrintLine(a.ge(&b));
+    PrintLine(match a.partial_cmp(&b) {
+        Some(o) => Name(o),
+        None => 9,
+    });
+}
+
+fn All<T: Ord>(name: &str, a: T, b: T) {
+    PrintLine(Name(a.cmp(&b)));
+    Partial(name, a, b);
+}
+
+fn MkOk(v: i32) -> Result<N, N> {
+    Ok(Mk(v))
+}
+
+fn Main() {
+    All("Some, Some", Some(Mk(1)), Some(Mk(2)));
+    All("None, Some", None, Some(Mk(2)));
+    All("Some unordered", Some(Mk(9)), Some(Mk(9)));
+    All("Some(None), Some(Some)", Some(None), Some(Some(Mk(1))));
+    All("Ok, Ok", MkOk(1), MkOk(1));
+    All("Ok, Err", MkOk(3), Err(Mk(1)));
+    All("Err, Err", Err(Mk(3)), if Some(1).is_some() { Err(Mk(1)) } else { MkOk(1) });
+    All("Ordering", Ordering::Less, Ordering::Greater);
+    All("references", &Some(Mk(1)), &Some(Mk(1)));
+    Partial("floats", Some(1.5), Some(0.0 / 0.0));
+}

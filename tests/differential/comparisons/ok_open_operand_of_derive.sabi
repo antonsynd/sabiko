@@ -1,0 +1,12 @@
+// The one impl of a derive decides an operand still open, and its type arguments.
+#[derive(PartialEq, PartialOrd)]
+struct W<T> { V: T }
+fn Mk<T>() -> T { Panic("never called") }
+fn F0(w: W<u8>) -> bool { w.eq(&Mk()) && w.lt(&W { V: 1 }) }
+fn F1() -> bool {
+    let a = W { V: 1 };
+    let r = a.eq(&W { V: 2u8 });
+    let b: u8 = a.V;
+    let none = None;
+    r && none.lt(&Some(b)) && (1, 2.5).ge(&(b, 2.5f32))
+}

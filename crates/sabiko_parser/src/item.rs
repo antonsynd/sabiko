@@ -1115,8 +1115,10 @@ impl Parser<'_, '_> {
                     let (mut elems, trailing_comma) =
                         self.nested(|p| p.parse_comma_list(TokenKind::RParen, Self::parse_type))?;
                     if elems.len() == 1 && !trailing_comma {
-                        // `(T)` is `T`.
-                        return Ok(elems.pop().expect("one element"));
+                        // `(T)` is `T`, but not written as a name (a derive tells).
+                        let mut inner = elems.pop().expect("one element");
+                        inner.span = self.span_from(start);
+                        return Ok(inner);
                     }
                     TypeKind::Tuple(elems)
                 }

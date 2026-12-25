@@ -1,0 +1,14 @@
+//@ rustc: E0369
+//@ sabiko: E0306
+// A derived `PartialEq` compares every field with `==`, under bounds on the parameters.
+struct No;
+struct OnlyI32<T> { V: T }
+impl PartialEq for OnlyI32<i32> { fn eq(&self, other: &OnlyI32<i32>) -> bool { true } }
+#[derive(PartialEq)]
+struct A { V: i32, N: No }
+#[derive(PartialEq)]
+enum B { X, Y(i32, [No; 0]) }
+#[derive(PartialEq)]
+struct C<T> { V: T, W: OnlyI32<T> }
+#[derive(PartialEq)]
+struct D { V: (i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) }
