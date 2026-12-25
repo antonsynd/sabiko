@@ -1,0 +1,31 @@
+// A call whose type has no values has no return edge in rustc's MIR (`is_inhabited_from`), and
+// what follows it is not checked (#189): an empty enum, a tuple, an array or a struct holding
+// one, an enum whose every variant holds one, and generic types at such an instance.
+struct N { V: i32 }
+fn Take(n: N) {}
+enum Void {}
+enum Both { A(Void), B(i32, Void) }
+struct S { A: N, V: Void }
+struct G<T> { V: T }
+impl<T> G<T> { fn Get(&self) -> T { loop {} } }
+trait Mk { fn Mk() -> Self; fn By(&self) -> Void { loop {} } }
+impl Mk for Void { fn Mk() -> Void { loop {} } }
+impl Mk for i32 { fn Mk() -> i32 { 7 } }
+fn Make<T>() -> T { loop {} }
+fn Fail() -> Void { loop {} }
+fn FailTuple() -> (i32, Void) { loop {} }
+fn FailArray() -> [Void; 2] { loop {} }
+fn FailBoth() -> Both { loop {} }
+fn FailStruct() -> S { loop {} }
+fn FailResult() -> Result<Void, Void> { loop {} }
+fn Direct(n: N) { Take(n); Fail(); Take(n); }
+fn Tuple(n: N) { Take(n); FailTuple(); Take(n); }
+fn Array(n: N) { Take(n); FailArray(); Take(n); }
+fn Enum(n: N) { Take(n); FailBoth(); Take(n); }
+fn Struct(n: N) { Take(n); FailStruct(); Take(n); }
+fn Generic(n: N) { Take(n); FailResult(); Take(n); }
+fn Instance(n: N) { Take(n); Make::<G<Void>>(); Take(n); }
+fn Method(n: N, g: G<Void>) { Take(n); g.Get(); Take(n); }
+fn TraitMethod(n: N) { Take(n); 1.By(); Take(n); }
+fn TraitFn(n: N) { Take(n); let v: Void = Mk::Mk(); Take(n); }
+fn HoldsParam<T>(n: N) { Take(n); let v: (T, Void) = Make(); Take(n); }

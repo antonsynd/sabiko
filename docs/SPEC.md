@@ -1625,8 +1625,13 @@ Loans (E0408–E0413):
   joined (decision 127), in the whole body for a local that is copied anywhere in it. Under
   `impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B>`, with `r = R { X: &a, Y: &b }` and
   `let s = r;`, both `r.Y` and `s.Y` borrow `a` too; a copy of a field (`let s = p.0;`) joins
-  the loans of the copy, not the field's. The value of an expression is moved, not copied, into
-  its use (`F(R { .. })`).
+  the loans of the copy, not the field's, but one through a `&mut` in a field (`let s = *p.0;`)
+  joins the referent's. The value of an expression is moved, not copied, into its use
+  (`F(R { .. })`).
+- A call whose type has no values (`fn Fail() -> Void` for `enum Void {}`, `(i32, Void)`, a
+  struct holding one; not `&Void`, and not a type parameter) does not return, so moves, loans
+  and initialisation are not checked after it (decision 129). Its type is not `!`: it does not
+  coerce to other types.
 - Loans of disjoint fields (`&mut p.X` and `&mut p.Y`, `&mut t.0` and `&mut t.1`) do not
   conflict; two loans of the
   same field do. Indices are never compared (#9, as in rustc): `&mut a[0]` and `&mut a[1]`

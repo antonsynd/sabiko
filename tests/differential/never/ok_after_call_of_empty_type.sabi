@@ -1,0 +1,19 @@
+// Uses after a call that does not return, wherever the call is (#189).
+struct N { V: i32 }
+fn Take(n: N) {}
+enum Void {}
+struct S { A: N, V: Void }
+fn Fail() -> Void { loop {} }
+fn FailS() -> S { loop {} }
+fn Two(v: Void, n: N) {}
+fn Match(n: N) { Take(n); let v = Fail(); Take(n); match v {} }
+fn Operand(n: N) { Take(n); let t = (Fail(), n); }
+fn Argument(n: N) { Take(n); Two(Fail(), n); }
+fn Condition(n: N) { Take(n); while { Fail(); true } { Take(n); } }
+fn Loop(n: N) { loop { Take(n); Fail(); } }
+fn Arms(n: N, c: bool) { Take(n); let v = if c { Fail() } else { Fail() }; Take(n); }
+fn Uninit(c: bool) -> i32 { let x: i32; if c { x = 1; } else { Fail(); } x }
+fn Loan() { let mut a = 1; let r = &a; Fail(); a = 2; PrintLine(*r); }
+fn Immutable() { let a = 1; Fail(); a = 2; }
+fn PartlyMoved(c: bool) { let s = FailS(); Take(s.A); match s { _ if c => 1, _ => 2 }; match s {} }
+fn LetElse(n: N, o: Option<i32>) { let Some(v) = o else { Fail(); Take(n); Take(n); return; }; }

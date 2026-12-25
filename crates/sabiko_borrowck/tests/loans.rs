@@ -2707,6 +2707,8 @@ enum Source {
     Repeat(u64),
     /// A field of a temporary.
     Field,
+    /// Through a reference in a field; `q` is read out of the referent.
+    RefInField(Mutability),
 }
 
 #[test]
@@ -2722,9 +2724,11 @@ fn a_copy_of_a_place_relates_origins_and_the_read_of_a_temporary_does_not() {
         (Source::Repeat(1), false),
         (Source::Repeat(2), true),
         (Source::Field, true),
+        (Source::RefInField(Mutability::Mut), true),
+        (Source::RefInField(Mutability::Not), false),
     ] {
-        // a = 1; b = 2; from = R { X: &a, Y: &b }; s = copy from (or [copy from; n]);
-        // q = s.Y; a = 3; n = *q
+        // a = 1; b = 2; from = R { X: &a, Y: &b }; s = copy from (or [copy from; n], or
+        // copy *(&mut from,).0); q = s.Y (or from.Y); a = 3; n = *q
         let mut mir = BodyBuilder::for_fn(tys.def(DefKind::Fn, "Main"), "Main", Ty::Unit);
         let a = mir.user("a", Ty::I32, Mutability::Mut);
         let b = mir.user("b", Ty::I32, Mutability::Not);
@@ -2732,7 +2736,13 @@ fn a_copy_of_a_place_relates_origins_and_the_read_of_a_temporary_does_not() {
             Source::User => mir.user("r", rel.clone(), Mutability::Not),
             _ => mir.temp(rel.clone()),
         };
-        let holder = mir.temp(Ty::Tuple(Box::new(vec![rel.clone()])));
+        let held = match source {
+            Source::RefInField(Mutability::Mut) => Ty::mut_ref(rel.clone()),
+            Source::RefInField(Mutability::Not) => Ty::shared_ref(rel.clone()),
+            _ => rel.clone(),
+        };
+        let holder = mir.temp(Ty::Tuple(Box::new(vec![held.clone()])));
+        let reference = mir.temp(held.clone());
         let (ref_a, ref_b) = (mir.temp(int_ref.clone()), mir.temp(int_ref.clone()));
         let s_ty = match source {
             Source::Repeat(n) => Ty::Array(Box::new(rel.clone()), n),
@@ -2762,7 +2772,18 @@ fn a_copy_of_a_place_relates_origins_and_the_read_of_a_temporary_does_not() {
                 let tuple =
                     Rvalue::Aggregate(AggregateKind::Tuple, vec![Operand::Copy(local(from))]);
                 mir.assign(bb, local(holder), tuple);
-                local(holder).field(0, rel.clone())
+                local(holder).field(0, held)
+            }
+            Source::RefInField(mutability) => {
+                let borrow = match mutability {
+                    Mutability::Mut => mutable(local(from)),
+                    Mutability::Not => shared(local(from)),
+                };
+                mir.assign(bb, local(reference), borrow);
+                let tuple =
+                    Rvalue::Aggregate(AggregateKind::Tuple, vec![Operand::Move(local(reference))]);
+                mir.assign(bb, local(holder), tuple);
+                local(holder).field(0, held).deref()
             }
             _ => local(from),
         });
@@ -2771,7 +2792,10 @@ fn a_copy_of_a_place_relates_origins_and_the_read_of_a_temporary_does_not() {
             local(s).index(index)
         } else {
             mir.assign(bb, local(s), Rvalue::Use(copied));
-            local(s)
+            local(match source {
+                Source::RefInField(_) => from,
+                _ => s,
+            })
         };
         mir.assign(bb, local(q), use_copy(part.field(1, int_ref.clone())));
         mir.assign(bb, local(a), Rvalue::Use(int(3)));

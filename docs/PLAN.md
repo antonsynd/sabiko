@@ -2872,8 +2872,16 @@ rustc's NLL. A bound in scope that proves the goal (`where Self: Copy`) relates 
 and for a call's bounds, where it was an internal error (E0900). Sabiko's other constraints
 stay location-sensitive (decision 23): it accepts what `-Zpolonius` accepts and NLL does not.
 Compared with rustc 1.99.1 on hand-written and random programs, no other difference comes from
-a copy. Tests: 45 programs in `tests/differential/copy_bounds` and three unit tests in
-`crates/sabiko_borrowck/tests/loans.rs`.
+a copy. Tests: 56 programs in `tests/differential/copy_bounds` and three unit tests in
+`crates/sabiko_borrowck/tests/loans.rs`. Gap: many rounds of copying a field back into its own
+value (`p = (p.0, 1)`) with a type of many references that are related check about ten times
+slower than before (64 references and 20 rounds take about 6 s in a debug build).
+
+Update (2026-12-25), calls that cannot return (#189, decision 129). A call whose type has no
+values (`fn Fail() -> Void`, `(i32, Void)`, a struct holding one) has no return edge in MIR,
+as in rustc, so moves, loans and uninitialised uses after it are no longer reported. This
+closes the gap named in the entries on matched places above. Tests: seven programs in
+`tests/differential/never` and four in `tests/differential/run/panics`.
 
 Status (2026-12-24): bodies for the built-in and derived `Clone` (#117, second part,
 decision 122). `sabiko_mir::shims` builds the `clone` of a struct, an enum, a tuple or an

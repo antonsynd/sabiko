@@ -363,7 +363,8 @@ struct Generator<'a> {
     matched_temps: HashSet<Local>,
     /// [`copy_region_links`] of the types copied so far.
     copy_links: HashMap<Ty, Rc<[(usize, usize)]>>,
-    /// The region type a copy of each place below a field has ([`Self::relate_copy`]).
+    /// For each copied place below a field, the region type its last field has in the
+    /// copies ([`Self::relate_copy`]).
     field_copies: HashMap<Place, RegionTy>,
 }
 
@@ -710,7 +711,7 @@ impl Generator<'_> {
         let mut seen: HashSet<&Place> = HashSet::default();
         for (place, repeated, location) in copied_places(self.body) {
             if !(repeated || self.is_source_copy(place))
-                || is_below_field(place)
+                || last_field(place).is_some()
                 || self.has_signature_origins(place.local)
                 || !seen.insert(place)
             {
@@ -742,39 +743,49 @@ impl Generator<'_> {
     /// `Copy`. The origins the proof makes equal are one already
     /// ([`Self::merge_copied_origins`]), or the signature's, which are related here.
     ///
-    /// Below a field the proof is not about the place's own origins: a field's type in
-    /// rustc's MIR has regions of its own at each use, which the value's flow into. All copies of such a place share
-    /// one region type here: what flows back into it from one copy, through an invariant
-    /// position, flows into the place too. It is live as long as the place's local, as
-    /// origins that die at every copy cost the solver the square of their number there.
+    /// Below a field the proof is not about the origins of the local's type. rustc's MIR
+    /// writes a field's type at each use, with regions of its own there, which the
+    /// field's flow into as in an assignment; the elements after the last field project
+    /// that type. So the proof for `p.0` leaves the origins of `p` alone, and the one for
+    /// `*p.0` with a `&mut` in the field does not: below a `&mut` the regions are equal.
+    ///
+    /// All copies of a place share one such type here: what flows back into it from one
+    /// copy, through an invariant position, flows into the place too. It is live as long as
+    /// the place's local, as origins that die at every copy cost the solver the square of
+    /// their number there.
     fn relate_copy(&mut self, place: &Place, region: RegionTy, location: Location) -> RegionTy {
         let links = self.copy_links(place, &region, location);
         if links.is_empty() {
             return region;
         }
         let mid = self.table.mid(location);
-        if !is_below_field(place) {
+        let Some(last_field) = last_field(place) else {
             let origins = region.origins();
             let pairs = links.iter().map(|&(a, b)| (origins[a], origins[b]));
             for (a, b) in pairs.filter(|(a, b)| a != b) {
                 self.all.subset_base.extend([(a, b, mid), (b, a, mid)]);
             }
             return region;
-        }
-        let copied = if let Some(copied) = self.field_copies.get(place) {
-            copied.clone()
-        } else {
-            let ty = place.ty(self.body);
-            let mut copied = RegionTy::fresh(&ty, &self.typeck.items, &mut self.supply);
-            let mut classes = OriginClasses::default();
-            classes.unite_linked(&copied.origins(), &links);
-            copied.map_origins(&mut |origin| classes.root(origin));
-            declare_origins(&mut self.all, place.local.index(), &copied);
-            self.field_copies.insert(place.clone(), copied.clone());
-            copied
         };
-        self.relate(&region, &copied, mid, false);
-        copied
+        let (to_field, below) = place.projection.split_at(last_field + 1);
+        let field = Place {
+            local: place.local,
+            projection: to_field.to_vec(),
+        };
+        let used = if let Some(used) = self.field_copies.get(place) {
+            used.clone()
+        } else {
+            let ty = field.ty(self.body);
+            let mut used = RegionTy::fresh(&ty, &self.typeck.items, &mut self.supply);
+            let mut classes = OriginClasses::default();
+            classes.unite_linked(&used.project(below).origins(), &links);
+            used.map_origins(&mut |origin| classes.root(origin));
+            declare_origins(&mut self.all, place.local.index(), &used);
+            self.field_copies.insert(place.clone(), used.clone());
+            used
+        };
+        self.relate(&self.place_region_ty(&field), &used, mid, false);
+        used.project(below).clone()
     }
 
     /// Evaluates the rvalue's reads and borrows, returning its region type.
@@ -1161,12 +1172,10 @@ fn copied_places(body: &Body) -> Vec<(&Place, bool, Location)> {
     copied.collect()
 }
 
-/// Whether `place` is a field or something reached from one.
-fn is_below_field(place: &Place) -> bool {
-    place
-        .projection
-        .iter()
-        .any(|elem| matches!(elem, PlaceElem::Field(..)))
+/// The position of the last `Field` in the projection of `place`.
+fn last_field(place: &Place) -> Option<usize> {
+    let is_field = |elem: &PlaceElem| matches!(elem, PlaceElem::Field(..));
+    place.projection.iter().rposition(is_field)
 }
 
 /// Whether `place` goes through a `Deref` of a shared reference (rustc's `ignore_borrow`).

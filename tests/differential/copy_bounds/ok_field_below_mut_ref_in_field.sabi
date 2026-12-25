@@ -1,0 +1,25 @@
+// What counts is the last field: `z.0.0` has a type of its own again, and a shared reference
+// in the field keeps its origins apart from the copy's.
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+fn FieldBelow() {
+    let mut a = 1;
+    let b = 2;
+    let mut r = (R { X: &a, Y: &b }, 1);
+    let z = (&mut r, 1);
+    let s = z.0.0;
+    let q = r.0.Y;
+    a = 3;
+    PrintLine(*q);
+}
+fn Shared() {
+    let mut a = 1;
+    let b = 2;
+    let r = R { X: &a, Y: &b };
+    let z = (&r, 1);
+    let s = *z.0;
+    let q = r.Y;
+    a = 3;
+    PrintLine(*q);
+}
