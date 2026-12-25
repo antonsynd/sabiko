@@ -1,6 +1,6 @@
 ---
 source: crates/sabiko_mir/tests/snapshots.rs
-expression: "sabiko_mir::pretty::print_bodies(&bodies, &resolve, &typeck)"
+expression: "sabiko_mir::pretty::print_user_bodies(&bodies, &resolve, &typeck)"
 input_file: crates/sabiko_mir/tests/fixtures/arith.sabi
 ---
 fn Arith(_1: i32, _2: i32) -> i32 {
@@ -289,6 +289,7 @@ fn Literals() -> f64 {
         _1 = const 'x';
         StorageLive(_2);
         _2 = const "text";
+        FakeRead(ForLet, _2);
         StorageLive(_3);
         _3 = const 1000000_u64;
         StorageLive(_4);

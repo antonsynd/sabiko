@@ -165,6 +165,7 @@ fn WildArm(_1: bool) -> i32 {
     bb3: {
         StorageLive(_6);
         _6 = &_2;
+        FakeRead(ForLet, _6);
         StorageLive(_7);
         _7 = Id(const 2_usize) -> bb4;
     }

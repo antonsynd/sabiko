@@ -1,0 +1,5 @@
+// The variable is live where the branches meet, so both parameters flow into it there: below a
+// `&mut` their lifetimes must be equal, whether or not anything reads the variable.
+fn F(c: bool, p: &mut &mut u8, q: &mut &mut u8) {
+    let x: &mut &mut u8 = if c { p } else { q };
+}

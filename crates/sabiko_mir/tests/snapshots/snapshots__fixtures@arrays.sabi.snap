@@ -130,6 +130,7 @@ fn Literals() -> i32 {
         StorageLive(_5);
         _5 = &_1;
         _4 = copy _5 as &[i32] (pointer coercion);
+        FakeRead(ForLet, _4);
         StorageDead(_5);
         StorageLive(_6);
         StorageLive(_7);
@@ -320,6 +321,7 @@ fn Coerce(_1: &mut [i32; 3]) -> &[i32] {
         StorageLive(_4);
         _4 = move _3 as &mut [i32] (pointer coercion);
         _2 = move _4;
+        FakeRead(ForLet, _2);
         StorageDead(_4);
         StorageDead(_3);
         StorageLive(_5);

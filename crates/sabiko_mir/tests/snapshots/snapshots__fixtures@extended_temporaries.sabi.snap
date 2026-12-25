@@ -1,6 +1,6 @@
 ---
 source: crates/sabiko_mir/tests/snapshots.rs
-expression: "sabiko_mir::pretty::print_bodies(&bodies, &resolve, &typeck)"
+expression: "sabiko_mir::pretty::print_user_bodies(&bodies, &resolve, &typeck)"
 input_file: crates/sabiko_mir/tests/fixtures/extended_temporaries.sabi
 ---
 fn <D as Drop>::drop(_1: &mut D) {
@@ -76,6 +76,7 @@ fn Tail() {
 
     bb4 (cleanup c0): {
         StorageDead(_3);
+        FakeRead(ForLet, _1);
         StorageLive(_4);
         StorageLive(_5);
         _5 = copy (*_1).Id;
@@ -145,6 +146,7 @@ fn Branches(_1: bool) {
     }
 
     bb5 (cleanup c1): {
+        FakeRead(ForLet, _2);
         StorageLive(_6);
         StorageLive(_7);
         _7 = copy (*_2).Id;

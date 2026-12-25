@@ -450,6 +450,12 @@ pub enum FakeReadCause {
     /// (_, Some(x)) => x, (_, None) => 0 }` is E0382); it conflicts with no loan, and uses
     /// the place's local for liveness.
     ForMatchedPlace,
+    /// The end of a `let`'s initialiser, after its blocks and before the statement's
+    /// temporaries end: rustc's `FakeRead(ForLet)` of the variable, or its `PlaceMention` of
+    /// the place a pattern is matched against. A liveness use of the place's local and
+    /// nothing else, so a loan the value holds is live there whether or not anything reads
+    /// it later (`let v = { let a = 1; &a };` is E0597, #301).
+    ForLet,
 }
 
 /// A memory location: a local with zero or more projections applied left to right.

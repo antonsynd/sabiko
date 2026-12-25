@@ -1,0 +1,14 @@
+// The value's type is an associated type that holds the loan.
+trait Source {
+    type Item;
+    fn Next(self) -> Self::Item;
+}
+struct Once<T> { V: T }
+impl<T> Source for Once<T> {
+    type Item = T;
+    fn Next(self) -> T { self.V }
+}
+fn First<S: Source>(s: S) -> S::Item { s.Next() }
+fn F() {
+    let v = { let a = 1; First(Once { V: &a }) };
+}

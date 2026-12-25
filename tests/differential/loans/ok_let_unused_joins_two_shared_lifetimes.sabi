@@ -1,0 +1,4 @@
+// Shared references are covariant: the lifetimes need not be equal.
+fn F(c: bool, p: &&u8, q: &&u8) {
+    let x = if c { p } else { q };
+}

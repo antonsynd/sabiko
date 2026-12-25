@@ -1,0 +1,50 @@
+// `_ = e;` is `{ let _ = e; }`: what `e` borrows in an extending position lives to the end
+// of that block, and is dropped after the rest of the value. A pattern `let` whose
+// initialiser branches opens the cleanup of its value before the branches.
+struct D {
+    X: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        PrintLine(self.X);
+    }
+}
+
+fn Mk(x: i32) -> D {
+    D { X: x }
+}
+
+fn Assign(c: bool) {
+    _ = (&Mk(1), Mk(2));
+    PrintLine(100);
+    _ = if c {
+        &Mk(3)
+    } else {
+        let y = Mk(4);
+        &Mk(5)
+    };
+    PrintLine(101);
+    _ = match c {
+        true => {
+            let q = Mk(6);
+            (&Mk(7), 1, Mk(8))
+        }
+        false => (&Mk(9), 2, Mk(10)),
+    };
+    PrintLine(102);
+}
+
+fn Let(c: bool) {
+    let (a, _) = if c { (&Mk(11), Mk(12)) } else { (&Mk(13), Mk(14)) };
+    PrintLine(a.X);
+    let (_, ref b) = if c { (&Mk(15), Mk(16)) } else { (&Mk(17), Mk(18)) };
+    PrintLine(b.X);
+}
+
+fn Main() {
+    Assign(true);
+    Assign(false);
+    Let(true);
+    Let(false);
+}

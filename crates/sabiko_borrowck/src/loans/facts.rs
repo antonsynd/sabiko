@@ -404,7 +404,9 @@ impl Generator<'_> {
                         behind_shared_ref: is_behind_shared_ref(self.body, place),
                     });
                 }
-                if let StatementKind::PlaceMention(place) = &statement.kind {
+                if let StatementKind::PlaceMention(place)
+                | StatementKind::FakeRead(FakeReadCause::ForLet, place) = &statement.kind
+                {
                     if place.is_local() {
                         self.matched_temps.insert(place.local);
                     }
@@ -503,10 +505,13 @@ impl Generator<'_> {
             // `PlaceMention`), so a reference mentioned there keeps its loans live, but no
             // access: the place is not read, so no loan is invalidated. So is a match's read
             // of its scrutinee where no pattern matched (decision 106): rustc's
-            // `FakeRead(ForMatchedPlace)` checks moves and initialisation only.
+            // `FakeRead(ForMatchedPlace)` checks moves and initialisation only. And so is the
+            // end of a `let`'s initialiser, which keeps the loans of its value live there.
             StatementKind::PlaceMention(place)
             | StatementKind::FakeRead(
-                FakeReadCause::ForMatchedPlace | FakeReadCause::ForGuardRetest,
+                FakeReadCause::ForMatchedPlace
+                | FakeReadCause::ForGuardRetest
+                | FakeReadCause::ForLet,
                 place,
             ) => {
                 self.use_local(place.local, location);
