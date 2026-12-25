@@ -1,0 +1,141 @@
+// Which method of each field a derived comparison calls, in which order, and where it stops.
+// `eq` takes the fields written as scalars first (not `usize` nor `(i32)`); `partial_cmp`
+// is `Some(self.cmp(other))` where `Ord` is derived with it or before it.
+struct N { V: i32 }
+
+impl PartialEq for N {
+    fn eq(&self, other: &N) -> bool {
+        Trace("eq", self, other);
+        self.V.eq(&other.V)
+    }
+
+    fn ne(&self, other: &N) -> bool {
+        Trace("ne", self, other);
+        self.V.ne(&other.V)
+    }
+}
+
+impl Eq for N {}
+
+/// 9 has no order with anything, for `partial_cmp` alone.
+impl PartialOrd for N {
+    fn partial_cmp(&self, other: &N) -> Option<Ordering> {
+        Trace("partial_cmp", self, other);
+        if self.V == 9 || other.V == 9 {
+            None
+        } else {
+            self.V.partial_cmp(&other.V)
+        }
+    }
+
+    fn lt(&self, other: &N) -> bool {
+        Trace("lt", self, other);
+        self.V < other.V
+    }
+
+    fn le(&self, other: &N) -> bool {
+        Trace("le", self, other);
+        self.V <= other.V
+    }
+
+    fn gt(&self, other: &N) -> bool {
+        Trace("gt", self, other);
+        self.V > other.V
+    }
+
+    fn ge(&self, other: &N) -> bool {
+        Trace("ge", self, other);
+        self.V >= other.V
+    }
+}
+
+impl Ord for N {
+    fn cmp(&self, other: &N) -> Ordering {
+        Trace("cmp", self, other);
+        self.V.cmp(&other.V)
+    }
+}
+
+fn Trace(method: &str, a: &N, b: &N) {
+    Print(method);
+    Print("(");
+    Print(a.V);
+    Print(",");
+    Print(b.V);
+    Print(") ");
+}
+
+fn Mk(v: i32) -> N {
+    N { V: v }
+}
+
+fn Name(o: Ordering) -> i32 {
+    match o {
+        Ordering::Less => -1,
+        Ordering::Equal => 0,
+        Ordering::Greater => 1,
+    }
+}
+
+fn Partial<T: PartialOrd>(name: &str, a: T, b: T) {
+    Print("-- ");
+    PrintLine(name);
+    PrintLine(a.eq(&b));
+    PrintLine(a.ne(&b));
+    PrintLine(a.lt(&b));
+    PrintLine(a.le(&b));
+    PrintLine(a.gt(&b));
+    PrintLine(a.ge(&b));
+    PrintLine(match a.partial_cmp(&b) {
+        Some(o) => Name(o),
+        None => 9,
+    });
+}
+
+fn All<T: Ord>(name: &str, a: T, b: T) {
+    PrintLine(Name(a.cmp(&b)));
+    Partial(name, a, b);
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Both { A: N, B: N }
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Generic<T> { A: T, B: T }
+
+#[derive(PartialEq, Eq)]
+#[derive(PartialOrd)]
+#[derive(Ord)]
+struct Later { A: N, B: N }
+
+#[derive(PartialEq, Eq)]
+#[derive(Ord)]
+#[derive(PartialOrd)]
+struct Earlier { A: N, B: N }
+
+#[derive(PartialEq, PartialOrd)]
+struct Mixed { A: N, X: i32, B: N, Y: f64, Z: usize, W: (i32), U: () }
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Unit;
+
+fn MkMixed(a: i32, x: i32, y: f64, z: usize, w: i32) -> Mixed {
+    Mixed { A: Mk(a), X: x, B: Mk(3), Y: y, Z: z, W: w, U: () }
+}
+
+fn Main() {
+    All("both", Both { A: Mk(1), B: Mk(2) }, Both { A: Mk(1), B: Mk(2) });
+    All("both, first", Both { A: Mk(2), B: Mk(2) }, Both { A: Mk(1), B: Mk(2) });
+    All("both, last unordered", Both { A: Mk(1), B: Mk(9) }, Both { A: Mk(1), B: Mk(2) });
+    All("generic", Generic { A: Mk(1), B: Mk(2) }, Generic { A: Mk(1), B: Mk(3) });
+    All("generic, unordered", Generic { A: Mk(9), B: Mk(2) }, Generic { A: Mk(1), B: Mk(2) });
+    All("later", Later { A: Mk(9), B: Mk(2) }, Later { A: Mk(1), B: Mk(2) });
+    All("earlier", Earlier { A: Mk(9), B: Mk(2) }, Earlier { A: Mk(1), B: Mk(2) });
+    let nan = 0.0 / 0.0;
+    Partial("same", MkMixed(1, 2, 4.0, 5, 6), MkMixed(1, 2, 4.0, 5, 6));
+    Partial("i32", MkMixed(1, 2, 4.0, 5, 6), MkMixed(1, 3, 4.0, 5, 6));
+    Partial("f64", MkMixed(1, 2, 4.0, 5, 6), MkMixed(1, 2, nan, 5, 6));
+    Partial("usize", MkMixed(1, 2, 4.0, 5, 6), MkMixed(1, 2, 4.0, 4, 6));
+    Partial("(i32)", MkMixed(1, 2, 4.0, 5, 6), MkMixed(1, 2, 4.0, 5, 7));
+    All("unit", Unit, Unit);
+}

@@ -36,7 +36,7 @@ The staged programs were checked with rustc 1.99.1 (58cf8f9c3 2026-10-13), the v
 
 | file | gap | rustc |
 | --- | --- | --- |
-| `equality.sabi` | tuple `==`, `!=`, `<`, ... (also of `()` against `()` inside tuples): E0107 until the comparison traits of Phase 6 | runs, exit 0 |
+| `equality.sabi` | tuple `==`, `!=`, `<`, ... (also of `()` against `()` inside tuples): E0107 until the operators use the comparison traits (#117; the methods run, decision 131) | runs, exit 0 |
 
 ## `methods/`: issues #7 (inherent `impl` blocks and methods) and #15 (two-phase borrows) (landed)
 
@@ -310,7 +310,7 @@ gaps, `reference_patterns.sabi` (`&p` patterns) and `half_open_range_patterns.sa
 
 | file | gap | rustc |
 | --- | --- | --- |
-| `enum_equality.sabi` | `#[derive(PartialEq)]` and `==` on enums: Phase 6 comparison traits | exit 0 |
+| `enum_equality.sabi` | `==` on enums, until the operators use the comparison traits (#117; `eq` runs, decision 131) | exit 0 |
 
 ### Rules rustc applies (each confirmed by the program named)
 

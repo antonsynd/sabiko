@@ -1,0 +1,22 @@
+// What the comparison derives accept: each needs its supertrait, derived or written.
+#[derive(PartialEq)]
+struct F { V: f64 }
+#[derive(Ord, PartialOrd, Eq, PartialEq)]
+struct W<T> { V: T, A: [T; 40], O: Option<T>, P: (T, Ordering) }
+#[derive(PartialEq, PartialOrd)]
+enum Shape { Dot, Line(f64, F2), Box { X: f32 } }
+#[derive(PartialEq, PartialOrd)]
+struct F2 { V: f64 }
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Empty {}
+#[derive(PartialOrd, Eq)]
+struct ByHand { V: i32 }
+impl PartialEq for ByHand { fn eq(&self, other: &ByHand) -> bool { true } }
+#[derive(PartialEq)]
+struct Half<T> { V: T }
+impl<T: PartialEq> Eq for Half<T> {}
+
+fn Needs<T: Ord>(a: &T, b: &T) -> bool { a.lt(b) }
+fn F1(a: W<&str>, b: W<&str>) -> bool { Needs(&a, &b) && a.ne(&b) }
+fn F3(a: Half<f64>, b: Half<f64>, c: Result<W<u8>, Empty>) -> bool { a.eq(&b) && Needs(&c, &c) }
+fn F4<T: PartialOrd>(a: W<T>, b: W<T>) -> bool { a.ge(&b) }

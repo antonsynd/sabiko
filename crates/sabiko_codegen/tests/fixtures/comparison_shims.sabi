@@ -1,0 +1,50 @@
+// The shims of derived and tuple comparisons (decision 131): the fields written as scalars
+// first in `eq`, the variants before the fields, `partial_cmp` through `cmp` beside a
+// derived `Ord`, and a tuple's `lt` through `partial_cmp` of all elements but the last.
+struct Noisy {
+    V: i32,
+}
+
+impl PartialEq for Noisy {
+    fn eq(&self, other: &Noisy) -> bool {
+        PrintLine("eq");
+        self.V.eq(&other.V)
+    }
+}
+
+impl PartialOrd for Noisy {
+    fn partial_cmp(&self, other: &Noisy) -> Option<Ordering> {
+        PrintLine("partial_cmp");
+        self.V.partial_cmp(&other.V)
+    }
+}
+
+#[derive(PartialEq, PartialOrd)]
+struct Pair {
+    A: Noisy,
+    B: i32,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Shape<T> {
+    Empty,
+    One(T, bool),
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Tag {
+    A = 3,
+    B = -3,
+}
+
+fn Main() {
+    let a = Pair { A: Noisy { V: 1 }, B: 2 };
+    let b = Pair { A: Noisy { V: 1 }, B: 3 };
+    PrintLine(a.eq(&b));
+    PrintLine(Shape::One(1, true).eq(&Shape::Empty));
+    PrintLine(Tag::A.lt(&Tag::B));
+    let t = (a, 1.5, Tag::A);
+    let u = (b, 1.5, Tag::B);
+    PrintLine(t.lt(&u));
+    PrintLine(t.ne(&u));
+}

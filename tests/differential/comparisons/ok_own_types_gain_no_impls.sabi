@@ -1,0 +1,17 @@
+// The program alone could implement a trait of `core` for its own types: the bounds of these
+// blocks and derives never hold together, at any depth.
+struct No;
+struct B<T> { V: T }
+impl<T: Clone> Clone for B<T> { fn clone(&self) -> B<T> { loop {} } }
+#[derive(Clone)]
+struct W<T> { V: T }
+impl Clone for W<W<No>> { fn clone(&self) -> W<W<No>> { loop {} } }
+impl Clone for W<B<B<No>>> { fn clone(&self) -> W<B<B<No>>> { loop {} } }
+#[derive(PartialEq)]
+struct X<T> { V: T }
+impl PartialEq for X<X<B<i32>>> { fn eq(&self, other: &X<X<B<i32>>>) -> bool { true } }
+trait Tr {}
+trait Own {}
+impl<T: Own> Own for (T, T) {}
+impl<T: Own> Tr for T {}
+impl Tr for (No, No) {}

@@ -1311,6 +1311,11 @@ impl<'a> BodyGen<'a> {
                 return e;
             }
         }
+        if self.prog.traits && self.rng.chance(30) {
+            if let Some(e) = self.aggregate_compare(d) {
+                return e;
+            }
+        }
         let a = self.prim_expr(p, d);
         let b = self.prim_expr(p, d);
         if self.prog.traits && self.rng.chance(20) {
@@ -1323,6 +1328,9 @@ impl<'a> BodyGen<'a> {
     /// 126): of the values, or of arrays, slices or references to arrays made of them.
     /// Each operand is a value or a temporary, so nothing of the program stays borrowed.
     fn trait_compare(&mut self, p: Prim, a: &str, b: &str) -> String {
+        if self.rng.chance(25) {
+            return self.other_operand_compare(a, b);
+        }
         let (a, b) = match self.rng.weighted(&[40, 20, 15, 15, 10]) {
             0 => (a.to_owned(), b.to_owned()),
             1 => (format!("[{a}]"), format!("[{b}]")),
@@ -1335,6 +1343,76 @@ impl<'a> BodyGen<'a> {
             return format!("(GenCmp({a}, {b}) {op} 0)");
         }
         format!("GenCompare({}, {a}, {b})", self.rng.range(0, 6))
+    }
+
+    /// A comparison of `a` and `b` in a tuple and a `GenBy`, two types with `impl` blocks for
+    /// each other, by a method that may be the trait's provided one.
+    fn other_operand_compare(&mut self, a: &str, b: &str) -> String {
+        let by = format!("GenBy {{ V: {b} }}");
+        let (a, b) = match self.rng.weighted(&[30, 30, 20, 20]) {
+            0 => (format!("({a},)"), by),
+            1 => (format!("({a}, {b})"), by),
+            2 => (by, format!("({a},)")),
+            _ => (format!("[({a},)]"), format!("[{by}]")),
+        };
+        // Arrays are only ordered with their own type.
+        if a.starts_with('[') {
+            let method = *self.rng.pick(&["eq", "ne"]);
+            return format!("{a}.{method}(&{b})");
+        }
+        if self.rng.chance(50) {
+            return format!("GenCompare({}, {a}, {b})", self.rng.range(0, 6));
+        }
+        let method = *self.rng.pick(&["eq", "ne", "lt", "le", "gt", "ge"]);
+        format!("({a}).{method}(&{b})")
+    }
+
+    /// A comparison of two structs, enums, tuples or arrays through the methods of the
+    /// comparison traits (decision 131), as a method call or through a bound: the left
+    /// operand a borrow, whose loans are held while the right one, a borrow or a
+    /// temporary, is generated. `None` when no such value is in reach.
+    fn aggregate_compare(&mut self, depth: u32) -> Option<Expr> {
+        let prog = self.prog;
+        // Of the types something in scope has.
+        let types: Vec<ValTy> = self
+            .candidates()
+            .into_iter()
+            .map(|p| p.ty)
+            .filter(|&t| prog.is_sized(t) && !matches!(t, ValTy::Prim(_)))
+            .collect();
+        if types.is_empty() {
+            return None;
+        }
+        let ty = *self.rng.pick(&types);
+        let a = self.ref_expr(false, ty, depth)?;
+        self.lock(&a.roots);
+        let b = if self.rng.chance(70) {
+            self.ref_expr(false, ty, depth)
+        } else {
+            None
+        };
+        let b = b.map_or_else(
+            || format!("&({})", self.val_expr(ty, depth).text),
+            |b| b.text,
+        );
+        self.unlock(&a.roots);
+        // Either may be a `&mut` local, reborrowed as shared: the bounded functions'
+        // parameters do so themselves.
+        let a = a.text;
+        let text = if self.prog.is_ord(ty) && self.rng.chance(40) {
+            let op = *self.rng.pick(&["==", "<", ">="]);
+            if self.rng.chance(50) {
+                format!("(GenCmpRefs({a}, {b}) {op} 0)")
+            } else {
+                format!("(((&*{a}).cmp(&*{b}) as i32) {op} 0)")
+            }
+        } else if self.rng.chance(50) {
+            format!("GenCompareRefs({}, {a}, {b})", self.rng.range(0, 6))
+        } else {
+            let method = *self.rng.pick(&["eq", "ne", "lt", "le", "gt", "ge"]);
+            format!("(&*{a}).{method}(&*{b})")
+        };
+        Some(Expr::value(text))
     }
 
     /// `(a op b)` between two `&p` operands, which compares the referents: borrows of
@@ -1832,7 +1910,7 @@ impl<'a> BodyGen<'a> {
             7,                           // 24 let of a `&str`
             if nesting_ok { 5 } else { 0 }, // 25 match on a `&str`
             if self.remaining() > 4 { 4 } else { 0 }, // 26 `&str` if let / let-else
-            if nesting_ok { 5 } else { 0 }, // 27 loop over a `&str`
+            if nesting_ok { 8 } else { 0 }, // 27 loop over a `&str`
             if has_arrays { 7 } else { 0 }, // 28 let m = &mut a[i..j]
             8,                           // 29 let rr = &r; let m = &mut r;
             6,                           // 30 destructuring assignment

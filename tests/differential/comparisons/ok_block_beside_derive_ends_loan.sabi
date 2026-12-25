@@ -1,0 +1,13 @@
+// A block for two different types relates no lifetimes, below a derive's type too.
+#[derive(PartialEq)]
+struct W<T> { V: T }
+struct D<T> { V: T }
+impl<T, U> PartialEq<W<D<U>>> for W<D<T>> { fn eq(&self, other: &W<D<U>>) -> bool { true } }
+fn Pick<A: PartialEq<B>, B>(a: A, b: B) -> A { if a.eq(&b) { a } else { Panic("no") } }
+fn F0() -> bool {
+    let x = 1;
+    let mut y = 2;
+    let r = Pick([W { V: D { V: &x } }], [W { V: D { V: &y } }]);
+    y = 3;
+    *r[0].V.V == 1
+}

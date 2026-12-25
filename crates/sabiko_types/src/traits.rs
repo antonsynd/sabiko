@@ -146,6 +146,28 @@ pub enum BuiltinTrait {
 }
 
 impl BuiltinTrait {
+    pub const ALL: [BuiltinTrait; 6] = [
+        Self::Copy,
+        Self::Clone,
+        Self::PartialEq,
+        Self::Eq,
+        Self::PartialOrd,
+        Self::Ord,
+    ];
+
+    /// The trait's name, which is also its derive's.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Copy => "Copy",
+            Self::Clone => "Clone",
+            Self::PartialEq => "PartialEq",
+            Self::Eq => "Eq",
+            Self::PartialOrd => "PartialOrd",
+            Self::Ord => "Ord",
+        }
+    }
+
     /// Whether it is one of the comparison traits of `library/core/cmp.sabi`.
     #[must_use]
     pub fn is_comparison(self) -> bool {
@@ -206,15 +228,17 @@ fn copy_clone_rule(ty: &Ty, derived: bool) -> Option<BuiltinRule> {
 }
 
 /// The rule of `Eq` and `Ord`: every primitive but the floats, `()` and `!` have them; a
-/// reference, a tuple of up to 12 elements, an array or a slice when its parts do. `None`
-/// for a type whose `impl` blocks (or bounds) decide.
-fn total_comparison_rule(ty: &Ty) -> Option<BuiltinRule> {
+/// reference, a tuple of up to 12 elements, an array or a slice when its parts do, and so
+/// does a struct or enum that derives the trait (`derived`). `None` for a type whose `impl`
+/// blocks (or bounds) decide.
+fn total_comparison_rule(ty: &Ty, derived: bool) -> Option<BuiltinRule> {
     match ty {
         Ty::Prim(p) if p.is_float() => None,
         Ty::Prim(_) | Ty::Unit | Ty::Never | Ty::Error => Some(BuiltinRule::Always),
         Ty::Tuple(elems) if elems.len() > MAX_COMPARED_TUPLE => None,
         Ty::Tuple(_) | Ty::Ref(..) | Ty::Array(..) | Ty::Slice(_) => Some(BuiltinRule::Parts),
-        Ty::Adt(..) | Ty::FnDef(_) | Ty::Param(_) | Ty::Assoc(_) | Ty::Infer(_) => None,
+        Ty::Adt(..) => derived.then_some(BuiltinRule::Parts),
+        Ty::FnDef(_) | Ty::Param(_) | Ty::Assoc(_) | Ty::Infer(_) => None,
     }
 }
 
@@ -225,7 +249,9 @@ const MAX_COMPARED_TUPLE: usize = 12;
 /// could prove `ty: tr<rhs>`: `core`'s for the types Sabiko has. `fresh` makes an
 /// inference variable for what neither type says yet.
 ///
-/// - A primitive, `()`, `!` or a tuple of up to 12 elements compares with its own type.
+/// - A primitive, `()`, `!` or a tuple of up to 12 elements compares with its own type, and
+///   so does a struct or enum that derives the trait (`derived`), where its type arguments
+///   do.
 /// - A reference compares with a reference when the referents do: `==` of any
 ///   mutabilities, `<` of the same.
 /// - An array or a slice compares by `==` with an array of the same length or a slice whose
@@ -239,6 +265,7 @@ fn comparison_impl(
     rhs: &Ty,
     tr: DefId,
     ordered: bool,
+    derived: bool,
     fresh: &mut dyn FnMut() -> Ty,
 ) -> Option<BuiltinImpl> {
     let goal = |ty: &Ty, rhs: Ty| Goal {
@@ -265,11 +292,10 @@ fn comparison_impl(
             Some(BuiltinImpl::Several { nested: Vec::new() })
         }
         Ty::Prim(_) | Ty::Unit | Ty::Never | Ty::Error => when(ty, ty, Vec::new()),
-        Ty::Tuple(elems) => {
-            if elems.len() > MAX_COMPARED_TUPLE {
-                return None;
-            }
-            let nested = elems.iter().map(|e| goal(e, e.clone())).collect();
+        Ty::Tuple(elems) if elems.len() > MAX_COMPARED_TUPLE => None,
+        Ty::Adt(..) if !derived => None,
+        Ty::Tuple(_) | Ty::Adt(..) => {
+            let nested = ty.parts().iter().map(|e| goal(e, e.clone())).collect();
             when(ty, ty, nested)
         }
         Ty::Array(elem, _) | Ty::Slice(elem) if ordered => {
@@ -315,7 +341,7 @@ fn comparison_impl(
             }
             _ => None,
         },
-        Ty::Adt(..) | Ty::FnDef(_) | Ty::Param(_) | Ty::Assoc(_) => None,
+        Ty::FnDef(_) | Ty::Param(_) | Ty::Assoc(_) => None,
     }
 }
 
@@ -535,11 +561,10 @@ impl ItemTypes {
     /// type, could hold at some instance: through a block whose header unifies with it, or
     /// through a built-in impl. A struct or enum has one only by its derive (so `W<U>:
     /// Clone` cannot hold for a `W` without a derive or a block: built-in impls go through
-    /// the same negative reasoning as written ones), and nothing compares with one by a
-    /// built-in impl. Every other type could have a built-in impl: only a struct or enum
-    /// of the file makes a bound of a language trait knowable (`knowable` in
-    /// `collect.rs`), so coherence never relies on the answer for a tuple, an array or a
-    /// reference, and rustc reports `impl<T: Copy> Tr for T` against `impl<U> Tr for (U,
+    /// the same negative reasoning as written ones), and compares only with itself by that.
+    /// Every other type could have a built-in impl: only a struct or enum of the file makes a
+    /// bound of a language trait knowable (`knowable` in `collect.rs`), so coherence never
+    /// relies on the answer for a tuple, an array or a reference, and rustc reports `impl<T: Copy> Tr for T` against `impl<U> Tr for (U,
     /// W<U>)` as overlapping too, whatever `W` is.
     #[must_use]
     pub fn could_hold(&self, tr: DefId, ty: &Ty, args: &[Ty], vars: &[DefId]) -> bool {
@@ -552,7 +577,10 @@ impl ItemTypes {
         {
             return true;
         }
-        self.derived(ty, tr) || self.could_have_impl(tr, ty, args, vars)
+        // A derived comparison is with the type itself.
+        let own = vec![ty.clone(); args.len()];
+        self.derived(ty, tr) && unify_headers(args, &own, vars).is_some()
+            || self.could_have_impl(tr, ty, args, vars)
     }
 
     /// Whether some block of `tr` has a header that unifies with `ty: tr<args>`, whose
@@ -592,14 +620,20 @@ impl ItemTypes {
     /// Whether `ty: tr<args>`, at types without variables, holds for coherence: at no crate
     /// that this one is used in, for [`Solution::No`].
     #[must_use]
-    pub(crate) fn holds_in_coherence(&self, ty: &Ty, tr: DefId, args: &[Ty]) -> Solution {
+    pub(crate) fn holds_in_coherence(
+        &self,
+        resolve: &ResolveResults,
+        ty: &Ty,
+        tr: DefId,
+        args: &[Ty],
+    ) -> Solution {
         let goal = Goal {
             ty: ty.clone(),
             trait_: tr,
             args: args.to_vec(),
         };
         Evaluator::new(self, &[], None)
-            .in_coherence()
+            .in_coherence(resolve)
             .hold(&[goal], 0)
     }
 
@@ -736,8 +770,8 @@ impl ItemTypes {
     }
 
     /// What the only impl that could prove `ty: tr<args>` asks for: the goals of the one
-    /// block whose header matches, or of the built-in or derived impl (a type with both is
-    /// an error, E0215, and either may have failed). `None` without a candidate or with
+    /// block whose header matches, or of the built-in or derived impl (of a type with
+    /// both, the block's: either may be the one that was meant). `None` without a candidate or with
     /// several blocks. Where `ty: tr<args>` does not hold, one of the goals fails, and an
     /// error reports that one (rustc's nested obligations).
     #[must_use]
@@ -784,14 +818,14 @@ impl ItemTypes {
                 .any(|(t, a)| *t == tr && a.as_slice() == args)
     }
 
-    /// Whether `ty` is a struct or enum that derives the language trait `tr`.
+    /// Whether `ty` is a struct or enum that derives the trait `tr`.
     fn derived(&self, ty: &Ty, tr: DefId) -> bool {
         let Ty::Adt(def, _) = ty else {
             return false;
         };
-        self.lang_of(tr).is_some_and(|lang| {
+        self.builtin_trait(tr).is_some_and(|builtin| {
             self.adt_def(*def)
-                .is_some_and(|adt| adt.derives.contains(lang))
+                .is_some_and(|adt| adt.derives.contains(builtin))
         })
     }
 
@@ -815,11 +849,12 @@ impl ItemTypes {
                 if matches!(ty, Ty::Infer(_)) {
                     return Some(BuiltinImpl::Several { nested: Vec::new() });
                 }
-                total_comparison_rule(ty)?
+                total_comparison_rule(ty, self.derived(ty, tr))?
             }
             own @ (BuiltinTrait::PartialEq | BuiltinTrait::PartialOrd) => {
                 let ordered = own == BuiltinTrait::PartialOrd;
-                return comparison_impl(ty, args.first()?, tr, ordered, fresh);
+                let derived = self.derived(ty, tr);
+                return comparison_impl(ty, args.first()?, tr, ordered, derived, fresh);
             }
         };
         let nested = match rule {
@@ -878,6 +913,14 @@ impl ItemTypes {
     #[must_use]
     pub fn builtin_goals(&self, ty: &Ty, tr: DefId, args: &[Ty]) -> Option<Vec<Goal>> {
         self.known_builtin_impl(ty, tr, args)?.goals_at(ty, args)
+    }
+
+    /// Whether what selection finds for `ty: tr<args>`, which holds at these concrete types,
+    /// is the built-in or derived impl, and not a block of the program: a block may be for
+    /// other arguments (`PartialEq<M>` for a tuple) or for a type whose derive's bounds fail.
+    #[must_use]
+    pub fn selects_builtin(&self, ty: &Ty, tr: DefId, args: &[Ty]) -> bool {
+        self.builtin_goals(ty, tr, args).is_some() && self.select_impl(tr, ty, args, &[]).is_none()
     }
 
     /// Whether the built-in impl of `tr` for `ty` is for two types, `impl<A, B>

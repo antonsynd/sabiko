@@ -10,7 +10,9 @@
 //!
 //! The subset: `fn` with parameters and return types (including a reference into the
 //! single reference parameter), `struct` with primitive, struct or tuple fields, optionally
-//! `Copy`, every one `Clone` (derived, or with a `clone` that prints),
+//! `Copy`, every one `Clone` (derived, or with a `clone` that prints) and comparable
+//! (`PartialEq` and `PartialOrd`, and `Eq` and `Ord` without a float in it: derived, or
+//! with methods that print), compared through the methods of the traits (decision 131),
 //! tuples of primitives, structs and tuples (1 to 3 elements,
 //! occasionally 8 or 9) as locals, parameters, return values and fields, `const` items,
 //! `let`/`let mut` and destructuring `let (a, (b, _), mut c)` (also of a reference to a
@@ -87,13 +89,13 @@
 //! `GenTryOk`, `GenTryErr` and `GenTryKeep` ([`program::PRELUDE_HELPERS`]), returning early
 //! or not, the `Option` combinators `or`, `and`, `xor` and `ok_or`, and the slice methods
 //! `get`, `is_empty`, `first` and `last`. Not generated: slice
-//! patterns, ranges as values, array comparison, arrays of references as parameters or
+//! patterns, ranges as values, arrays of references as parameters or
 //! as locals outliving a block of their own (`stmt_ref_aggregate` writes `[&T; N]`,
 //! `&[&T]`, `(&T, U)` and `[&mut T; 2]` locals of primitive referents used in one block;
 //! TODO(#92)), user-defined generic items and bounds (#116), closures, returned double references and
 //! three levels of references, `&mut str`, comparisons of `str` places, non-ASCII text,
 //! references (`&str` and `&&T` included, #92) in struct fields, tuples, arrays or enum
-//! payloads, `()` values, comparisons of tuples or enums, `&` patterns below the top of a
+//! payloads, `()` values, comparisons of tuples, structs, enums or arrays with operators, `&` patterns below the top of a
 //! pattern (references are never fields or payloads), recursion, shadowing, unbounded
 //! loops, and reads of uninitialised locals.
 //!

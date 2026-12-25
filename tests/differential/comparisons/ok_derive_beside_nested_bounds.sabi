@@ -1,0 +1,17 @@
+// The derive is one candidate beside the blocks, and each is judged by its bounds, however
+// deep (decision 130).
+struct D<T> { V: T }
+trait Mark {}
+impl Mark for i32 {}
+trait Deep {}
+impl<T: Mark> Deep for D<T> {}
+#[derive(PartialEq, Clone)]
+struct W<T> { V: T }
+impl<U: Deep> PartialEq for W<D<U>> { fn eq(&self, other: &W<D<U>>) -> bool { true } }
+impl<U: Mark> Clone for W<D<U>> { fn clone(&self) -> W<D<U>> { loop {} } }
+fn Same<T: PartialEq<U>, U>(a: T, b: U) -> bool { a.eq(&b) }
+fn Any<T>() -> T { loop {} }
+
+fn F0(a: W<D<D<i32>>>) -> bool { a.eq(&a) && W { V: a }.eq(&Any()) }
+fn F1(a: W<D<i32>>) -> W<D<i32>> { a.clone() }
+fn F2(a: W<W<D<D<i32>>>>) -> bool { Same((a, 1), Any()) }

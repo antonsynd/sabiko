@@ -1,0 +1,11 @@
+//@ rustc: E0277 E0599
+//@ sabiko: E0319 E0341
+// An instance has a derived trait where its type arguments do.
+struct No;
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct W<T> { V: T }
+fn Needs<T: Ord>(a: &T) {}
+fn F0(a: W<f64>) { Needs(&a); }
+fn F1(a: (Option<W<i32>>, W<f64>)) { Needs(&a); }
+fn F2(a: W<No>) -> bool { a.eq(&a) }
+fn F3<T>(a: W<T>) -> bool { a.ne(&a) }

@@ -1,0 +1,14 @@
+// A derived comparison is with the type itself, and only under its bounds, so these blocks
+// do not overlap.
+struct No;
+#[derive(PartialEq)]
+struct W<T> { V: T }
+trait WithInt {}
+impl<T: PartialEq<i32>> WithInt for T {}
+impl<U> WithInt for W<U> {}
+trait WithSelf {}
+impl<T: PartialEq> WithSelf for T {}
+impl WithSelf for W<No> {}
+trait Total {}
+impl<T: Eq> Total for T {}
+impl<U> Total for W<U> {}

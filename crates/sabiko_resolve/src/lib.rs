@@ -294,6 +294,8 @@ pub enum CoreItem {
     PartialOrd,
     /// `trait Ord: Eq + PartialOrd { fn cmp(&self, other: &Self) -> Ordering; }`
     Ord,
+    /// `enum Ordering { Less = -1, Equal = 0, Greater = 1 }`
+    Ordering,
     /// `fn PrimCmp<T>(a: &T, b: &T) -> Ordering`: `cmp` of a primitive but `str`.
     PrimCmp,
     /// `fn PrimPartialCmp<T>(a: &T, b: &T) -> Option<Ordering>`: its `partial_cmp`.
@@ -313,7 +315,7 @@ pub enum CoreItem {
 }
 
 impl CoreItem {
-    pub const ALL: [CoreItem; 15] = [
+    pub const ALL: [CoreItem; 16] = [
         Self::Option,
         Self::Result,
         Self::From,
@@ -321,6 +323,7 @@ impl CoreItem {
         Self::Eq,
         Self::PartialOrd,
         Self::Ord,
+        Self::Ordering,
         Self::PrimCmp,
         Self::PrimPartialCmp,
         Self::FloatPartialCmp,
@@ -342,6 +345,7 @@ impl CoreItem {
             Self::Eq => "Eq",
             Self::PartialOrd => "PartialOrd",
             Self::Ord => "Ord",
+            Self::Ordering => "Ordering",
             Self::PrimCmp => "PrimCmp",
             Self::PrimPartialCmp => "PrimPartialCmp",
             Self::FloatPartialCmp => "FloatPartialCmp",

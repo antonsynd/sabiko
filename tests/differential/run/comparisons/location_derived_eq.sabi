@@ -1,0 +1,27 @@
+// A panic of a field's `#[track_caller]` method is at the trait's name in the `derive`.
+struct N {
+    V: i32,
+}
+
+impl PartialEq for N {
+    #[track_caller]
+    fn eq(&self, other: &N) -> bool {
+        if self.V == 9 {
+            Panic("cannot compare 9");
+        }
+        self.V == other.V
+    }
+}
+
+#[derive(Clone)]
+#[derive( Copy,
+    PartialEq )]
+struct S<T> {
+    A: i32,
+    B: T,
+}
+
+fn Main() {
+    PrintLine(S { A: 1, B: N { V: 1 } }.eq(&S { A: 1, B: N { V: 1 } }));
+    PrintLine(S { A: 1, B: N { V: 9 } }.ne(&S { A: 1, B: N { V: 9 } }));
+}
