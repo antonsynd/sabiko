@@ -23,6 +23,7 @@ use sabiko_mir::{Mutability, PlaceElem, Ty};
 
 use sabiko_resolve::{DefId, LangItem};
 use sabiko_span::fx::HashSet;
+use sabiko_types::traits::ty_nodes;
 use sabiko_types::{FnSig, ImplDef, ItemTypes, SelfKind};
 
 macro_rules! atom {
@@ -404,11 +405,11 @@ pub fn signature_regions(
 /// as deep as the type checker proves them, so a proof is never cut short here.
 const LINK_DEPTH: usize = sabiko_types::traits::DEPTH_LIMIT;
 
-/// How large the region types of a bound may grow while its proof is followed, unless the
-/// call's own are larger. `impl<T, U: Lp<(T, T)>> Lp<T> for V<U>` doubles them at every
-/// level; from there on every reference in them is taken to be related to every other,
-/// which is all that the rest of the proof could require: a program's block writes no
-/// reference of its own (E0107).
+/// How large the types of a bound, with their region types, may grow while its proof is
+/// followed, unless the call's own are larger. `impl<T, U: Lp<(T, T)>> Lp<T> for V<U>`
+/// doubles them at every level; from there on every reference in them is taken to be related
+/// to every other, which is all that the rest of the proof could require: a program's block
+/// writes no reference of its own (E0107).
 const LINK_NODES: usize = 1 << 12;
 
 /// The region types a call must relate invariantly to prove the callee's bounds, as
@@ -571,7 +572,7 @@ struct Links<'a> {
     /// region types), each once: blocks asking for several traits of a parameter lead to
     /// the same one along a number of paths that doubles at every level.
     followed: HashSet<(DefId, Vec<Ty>, Vec<RegionTy>)>,
-    /// How large the region types of a trait reference may be ([`LINK_NODES`]).
+    /// How large the types of a trait reference may be ([`LINK_NODES`]).
     nodes: usize,
     out: Vec<(RegionTy, RegionTy)>,
 }
@@ -611,18 +612,14 @@ impl<'a> Links<'a> {
                 items.trait_def(tr).map_or("?", |t| t.name.as_str())
             ));
         }
-        // Types without references relate nothing, nor does what proves them: the bounds of a
-        // program's block name no reference (E0107).
-        if regions.iter().all(|r| *r == RegionTy::Other) {
-            return Ok(());
-        }
         // Proved by a bound in scope: a where-clause's types carry no region of the call. It
         // comes before any impl, as in selection: `Self: Copy` proves `G<T>: Copy` in a block
         // of a `G` that derives `Copy`, where `T: Copy` does not hold.
         if items.holds_in_env(self_ty, tr, args, self.caller_env) {
             return Ok(());
         }
-        let nodes = regions.iter().map(RegionTy::nodes).sum();
+        let nodes = tys.iter().map(ty_nodes).sum::<usize>()
+            + regions.iter().map(RegionTy::nodes).sum::<usize>();
         if depth == 0 {
             self.nodes = LINK_NODES.max(nodes);
         }
@@ -641,6 +638,11 @@ impl<'a> Links<'a> {
                 self_ty,
                 items.trait_def(tr).map_or("?", |t| t.name.as_str())
             ));
+        }
+        // Types without references relate nothing, nor does what proves them: the bounds of a
+        // program's block name no reference (E0107).
+        if regions.iter().all(|r| *r == RegionTy::Other) {
+            return Ok(());
         }
         let key = (tr, tys, regions);
         if self.followed.contains(&key) {

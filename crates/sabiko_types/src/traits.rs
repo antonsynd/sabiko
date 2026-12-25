@@ -65,7 +65,8 @@ pub(crate) const ELABORATION_BOUND: usize = 1 << 22;
 pub(crate) type ElaborationCache = std::cell::RefCell<HashMap<(DefId, Ty, Vec<Ty>), Elaborated>>;
 
 /// How many constructors the type `ty` has.
-fn ty_nodes(ty: &Ty) -> usize {
+#[must_use]
+pub fn ty_nodes(ty: &Ty) -> usize {
     match ty {
         Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => 1 + ty_nodes(inner),
         Ty::Tuple(elems) => 1 + elems.iter().map(ty_nodes).sum::<usize>(),
