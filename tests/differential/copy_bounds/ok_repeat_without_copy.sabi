@@ -1,0 +1,34 @@
+// A repeat of a value at length 0 or 1 copies nothing, and a repeated reference is `Copy`
+// whatever it refers to.
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+const N: usize = 1;
+fn Zero() {
+    let mut a = 1;
+    let b = 2;
+    let p = [R { X: &a, Y: &b }; 0];
+    let r = R { X: &a, Y: &b };
+    let q = r.Y;
+    a = 3;
+    PrintLine(*q);
+}
+
+fn One() {
+    let mut a = 1;
+    let b = 2;
+    let p = [[R { X: &a, Y: &b }; N]; 1];
+    let q = p[0][0].Y;
+    a = 3;
+    PrintLine(*q);
+}
+
+fn Reference() {
+    let mut a = 1;
+    let b = 2;
+    let r = R { X: &a, Y: &b };
+    let p = [&r; 2];
+    let q = p[0].Y;
+    a = 3;
+    PrintLine(*q);
+}

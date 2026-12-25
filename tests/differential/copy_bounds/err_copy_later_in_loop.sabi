@@ -1,0 +1,19 @@
+// NLL's constraints hold for the whole body: a copy relates the origins of `r` also where it
+// does not lead to the use, and after `r` is assigned again.
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+fn F() {
+    let mut a = 1;
+    let b = 2;
+    let mut r = R { X: &b, Y: &b };
+    let mut i = 0;
+    while i < 2 {
+        let s = r;
+        r = R { X: &a, Y: &b };
+        i += 1;
+    }
+    let q = r.Y;
+    a = 3;
+    PrintLine(*q);
+}

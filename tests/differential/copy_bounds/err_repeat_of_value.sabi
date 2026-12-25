@@ -1,0 +1,12 @@
+// `[e; 2]` proves `R<&'1 i32, &'2 i32>: Copy`, whose `A: Into<B>` makes '1 and '2 equal (#284).
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+fn F() {
+    let mut a = 1;
+    let b = 2;
+    let p = [R { X: &a, Y: &b }; 2];
+    let q = p[0].Y;
+    a = 3;
+    PrintLine(*q);
+}

@@ -1,0 +1,19 @@
+// A copy of a field relates the copy's origins, not the field's: a field's type has regions of
+// its own at each use.
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+fn Local() {
+    let mut a = 1;
+    let b = 2;
+    let p = (R { X: &a, Y: &b }, 1);
+    let s = p.0;
+    let q = p.0.Y;
+    a = 3;
+    PrintLine(*q);
+}
+
+fn Parameter((s, n): (R<&i32, &i32>, i32), p: &(R<&i32, &i32>, i32)) -> i32 {
+    let t = p.0;
+    n
+}

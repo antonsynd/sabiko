@@ -1,0 +1,14 @@
+// Copying a local relates the origins of its type (#284, the comment).
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+fn F() {
+    let mut a = 1;
+    let b = 2;
+    let r = R { X: &a, Y: &b };
+    let s = r;
+    let t = r;
+    let q = t.Y;
+    a = 3;
+    PrintLine(*q);
+}

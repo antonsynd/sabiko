@@ -40,7 +40,9 @@ block or the expected type can, decision 105: mostly `rej_` programs, since rust
 what the blanket blocks would otherwise accept), and `jumps/` (what a `break` or `return`
 takes as its operand in a condition or a scrutinee, decision 115: `return` takes the `{`,
 `break` leaves it to the body, and the operand of either is not restricted; the `rej_`
-programs are syntax errors, which rustc reports without a code). `traits/` has `rej_`
+programs are syntax errors, which rustc reports without a code), and `copy_bounds/` (the
+loans that copying a value joins through its type's `Copy` impl, and the uses that do not
+copy, decision 127). `traits/` has `rej_`
 programs for a second member of one name in a trait or a trait `impl` block, a method
 call naming a trait's constant, `Self` as a value in a trait, a function and a constant
 of one name in two traits named through a type (#205, decision 118), and generic

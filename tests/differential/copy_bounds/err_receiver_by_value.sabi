@@ -1,0 +1,14 @@
+// A receiver taken by value is copied.
+struct R<A, B> { X: A, Y: B }
+impl<A: Into<B> + Copy, B: Copy> Clone for R<A, B> { fn clone(&self) -> Self { loop {} } }
+impl<A: Into<B> + Copy, B: Copy> Copy for R<A, B> {}
+impl<A, B> R<A, B> { fn By(self) {} }
+fn F() {
+    let mut a = 1;
+    let b = 2;
+    let r = R { X: &a, Y: &b };
+    r.By();
+    let q = r.Y;
+    a = 3;
+    PrintLine(*q);
+}
