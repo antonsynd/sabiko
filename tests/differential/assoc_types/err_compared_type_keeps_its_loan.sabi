@@ -1,0 +1,29 @@
+// The comparison borrows nothing, but the type returned is the block's, which holds the loan.
+
+trait It {
+    type X;
+    fn Get(self) -> Self::X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> It for W<T> {
+    type X = T;
+    fn Get(self) -> T {
+        self.V
+    }
+}
+
+fn F<T: PartialEq<U::X>, U: It>(t: T, u: U) -> U::X {
+    u.Get()
+}
+
+fn Main() {
+    let mut a = 1;
+    let b = 2;
+    let r = F(&b, W { V: &a });
+    a = 3;
+    PrintLine(*r);
+}

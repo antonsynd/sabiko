@@ -2891,14 +2891,18 @@ Update (2026-12-24), associated types (#117 part 5a, decision 125): `type Item;`
 trait, `type Item = T;` in its blocks, and `T::Item` and `Self::Item` in signatures,
 bodies, the arguments of bounds and supertraits, through inference, the borrow checker
 and monomorphisation. A user-written iterator trait with adapters over it works end to end
-(`tests/differential/run/traits/associated_types.sabi`), which #45's `for` loops need.
+(`tests/differential/run/traits/associated_types.sabi`, and with the comparison traits
+`associated_types_compared.sabi`), which #45's `for` loops need.
 Compared with rustc 1.99.1 (accepted or rejected): 234 hand-written programs, where Sabiko
 rejects eleven valid ones that use forms not supported yet and differs on two others,
 neither new (#286, and a reference in a supertrait's arguments, which rustc reports as
 E0106), and 4200 random ones (750 over trait systems with generic functions, 1150 over
 loans passed through associated types, 2300 over inference), of which six differ, all in
 one way: a block's value that borrows the block's local and is never read is accepted, as
-without traits. Tests: 109 programs in `tests/differential/assoc_types`, `tests/ui/{parse,resolve,typeck}/assoc_types.sabi`,
+without traits. 1050 more compare associated types with `PartialEq` and `PartialOrd`
+(decision 126); six differ, as `&&T` is not coerced to `&T`, with or without traits.
+Tests: 116 programs in `tests/differential/assoc_types`,
+`tests/ui/{parse,resolve,typeck}/assoc_types.sabi`, `typeck/assoc_type_of_enum.sabi`,
 `typeck/assoc_type_paths.sabi`, the round-trip test and the generator's `GenIt` helpers.
 Not yet: `T: Trait<Item = U>` (part 5b), `<T as Trait>::Item`, bounds, `where` clauses,
 defaults and parameters on associated types, `where T::Item: Trait`, an associated type in
