@@ -1120,11 +1120,11 @@ impl Generator<'_> {
                 }
             }
             for (ty, origin, location) in &self.opaque_outlives {
+                if !outliving.contains(origin) || outlives(ty, lifetime, &implied) {
+                    continue;
+                }
                 let short = (*location, ty.clone());
-                if outliving.contains(origin)
-                    && !outlives(ty, lifetime, &implied)
-                    && !out.contains(&short)
-                {
+                if !out.contains(&short) {
                     out.push(short);
                 }
             }
