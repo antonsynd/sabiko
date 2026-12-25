@@ -2840,19 +2840,6 @@ mostly where rustc reports a method call once (E0599) and Sabiko each bound that
 `selection_scaling.rs`. A block whose bounds ask for two different instances at each level
 (`impl<T, U: Lp<V<T>> + Lp<W<T>>> Lp<T> for D<U>`) stays exponential, as in rustc.
 
-Update (2026-12-24), three ways input made the compiler or ilasm fail (#270, #229, #203,
-decision 119). A binding in an array length outside a function panicked the resolver
-(#270): it is now the E0315 the same length gets in a function. The lints' size estimate
-overflowed on types of almost 2^64 bytes (#229): such a size is unknown, and so is that of
-an array of elements too big for rustc to lay out, which also ends a false E0600 beside an
-empty one. Instance names over 1023 bytes failed in ilasm (#203): they are shortened with a
-hash, and names under the limit do not change. Tests:
-`tests/ui/typeck/array_length_bindings.sabi`, `tests/ui/codegen/huge_type_sizes.sabi`,
-`tests/differential/run/arrays/no_lint_beside_huge_elements.sabi`,
-`run/generics/long_instance_names.sabi`, and a fixed case in `no_panic`. Still open: values
-of 2^61 bytes or more, which rustc rejects, compile (#230), and #223 (types over the CLR's
-134,217,720 bytes) is unchanged.
-
 Status (2026-12-24): array and slice patterns (#45, decision 123): `[a, b]`, `[a, .., z]`,
 `[first, rest @ ..]` in every pattern position, destructuring assignment included, with
 all binding modes; exhaustiveness and reachability by length; loans of elements and
@@ -2860,7 +2847,7 @@ ranges; moves out of arrays with the drops of what is left in rustc's order; and
 `From<[T; N]>` for tuples. Compared with rustc 1.99.1: a table of 315 small programs,
 and random functions: 10800 for exhaustiveness, 20800 for borrow checking, 5000 for the
 output and drop order of patterns that move, and 5000 for arrays moved in the arms of any
-`match` or `if let` (the review had found arms wrongly kept or dropped there), and 460
+`match` or `if let` (the review had found arms wrongly kept or dropped there), and 580
 for arrays in the payloads of enums, moved on the way out of a function or loop. The
 differences known are the gaps below. Tests: `tests/differential/slice_patterns/`,
 `tests/differential/run/arrays/slice_pattern*`, UI tests `slice_pattern*`, unit tests
@@ -2875,6 +2862,43 @@ where rustc, which shares the drops of both exits, drops it part by part: `if g 
 in rustc (each value once in both). The constant-propagation
 lints still miss some arms rustc lints after ranges, enums and guards that leave no value
 (`Some(_)`, `None`, `_ => 1 / 0`), as before; those after slice lengths agree.
+
+Update (2026-12-24), the comparison traits in method form (#117, decision 126):
+`PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Ordering` in `library/core/cmp.sabi`, their
+impls for the language's types as rules of the solver, and their calls lowered at
+monomorphisation. The operators keep their own path until a later part. Gaps: comparing
+tuples is E0500 and deriving the traits E0107 until their bodies are generated; `Option` and
+`Result` do not implement them, so `Some(1).lt(&2)` calls a program's own `lt` for
+`Option<T>` where rustc reports the two candidates (E0034); `Ord::max`, `min` and `clamp`
+need `where Self: Sized`; a block for `PartialEq<str>` is E0107. Compared with rustc 1.99.1 (verdict, and output and
+exit code of the programs that run): 207 hand-written programs, where eight differ, each a
+gap above or an older one (an argument `&&T` is not coerced to `&T`; a `where` clause on a
+type other than a parameter; #285), and the bounds and the methods `eq`, `lt` and `cmp` for
+every pair of 49 types, 12103 cases, where 74 differ, all by that missing coercion. The
+operand of a reference is checked after selection, against what a pending bound decides of
+its type (54 forms of operand, each through a method and a bound, agree with rustc:
+`traits/ok_reference_operand_forms`, `run/traits/reference_operand_after_selection`,
+`ui/typeck/reference_operand_forms`). An `if` whose branches are `&[T]` and `&[T; N]` with
+nothing to decide its type (`PartialEq::eq(&a, &if c { &b[..] } else { b })`, where several
+impls fit) still panics the MIR validator, as `let r = if c { &b[..] } else { b };` did
+before. Tests:
+`tests/differential/comparisons`, `tests/differential/run/comparisons`,
+`tests/ui/typeck/comparison_traits.sabi`, `tests/ui/codegen/compare_tuples.sabi`, a table of
+the built-in impls in `sabiko_types::traits`, MIR and IL snapshots, and comparisons through
+the traits in generated programs.
+
+Update (2026-12-24), three ways input made the compiler or ilasm fail (#270, #229, #203,
+decision 119). A binding in an array length outside a function panicked the resolver
+(#270): it is now the E0315 the same length gets in a function. The lints' size estimate
+overflowed on types of almost 2^64 bytes (#229): such a size is unknown, and so is that of
+an array of elements too big for rustc to lay out, which also ends a false E0600 beside an
+empty one. Instance names over 1023 bytes failed in ilasm (#203): they are shortened with a
+hash, and names under the limit do not change. Tests:
+`tests/ui/typeck/array_length_bindings.sabi`, `tests/ui/codegen/huge_type_sizes.sabi`,
+`tests/differential/run/arrays/no_lint_beside_huge_elements.sabi`,
+`run/generics/long_instance_names.sabi`, and a fixed case in `no_panic`. Still open: values
+of 2^61 bytes or more, which rustc rejects, compile (#230), and #223 (types over the CLR's
+134,217,720 bytes) is unchanged.
 
 Update (2026-12-24), drop glue of a non-generic type (#274). Monomorphisation instantiates
 the generic `impl Drop`s a type's drop glue calls by walking the types of every body's

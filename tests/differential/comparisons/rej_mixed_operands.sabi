@@ -1,0 +1,7 @@
+//@ rustc: E0277
+//@ sabiko: E0341
+// What it does not: other lengths, two numeric types, a reference against a value.
+fn F0(a: [i32; 2], b: [i32; 3]) -> bool { a.eq(&b) }
+fn F1(a: &[i32], b: &[i32]) -> bool { PartialEq::eq(a, &b) }
+fn F2() -> bool { 1.eq(&1.0) }
+fn F3() -> bool { 1.0.lt(&1) }

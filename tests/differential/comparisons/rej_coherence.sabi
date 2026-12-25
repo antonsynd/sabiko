@@ -1,0 +1,21 @@
+//@ rustc: E0119
+//@ sabiko: E0215
+// A blanket block on `PartialEq` overlaps one for a type that has it, and one on `Eq` one
+// for `f64`, which `core` may implement it for later.
+struct S;
+
+impl PartialEq for S {
+    fn eq(&self, other: &S) -> bool { true }
+}
+
+trait Tr {}
+
+impl<T: PartialEq> Tr for T {}
+
+impl Tr for S {}
+
+trait Tr2 {}
+
+impl<T: Eq> Tr2 for T {}
+
+impl Tr2 for f64 {}

@@ -1,0 +1,5 @@
+//@ rustc: E0277
+//@ sabiko: E0208 E0341
+// `Rhs` may be unsized, but a function's own parameter may not.
+fn G<T: PartialEq<U>, U>(a: &T, b: &U) -> bool { a.eq(b) }
+fn F(a: &str) -> bool { G(&a, a) }

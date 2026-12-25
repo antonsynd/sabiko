@@ -198,9 +198,9 @@ pub(crate) struct Cx<'a> {
     drop_glues: Vec<drops::Glue>,
     /// How many of `drop_glues` have been emitted.
     drop_glues_done: usize,
-    /// The instances of generic structs and enums the module uses (decision 82), in
-    /// order of first use: each a value type of its own, named after it, with the
-    /// [`Cx::site`] of that use.
+    /// The instances of generic structs and enums (decision 82), and the prelude's types
+    /// without parameters (decision 126), the module uses, in order of first use: each a
+    /// value type of its own, named after it, with the [`Cx::site`] of that use.
     adt_instances: Vec<(DefId, Box<[Ty]>, Option<Span>)>,
     /// How many of `adt_instances` have been emitted.
     adt_instances_done: usize,
@@ -481,9 +481,10 @@ impl Cx<'_> {
             .filter(|&d| self.resolve.def(d).kind.is_type())
             .collect();
         for def in defs {
-            // A generic type has no class of its own, only its instances
+            // A generic type has no class of its own, only its instances, and a type of the
+            // prelude (`Ordering`) is emitted where it is used, as they are
             // ([`Cx::adt_instance_types`]).
-            if !self.typeck.items.adt(def).generics.is_empty() {
+            if !self.typeck.items.adt(def).generics.is_empty() || self.resolve.is_prelude(def) {
                 continue;
             }
             self.adt_type(def, &[], bodies, out);
@@ -543,7 +544,7 @@ impl Cx<'_> {
     /// its name, or for an instance of a generic type the instance's (`'Pair<i32, bool>'`),
     /// registered for [`Cx::adt_instance_types`] as first used at `span`.
     pub(crate) fn adt_class(&mut self, def: DefId, args: &[Ty], span: Span) -> String {
-        if !args.is_empty()
+        if (!args.is_empty() || self.resolve.is_prelude(def))
             && !self
                 .adt_instances
                 .iter()

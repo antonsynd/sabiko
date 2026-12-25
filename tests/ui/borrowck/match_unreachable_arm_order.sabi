@@ -9,10 +9,10 @@ fn MovedBefore(s: bool, c: K) {
     match s {
         true => {}
         false => {}
-        true => { //~ WARN unreachable pattern
+        true => { //~ WARN E0330 unreachable pattern
             let k = c; //~ ERROR E0406 use of moved value: `c`
         }
-        _ => { //~ WARN unreachable pattern
+        _ => { //~ WARN E0330 unreachable pattern
             let k = c;
         }
     }
@@ -23,10 +23,10 @@ fn NotInitialised(s: bool) {
     match s {
         true => {}
         false => {}
-        true => { //~ WARN unreachable pattern
+        true => { //~ WARN E0330 unreachable pattern
             let k = c; //~ ERROR E0405 used binding `c` isn't initialized
         }
-        _ => { //~ WARN unreachable pattern
+        _ => { //~ WARN E0330 unreachable pattern
             let k = c;
         }
     }

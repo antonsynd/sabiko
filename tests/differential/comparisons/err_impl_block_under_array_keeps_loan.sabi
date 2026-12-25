@@ -1,0 +1,19 @@
+// The block for the elements relates them where the built-in impl for arrays does not.
+struct W<T> { V: T }
+
+impl<T> PartialEq for W<T> {
+    fn eq(&self, other: &W<T>) -> bool { true }
+}
+
+fn Pick<A: PartialEq<B>, B>(a: A, b: B) -> A {
+    if a.eq(&b) { a } else { Panic("different") }
+}
+
+fn F() -> bool {
+    let x = 1;
+    let r = {
+        let y = 2;
+        Pick([W { V: &x }], [W { V: &y }])
+    };
+    *r[0].V == 1
+}

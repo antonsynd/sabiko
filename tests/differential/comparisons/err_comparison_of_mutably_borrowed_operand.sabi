@@ -1,0 +1,2 @@
+// A comparison reads its receiver.
+fn F() -> bool { let mut a = 1; let r = &mut a; let x = a.eq(&2); *r = 3; x }

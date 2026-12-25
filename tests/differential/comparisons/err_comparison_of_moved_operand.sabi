@@ -1,0 +1,11 @@
+// A comparison uses its operands.
+struct S { V: i32 }
+
+impl PartialEq for S {
+    fn eq(&self, other: &S) -> bool { self.V == other.V }
+}
+
+fn F(a: S, b: S) -> bool {
+    let c = b;
+    a.eq(&b)
+}
