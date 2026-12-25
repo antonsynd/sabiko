@@ -1058,16 +1058,25 @@ under `tests/ui/resolve` or `tests/ui/typeck`.
   Tr for i64`, the literal of `NeedClone(&W { V: 5 })` is an `i64`), as do the built-in and
   derived ones, which need the trait of the type's parts (decision 121: the literal of
   `NeedClone(&(W { V: 5 }, true))` or `[W { V: 5 }; 2]` is an `i64` too); a block of either
-  for another type is E0214 (rustc's E0117), a derive and a block of one trait for one type
-  E0215 (E0119), a derived `Copy` without `Clone` E0341 (E0277), and a `Copy` type needs `Copy`
+  for another type is E0214 (rustc's E0117), a derive and a block of one trait for one type,
+  or one trait derived twice, E0215 (E0119), a derived `Copy` without `Clone` E0341 (E0277),
+  and a `Copy` type needs `Copy`
   fields (E0417, E0204) and no `impl Drop` (E0324, E0184). `T: Copy` makes `T` copied in
   generic code, `T: Clone` gives `x.clone()`, and a trait with `Clone` or `Copy` among
   its supertraits has a `Sized` `Self`, as in rustc (a provided method may return `Self`
-  by value). `x.clone()` runs the type's `impl Clone`, or, for the built-in and derived
-  `Clone`, copies `*x`; the built-in or derived `clone` of a type that is not `Copy` (a
-  derived struct with a field that is not `Copy`, a tuple holding one) needs a body that
-  clones field by field, which arrives with derives (#117): E0500 where an instance
-  clones one.
+  by value). `x.clone()` runs the type's `impl Clone`. The built-in `clone` of a tuple or an
+  array and a derived one clone each field or element once, in declaration order, through
+  its own `clone` (decision 122), so a hand-written `clone` of a `Copy` type runs there
+  too; an enum's clones the fields of the variant it holds. When one panics, those already
+  cloned are dropped: a struct's, a variant's or a tuple's last first, an array's first to
+  last. A `#[derive(Clone)]` copies `*x` instead only on a type without type parameters
+  whose `Copy` is derived in the same attribute or an earlier one. Each field's type must
+  be `Clone` where the type parameters are (E0341 at the field, rustc's E0277). The
+  `clone` of an array of more than 32 elements is not supported yet unless that only
+  copies it (E0500). A `#[track_caller]` `clone` called by a derived one reports the name
+  `Clone` in the derive when it panics, as in rustc; called by that of a tuple or an
+  array, the derive in the prelude's `option.sabi`, where rustc names a place in its
+  `core`.
 - Type parameters (#114, decision 82): inside a generic function, `T` is a type of its
   own, equal only to itself. Without bounds a `T` value can only be moved, borrowed,
   stored, returned and matched by a binding or `_`: it is not `Copy` (using it twice is a

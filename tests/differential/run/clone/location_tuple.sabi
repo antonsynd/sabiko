@@ -1,0 +1,25 @@
+// A panic in a `#[track_caller]` `clone` that a tuple's `clone` calls is located in the
+// library, whichever call needed that `clone` first: rustc names its `core`, Sabiko its
+// prelude (decision 122).
+struct N {
+    Id: i32,
+}
+
+impl Clone for N {
+    #[track_caller]
+    fn clone(&self) -> N {
+        if self.Id == 2 {
+            Panic("cannot clone 2");
+        }
+        N { Id: self.Id }
+    }
+}
+
+fn Never(s: &(N, N)) {
+    let t = s.clone();
+}
+
+fn Main() {
+    PrintLine("start");
+    let a = (N { Id: 1 }, N { Id: 2 }).clone();
+}

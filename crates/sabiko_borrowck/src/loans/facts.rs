@@ -277,7 +277,7 @@ pub fn generate(body: &Body, typeck: &TypeckResults) -> Result<Facts, FactsError
     let mut supply = OriginSupply::default();
     let sig = signature_regions(
         typeck.items.fn_sig(body.def),
-        &[],
+        &body.instance,
         &typeck.items,
         &mut supply,
     );

@@ -430,7 +430,8 @@ impl ItemTypes {
         let Ty::Adt(def, _) = ty else {
             return true;
         };
-        self.adt_def(*def).is_some_and(|adt| adt.derives(lang))
+        self.adt_def(*def)
+            .is_some_and(|adt| adt.derives.contains(lang))
             || self.could_have_impl(tr, ty, args, vars)
     }
 
@@ -564,8 +565,7 @@ impl ItemTypes {
     #[must_use]
     pub fn builtin_impl(&self, ty: &Ty, tr: DefId) -> Option<BuiltinImpl> {
         let lang = self.lang_of(tr)?;
-        let derived =
-            matches!(ty, Ty::Adt(def, _) if self.adt_def(*def).is_some_and(|a| a.derives(lang)));
+        let derived = matches!(ty, Ty::Adt(def, _) if self.adt_def(*def).is_some_and(|a| a.derives.contains(lang)));
         let rule = match lang {
             LangItem::Copy | LangItem::Clone => copy_clone_rule(ty, derived)?,
             LangItem::Drop => return None,
