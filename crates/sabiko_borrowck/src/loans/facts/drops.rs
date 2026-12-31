@@ -9,8 +9,9 @@
 //!
 //! A second Polonius variable per local holds the origins its drop uses: *used* at the
 //! drops of the local, and *defined* where the local is written, moved, dropped or ends,
-//! and also wherever control goes on while the local holds no value, so that a drop after a
-//! join does not keep the loans alive on the path that moved the value.
+//! and also where control joins a path on which the local still holds its value, or
+//! unwinds, while it holds none, so that a drop there does not keep the loans alive on the
+//! path that moved the value.
 //!
 //! A panic drops the locals too. Each cleanup scope ([`sabiko_mir::CleanupData`]) gets the
 //! two points of a location of its own (`LocationTable::cleanup_start`), where its local is
@@ -22,15 +23,15 @@
 
 use sabiko_mir::elaborate::statement_may_panic;
 use sabiko_mir::{
-    BasicBlock, Body, CleanupScope, Local, Operand, Place, Statement, StatementKind, Terminator,
-    TerminatorKind, Ty,
+    BasicBlock, Body, CleanupScope, Local, Operand, Place, Rvalue, Statement, StatementKind,
+    Terminator, TerminatorKind, Ty,
 };
 use sabiko_types::ItemTypes;
 
-use super::{places_conflict, AccessKind, Generator, Invalidation};
-use crate::dataflow::{self, Analysis, BitSet, Location};
+use super::{declare_origins, invalidate, places_conflict, AccessKind, Generator};
+use crate::dataflow::{self, Analysis, BitSet, Location, Results};
 use crate::loans::regions::{Loan, Origin, Point, RegionTy, Variable};
-use crate::moves::{for_each_rvalue_operand, for_each_terminator_operand};
+use crate::moves::for_each_terminator_operand;
 
 /// The locals that may hold a value, whole or with parts moved out.
 struct MaybeHoldsValue;
@@ -41,6 +42,12 @@ impl MaybeHoldsValue {
             if place.is_local() {
                 state.remove(place.local.index());
             }
+        }
+    }
+
+    fn move_out_operands(state: &mut BitSet, rvalue: &Rvalue) {
+        for op in rvalue.operands() {
+            Self::move_out(state, op);
         }
     }
 
@@ -69,7 +76,7 @@ impl Analysis for MaybeHoldsValue {
     fn apply_statement(&self, state: &mut BitSet, statement: &Statement, _: Location) {
         match &statement.kind {
             StatementKind::Assign(dest, rvalue) => {
-                for_each_rvalue_operand(rvalue, |op| Self::move_out(state, op));
+                Self::move_out_operands(state, rvalue);
                 Self::write(state, dest);
             }
             StatementKind::StorageLive(local) | StatementKind::StorageDead(local) => {
@@ -137,13 +144,9 @@ impl Generator<'_> {
             if origins.is_empty() {
                 continue;
             }
-            origins.sort_unstable();
-            origins.dedup();
-            let variable = self.drop_variable(index);
-            self.all
-                .use_of_var_derefs_origin
-                .extend(origins.iter().map(|&origin| (variable, origin)));
             let local = Local(u32::try_from(index).expect("fewer than 2^32 locals"));
+            let variable = self.drop_variable(local);
+            let origins = declare_origins(&mut self.all, variable, origins);
             self.drop_origins.insert(local, origins);
         }
         // Unwinding can only conflict with a loan of something it drops.
@@ -157,7 +160,7 @@ impl Generator<'_> {
         let results = dataflow::iterate_to_fixpoint(body, &MaybeHoldsValue);
         for bb in body.block_ids() {
             let mut state = results.entry_set(bb).clone();
-            self.drops_of_block(bb, &mut state);
+            self.drops_of_block(bb, &mut state, &results);
         }
         for index in 0..body.cleanups.len() {
             self.cleanup(CleanupScope(
@@ -166,11 +169,11 @@ impl Generator<'_> {
         }
     }
 
-    fn drop_variable(&self, local: usize) -> Variable {
-        Variable(self.body.locals.len() + local)
+    fn drop_variable(&self, local: Local) -> Variable {
+        Variable(self.body.locals.len() + local.index())
     }
 
-    fn drops_of_block(&mut self, bb: BasicBlock, state: &mut BitSet) {
+    fn drops_of_block(&mut self, bb: BasicBlock, state: &mut BitSet, results: &Results) {
         let body = self.body;
         let data = body.block(bb);
         let scope = data.cleanup;
@@ -183,42 +186,48 @@ impl Generator<'_> {
             if statement_may_panic(body, statement) {
                 self.unwind(self.table.start(location), scope, state);
             }
-            let before = state.clone();
-            MaybeHoldsValue.apply_statement(state, statement, location);
             let mid = self.table.mid(location);
+            let before = state.clone();
             if let StatementKind::Assign(dest, rvalue) = &statement.kind {
-                let mut held = before.clone();
-                for_each_rvalue_operand(rvalue, |op| MaybeHoldsValue::move_out(&mut held, op));
-                self.replace(dest, location, &held);
-                if body.replacements.contains(&statement.span) {
-                    self.unwind(mid, scope, state);
-                }
+                MaybeHoldsValue::move_out_operands(state, rvalue);
+                self.replace(dest, location, state);
+            }
+            MaybeHoldsValue.apply_statement(state, statement, location);
+            if matches!(statement.kind, StatementKind::Assign(..))
+                && body.replacements.contains(&statement.span)
+            {
+                self.unwind(mid, scope, state);
             }
             self.define_dropped(mid, |local| {
                 before.contains(local) && !state.contains(local)
             });
         }
+        let terminator = data.terminator();
         let location = Location::terminator_of(body, bb);
         let mid = self.table.mid(location);
-        let mut held = state.clone();
-        MaybeHoldsValue.apply_terminator(state, data.terminator(), location);
-        match &data.terminator().kind {
+        for_each_terminator_operand(terminator, |op| MaybeHoldsValue::move_out(state, op));
+        match &terminator.kind {
             TerminatorKind::Call { destination, .. } => {
-                for_each_terminator_operand(data.terminator(), |op| {
-                    MaybeHoldsValue::move_out(&mut held, op);
-                });
-                self.unwind(mid, scope, &held);
-                self.replace(destination, location, &held);
+                self.unwind(mid, scope, state);
+                self.replace(destination, location, state);
             }
             TerminatorKind::Drop { place, .. } => {
-                if place.is_local() && held.contains(place.local.index()) {
+                if place.is_local() && state.remove(place.local.index()) {
                     self.use_dropped(place.local, mid);
                 }
                 self.unwind(mid, scope, state);
             }
             _ => {}
         }
-        self.define_dropped(mid, |local| !state.contains(local));
+        MaybeHoldsValue.apply_terminator(state, terminator, location);
+        // Where control joins a path on which the local still holds its value.
+        let successors = terminator.kind.successors();
+        self.define_dropped(mid, |local| {
+            !state.contains(local)
+                && successors
+                    .iter()
+                    .any(|&next| results.entry_set(next).contains(local))
+        });
     }
 
     /// A write of `dest` at `location`, which drops the value the place holds, if `held`
@@ -231,34 +240,48 @@ impl Generator<'_> {
         if held.contains(dest.local.index()) {
             self.use_dropped(dest.local, self.table.start(location));
         }
-        let variable = self.drop_variable(dest.local.index());
-        self.all
-            .var_defined_at
-            .push((variable, self.table.mid(location)));
+        self.define_drop(dest.local, self.table.mid(location));
     }
 
     /// The point `from`, where the locals in `state` hold values, may unwind.
     fn unwind(&mut self, from: Point, scope: Option<CleanupScope>, state: &BitSet) {
-        if let Some(scope) = scope {
-            let to = self.table.cleanup_start(scope);
-            self.all.cfg_edge.push((from, to));
-            self.define_dropped(from, |local| !state.contains(local));
+        let Some(innermost) = scope else {
+            return;
+        };
+        let to = self.table.cleanup_start(innermost);
+        self.all.cfg_edge.push((from, to));
+        let mut scope = scope;
+        while let Some(at) = scope {
+            let data = self.body.cleanup(at);
+            if !state.contains(data.local.index()) {
+                self.define_drop(data.local, from);
+            }
+            scope = data.parent;
         }
     }
 
     fn use_dropped(&mut self, local: Local, at: Point) {
         if self.drop_origins.contains_key(&local) {
-            let variable = self.drop_variable(local.index());
+            let variable = self.drop_variable(local);
             self.all.var_used_at.push((variable, at));
             self.drops_at.entry(at).or_default().push(local);
         }
     }
 
-    /// No drop after `point` uses what the locals `which` hold there.
+    /// No drop after `at` uses what `local` holds there.
+    fn define_drop(&mut self, local: Local, at: Point) {
+        if self.drop_origins.contains_key(&local) {
+            self.all
+                .var_defined_at
+                .push((self.drop_variable(local), at));
+        }
+    }
+
+    /// [`Self::define_drop`] for the locals `which`.
     fn define_dropped(&mut self, point: Point, which: impl Fn(usize) -> bool) {
         for local in self.drop_origins.keys() {
             if which(local.index()) {
-                let variable = Variable(self.body.locals.len() + local.index());
+                let variable = self.drop_variable(*local);
                 self.all.var_defined_at.push((variable, point));
             }
         }
@@ -290,19 +313,15 @@ impl Generator<'_> {
             {
                 continue;
             }
-            self.all.loan_invalidated_at.push((start, Loan(index)));
-            self.invalidations.insert(
+            invalidate(
+                &mut self.all,
+                &mut self.invalidations,
                 (start, Loan(index)),
-                Invalidation {
-                    kind: AccessKind::Drop,
-                    place: dropped.clone(),
-                },
+                AccessKind::Drop,
+                &dropped,
             );
         }
         self.use_dropped(data.local, mid);
-        if self.drop_origins.contains_key(&data.local) {
-            let variable = self.drop_variable(data.local.index());
-            self.all.var_defined_at.push((variable, mid));
-        }
+        self.define_drop(data.local, mid);
     }
 }

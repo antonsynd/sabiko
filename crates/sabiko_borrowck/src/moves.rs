@@ -325,7 +325,7 @@ fn for_each_move_path_place(body: &Body, mut f: impl FnMut(&Place)) {
     }
 }
 
-pub(crate) fn for_each_rvalue_operand<'a>(rvalue: &'a Rvalue, mut f: impl FnMut(&'a Operand)) {
+fn for_each_rvalue_operand<'a>(rvalue: &'a Rvalue, mut f: impl FnMut(&'a Operand)) {
     match rvalue {
         Rvalue::Use(op)
         | Rvalue::UnaryOp(_, op)

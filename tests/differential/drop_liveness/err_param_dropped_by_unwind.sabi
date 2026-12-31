@@ -1,0 +1,12 @@
+// Without a `Copy` bound, `T` may have drop glue: `w` is dropped before `r` if `Mk` panics.
+struct D<T> { V: T }
+impl<T> Drop for D<T> { fn drop(&mut self) {} }
+fn Mk<T>(t: T) -> D<T> { D { V: t } }
+fn Take<T>(t: T) {}
+fn A<T>(t: T) {
+    let r;
+    let w = t;
+    r = Mk(&w);
+    Take(r);
+}
+fn Main() {}

@@ -51,7 +51,7 @@ use sabiko_diagnostics::DiagnosticSink;
 use sabiko_resolve::{Builtin, CoreItem, DefId, DefKind, LocalId, PrimTy, Res, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
-use sabiko_types::{BodyTypes, ConstValue, Mutability, Reborrow, Ty, TypeckResults};
+use sabiko_types::{is_place_expr, BodyTypes, ConstValue, Mutability, Reborrow, Ty, TypeckResults};
 
 mod match_tree;
 mod matches;
@@ -515,16 +515,16 @@ impl<'a> Builder<'a> {
 
     // ----- drops and cleanup scopes (decision 55) -----
 
-    fn needs_drop(&self, local: Local) -> bool {
-        self.typeck
-            .items
-            .needs_drop(&self.body.local_decl(local).ty)
+    /// Whether a value of `ty` may have drop glue where the body's bounds hold.
+    fn needs_drop(&self, ty: &Ty) -> bool {
+        let env = self.typeck.items.param_env(self.body.def);
+        self.typeck.items.needs_drop_in(ty, env)
     }
 
     /// Starts tracking `local` if its type has drop glue: its cleanup scope opens after its
     /// first whole write, or earlier at [`Self::open_pending`].
     fn track_drop(&mut self, local: Local) {
-        if self.needs_drop(local) {
+        if self.needs_drop(&self.body.local_decl(local).ty) {
             self.pending.insert(local);
         }
     }
@@ -619,7 +619,7 @@ impl<'a> Builder<'a> {
 
     /// The drop of `local` if its type has drop glue, outside its own cleanup scope.
     fn drop_local(&mut self, local: Local, span: Span) {
-        if !self.needs_drop(local) {
+        if !self.needs_drop(&self.body.local_decl(local).ty) {
             return;
         }
         self.pending.remove(&local);
@@ -644,7 +644,7 @@ impl<'a> Builder<'a> {
     /// extended temporaries of a `let`, for one of those), and its cleanup scope, if it
     /// opened before the value was complete, moves to its new rank.
     fn temp_complete(&mut self, temp: Local) {
-        if !self.needs_drop(temp) {
+        if !self.needs_drop(&self.body.local_decl(temp).ty) {
             return;
         }
         let (scope, pos) = self.rank(temp);
@@ -746,9 +746,7 @@ impl<'a> Builder<'a> {
     /// [`Self::in_operand_scope`]), in the temporary scope otherwise.
     fn new_operand_temp(&mut self, ty: Ty, span: Span) -> Local {
         let scope = match self.operand_scope {
-            Some(scope) if scope + 1 == self.scopes.len() && self.typeck.items.needs_drop(&ty) => {
-                scope
-            }
+            Some(scope) if scope + 1 == self.scopes.len() && self.needs_drop(&ty) => scope,
             _ => self.temp_scope,
         };
         self.new_temp_in(scope, ty, span)
@@ -2314,19 +2312,14 @@ impl<'a> Builder<'a> {
             ExprKind::DestructuringAssign(pat, rhs) => {
                 self.lower_destructuring_assign(pat, rhs, span);
             }
-            // The values may be coerced to one another, which is checked, so evaluated.
-            ExprKind::If { .. } | ExprKind::Match { .. } | ExprKind::Loop { .. }
-                if matches!(self.ty(expr), Ty::Ref(..)) =>
-            {
-                self.as_temp(expr);
-            }
-            // The value outlives the locals and temporaries of the block it comes from, so
-            // it is dropped after them (#331).
+            // References may be coerced to one another, which is checked, so evaluated. A
+            // value with drop glue outlives the locals and temporaries of the block it comes
+            // from, so it is dropped after them (#331).
             ExprKind::Block(_)
             | ExprKind::If { .. }
             | ExprKind::Match { .. }
             | ExprKind::Loop { .. }
-                if self.typeck.items.needs_drop(self.ty(expr)) =>
+                if matches!(self.ty(expr), Ty::Ref(..)) || self.needs_drop(self.ty(expr)) =>
             {
                 self.as_temp(expr);
             }
@@ -2497,15 +2490,20 @@ impl<'a> Builder<'a> {
         };
         let rhs = rvalue.unwrap_or_else(|| Rvalue::Use(self.as_operand(rhs)));
         let place = self.as_place_mut(lhs, Mutability::Mut);
-        if place.has_index() && rvalue_moves(&rhs) && self.typeck.items.needs_drop(&target) {
-            // `a[i] = v`: the index is checked before `v` moves (rustc's bounds check
-            // precedes the store), so a panic there still drops `v`.
-            self.push_stmt(StatementKind::PlaceMention(place.clone()), span);
-        }
-        if self.typeck.items.needs_drop(&target) {
+        self.assign_replacing(place, &target, rhs, span);
+    }
+
+    /// `place = rvalue`, an assignment the program wrote, to a place of type `ty`.
+    fn assign_replacing(&mut self, place: Place, ty: &Ty, rvalue: Rvalue, span: Span) {
+        if self.needs_drop(ty) {
+            if place.has_index() && rvalue_moves(&rvalue) {
+                // `a[i] = v`: the index is checked before `v` moves (rustc's bounds check
+                // precedes the store), so a panic there still drops `v`.
+                self.push_stmt(StatementKind::PlaceMention(place.clone()), span);
+            }
             self.body.replacements.insert(span);
         }
-        self.assign(place, rhs, span);
+        self.assign(place, rvalue, span);
     }
 
     /// `(a, b) = rhs`, lowered as what rustc desugars it to, `{ let (x, y) = rhs; a = x;
@@ -2550,7 +2548,7 @@ impl<'a> Builder<'a> {
         let local = self.mir_local(part);
         let mut value = self.place_operand(Place::local(local));
         let ty = self.body.local_decl(local).ty.clone();
-        if self.typeck.items.needs_drop(&ty) {
+        if self.needs_drop(&ty) {
             let temp = self.new_operand_temp(ty, target.span);
             self.assign(Place::local(temp), Rvalue::Use(value), target.span);
             value = self.place_operand(Place::local(temp));
@@ -2564,15 +2562,7 @@ impl<'a> Builder<'a> {
         value = self.coerce_pointer(coercion, value, target.span);
         let target_ty = self.ty(target).clone();
         let place = self.as_place_mut(target, Mutability::Mut);
-        if place.has_index() && self.typeck.items.needs_drop(&target_ty) {
-            // `(a[i], ..) = ..`: the index is checked before the value moves, as for
-            // `a[i] = v`.
-            self.push_stmt(StatementKind::PlaceMention(place.clone()), target.span);
-        }
-        if self.typeck.items.needs_drop(&target_ty) {
-            self.body.replacements.insert(target.span);
-        }
-        self.assign(place, Rvalue::Use(value), target.span);
+        self.assign_replacing(place, &target_ty, Rvalue::Use(value), target.span);
     }
 
     /// Branches on the condition of an `if` or `while` or on a match guard as rustc's
@@ -3121,16 +3111,6 @@ fn is_extending_pattern(pat: &Pat) -> bool {
         // `let &(ref a, _) = &t;` borrows through the reference, as in rustc.
         | PatKind::Ref { .. }
         | PatKind::Assignee(_) => false,
-    }
-}
-
-/// Whether `expr` denotes a place (a local, a field of a place, a dereference) rather than
-/// a value to evaluate.
-fn is_place_expr(resolve: &ResolveResults, expr: &Expr) -> bool {
-    match &strip_parens(expr).kind {
-        ExprKind::Path(_) => matches!(resolve.res(strip_parens(expr).id), Res::Local(_)),
-        ExprKind::Field(..) | ExprKind::Deref(_) | ExprKind::Index(..) => true,
-        _ => false,
     }
 }
 

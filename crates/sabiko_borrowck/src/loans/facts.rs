@@ -491,7 +491,7 @@ impl Generator<'_> {
 
     fn visit_body(&mut self) {
         for (local, region) in self.locals.iter().enumerate() {
-            declare_origins(&mut self.all, local, region);
+            declare_origins(&mut self.all, Variable(local), region.origins());
         }
         for bb in self.body.block_ids() {
             let data = self.body.block(bb);
@@ -532,10 +532,6 @@ impl Generator<'_> {
         }
         let mut definitions: HashMap<Local, HashSet<Point>> = HashMap::default();
         for &(Variable(index), point) in &self.all.var_defined_at {
-            // A drop's variable (see `drops.rs`) is defined where its local is, and more.
-            if index >= self.locals.len() {
-                continue;
-            }
             let local = Local(u32::try_from(index).expect("fewer than 2^32 locals"));
             if places.contains_key(&local) {
                 definitions.entry(local).or_default().insert(point);
@@ -604,11 +600,9 @@ impl Generator<'_> {
                 self.define(*local, location);
                 // A local with drop glue was just dropped, which invalidated the same
                 // loans: one error is enough.
-                if !self
-                    .typeck
-                    .items
-                    .needs_drop(&self.body.local_decl(*local).ty)
-                {
+                let items = &self.typeck.items;
+                let env = items.param_env(self.body.def);
+                if !items.needs_drop_in(&self.body.local_decl(*local).ty, env) {
                     self.access(&Place::local(*local), AccessKind::StorageDead, location);
                 }
                 self.kill_loans_of_local(*local, location);
@@ -741,13 +735,13 @@ impl Generator<'_> {
                         .iter()
                         .any(|elem| matches!(elem, PlaceElem::Deref));
                     if is_local_data {
-                        self.all.loan_invalidated_at.push((start, Loan(index)));
-                        self.invalidations
-                            .entry((start, Loan(index)))
-                            .or_insert_with(|| Invalidation {
-                                kind: AccessKind::Return,
-                                place: loan.place.clone(),
-                            });
+                        invalidate(
+                            &mut self.all,
+                            &mut self.invalidations,
+                            (start, Loan(index)),
+                            AccessKind::Return,
+                            &loan.place,
+                        );
                     }
                 }
             }
@@ -916,7 +910,7 @@ impl Generator<'_> {
             let mut classes = OriginClasses::default();
             classes.unite_linked(&used.project(below).origins(), &links);
             used.map_origins(&mut |origin| classes.root(origin));
-            declare_origins(&mut self.all, place.local.index(), &used);
+            declare_origins(&mut self.all, Variable(place.local.index()), used.origins());
             self.field_copies.insert(place.clone(), used.clone());
             used
         };
@@ -1353,13 +1347,13 @@ impl Generator<'_> {
                 loan.mutability
             };
             if places_conflict(place, kind, &loan.place, mutability) {
-                self.all.loan_invalidated_at.push((start, Loan(index)));
-                self.invalidations
-                    .entry((start, Loan(index)))
-                    .or_insert_with(|| Invalidation {
-                        kind,
-                        place: place.clone(),
-                    });
+                invalidate(
+                    &mut self.all,
+                    &mut self.invalidations,
+                    (start, Loan(index)),
+                    kind,
+                    place,
+                );
             }
         }
     }
@@ -1446,13 +1440,33 @@ fn operand_uses(body: &Body) -> HashMap<Local, Vec<Location>> {
     uses
 }
 
-/// Makes the origins of `region` live wherever the local with index `local` is.
-fn declare_origins(all: &mut AllFacts<SabikoFacts>, local: usize, region: &RegionTy) {
-    let mut origins = region.origins();
+/// Makes `origins` live wherever `variable` is, and returns them sorted, each once.
+fn declare_origins(
+    all: &mut AllFacts<SabikoFacts>,
+    variable: Variable,
+    mut origins: Vec<Origin>,
+) -> Vec<Origin> {
     origins.sort_unstable();
     origins.dedup();
     all.use_of_var_derefs_origin
-        .extend(origins.into_iter().map(|origin| (Variable(local), origin)));
+        .extend(origins.iter().map(|&origin| (variable, origin)));
+    origins
+}
+
+/// Records that an access to `place` at a point invalidates a loan, for the engine and, the
+/// first such access, for the error message.
+fn invalidate(
+    all: &mut AllFacts<SabikoFacts>,
+    invalidations: &mut HashMap<(Point, Loan), Invalidation>,
+    at: (Point, Loan),
+    kind: AccessKind,
+    place: &Place,
+) {
+    all.loan_invalidated_at.push(at);
+    invalidations.entry(at).or_insert_with(|| Invalidation {
+        kind,
+        place: place.clone(),
+    });
 }
 
 /// The places that `copy` operands read, where, and whether the operand is repeated more

@@ -102,7 +102,9 @@ pub fn check_loans(
             ),
         );
     }
-    let output = Output::compute(&facts.all, Algorithm::DatafrogOpt, true);
+    // `Hybrid` first ignores the order of the points, which is much cheaper and finds every
+    // error `DatafrogOpt` does; only a body with a possible error gets the precise analysis.
+    let output = Output::compute(&facts.all, Algorithm::Hybrid, true);
     let mut successors: HashMap<Point, Vec<Point>> = HashMap::default();
     let mut predecessors: HashMap<Point, Vec<Point>> = HashMap::default();
     for &(from, to) in &facts.all.cfg_edge {
@@ -506,9 +508,12 @@ impl Reporter<'_> {
             }
             Some((at, LaterUse::Drop(local))) => {
                 let span = self.point_span(at);
-                let replaced = self.facts.table.cleanup_scope(at).is_none()
-                    && self.body.replacements.contains(&span);
-                let span = if replaced { span } else { drop_span(span) };
+                // A replaced value is used at `Start`, any other drop is at `Mid`.
+                let span = if LocationTable::is_mid(at) {
+                    drop_span(span)
+                } else {
+                    span
+                };
                 return diag.with_label(span, self.drop_label(local));
             }
             None => {}
@@ -574,27 +579,21 @@ impl Reporter<'_> {
         unwinding: bool,
     ) -> Option<(Point, LaterUse)> {
         let table = &self.facts.table;
+        let holds = |held: &[Origin]| held.iter().any(|origin| origins.contains(origin));
         let mut seen: HashSet<_> = std::iter::once(from).collect();
         let mut queue = VecDeque::from([from]);
         while let Some(point) = queue.pop_front() {
             if let Some(locals) = self.facts.uses_at.get(&point) {
-                let hit = locals.iter().copied().find(|local| {
-                    self.facts.locals[local.index()]
-                        .origins()
-                        .iter()
-                        .any(|origin| origins.contains(origin))
-                });
-                if let Some(local) = hit {
+                let mut locals = locals.iter().copied();
+                if let Some(local) =
+                    locals.find(|local| holds(&self.facts.locals[local.index()].origins()))
+                {
                     return Some((point, LaterUse::Read(local)));
                 }
             }
             if let Some(locals) = self.facts.drops_at.get(&point) {
-                let hit = locals.iter().copied().find(|local| {
-                    self.facts.drop_origins[local]
-                        .iter()
-                        .any(|origin| origins.contains(origin))
-                });
-                if let Some(local) = hit {
+                let mut locals = locals.iter().copied();
+                if let Some(local) = locals.find(|local| holds(&self.facts.drop_origins[local])) {
                     return Some((point, LaterUse::Drop(local)));
                 }
             }

@@ -1,0 +1,4 @@
+// In an arm with a guard too, the parts are bound before the whole is copied.
+fn A() { let mut c = (1, 2); match c { z @ (ref mut a, b) if b == 2 => {} _ => {} } }
+fn B() { let mut c = Some(3); match c { z @ Some(ref mut a) if z.is_some() => { PrintLine("a"); } _ => {} } }
+fn Main() {}

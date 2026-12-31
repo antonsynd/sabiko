@@ -124,7 +124,7 @@ Moves (E0406, E0407):
   move or by reference is E0406 (`let z @ (x, y) = &mut *m;`), used later or not. When the
   whole is copied to `z`, every part is bound before it, so the copy reads what a `ref mut`
   part borrows: `let z @ (ref mut x, _) = c;` is E0411 (rustc's E0503) if `x` is used
-  afterwards (#329).
+  afterwards (#329), and in an arm with a guard E0408 (E0502).
 - Where nothing gives the type of the branches of an `if` or `match`, of an array's elements
   or of a `loop`'s `break` values, it is their least upper bound (#144, #302): each value is
   coerced to the type merged so far or, failing that, all earlier ones are coerced to the

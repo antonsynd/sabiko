@@ -584,12 +584,8 @@ fn dropped_temporaries(
     value: &Expr,
     body: &BodyTypes,
 ) -> Vec<(Span, Ty)> {
-    // A type parameter with a `Copy` bound has no drop glue: `()` stands for it.
     let env = cx.items.param_env(def);
-    let mut copies = cx.resolve.generics(def).to_vec();
-    copies.retain(|&p| cx.items.is_copy_in(&Ty::Param(p), env));
-    let units = vec![Ty::Unit; copies.len()];
-    let needs_drop = |ty: &Ty| cx.items.needs_drop(&ty.subst(&copies, &units));
+    let needs_drop = |ty: &Ty| cx.items.needs_drop_in(ty, env);
     let mut found = Vec::new();
     // Each expression, and whether it is read as a place.
     let mut stack = vec![(value, false)];

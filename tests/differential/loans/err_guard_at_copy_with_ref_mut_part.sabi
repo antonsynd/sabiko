@@ -1,0 +1,3 @@
+// The copy to `z` reads what `a` borrows.
+fn A() { let mut c = (1, 2); match c { z @ (ref mut a, b) if b == 2 => { *a = 3; } _ => {} } }
+fn Main() {}

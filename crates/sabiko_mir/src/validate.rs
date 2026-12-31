@@ -172,7 +172,7 @@ impl Validator<'_> {
     fn cleanup_drop(&mut self, i: usize, drop: &CleanupDrop) {
         let bb = BasicBlock::START;
         if let Some(ty) = self.place_ty(bb, &drop.place) {
-            if !self.typeck.items.needs_drop(&ty) {
+            if !self.needs_drop(&ty) {
                 self.errors.push(format!(
                     "cleanup c{i} drops {:?}, whose type {ty:?} has no drop glue",
                     drop.place
@@ -544,6 +544,12 @@ impl Validator<'_> {
         self.typeck.items.is_copy_in(ty, env)
     }
 
+    /// Whether a value of `ty` may have drop glue where the body's bounds hold.
+    fn needs_drop(&self, ty: &Ty) -> bool {
+        let env = self.typeck.items.param_env(self.body.def);
+        self.typeck.items.needs_drop_in(ty, env)
+    }
+
     fn operand_ty(&mut self, bb: BasicBlock, operand: &Operand) -> Option<Ty> {
         match operand {
             Operand::Copy(place) => {
@@ -883,7 +889,7 @@ impl Validator<'_> {
             }
             TerminatorKind::Drop { place, target } => {
                 if let Some(ty) = self.place_ty(bb, place) {
-                    if !self.typeck.items.needs_drop(&ty) {
+                    if !self.needs_drop(&ty) {
                         self.err(
                             bb,
                             format!("drop of a place of type {ty:?}, which has no drop glue"),

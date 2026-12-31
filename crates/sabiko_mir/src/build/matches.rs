@@ -832,9 +832,8 @@ impl Builder<'_> {
     /// alone (#312).
     fn bind_at(&mut self, pat: &Pat, sub: &Pat, place: Place, choice: &Choice, mode: BindMode) {
         let (outer, under_move) = (self.bind_part, self.under_move);
-        let copies_whole = !self.types.ref_bindings.contains_key(&pat.id)
-            && matches!(self.place_operand(place.clone()), Operand::Copy(_));
-        if copies_whole {
+        let by_ref = self.types.ref_bindings.contains_key(&pat.id);
+        if !by_ref && matches!(self.place_operand(place.clone()), Operand::Copy(_)) {
             // The copy reads what a `ref mut` part borrows (`z @ (ref mut x, _)`, #329).
             self.bind_pat(sub, place.clone(), choice, mode);
             self.bind_local(pat, &place, mode);
@@ -849,11 +848,10 @@ impl Builder<'_> {
         } else {
             self.bind_local(pat, &place, mode);
         }
-        self.under_move |= !self.types.ref_bindings.contains_key(&pat.id)
-            && matches!(self.place_operand(place.clone()), Operand::Move(_));
+        self.under_move |= !by_ref;
         self.bind_pat(sub, place, choice, mode);
         (self.bind_part, self.under_move) = (outer, under_move);
-        if outer != BindPart::Copies && self.types.ref_bindings.contains_key(&pat.id) {
+        if outer != BindPart::Copies && by_ref {
             // `ref z @ (w, _)` is a conflict whether or not `z` is used later.
             let mut binds = false;
             sub.walk_idents(&mut |_| binds = true);
@@ -924,7 +922,8 @@ impl Builder<'_> {
     /// its arm's reference now, which the guard sees (a `ref mut` one through a shared
     /// reference to it, so the guard cannot write through it), and which stays the arm's;
     /// a by-value binding denotes its place through a shared reference, recorded in
-    /// `values` to be kept alive to the end of the guard. Records what each name denotes in
+    /// `values` to be kept alive to the end of the guard, and made after the parts' ones
+    /// when the whole is copied, as in [`Self::bind_at`]. Records what each name denotes in
     /// `guard_places`.
     fn bind_for_guard(
         &mut self,
@@ -939,7 +938,13 @@ impl Builder<'_> {
                     .resolve
                     .local_of_pat(pat.id)
                     .expect("identifier patterns introduce locals");
-                if let Some(&m) = self.types.ref_bindings.get(&pat.id) {
+                let ref_binding = self.types.ref_bindings.get(&pat.id);
+                let copies = ref_binding.is_none()
+                    && matches!(self.place_operand(place.clone()), Operand::Copy(_));
+                if let Some(sub) = sub.as_ref().filter(|_| copies) {
+                    self.bind_for_guard(sub, place.clone(), choice, values);
+                }
+                if let Some(&m) = ref_binding {
                     let local = self.mir_local(id);
                     self.push_stmt(StatementKind::StorageLive(local), pat.span);
                     self.push_stmt(
@@ -974,7 +979,7 @@ impl Builder<'_> {
                     values.push(temp);
                     self.guard_places.insert(id, Place::local(temp).deref());
                 }
-                if let Some(sub) = sub {
+                if let Some(sub) = sub.as_ref().filter(|_| !copies) {
                     self.bind_for_guard(sub, place, choice, values);
                 }
             }
