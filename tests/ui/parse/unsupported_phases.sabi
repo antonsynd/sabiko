@@ -21,3 +21,8 @@ fn H(s: S) -> S {
 fn I() {
     let r = 1..2; //~ ERROR E0107 range expressions outside an index
 }
+type N = i32; //~ ERROR E0107 type aliases
+fn J(f: fn(i32) -> i32) {} //~ ERROR E0107 function pointer types
+impl T {
+    fn K(self: &T) {} //~ ERROR E0107 explicit `self` types
+}

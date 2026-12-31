@@ -135,9 +135,7 @@ impl Parser<'_, '_> {
             TokenKind::Static => {
                 return Err(self.unsupported_item("`static` items", "planned for Phase 7"))
             }
-            TokenKind::Type => {
-                return Err(self.unsupported_item("type aliases", "planned for Phase 6"))
-            }
+            TokenKind::Type => return Err(self.unsupported_item("type aliases", "not planned yet")),
             TokenKind::Eof if docs.is_empty() && attrs.is_empty() && vis == Visibility::Private => {
                 return Err(crate::ParseError);
             }
@@ -698,7 +696,7 @@ impl Parser<'_, '_> {
             return Err(self.error_unsupported(
                 "explicit `self` types (`self: Type`)",
                 at,
-                "planned for Phase 6",
+                "not planned yet",
             ));
         }
         if !in_impl {
@@ -1086,7 +1084,7 @@ impl Parser<'_, '_> {
                 return Err(self.error_unsupported(
                     "bounds on associated types",
                     span,
-                    "planned for Phase 6",
+                    "not planned yet",
                 ));
             }
             TokenKind::Where => {
@@ -1251,7 +1249,7 @@ impl Parser<'_, '_> {
                 return Err(self.error_unsupported(
                     "function pointer types",
                     start,
-                    "planned for Phase 6",
+                    "not planned yet",
                 ))
             }
             TokenKind::Ident | TokenKind::SelfType => {

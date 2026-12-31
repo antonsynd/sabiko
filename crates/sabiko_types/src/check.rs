@@ -3662,7 +3662,7 @@ impl<'a> FnCtxt<'a> {
                                         format!("the constructor of variant `{name}` cannot be used as a value yet"),
                                     )
                                     .with_label(expr.span, "tuple-variant constructors are only callable")
-                                    .with_note("function pointers and closures are planned for Phase 6; see docs/PLAN.md"),
+                                    .with_note("function pointers are not planned yet; see docs/PLAN.md"),
                                 );
                                 Ty::Error
                             }
@@ -3738,9 +3738,7 @@ impl<'a> FnCtxt<'a> {
                     format!("function `{name}` cannot be used as a value yet"),
                 )
                 .with_label(expr.span, "function items are only callable")
-                .with_note(
-                    "function pointers and closures are planned for Phase 6; see docs/PLAN.md",
-                ),
+                .with_note("function pointers are not planned yet; see docs/PLAN.md"),
             );
             return Ty::Error;
         }

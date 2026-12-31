@@ -224,7 +224,7 @@ SourceFile
     │ ──┬─  
     │   ╰─── not supported in this version of Sabiko
     │ 
-    │ Note: planned for Phase 6; see docs/PLAN.md
+    │ Note: not planned yet; see docs/PLAN.md
 ────╯
 [E0107] Error: not yet supported: tuple structs
     ╭─[ errors_unsupported.sabi:31:13 ]

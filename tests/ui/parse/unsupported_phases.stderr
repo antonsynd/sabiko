@@ -88,3 +88,30 @@
     │ 
     │ Note: only an index `e[a..b]` is supported until range values (planned for Phase 6); see docs/PLAN.md
 ────╯
+[E0107] Error: not yet supported: type aliases
+    ╭─[ tests/ui/parse/unsupported_phases.sabi:24:1 ]
+    │
+ 24 │ type N = i32; //~ ERROR E0107 type aliases
+    │ ──┬─  
+    │   ╰─── not supported in this version of Sabiko
+    │ 
+    │ Note: not planned yet; see docs/PLAN.md
+────╯
+[E0107] Error: not yet supported: function pointer types
+    ╭─[ tests/ui/parse/unsupported_phases.sabi:25:9 ]
+    │
+ 25 │ fn J(f: fn(i32) -> i32) {} //~ ERROR E0107 function pointer types
+    │         ─┬  
+    │          ╰── not supported in this version of Sabiko
+    │ 
+    │ Note: not planned yet; see docs/PLAN.md
+────╯
+[E0107] Error: not yet supported: explicit `self` types (`self: Type`)
+    ╭─[ tests/ui/parse/unsupported_phases.sabi:27:14 ]
+    │
+ 27 │     fn K(self: &T) {} //~ ERROR E0107 explicit `self` types
+    │              ┬  
+    │              ╰── not supported in this version of Sabiko
+    │ 
+    │ Note: not planned yet; see docs/PLAN.md
+────╯
