@@ -1,0 +1,13 @@
+// Valid Rust that Sabiko rejects for now: comparing arrays and slices with an operator
+// (#117). The note names the comparison trait's method, which works.
+fn F(s: &[i32], t: &[i32]) {
+    let lt = s < t; //~ ERROR E0107 not yet supported: comparing arrays and slices
+    let ge = s >= t; //~ ERROR E0107 not yet supported: comparing arrays and slices
+    let ok = s.lt(t);
+}
+fn Main() {
+    let a = [1, 2];
+    let b = [1, 3];
+    let eq = a == b; //~ ERROR E0107 not yet supported: comparing arrays and slices
+    let ok = a.eq(&b);
+}

@@ -4784,26 +4784,28 @@ impl<'a> FnCtxt<'a> {
                 )
                 .with_label(
                     span,
-                    format!("`{}` on arrays and slices is not yet supported", op.as_str()),
+                    format!(
+                        "`{}` on arrays and slices is not yet supported",
+                        op.as_str()
+                    ),
                 )
-                .with_note(
-                    "array comparison arrives with the comparison traits in Phase 6; see docs/PLAN.md. Compare the elements one by one instead",
-                ),
+                .with_note(comparison_method_note(op)),
             );
             return;
         }
         if op.is_comparison() && matches!(referent, Ty::Tuple(_)) {
             // Valid Rust (tuples of comparable elements are `PartialEq`/`PartialOrd`), but
-            // the comparison traits arrive in Phase 6, as for structs.
+            // operators do not use the comparison traits yet (#117), as for structs.
             self.error(
                 Diagnostic::error(
                     ErrorCode::UNSUPPORTED_SYNTAX,
                     "not yet supported: comparing tuples",
                 )
-                .with_label(span, format!("`{}` on tuples is not yet supported", op.as_str()))
-                .with_note(
-                    "tuple comparison arrives with the comparison traits in Phase 6; see docs/PLAN.md. Compare the elements one by one instead",
-                ),
+                .with_label(
+                    span,
+                    format!("`{}` on tuples is not yet supported", op.as_str()),
+                )
+                .with_note(comparison_method_note(op)),
             );
             return;
         }
@@ -8313,6 +8315,24 @@ fn on_cycles(next: &[Vec<usize>]) -> Vec<bool> {
     (0..n)
         .map(|v| sizes[component[v]] > 1 || next[v].contains(&v))
         .collect()
+}
+
+/// The note of a comparison operator on a tuple, an array or a slice: the comparison
+/// traits' methods work (decisions 126 and 131), the operators do not yet (#117).
+fn comparison_method_note(op: BinOp) -> String {
+    let method = match op {
+        BinOp::Eq => "eq",
+        BinOp::Ne => "ne",
+        BinOp::Lt => "lt",
+        BinOp::Le => "le",
+        BinOp::Gt => "gt",
+        _ => "ge",
+    };
+    format!(
+        "planned for Phase 6; see docs/PLAN.md. The method of the comparison trait works: \
+         `a.{method}(&b)` for `a {} b`",
+        op.as_str()
+    )
 }
 
 /// Whether `==`, `<` and the other comparisons apply to values of type `ty` (resolved at

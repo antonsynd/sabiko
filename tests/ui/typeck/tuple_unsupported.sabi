@@ -1,6 +1,6 @@
 // Valid Rust that Sabiko rejects for now, each with a "not yet supported" error rather than
-// different semantics: comparing tuples (the comparison traits arrive in Phase 6, as for
-// structs; `tests/pending/tuples/known_gap/equality.sabi` keeps rustc's behaviour), also
+// different semantics: comparing tuples with an operator (the traits' methods work, #117;
+// `tests/pending/tuples/known_gap/equality.sabi` keeps rustc's behaviour), also
 // through references.
 fn Main() {
     let a = (1, 'b', true);

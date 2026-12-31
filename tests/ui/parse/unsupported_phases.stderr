@@ -1,0 +1,90 @@
+[E0107] Error: not yet supported: tuple structs
+   ╭─[ tests/ui/parse/unsupported_phases.sabi:2:9 ]
+   │
+ 2 │ struct T(i32); //~ ERROR E0107 tuple structs
+   │         ┬  
+   │         ╰── not supported in this version of Sabiko
+   │ 
+   │ Note: not planned yet; see docs/PLAN.md
+───╯
+[E0107] Error: not yet supported: trait object types
+   ╭─[ tests/ui/parse/unsupported_phases.sabi:3:10 ]
+   │
+ 3 │ fn A(x: &dyn Tr) {} //~ ERROR E0107 trait object types
+   │          ─┬─  
+   │           ╰─── not supported in this version of Sabiko
+   │ 
+   │ Note: planned for Phase 7; see docs/PLAN.md
+───╯
+[E0107] Error: not yet supported: `impl Trait` types
+   ╭─[ tests/ui/parse/unsupported_phases.sabi:4:10 ]
+   │
+ 4 │ fn B(x: &impl Tr) {} //~ ERROR E0107 `impl Trait` types
+   │          ──┬─  
+   │            ╰─── not supported in this version of Sabiko
+   │ 
+   │ Note: not planned yet; see docs/PLAN.md
+───╯
+[E0107] Error: not yet supported: the never type `!`
+   ╭─[ tests/ui/parse/unsupported_phases.sabi:5:11 ]
+   │
+ 5 │ fn C() -> ! { loop {} } //~ ERROR E0107 the never type `!`
+   │           ┬  
+   │           ╰── not supported in this version of Sabiko
+   │ 
+   │ Note: planned for Phase 9; see docs/PLAN.md
+───╯
+[E0107] Error: not yet supported: `for` loops
+   ╭─[ tests/ui/parse/unsupported_phases.sabi:7:5 ]
+   │
+ 7 │     for i in x {} //~ ERROR E0107 `for` loops
+   │     ─┬─  
+   │      ╰─── not supported in this version of Sabiko
+   │ 
+   │ Note: planned for Phase 6; see docs/PLAN.md
+───╯
+[E0107] Error: not yet supported: loop labels
+    ╭─[ tests/ui/parse/unsupported_phases.sabi:10:5 ]
+    │
+ 10 │     'a: loop {} //~ ERROR E0107 loop labels
+    │     ─┬  
+    │      ╰── not supported in this version of Sabiko
+    │ 
+    │ Note: not planned yet; see docs/PLAN.md
+────╯
+[E0107] Error: not yet supported: loop labels
+    ╭─[ tests/ui/parse/unsupported_phases.sabi:13:18 ]
+    │
+ 13 │     loop { break 'a; } //~ ERROR E0107 loop labels
+    │                  ─┬  
+    │                   ╰── not supported in this version of Sabiko
+    │ 
+    │ Note: not planned yet; see docs/PLAN.md
+────╯
+[E0107] Error: not yet supported: loop labels
+    ╭─[ tests/ui/parse/unsupported_phases.sabi:16:21 ]
+    │
+ 16 │     loop { continue 'a; } //~ ERROR E0107 loop labels
+    │                     ─┬  
+    │                      ╰── not supported in this version of Sabiko
+    │ 
+    │ Note: not planned yet; see docs/PLAN.md
+────╯
+[E0107] Error: not yet supported: struct update syntax (`..base`)
+    ╭─[ tests/ui/parse/unsupported_phases.sabi:19:15 ]
+    │
+ 19 │     S { X: 1, ..s } //~ ERROR E0107 struct update syntax (`..base`)
+    │               ─┬  
+    │                ╰── not supported in this version of Sabiko
+    │ 
+    │ Note: not planned yet; see docs/PLAN.md
+────╯
+[E0107] Error: not yet supported: range expressions outside an index
+    ╭─[ tests/ui/parse/unsupported_phases.sabi:22:14 ]
+    │
+ 22 │     let r = 1..2; //~ ERROR E0107 range expressions outside an index
+    │              ─┬  
+    │               ╰── not supported in this version of Sabiko
+    │ 
+    │ Note: only an index `e[a..b]` is supported until range values (planned for Phase 6); see docs/PLAN.md
+────╯

@@ -1,0 +1,27 @@
+[E0107] Error: not yet supported: comparing arrays and slices
+   ╭─[ tests/ui/typeck/array_comparison_unsupported.sabi:4:14 ]
+   │
+ 4 │     let lt = s < t; //~ ERROR E0107 not yet supported: comparing arrays and slices
+   │              ──┬──  
+   │                ╰──── `<` on arrays and slices is not yet supported
+   │ 
+   │ Note: planned for Phase 6; see docs/PLAN.md. The method of the comparison trait works: `a.lt(&b)` for `a < b`
+───╯
+[E0107] Error: not yet supported: comparing arrays and slices
+   ╭─[ tests/ui/typeck/array_comparison_unsupported.sabi:5:14 ]
+   │
+ 5 │     let ge = s >= t; //~ ERROR E0107 not yet supported: comparing arrays and slices
+   │              ───┬──  
+   │                 ╰──── `>=` on arrays and slices is not yet supported
+   │ 
+   │ Note: planned for Phase 6; see docs/PLAN.md. The method of the comparison trait works: `a.ge(&b)` for `a >= b`
+───╯
+[E0107] Error: not yet supported: comparing arrays and slices
+    ╭─[ tests/ui/typeck/array_comparison_unsupported.sabi:11:14 ]
+    │
+ 11 │     let eq = a == b; //~ ERROR E0107 not yet supported: comparing arrays and slices
+    │              ───┬──  
+    │                 ╰──── `==` on arrays and slices is not yet supported
+    │ 
+    │ Note: planned for Phase 6; see docs/PLAN.md. The method of the comparison trait works: `a.eq(&b)` for `a == b`
+────╯
