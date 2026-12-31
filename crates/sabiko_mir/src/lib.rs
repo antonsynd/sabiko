@@ -230,10 +230,11 @@ pub struct Body {
     /// The locals with a type the program wrote, if its well-formedness relates lifetimes.
     /// For the borrow checker; later passes neither use nor update it.
     pub ascribed: HashMap<Local, Ascribed>,
-    /// The spans of the program's assignments (`p = e`) to places with drop glue: rustc
-    /// drops the old value there, whether or not the place holds one, and the drop may
-    /// unwind. For the borrow checker, as `ascribed`.
-    pub replacements: HashSet<Span>,
+    /// Assignments that cannot panic here but unwind in rustc's MIR, by span and
+    /// destination: `p = e` to a place with drop glue, whose old value rustc drops (even
+    /// where there is none), and what rustc compiles to a call, a `len()` and a comparison
+    /// of references, strings or `()`. For the borrow checker, as `ascribed`.
+    pub unwinding: HashSet<(Span, Place)>,
     pub span: Span,
 }
 
@@ -1202,7 +1203,7 @@ mod tests {
             ],
             cleanups: Vec::new(),
             ascribed: sabiko_span::fx::HashMap::default(),
-            replacements: sabiko_span::fx::HashSet::default(),
+            unwinding: sabiko_span::fx::HashSet::default(),
             span: Span::dummy(),
         };
         // The `else` before the `then`, the loop's exit before its body, then the block

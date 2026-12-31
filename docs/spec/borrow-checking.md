@@ -205,8 +205,8 @@ Loans (E0408–E0413):
   drops use, so a `(&T, D<i32>)` does not keep its reference's loans alive. Only a value that
   may still be there is dropped: not one that was moved as a whole, on the paths that moved
   it. An assignment to the variable uses what the old value holds.
-- A panic drops the values in scope as well, innermost first, from every call, drop, checked
-  operation, assignment to a place with drop glue, and loop. So `G();` between `r = D { V: &x
+- A panic drops the values in scope as well, innermost first, from every call (`len()`
+  and a comparison of references, strings or `()` are calls in rustc), drop, checked operation, assignment to a place with drop glue, and loop. So `G();` between `r = D { V: &x
   };` and `Take(r);` is E0413 when `x` has drop glue and is declared after `r`, and `x = 5;
   loop {}` is E0410 while such an `r` is in scope.
 

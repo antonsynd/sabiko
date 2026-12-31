@@ -1,0 +1,32 @@
+// The value is moved out of the tuple before the old one is dropped, and only that drop
+// may unwind.
+struct D<T> { V: T }
+impl<T> Drop for D<T> { fn drop(&mut self) {} }
+struct N { I: i32 }
+impl Drop for N { fn drop(&mut self) {} }
+fn F0() {
+    let m = N { I: 0 };
+    let t = (D { V: &m }, 1);
+    let mut b = 0;
+    let mut r = D { V: &m };
+    let x = N { I: 1 };
+    r.V = &x;
+    (r, b) = t;
+}
+fn F1() {
+    let m = N { I: 0 };
+    let t = (D { V: &m }, 1);
+    let mut r = D { V: &m };
+    let x = N { I: 1 };
+    r.V = &x;
+    (r, _) = t;
+}
+fn F2() {
+    let m = N { I: 0 };
+    let t = [D { V: &m }];
+    let mut r = D { V: &m };
+    let x = N { I: 1 };
+    r.V = &x;
+    [r] = t;
+}
+fn Main() {}

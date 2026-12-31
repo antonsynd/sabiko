@@ -1,0 +1,15 @@
+// A string pattern is compared by a call too.
+struct D<T> { V: T }
+impl<T> Drop for D<T> { fn drop(&mut self) {} }
+struct N { I: i32 }
+impl Drop for N { fn drop(&mut self) {} }
+fn Take<T>(t: T) {}
+fn F0(s: &str) {
+    let m = N { I: 0 };
+    let mut r = D { V: &m };
+    let x = N { I: 1 };
+    r.V = &x;
+    match s { "a" => {} _ => {} }
+    Take(r);
+}
+fn Main() {}

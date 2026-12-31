@@ -137,7 +137,7 @@ around drops, of which rustc rejects 7,200: the same verdicts and codes. The rev
 another 160,000 random functions and found that a `T: Copy` counted as having drop glue in a
 generic body, which made valid programs E0413, and that #329 was open in arms with a guard;
 both are fixed. The engine now runs `Algorithm::Hybrid`, which makes bodies without errors
-four to five times as fast to check when many references are live. Tests: 43 programs in
+four to five times as fast to check when many references are live. Tests: 50 programs in
 `tests/differential/drop_liveness`, 20 in `tests/differential/loans`, the UI test
 `borrowck/drop_uses_borrow` and `run/matches/guard_borrows_mut_ref_binding`. Gaps: an
 annotated `let y: &T = v` with `v` mutably borrowed is E0411 where rustc reports E0502

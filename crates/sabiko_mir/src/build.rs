@@ -350,7 +350,7 @@ impl<'a> Builder<'a> {
             blocks: vec![BasicBlockData::default()],
             cleanups: Vec::new(),
             ascribed: HashMap::default(),
-            replacements: HashSet::default(),
+            unwinding: HashSet::default(),
             span: item.span,
         };
         Self {
@@ -1591,7 +1591,13 @@ impl<'a> Builder<'a> {
                 if let Some(fake) = fake {
                     self.push_stmt(StatementKind::PlaceMention(Place::local(fake)), span);
                 }
-                self.assign(dest.clone(), Rvalue::BinaryOp(*op, lhs, rhs), span);
+                let is_call = op.is_comparison() && is_compared_by_call(&lhs.ty(&self.body));
+                let rvalue = Rvalue::BinaryOp(*op, lhs, rhs);
+                if is_call {
+                    self.assign_unwinding(dest.clone(), rvalue, span);
+                } else {
+                    self.assign(dest.clone(), rvalue, span);
+                }
             }
             ExprKind::Assign(..) | ExprKind::AssignOp(..) => {
                 self.lower_assign(expr);
@@ -1703,7 +1709,8 @@ impl<'a> Builder<'a> {
                     Rvalue::Ref(BorrowKind::Shared, place),
                     receiver.span,
                 );
-                self.assign(dest.clone(), Rvalue::Len(Place::local(temp).deref()), span);
+                let len = Rvalue::Len(Place::local(temp).deref());
+                self.assign_unwinding(dest.clone(), len, span);
             }
             ExprKind::MethodCall { receiver, args, .. } => {
                 self.in_operand_scope(Some(expr), span, |this| {
@@ -2386,7 +2393,7 @@ impl<'a> Builder<'a> {
         }
         let lhs = self.place_operand(lhs);
         let rhs = self.place_operand(rhs);
-        self.assign(dest.clone(), Rvalue::BinaryOp(op, lhs, rhs), span);
+        self.assign_unwinding(dest.clone(), Rvalue::BinaryOp(op, lhs, rhs), span);
     }
 
     /// A reference operand of a comparison, as a temporary holding the reference. A place
@@ -2501,8 +2508,15 @@ impl<'a> Builder<'a> {
                 // precedes the store), so a panic there still drops `v`.
                 self.push_stmt(StatementKind::PlaceMention(place.clone()), span);
             }
-            self.body.replacements.insert(span);
+            self.assign_unwinding(place, rvalue, span);
+        } else {
+            self.assign(place, rvalue, span);
         }
+    }
+
+    /// `place = rvalue`, which unwinds in rustc (see [`Body::unwinding`]).
+    fn assign_unwinding(&mut self, place: Place, rvalue: Rvalue, span: Span) {
+        self.body.unwinding.insert((span, place.clone()));
         self.assign(place, rvalue, span);
     }
 
@@ -3142,6 +3156,12 @@ fn strip_parens(mut e: &Expr) -> &Expr {
         e = inner;
     }
     e
+}
+
+/// Whether rustc compiles a comparison of two values of type `ty`, by an operator or a
+/// pattern, to a call of `PartialEq` or `PartialOrd`, not to an operation of its MIR.
+fn is_compared_by_call(ty: &Ty) -> bool {
+    matches!(ty, Ty::Ref(..) | Ty::Unit)
 }
 
 /// Whether `rvalue` moves any of its operands.

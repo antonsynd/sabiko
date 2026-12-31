@@ -37,7 +37,7 @@ const RUSTC_PRELUDE: &str = "#![allow(nonstandard_style, unused, dead_code)]\n\
 const RUSTC_BORROW_CODES: &[&str] = &[
     "E0106", "E0204", "E0309", "E0311", "E0373", "E0381", "E0382", "E0384", "E0499", "E0502",
     "E0503", "E0505", "E0506", "E0507", "E0508", "E0509", "E0510", "E0515", "E0521", "E0594",
-    "E0596", "E0597", "E0623", "E0716",
+    "E0596", "E0597", "E0623", "E0713", "E0716",
 ];
 
 /// rustc errors without a code that are still borrow-checker verdicts.

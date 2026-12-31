@@ -253,9 +253,7 @@ fn Fill<!>(_1: &mut S<!>, _2: Option<!>) -> i32 {
         StorageLive(_5);
         StorageLive(_6);
         _6 = &two_phase mut (*_1);
-        StorageLive(_7);
-        _7 = copy _3;
-        goto -> bb7;
+        _5 = S::Push::<!>(move _6, copy _3) -> bb7;
     }
 
     bb2: {
@@ -279,37 +277,21 @@ fn Fill<!>(_1: &mut S<!>, _2: Option<!>) -> i32 {
 
     bb6: {
         StorageDead(_4);
-        goto -> bb12;
-    }
-
-    bb7: {
-        _5 = S::Push::<!>(move _6, copy _7) -> bb8;
-    }
-
-    bb8: {
-        StorageDead(_7);
-        StorageDead(_6);
-        StorageDead(_5);
-        StorageLive(_8);
-        _8 = copy _3;
         goto -> bb9;
     }
 
-    bb9: {
-        _0 = Consume::<!>(copy _8) -> bb10;
+    bb7: {
+        StorageDead(_6);
+        StorageDead(_5);
+        _0 = Consume::<!>(copy _3) -> bb8;
     }
 
-    bb10: {
-        StorageDead(_8);
-        goto -> bb11;
-    }
-
-    bb11: {
+    bb8: {
         StorageDead(_3);
         goto -> bb6;
     }
 
-    bb12: {
+    bb9: {
         return;
     }
 }
@@ -410,24 +392,17 @@ fn Push1<!>(_1: &mut S<!>, _2: &(i32, !)) -> i32 {
         StorageLive(_3);
         StorageLive(_4);
         _4 = &two_phase mut (*_1);
-        StorageLive(_5);
-        _5 = copy (*_2).1;
-        goto -> bb1;
+        _3 = S::Push::<!>(move _4, copy (*_2).1) -> bb1;
     }
 
     bb1: {
-        _3 = S::Push::<!>(move _4, copy _5) -> bb2;
-    }
-
-    bb2: {
-        StorageDead(_5);
         StorageDead(_4);
         StorageDead(_3);
         _0 = copy (*_2).0;
-        goto -> bb3;
+        goto -> bb2;
     }
 
-    bb3: {
+    bb2: {
         return;
     }
 }

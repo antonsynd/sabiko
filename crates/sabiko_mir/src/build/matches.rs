@@ -72,7 +72,9 @@ use sabiko_span::Span;
 use sabiko_types::{rest_positions, ConstValue, Mutability, PatConst, Ty};
 
 use super::match_tree::{self, FlatPat, Leaf, MatchPair, TestCase};
-use super::{is_extending_pattern, is_place_expr, Builder, LoopScope, ValueDest};
+use super::{
+    is_compared_by_call, is_extending_pattern, is_place_expr, Builder, LoopScope, ValueDest,
+};
 use crate::{
     BasicBlock, BinOp, Body, BorrowKind, Constant, FakeBorrowKind, FakeReadCause, Local, LocalDecl,
     LocalKind, Operand, Place, PlaceElem, Rvalue, StatementKind, SubsliceKind, TerminatorKind,
@@ -521,11 +523,12 @@ impl Builder<'_> {
             value,
             span,
         });
-        self.assign(
-            Place::local(temp),
-            Rvalue::BinaryOp(op, lhs, constant),
-            span,
-        );
+        let test = Rvalue::BinaryOp(op, lhs, constant);
+        if is_compared_by_call(ty) {
+            self.assign_unwinding(Place::local(temp), test, span);
+        } else {
+            self.assign(Place::local(temp), test, span);
+        }
         let ok = self.new_block();
         self.note_fail();
         // rustc switches on an integer or `char` itself, the failure its `otherwise`, and

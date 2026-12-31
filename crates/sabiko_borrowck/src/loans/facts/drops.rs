@@ -16,10 +16,10 @@
 //! A panic drops the locals too. Each cleanup scope ([`sabiko_mir::CleanupData`]) gets the
 //! two points of a location of its own (`LocationTable::cleanup_start`), where its local is
 //! dropped, with an edge to its parent's; every point that may unwind has an edge to the
-//! innermost scope around it. Those points are rustc's: calls (printing included), drops
-//! (also of a moved value), checked operations, assignments that replace a value with drop
-//! glue, and the head of every loop (rustc's false unwind edge, so that even `loop {}`
-//! drops what is in scope).
+//! innermost scope around it. Those points are rustc's: calls (printing, `len()` and
+//! comparisons of references included), drops (also of a moved value), checked operations,
+//! assignments that replace a value with drop glue, and the head of every loop (rustc's
+//! false unwind edge, so that even `loop {}` drops what is in scope).
 
 use sabiko_mir::elaborate::statement_may_panic;
 use sabiko_mir::{
@@ -193,10 +193,10 @@ impl Generator<'_> {
                 self.replace(dest, location, state);
             }
             MaybeHoldsValue.apply_statement(state, statement, location);
-            if matches!(statement.kind, StatementKind::Assign(..))
-                && body.replacements.contains(&statement.span)
-            {
-                self.unwind(mid, scope, state);
+            if let StatementKind::Assign(dest, _) = &statement.kind {
+                if body.unwinding.contains(&(statement.span, dest.clone())) {
+                    self.unwind(mid, scope, state);
+                }
             }
             self.define_dropped(mid, |local| {
                 before.contains(local) && !state.contains(local)

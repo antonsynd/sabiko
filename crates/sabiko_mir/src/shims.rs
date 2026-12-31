@@ -257,7 +257,7 @@ impl<'a> Builder<'a> {
             blocks: vec![BasicBlockData::default()],
             cleanups: Vec::new(),
             ascribed: HashMap::default(),
-            replacements: HashSet::default(),
+            unwinding: HashSet::default(),
             span,
         };
         Self {
