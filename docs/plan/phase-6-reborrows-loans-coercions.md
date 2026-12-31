@@ -136,6 +136,6 @@ annotated `let`s, 46 for `@` patterns and 31 for guards, and with 18,000 random 
 around drops, of which rustc rejects 7,200: the same verdicts and codes. Tests: 38 programs in
 `tests/differential/drop_liveness`, 18 in `tests/differential/loans`, the UI test
 `borrowck/drop_uses_borrow` and `run/matches/guard_borrows_mut_ref_binding`. Gaps: an annotated
-`let y: &T = v` with `v` mutably borrowed is E0411 where rustc reports E0502 (E0408); a
-`loop` that nothing jumps back to; a borrowed temporary in a struct literal (`let r = D { V:
+`let y: &T = v` with `v` mutably borrowed is E0411 where rustc reports E0502 (E0408; #347);
+a `loop` that nothing jumps back to (#348); a borrowed temporary in a struct literal (`let r = D { V:
 &N { .. } };`) is not extended (#300), which the drop of `r` now shows.
