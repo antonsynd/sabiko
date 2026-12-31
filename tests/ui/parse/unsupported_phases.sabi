@@ -26,3 +26,8 @@ fn J(f: fn(i32) -> i32) {} //~ ERROR E0107 function pointer types
 impl T {
     fn K(self: &T) {} //~ ERROR E0107 explicit `self` types
 }
+static O: i32 = 1; //~ ERROR E0107 `static` items
+fn L() {
+    fn M() {} //~ ERROR E0107 items inside function bodies
+}
+#![allow(unused)] //~ ERROR E0107 inner attributes

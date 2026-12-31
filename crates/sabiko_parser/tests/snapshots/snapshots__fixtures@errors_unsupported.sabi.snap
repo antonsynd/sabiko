@@ -215,7 +215,7 @@ SourceFile
     │ ───┬──  
     │    ╰──── not supported in this version of Sabiko
     │ 
-    │ Note: planned for Phase 7; see docs/PLAN.md
+    │ Note: not planned yet; see docs/PLAN.md
 ────╯
 [E0107] Error: not yet supported: type aliases
     ╭─[ errors_unsupported.sabi:30:1 ]
