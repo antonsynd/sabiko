@@ -511,16 +511,12 @@ input_file: crates/sabiko_codegen/tests/fixtures/comparison_shims.sabi
     .custom instance void [System.Runtime]System.Runtime.CompilerServices.IsReadOnlyAttribute::.ctor() = ( 01 00 00 00 )
     .maxstack 2
     .locals init (
-      [0] valuetype 'core::Ordering' '_0',
-      [1] int32& '_5',
-      [2] int32& '_8'
+      [0] valuetype 'core::Ordering' '_0'
     )
   BB0:
-    ldarg.1
-    stloc.1
     ldarg.0
     ldind.i4
-    ldloc.1
+    ldarg.1
     ldind.i4
     clt
   BB1:
@@ -534,11 +530,9 @@ input_file: crates/sabiko_codegen/tests/fixtures/comparison_shims.sabi
     ldloc.0
     ret
   BB3:
-    ldarg.1
-    stloc.2
     ldarg.0
     ldind.i4
-    ldloc.2
+    ldarg.1
     ldind.i4
     ceq
   BB4:
@@ -722,16 +716,12 @@ input_file: crates/sabiko_codegen/tests/fixtures/comparison_shims.sabi
     .custom instance void [System.Runtime]System.Runtime.CompilerServices.IsReadOnlyAttribute::.ctor() = ( 01 00 00 00 )
     .maxstack 2
     .locals init (
-      [0] valuetype 'core::Ordering' '_0',
-      [1] native int& '_5',
-      [2] native int& '_8'
+      [0] valuetype 'core::Ordering' '_0'
     )
   BB0:
-    ldarg.1
-    stloc.1
     ldarg.0
     ldind.i
-    ldloc.1
+    ldarg.1
     ldind.i
     clt
   BB1:
@@ -745,11 +735,9 @@ input_file: crates/sabiko_codegen/tests/fixtures/comparison_shims.sabi
     ldloc.0
     ret
   BB3:
-    ldarg.1
-    stloc.2
     ldarg.0
     ldind.i
-    ldloc.2
+    ldarg.1
     ldind.i
     ceq
   BB4:

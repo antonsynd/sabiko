@@ -171,15 +171,10 @@ input_file: crates/sabiko_codegen/tests/fixtures/comparisons.sabi
     .param [2]
     .custom instance void [System.Runtime]System.Runtime.CompilerServices.IsReadOnlyAttribute::.ctor() = ( 01 00 00 00 )
     .maxstack 2
-    .locals init (
-      [0] valuetype [System.Runtime]System.ReadOnlySpan`1<char>& '_5'
-    )
   BB0:
-    ldarg.1
-    stloc.0
     ldarg.0
     ldobj valuetype [System.Runtime]System.ReadOnlySpan`1<char>
-    ldloc.0
+    ldarg.1
     ldobj valuetype [System.Runtime]System.ReadOnlySpan`1<char>
     call valuetype 'core::Ordering' 'Comparisons'::'core::StrCmp'(valuetype [System.Runtime]System.ReadOnlySpan`1<char>, valuetype [System.Runtime]System.ReadOnlySpan`1<char>)
   BB1:
@@ -328,16 +323,12 @@ input_file: crates/sabiko_codegen/tests/fixtures/comparisons.sabi
     .custom instance void [System.Runtime]System.Runtime.CompilerServices.IsReadOnlyAttribute::.ctor() = ( 01 00 00 00 )
     .maxstack 2
     .locals init (
-      [0] valuetype 'core::Ordering' '_0',
-      [1] int32& '_5',
-      [2] int32& '_8'
+      [0] valuetype 'core::Ordering' '_0'
     )
   BB0:
-    ldarg.1
-    stloc.1
     ldarg.0
     ldind.i4
-    ldloc.1
+    ldarg.1
     ldind.i4
     clt
   BB1:
@@ -351,11 +342,9 @@ input_file: crates/sabiko_codegen/tests/fixtures/comparisons.sabi
     ldloc.0
     ret
   BB3:
-    ldarg.1
-    stloc.2
     ldarg.0
     ldind.i4
-    ldloc.2
+    ldarg.1
     ldind.i4
     ceq
   BB4:

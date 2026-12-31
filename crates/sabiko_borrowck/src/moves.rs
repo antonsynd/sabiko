@@ -347,18 +347,10 @@ fn for_each_rvalue_operand<'a>(rvalue: &'a Rvalue, mut f: impl FnMut(&'a Operand
 
 pub(crate) fn for_each_terminator_operand<'a>(
     terminator: &'a Terminator,
-    mut f: impl FnMut(&'a Operand),
+    f: impl FnMut(&'a Operand),
 ) {
-    match &terminator.kind {
-        TerminatorKind::SwitchInt { discr, .. } => f(discr),
-        TerminatorKind::Call { args, .. } => args.iter().for_each(f),
-        // A drop is not a use: dropping a moved-out value is drop elaboration's business.
-        TerminatorKind::Drop { .. }
-        | TerminatorKind::Goto { .. }
-        | TerminatorKind::FalseEdge { .. }
-        | TerminatorKind::Return
-        | TerminatorKind::Unreachable => {}
-    }
+    // A drop has none: dropping a moved-out value is drop elaboration's business.
+    terminator.kind.operands().iter().for_each(f);
 }
 
 /// The places moved out of at a statement or terminator.

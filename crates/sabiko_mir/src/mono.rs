@@ -862,7 +862,7 @@ fn copy_copy_operands(body: &mut Body, typeck: &TypeckResults) {
     }
 }
 
-fn rvalue_operands_mut(rvalue: &mut Rvalue, mut f: impl FnMut(&mut Operand)) {
+pub(crate) fn rvalue_operands_mut(rvalue: &mut Rvalue, mut f: impl FnMut(&mut Operand)) {
     match rvalue {
         Rvalue::Use(op)
         | Rvalue::UnaryOp(_, op)

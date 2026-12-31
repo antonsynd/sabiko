@@ -75,13 +75,15 @@ whose type is still open is not coerced, as before. When fields may hold referen
 
 ## Forwarding borrows, groundwork for the comparison operators (#117)
 
-Status (2026-12-31). Copy forwarding (decision 51) also replaces the read through a borrow
-that is read once, `t = &p; .. copy (*t).F`, by a read of `p.F`, under the conditions it had
-for copies, and puts a constant into its one use. A comparison trait's method called on two
-references, `a.eq(&b)`, compiles to the IL of `a == b`, which became shorter itself, as did
-derived `clone` and `eq` and `len()`. So the comparison operators can become calls of the
-traits' methods, as in rustc, without longer IL for references and strings. That a place is
-borrowed does not suffice for the conditions: `q` may be assigned while `*q` is borrowed.
-The pass applies all candidates of one walk instead of counting the mentions again after
-each: 2000 comparisons in one function compile in a third of the time.
+Status (2026-12-31). Copy forwarding (decision 51) also replaces the read through a shared
+reference that is read once: after `t = &p`, `copy (*t).F` is `copy p.F`, and after `t =
+copy r` it is `copy (*r).F`, under the conditions it had for copies. It puts a constant
+into its one use and deletes unread constants and borrows. A comparison trait's method
+called on two references, `a.eq(b)` or `a.eq(&b)`, compiles to the IL of `a == b`, which
+became shorter itself, as did derived `clone` and `eq` and `len()`. So the comparison
+operators can become calls of the traits' methods, as in rustc, without longer IL for
+references and strings. That a place is borrowed does not suffice for the conditions: `q`
+may be assigned while `*q` is borrowed. The pass applies all candidates of one walk instead
+of counting the mentions again after each: 2000 comparisons in one function compile in a
+third of the time.
 Tests: unit tests of `forward`, `run/comparisons/operand_reassigned_after_borrow`.
