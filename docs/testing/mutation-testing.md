@@ -1,0 +1,124 @@
+# Mutation testing
+
+Part of [TESTING.md](../TESTING.md).
+
+`scripts/mutants.sh [--shard k/n] [crate...]` runs `cargo mutants` (configuration in
+`.cargo/mutants.toml`) on `sabiko_borrowck`, `sabiko_codegen` and `sabiko_types`, testing
+each mutant with the suites that exercise the crate, and fails when a crate's score drops
+below its threshold. Scores and the list of known equivalent mutants are in the mutation logs
+(`mutation-log-*.md` in this directory);
+the nightly workflow runs it and uploads `mutants.out`.
+
+Setup: `cargo install cargo-mutants --locked --version 27.1.0` (the version the nightly pins: the script reads its `mutants.out` files), then `source tools/env.sh` and export
+`SABIKO_REQUIRE_DOTNET=1` so the .NET suites fail rather than skip (a skipped suite lowers
+the `sabiko_codegen` score). The script runs on macOS's stock bash 3.2 and, when rustup is
+installed, puts the pinned toolchain's `bin/` first on `PATH`, so a Homebrew `cargo` does
+not replace the pinned toolchain for the builds and tests cargo-mutants runs. It mutates sources in place for hours: do not
+edit or build in `crates/` while it runs, and run fuzzing from a separate `git worktree`.
+
+## Timeouts and shards
+
+Each mutant's tests get an explicit `--timeout` (300 seconds, `test_timeout` in the script;
+`MUTANTS_TEST_TIMEOUT` overrides it). cargo-mutants' own limit scales its baseline test run,
+and that run tests only the mutated package, not the `--test-package` suites. Before
+nightly run 18 (2026-11-06) the nightly runs used that limit: the `sabiko_codegen`
+baseline took 9 seconds, so the limit was the 60-second floor of `.cargo/mutants.toml`,
+while a mutant's full suite takes over a minute (`differential_run` alone takes 30
+seconds). The 44 codegen "timeouts" of run 18 were mutants that the fast tests did not
+kill: 37 were cut off in `generated`, before `interop` and `run_pass` ran, and 7 hung in
+`layout`. A timeout counts as caught, so a real survivor among them would have been
+counted as killed. Applied by hand, the one checked (`||` as `&&` in `payload_type_name`)
+is killed by `interop`. The nightly workflow runs each crate as round-robin shards
+(`scripts/mutants.sh --shard k/n <crate>`, one runner each, no verdict per shard): four
+for `sabiko_borrowck` and `sabiko_codegen`, eight for `sabiko_types` since run 25
+(2026-11-10), when its 1786 mutants took up to 2h18m per shard of four and one shard ran
+into the 150-minute job limit (#125). A `mutants-score` job then judges each crate on the
+counts of all its shards' `mutants.out` directories (`scripts/mutants.sh --score <crate>
+--shards n <dir>...`) and fails when a shard's results are missing or incomplete (see
+below). The longer timeout let three codegen mutants exhaust a
+runner's memory (run 19): `next += 1` as `next *= 1` in the worklist loops of
+`drop_glues`, `inline_array_structs` and `byref_tuple_structs` never advances, so the
+backend emits the first entry forever. `.cargo/mutants.toml` excludes those three; they
+hang every test that reaches them, so they are killed, not survivors. Unsharded, run 18 took 137 minutes for `sabiko_codegen`
+(685 mutants), and `sabiko_types` had tested 827 of its 1209 mutants (634 on 2026-11-05) when
+it hit the job's 180-minute limit, at 12.6 rather than 7.5 seconds each.
+
+## Incomplete results and runaway mutants (#165)
+
+Incomplete results and runaway mutants (#165). From nightly run 27 (2026-11-12, after
+#154 made every compilation about five times slower, #153) most `sabiko_types` and
+`sabiko_codegen` shards were cancelled at the 150-minute limit, yet `--score` passed
+`sabiko_codegen` on the 468 to 585 of its 720 mutants that had finished: a cancelled
+shard still uploads its `mutants.out`, and the score only checked that each had an
+`outcomes.json`. Now the script compares, for each `mutants.out`, the mutants
+cargo-mutants was given (`mutants.json`, written before the baseline) with those that
+have an outcome (`total_mutants` in `outcomes.json`, which cargo-mutants 27 rewrites after
+every mutant), and a shard run or `--score` fails with "shard k finished m of n mutants",
+printing the counts of what finished but no verdict. A shard run also fails when
+cargo-mutants exits with 1 (an error or an interruption) or 4 (the unmutated tree fails
+its tests: the script took 4 for "unviable" before and passed such a shard). A
+`mutants.out` without a readable `mutants.json`, or whose `total_mutants` is not a count
+no larger than that list, fails as well; a missing `outcomes.json` counts as 0 tested (a
+shard cancelled during its baseline), or as complete for an empty shard. cargo-mutants is
+pinned to 27.1.0 in the nightly, the version whose files and exit codes this reads.
+Two `sabiko_types` shards lost their runner mid-shard night after night, to two mutants
+that grew a test binary to 11 GB in under three minutes, long before the 300-second test
+timeout. `<=` as `>` in `select_trait_item`'s padding loop (`while args.len() <= n`)
+pushed inference variables forever for a trait without parameters; the padding is now a
+`saturating_sub` and an `extend`, with no loop condition to mutate. `==` as `!=` in
+`strongly_connected_components` (the supertrait cycle check) re-entered visited nodes
+forever; a `debug_assert!` that the Tarjan stack never outgrows the graph now panics in
+the first step past the bound, and a unit test on a cycle reaches it in the crate's own
+tests. Applied by hand (2026-11-17), the new padding's two mutants (`n + 1` as `n - 1`
+and `n * 1`) fail `differential` within 35 seconds, and the Tarjan mutant fails
+`no_panic` after 131 seconds (the test binaries before it take that long) with under
+0.4 GB resident in all, where it reached 11 GB before. The old padding mutant, put back
+by hand under a 4 GiB cap, aborted `differential` with a failed allocation 30 seconds
+in. The other padding loops cannot run away: `lower_trait_args`
+truncates its arguments first, `usefulness.rs`' `ids` loop's `<` as `>` is excluded, and
+`out.len() < tys.len()` is test code, which cargo-mutants does not mutate. The log names
+such a mutant now: the script passes `--caught --unviable`, so every finished mutant is
+printed, where only the missed and the timed-out ones were and the last line was 12 to
+25 mutants before the killer. And each test process runs under `prlimit --as`
+(`MUTANTS_MEMORY_LIMIT_GIB`, default 8 GiB, 0 turns it off), set as cargo's target runner
+so that it covers the test binaries and the `sabikoc` and `dotnet` processes they start
+but not the `rustc` and linker that build a mutant, whose failure would count it as
+unviable: a test that reaches the cap aborts on a failed allocation, which counts as
+caught, instead of taking the runner down. Measured on the unmutated tree, the largest
+Rust test binary peaks at 1.8 GiB of address space (under 0.1 GiB resident) and every
+suite of the three crates passes under the cap; `dotnet` reserves 54 GiB of address
+space uncapped and sizes its reservation to the limit. Core dumps are off under the cap.
+The cap is per process, not per run. It reliably contains a runaway inside one test
+process, which both `sabiko_types` killers were, but `sabikoc`'s suites run up to eight
+`sabikoc` and `dotnet` processes at once (`parallel_map` in
+`crates/sabikoc/tests/common/mod.rs`, at `--test-threads=2`), each allowed the full 8 GiB,
+so a `sabiko_codegen` runaway reached only through them could still exhaust a 16 GB
+runner. A cap on the whole run, a cgroup's `MemoryMax` (`systemd-run --scope -p
+MemoryMax=…` around `cargo mutants`), is a possible follow-up once it is shown to work
+non-interactively on a GitHub ubuntu runner (it needs a user systemd instance or `sudo`).
+Without `prlimit` (macOS) the tests run uncapped, with a warning. The time budget (part 1
+of #165): since #153 (decision 98) a `sabiko_types` mutant's test command (`cargo test -p
+sabiko_types -p sabiko_driver -p sabiko_mir -- --test-threads=2`) takes 91 to 109 s on the
+development machine under load, against 151 to 167 s before; the shard counts are judged
+after the next nightly.
+
+## The time budget (#165, decision 108)
+
+The time budget, again (2026-11-25, decision 108). Nightly runs 34 to 39 cancelled all
+eight `sabiko_types` shards at the limit every night: #186 to #188 brought the crate to
+2577 mutants (322 per shard), of which 68 to 72% finished. Over run 39's finished
+mutants a shard spent 19.3 runner-hours, so the whole crate needed about 27 against the
+20 that eight shards of 150 minutes give. Most of it was tests, not builds or timeouts:
+1543 caught mutants took 756 minutes of tests (median 23 s, but 60% of them ran 50 to
+90 s, killed only by a late test binary), 107 missed ones 121 minutes, and the 17
+timeouts 85 minutes. Cargo runs the test binaries one after another, and three of them
+compiled their whole corpus on one thread: `no_panic`'s `unmodified_corpus_never_panics`
+(1705 files, twice each: 45 s of the 85), `differential` (rustc on 799 programs, then
+Sabiko on them, 19.5 s) and `run_corpus` (8.7 s). They now compile in parallel
+(`parallel_map` in `crates/sabiko_driver/tests/common`), and `differential` caches
+rustc's answers ([oracles](oracles.md)), which cannot change under a mutant. Measured on the
+development machine (four cores), the mutant test command takes 34 s where it took 85 s
+(`no_panic` 11 s, `differential` 2.2 s with a warm cache and 6.8 s cold, `run_corpus`
+2.5 s). `sabiko_types` now runs as twelve shards and its test timeout is 150 s, still
+four times the slowest passing run measured on a runner. The `sabiko_borrowck` mutants
+run the same `sabiko_driver` suites and get faster too.
