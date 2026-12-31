@@ -4,11 +4,11 @@ Part of [SPEC.md](../SPEC.md).
 
 ## 11.1 Name resolution
 
-- Items (`fn`, `struct`, `const`) are visible everywhere in the file, including before
-  their definition.
-- Items share one namespace: a struct, function and constant may not have the same name
-  (E0200). Field names must be unique within a struct (E0204) and parameter names within
-  a parameter list (E0205).
+- Items (`fn`, `struct`, `enum`, `trait`, `const`) are visible everywhere in the file,
+  including before their definition.
+- A file's items share one namespace: a struct, enum, trait, function and constant may not
+  have the same name (E0200). Field names must be unique within a struct (E0204) and
+  parameter names within a parameter list (E0205).
 - Names are looked up as rustc does, in a type namespace (structs with named fields,
   enums, traits) and a value namespace (functions, constants, locals), a unit struct and
   an imported variant being in both: this decides which of the file's items and the
@@ -43,15 +43,16 @@ Part of [SPEC.md](../SPEC.md).
   constants like any other (in patterns, array lengths and other constants). Any other
   name is E0212; `char::MAX` (`'\u{10FFFF}'`) is E0318, since a `char` is one UTF-16 code
   unit (decision 31).
-- An `impl` block is for a struct of the file (E0211 for a primitive, a reference, a
-  tuple or `()`, and for one of the block's own type parameters, `impl<T> T`, rustc's
-  E0118, which hides a struct of its name; E0201/E0203 for an unknown name or a
-  non-type). Its functions are resolved like free functions, with `Self` naming the
-  struct and, in a method, `self` bound as the first parameter (mutable for `mut self`).
-  The type of an `impl` header, inherent or a trait's, may not name `Self` (E0201, once per
-  header); the bounds of the block and the trait's arguments may (`impl<T: Into<Self>>
-  W<T>`, `impl Add<Self> for S`), where it is the block's type (decision 120). It takes no
-  type arguments (`Self<i32>` is E0223, rustc's E0109).
+- An inherent `impl` block is for a struct or an enum of the file (E0211 for a primitive, a
+  reference, a tuple or `()`, and for one of the block's own type parameters, `impl<T> T`,
+  rustc's E0118, which hides a struct of its name; E0201/E0203 for an unknown name or a
+  non-type). Its functions are resolved like free functions, with `Self` naming the type
+  and, in a method, `self` bound as the first parameter (mutable for `mut self`). A trait
+  `impl` block may be for other types too ([traits](traits.md)). The type of an `impl`
+  header, inherent or a trait's, may not name `Self` (E0201, once per header); the bounds of
+  the block and the trait's arguments may (`impl<T: Into<Self>> W<T>`, `impl Add<Self> for
+  S`), where it is the block's type (decision 120). It takes no type arguments (`Self<i32>`
+  is E0223, rustc's E0109).
 - `impl Drop for T` (§7, decision 86): `T` must be a struct or enum of the file (E0214
   for a primitive, a tuple, a reference or `()`, rustc's E0117/E0120; E0201 for an
   unknown name), with one such impl (E0215 at the second, rustc's E0119), which defines

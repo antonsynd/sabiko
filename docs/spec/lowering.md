@@ -35,6 +35,17 @@ syntax or `P::Name(..)`, is a direct `call ... 'P'::'Name'(..)`. A field and a m
 one name coexist (CLI member names are per kind). `Main` is the entry point only as a free
 function.
 
+### Generics and traits
+
+Generic code is monomorphised in the compiler (decision 82); no .NET generic type or method
+is emitted for it. Each instance that `Main` or another non-generic function reaches is
+lowered with its arguments substituted and named after them: a generic type is a value type
+of its own (`'Pair<i32, bool>'`, the prelude's `'core::Option<u8>'`), a generic function a
+static method in the class of its function (`'Id<i32>'`). A trait has no representation
+either. A function of a trait `impl` block is a static method of the module class, named
+after the type and the trait (`'<i32 as T>::G'`), and every trait call is a direct `call` to
+it.
+
 ### Assembly and module layout
 
 Assembly and module layout. One source file is one assembly and one module, named after

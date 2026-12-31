@@ -4,15 +4,37 @@ Part of [SPEC.md](../SPEC.md).
 
 ## 1. Lexical structure
 
-- Source encoding, whitespace, comments
-- Identifiers and naming conventions (PascalCase items, camelCase locals)
-- Keywords
-- Literals: integer, float, bool, char, string
-- Punctuation and operators
+Implemented by `sabiko_lexer`, after Rust's rules; the differences are named here.
+
+- Source files are UTF-8. Spaces, tabs, line feeds, carriage returns and form feeds
+  separate tokens and mean nothing else.
+- Comments: `//` to the end of the line, and `/* .. */`, which nests. `///` is a doc
+  comment for the item after it and `//!` one for the enclosing item; `////` is an ordinary
+  comment.
+- Identifiers are ASCII: a letter, or `_` and at least one more character, then letters,
+  digits and `_`. Any other character outside a string, a character literal or a comment is
+  E0001 (Rust allows Unicode identifiers). There are no raw identifiers (`r#name`).
+- Naming: PascalCase for items, fields and variants, camelCase for locals and parameters.
+  This is a convention, not a rule of the compiler.
+- Keywords: `as`, `break`, `const`, `continue`, `crate`, `dyn`, `else`, `enum`, `extern`,
+  `false`, `fn`, `for`, `if`, `impl`, `in`, `let`, `loop`, `match`, `mod`, `mut`, `pub`,
+  `ref`, `return`, `self`, `Self`, `static`, `struct`, `super`, `trait`, `true`, `type`,
+  `unsafe`, `use`, `where`, `while` and `_`. Those of features not supported yet are
+  reserved.
+- Integer literals: decimal, `0x`, `0o` and `0b`, with `_` between digits and an optional
+  type suffix (`1_000u32`, `0xFFi64`).
+- Float literals: `1.5`, `2e10`, `1.5e-3`, with an optional `f32` or `f64` suffix, which a
+  number without a point may have too (`1f64`).
+- String literals `".."` may span lines; a `\` at the end of a line skips the line break
+  and the white space after it. A character literal `'x'` is one UTF-16 code unit
+  (decision 31): a character above U+FFFF is E0318. Escapes in both: `\n`, `\r`, `\t`,
+  `\\`, `\0`, `\'`, `\"`, `\x41` and `\u{1F600}`. There are no raw, byte or C strings.
+- Known differences from rustc's lexer: #238, #245 (`1.` is not a float), #246 and #247.
 
 ## 2. Syntax
 
-- Items: `fn`, `struct`, `enum`, `trait`, `impl`, `const`, `mod`, `use`, `extern "dotnet"`
+- Items: `fn`, `struct`, `enum`, `trait`, `impl` and `const`. `mod`, `use`, `extern`,
+  `static` and `type` items are E0107
 - Outer attributes as in Rust: `#[path]`, `#[path(tokens)]` (or `[...]`, `{...}`) and
   `#[path = tokens]`, with delimiters that nest and match (E0100 otherwise); only
   `derive` of `Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd` and `Ord` is interpreted so
@@ -37,7 +59,7 @@ Part of [SPEC.md](../SPEC.md).
   with defaults only on a trait's parameters (elsewhere E0107), trailing (E0114), and no bounds on them
   (E0107); `?Sized` and lifetime bounds are E0107. A trait may declare associated types
   (#117, decision 125), `type Item;`, which each `impl` block gives, `type Item = T;`
-  (§11); a bound, a `where` clause, generic parameters or a default on one are E0107
+  (§11); a bound, a `where` clause, generic parameters or a default on one are E0107.
   `Clone`, `Copy` and `Drop` are traits the compiler defines (§11.2), `From` and `Into`
   the `core` prelude, and so are the comparison traits (§3)
 - Bounds: `T: A + B` on the type parameters of functions and `impl` blocks, and `where
@@ -78,12 +100,11 @@ Part of [SPEC.md](../SPEC.md).
   nested expression (parentheses, a block's statement, a call argument, an `else if`), a
   prefix operator, each binary operator or cast of a chain, each postfix call, index or
   field access, or a `&` in a type; `&&` counts twice
-- Enums (Phase 5, #8): `enum E { A, B(T, U), C { F: T }, D = 3 }`, non-generic (generic
-  parameters are E0107 until Phase 6), with `#[derive(Copy, Clone)]` and `impl` blocks
-  (also `impl Drop for E`) as for structs. Variants are named `E::V` or `Self::V`: a unit
-  variant is a value, a tuple variant a constructor `E::V(a, b)`, a struct variant a
-  literal `E::V { F: a }`. A struct-like variant's fields take doc comments but not `pub`
-  (E0100, rustc's E0449)
+- Enums (Phase 5, #8): `enum E { A, B(T, U), C { F: T }, D = 3 }`, generic or not, with the
+  same derives and `impl` blocks (also `impl Drop for E`) as structs. Variants are named
+  `E::V` or `Self::V`: a unit variant is a value, a tuple variant a constructor `E::V(a,
+  b)`, a struct variant a literal `E::V { F: a }`. A struct-like variant's fields take doc
+  comments but not `pub` (E0100, rustc's E0449)
 - Patterns (#6, #8): `_`; bindings `x`, `mut x`, `ref x`, `ref mut x`, each optionally
   `@ subpattern`; literals (integer, possibly negated, float, `bool`, `char`) and ranges
   `a..=b`, `a..b` and the half-open `a..`, `..=b`, `..b` (#49) whose bounds are literals
@@ -134,7 +155,7 @@ Part of [SPEC.md](../SPEC.md).
 - Ranges (#10): `a..b`, `a..`, `..b`, `..`, `a..=b` and `..=b`, only as the whole index of
   `e[...]` (`&s[1..3]`, `&mut a[i..]`); the bounds are parsed at the precedence of `||`,
   as in rustc, and `..=` needs an end (E0102). A range anywhere else, a value of type
-  `Range<T>` in Rust, is E0107 until generic types (Phase 6)
+  `Range<T>` in Rust, is E0107 (#45)
 - Tuple expressions `(a,)`, `(a, b)`; `(e)` is a parenthesised expression. Element access
   `t.0` takes a decimal index as written; `t.0.1` (lexed as `t`, `.`, the float `0.1`) is
   two accesses, as in rustc, and a suffixed index (`t.0u8`) is a syntax error (E0100)

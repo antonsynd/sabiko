@@ -16,32 +16,40 @@ installed, puts the pinned toolchain's `bin/` first on `PATH`, so a Homebrew `ca
 not replace the pinned toolchain for the builds and tests cargo-mutants runs. It mutates sources in place for hours: do not
 edit or build in `crates/` while it runs, and run fuzzing from a separate `git worktree`.
 
+The thresholds are 93% for `sabiko_borrowck`, 95% for `sabiko_codegen` and 98% for
+`sabiko_types` (`minimum_score` in the script).
+
+State on 2026-12-31 (nightly run 76): `sabiko_borrowck` passes. All twelve `sabiko_types`
+shards and one of the four `sabiko_codegen` shards were cancelled at the 150-minute job
+limit, so both crates fail as incomplete and neither has a current score (#315).
+
 ## Timeouts and shards
 
 Each mutant's tests get an explicit `--timeout` (300 seconds, `test_timeout` in the script;
 `MUTANTS_TEST_TIMEOUT` overrides it). cargo-mutants' own limit scales its baseline test run,
-and that run tests only the mutated package, not the `--test-package` suites. Before
-nightly run 18 (2026-11-06) the nightly runs used that limit: the `sabiko_codegen`
-baseline took 9 seconds, so the limit was the 60-second floor of `.cargo/mutants.toml`,
-while a mutant's full suite takes over a minute (`differential_run` alone takes 30
-seconds). The 44 codegen "timeouts" of run 18 were mutants that the fast tests did not
-kill: 37 were cut off in `generated`, before `interop` and `run_pass` ran, and 7 hung in
-`layout`. A timeout counts as caught, so a real survivor among them would have been
-counted as killed. Applied by hand, the one checked (`||` as `&&` in `payload_type_name`)
-is killed by `interop`. The nightly workflow runs each crate as round-robin shards
-(`scripts/mutants.sh --shard k/n <crate>`, one runner each, no verdict per shard): four
-for `sabiko_borrowck` and `sabiko_codegen`, eight for `sabiko_types` since run 25
-(2026-11-10), when its 1786 mutants took up to 2h18m per shard of four and one shard ran
-into the 150-minute job limit (#125). A `mutants-score` job then judges each crate on the
-counts of all its shards' `mutants.out` directories (`scripts/mutants.sh --score <crate>
---shards n <dir>...`) and fails when a shard's results are missing or incomplete (see
-below). The longer timeout let three codegen mutants exhaust a
-runner's memory (run 19): `next += 1` as `next *= 1` in the worklist loops of
+and that run tests only the mutated package, not the `--test-package` suites. Before nightly
+run 18 (2026-11-06) the nightly runs used that limit: the `sabiko_codegen` baseline took 9
+seconds, so the limit was the 60-second floor of `.cargo/mutants.toml`, while a mutant's
+full suite takes over a minute (`differential_run` alone takes 30 seconds). The 44 codegen
+"timeouts" of run 18 were mutants that the fast tests did not kill: 37 were cut off in
+`generated`, before `interop` and `run_pass` ran, and 7 hung in `layout`. A timeout counts
+as caught, so a real survivor among them would have been counted as killed. Applied by hand,
+the one checked (`||` as `&&` in `payload_type_name`) is killed by `interop`. The nightly
+workflow runs each crate as round-robin shards (`scripts/mutants.sh --shard k/n <crate>`,
+one runner each, no verdict per shard): four for `sabiko_borrowck` and `sabiko_codegen`, and
+for `sabiko_types` eight from run 25 (2026-11-10) and twelve since decision 108
+([below](#the-time-budget-165-decision-108)). At run 25 its 1786 mutants took up to 2h18m
+per shard of four and one shard ran into the 150-minute job limit (#125). A `mutants-score`
+job then judges each crate on the counts of all its shards' `mutants.out` directories
+(`scripts/mutants.sh --score <crate> --shards n <dir>...`) and fails when a shard's results
+are missing or incomplete (see below). The longer timeout let three codegen mutants exhaust
+a runner's memory (run 19): `next += 1` as `next *= 1` in the worklist loops of
 `drop_glues`, `inline_array_structs` and `byref_tuple_structs` never advances, so the
-backend emits the first entry forever. `.cargo/mutants.toml` excludes those three; they
-hang every test that reaches them, so they are killed, not survivors. Unsharded, run 18 took 137 minutes for `sabiko_codegen`
-(685 mutants), and `sabiko_types` had tested 827 of its 1209 mutants (634 on 2026-11-05) when
-it hit the job's 180-minute limit, at 12.6 rather than 7.5 seconds each.
+backend emits the first entry forever. `.cargo/mutants.toml` excludes those three; they hang
+every test that reaches them, so they are killed, not survivors. Unsharded, run 18 took 137
+minutes for `sabiko_codegen` (685 mutants), and `sabiko_types` had tested 827 of its 1209
+mutants (634 on 2026-11-05) when it hit the job's 180-minute limit, at 12.6 rather than 7.5
+seconds each.
 
 ## Incomplete results and runaway mutants (#165)
 

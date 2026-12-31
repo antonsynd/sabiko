@@ -85,48 +85,48 @@ Part of [SPEC.md](../SPEC.md).
 
 ### Arrays and slices
 
-- Arrays and slices (#9). `[T; N]` has a length `N` that is a `usize` constant
-  expression: literals, `const` items (associated ones too) and constant arithmetic
-  (another type is E0300,
-  `-1` E0307, a local E0220); the constants are evaluated first, so a signature may use
-  them (`fn F(a: [i32; N])`). A length may name a constant whose own type has a length, in any
-  order, or an associated constant that is selected by a type with a length, in an `impl`
-  header or a bound too; a cycle is E0316 (rustc's E0391). Constants may be arrays (section 11.2, #45). `[T]` is unsized: only `&[T]` and `&mut [T]`
-  exist, a `[T]` parameter, a binding of one by value (`let x = *s;`, one E0208 per
-  binding, at the binding) or `*s` as a value is E0208, and its element type must be
-  sized. A pattern that binds nothing by value only mentions its place, which may be
-  unsized: `let _ = *s;`, `let _: [i32] = *s;`, `match *s { _ => .. }`, `if let _ =
-  s[1..]`, `_ = *s;` and `let ref r = *s;` compile (#170, decision 104). A `let` may be
-  annotated with an unsized type only when its initialiser is such a place or absent
-  (`let _: [i32] = return;` is E0208, rustc's E0161).
-  `[a, b, c]` has type `[T; 3]`, every element checked against the element type (the
-  expected one, else the first element's), so `[1, true]` is E0300 at `true`; `[]` takes
-  its element type from the context. `[x; N]` checks `x` against the element type and
-  `N` as above; for `N` other than 0 or 1, `x`'s type must be `Copy` unless `x` names a
-  `const` item (E0334, rustc's E0277). The length is part of the type: arrays of two
-  lengths are E0300 with the note "expected an array with a size of 3, found one with a
-  size of 2", and nothing converts between lengths. `e[i]` looks through any number of
-  references to an array or slice (E0336 for anything else, rustc's E0608) and needs a
-  `usize` index (E0335 "the type `[i32]` cannot be indexed by `i32`", rustc's E0277); an
-  unsuffixed literal or an integer variable becomes `usize`. It is a place of the element
-  type. An index whose type is still unknown where it is checked (`a[v]` for `let v =
-  Mk();`) is not made a `usize`: as rustc's `[T]: Index<I>`, it waits for a later use to
-  decide it, and the element is unknown until then (`a[v].F` is E0313, rustc's E0282);
-  indexes nothing decides are one E0313 per body (rustc's E0283). An index of type `!`, or one that is
-  diverging when the body is done (`a[return]`, `a[*q]` for `q: &!`, `a[v]` before `v =
-  return;`), is E0335 "cannot be indexed by `!`" (rustc's E0277; #183, decision 104). `e.len()` on an array or slice (through references) is a `usize`; the methods of
-  `library/core/slice.sabi` are found as section 3 says; any other method of one is E0319, `e.len`
-  E0320, an argument E0304. `&[T; N]` coerces to `&[T]`
-  and `&mut [T; N]` to `&mut [T]` or `&[T]` (unsizing) at every coercion site, and
-  `&mut [T]` to `&[T]`; `&[T]` never converts back to an array (E0300). A block, `if` or
-  `match` whose tail is coerced has the coerced type wherever it stands (`({ &a }, 1)` as
-  `(&[i32], i32)`, `F({ &a })`, `[{ &a }]`), and an array literal borrowed where a `&[T]`
-  is expected has `T` elements, each a coercion site (`let c: &[&[i32]] = &[&[1, 2],
-  &[3]];`, rustc's rvalue hint; #94), also as the value of a block, `if` or `match`
-  (`&{ [x, &[1]] }`), but not a repeat expression or a `loop`'s value, as in rustc.
-  Arrays of `Copy` elements are `Copy`. Arrays are not printable, have no arithmetic and do not cast;
-  comparing arrays or slices (`==`, `<`, ...) is valid Rust but E0107 until the comparison
-  traits (Phase 6). A struct containing itself through an array is E0206.
+- Arrays and slices (#9). `[T; N]` has a length `N` that is a `usize` constant expression:
+  literals, `const` items (associated ones too) and constant arithmetic (another type is
+  E0300, `-1` E0307, a local E0220); the constants are evaluated first, so a signature may
+  use them (`fn F(a: [i32; N])`). A length may name a constant whose own type has a length,
+  in any order, or an associated constant that is selected by a type with a length, in an
+  `impl` header or a bound too; a cycle is E0316 (rustc's E0391). Constants may be arrays
+  (section 11.2, #45). `[T]` is unsized: only `&[T]` and `&mut [T]` exist, a `[T]`
+  parameter, a binding of one by value (`let x = *s;`, one E0208 per binding, at the
+  binding) or `*s` as a value is E0208, and its element type must be sized. A pattern that
+  binds nothing by value only mentions its place, which may be unsized: `let _ = *s;`, `let
+  _: [i32] = *s;`, `match *s { _ => .. }`, `if let _ = s[1..]`, `_ = *s;` and `let ref r =
+  *s;` compile (#170, decision 104). A `let` may be annotated with an unsized type only when
+  its initialiser is such a place or absent (`let _: [i32] = return;` is E0208, rustc's
+  E0161). `[a, b, c]` has type `[T; 3]`, every element checked against the element type (the
+  expected one, else the first element's), so `[1, true]` is E0300 at `true`; `[]` takes its
+  element type from the context. `[x; N]` checks `x` against the element type and `N` as
+  above; for `N` other than 0 or 1, `x`'s type must be `Copy` unless `x` names a `const`
+  item (E0334, rustc's E0277). The length is part of the type: arrays of two lengths are
+  E0300 with the note "expected an array with a size of 3, found one with a size of 2", and
+  nothing converts between lengths. `e[i]` looks through any number of references to an
+  array or slice (E0336 for anything else, rustc's E0608) and needs a `usize` index (E0335
+  "the type `[i32]` cannot be indexed by `i32`", rustc's E0277); an unsuffixed literal or an
+  integer variable becomes `usize`. It is a place of the element type. An index whose type
+  is still unknown where it is checked (`a[v]` for `let v = Mk();`) is not made a `usize`:
+  as rustc's `[T]: Index<I>`, it waits for a later use to decide it, and the element is
+  unknown until then (`a[v].F` is E0313, rustc's E0282); indexes nothing decides are one
+  E0313 per body (rustc's E0283). An index of type `!`, or one that is diverging when the
+  body is done (`a[return]`, `a[*q]` for `q: &!`, `a[v]` before `v = return;`), is E0335
+  "cannot be indexed by `!`" (rustc's E0277; #183, decision 104). `e.len()` on an array or
+  slice (through references) is a `usize`; the methods of `library/core/slice.sabi` are
+  found as section 3 says; any other method of one is E0319, `e.len` E0320, an argument
+  E0304. `&[T; N]` coerces to `&[T]` and `&mut [T; N]` to `&mut [T]` or `&[T]` (unsizing) at
+  every coercion site, and `&mut [T]` to `&[T]`; `&[T]` never converts back to an array
+  (E0300). A block, `if` or `match` whose tail is coerced has the coerced type wherever it
+  stands (`({ &a }, 1)` as `(&[i32], i32)`, `F({ &a })`, `[{ &a }]`), and an array literal
+  borrowed where a `&[T]` is expected has `T` elements, each a coercion site (`let c:
+  &[&[i32]] = &[&[1, 2], &[3]];`, rustc's rvalue hint; #94), also as the value of a block,
+  `if` or `match` (`&{ [x, &[1]] }`), but not a repeat expression or a `loop`'s value, as in
+  rustc. Arrays of `Copy` elements are `Copy`. Arrays are not printable, have no arithmetic
+  and do not cast; comparing arrays or slices with an operator (`==`, `<`, ...) is valid
+  Rust but E0107 (#117), while the comparison traits' methods work (`a.eq(&b)`; section 3,
+  decision 126). A struct containing itself through an array is E0206.
 
 ### Strings and range slicing
 
@@ -151,18 +151,17 @@ Part of [SPEC.md](../SPEC.md).
 
 ### Tuples
 
-- Tuples. `(a, b)` has type `(A, B)`. Against an expected tuple type of the same arity
-  (an annotation, a parameter, a return type, an assignment target), each element is
-  checked and coerced against its expected element type, so the elements are coercion
-  sites (`let p: (&i32, u8) = (&mut x, 1);` coerces, and a `&mut` place element whose
-  expected type is a reference is reborrowed, not moved; under `(_, i32)` it is moved);
-  without one an element keeps its own type, and an element of
-  type `!` gets a fresh type, as a diverging `let` initialiser does (see `!` above).
-  An arity mismatch is E0300 with a note "expected a tuple with N elements, found one with
-  M elements". `t.i` is element `i` of a tuple, auto-dereferencing through references;
-  an index that is out of range, not plain decimal (`t.01`, `t.0x1`) or used on a
-  non-tuple is E0301 ("no field `2` on type `(i32, bool)`"). Tuples are not printable,
-  have no arithmetic and do not cast (E0300, E0306/E0307, E0308). Comparing tuples
-  (`==`, `<`, ... also through references) is valid Rust but not yet supported (E0107):
-  the comparison traits arrive in Phase 6, as for structs. `()` compares. A `const` may
-  be a tuple (#50).
+- Tuples. `(a, b)` has type `(A, B)`. Against an expected tuple type of the same arity (an
+  annotation, a parameter, a return type, an assignment target), each element is checked and
+  coerced against its expected element type, so the elements are coercion sites (`let p:
+  (&i32, u8) = (&mut x, 1);` coerces, and a `&mut` place element whose expected type is a
+  reference is reborrowed, not moved; under `(_, i32)` it is moved); without one an element
+  keeps its own type, and an element of type `!` gets a fresh type, as a diverging `let`
+  initialiser does (see `!` above). An arity mismatch is E0300 with a note "expected a tuple
+  with N elements, found one with M elements". `t.i` is element `i` of a tuple,
+  auto-dereferencing through references; an index that is out of range, not plain decimal
+  (`t.01`, `t.0x1`) or used on a non-tuple is E0301 ("no field `2` on type `(i32, bool)`").
+  Tuples are not printable, have no arithmetic and do not cast (E0300, E0306/E0307, E0308).
+  Comparing tuples with an operator (`==`, `<`, ... also through references) is valid Rust
+  but not yet supported (E0107, #117); the comparison traits' methods work (`t.eq(&u)`,
+  `t.cmp(&u)`; decision 131). `()` compares. A `const` may be a tuple (#50).

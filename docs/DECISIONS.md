@@ -3,8 +3,9 @@
 Architecture decision records for Sabiko. This page is the index: one row per decision, in
 order; the text of each (the decision, why, and whether it is a one-way or two-way door) is
 under [`decisions/`](decisions/), ten to a file (the first fifty, which are short, share
-one). Dates are when the owner settled them. A later decision often refines an earlier one;
-the later text says so.
+one). Dates are when the owner settled them. A later decision often refines an earlier one:
+the later text says so, and a note in the table marks an earlier one that was replaced in
+part.
 
 To add one: take the next free number on `origin/mainline`, add a `## N. Title` section to
 the last file of `decisions/` and a row here. Start a new file after 140, or earlier when
@@ -22,8 +23,8 @@ the last one passes about 40 KB.
 | 8 | 2026-10-19 | [Naming follows .NET conventions](decisions/001-050.md#8-naming-follows-net-conventions) |
 | 9 | 2026-10-19 | [Source extension `.sabi`, manifest `Sabiko.toml`](decisions/001-050.md#9-source-extension-sabi-manifest-sabikotoml) |
 | 10 | 2026-10-19 | [Dual MIT / Apache-2.0](decisions/001-050.md#10-dual-mit--apache-20) |
-| 11 | 2026-10-19 | [Traits are .NET interfaces, `dyn Trait` only via `Gc<dyn Trait>`](decisions/001-050.md#11-traits-are-net-interfaces-dyn-trait-only-via-gcdyn-trait) |
-| 12 | 2026-10-19 | [`Drop` lowers to `try/finally`, panics are `PanicException`](decisions/001-050.md#12-drop-lowers-to-tryfinally-panics-are-panicexception) |
+| 11 | 2026-10-19 | [Traits are .NET interfaces, `dyn Trait` only via `Gc<dyn Trait>`](decisions/001-050.md#11-traits-are-net-interfaces-dyn-trait-only-via-gcdyn-trait) (generics: superseded by 82) |
+| 12 | 2026-10-19 | [`Drop` lowers to `try/finally`, panics are `PanicException`](decisions/001-050.md#12-drop-lowers-to-tryfinally-panics-are-panicexception) (lowering: superseded by 55) |
 | 13 | 2026-10-19 | [No `unsafe` in v1](decisions/001-050.md#13-no-unsafe-in-v1) |
 | 14 | 2026-10-19 | [Integer overflow panics in debug and wraps in release](decisions/001-050.md#14-integer-overflow-panics-in-debug-and-wraps-in-release) |
 | 15 | 2026-10-19 | [Enums are tagged value types](decisions/001-050.md#15-enums-are-tagged-value-types) |
@@ -32,21 +33,21 @@ the last one passes about 40 KB.
 | 18 | 2026-10-19 | [`isize`/`usize` are 64-bit](decisions/001-050.md#18-isizeusize-are-64-bit) |
 | 19 | 2026-10-19 | [Out-of-range integer literals are hard errors](decisions/001-050.md#19-out-of-range-integer-literals-are-hard-errors) |
 | 20 | 2026-10-19 | [No inference across function boundaries](decisions/001-050.md#20-no-inference-across-function-boundaries) |
-| 21 | 2026-10-19 | [MIR has no `Assert` terminators](decisions/001-050.md#21-mir-has-no-assert-terminators) |
+| 21 | 2026-10-19 | [MIR has no `Assert` terminators](decisions/001-050.md#21-mir-has-no-assert-terminators) (`.ovf`: superseded by 43) |
 | 22 | 2026-10-19 | [Semantic analysis does not run on a file with parse errors](decisions/001-050.md#22-semantic-analysis-does-not-run-on-a-file-with-parse-errors) |
 | 23 | 2026-10-19 | [Loan conflicts are solved by `polonius-engine`](decisions/001-050.md#23-loan-conflicts-are-solved-by-polonius-engine) |
 | 24 | 2026-10-19 | [Move checking is a hand-written dataflow](decisions/001-050.md#24-move-checking-is-a-hand-written-dataflow) |
 | 25 | 2026-10-19 | [Implicit reborrows where rustc does them](decisions/001-050.md#25-implicit-reborrows-where-rustc-does-them) |
-| 26 | 2026-10-19 | [Drop elaboration deferred to Phase 5](decisions/001-050.md#26-drop-elaboration-deferred-to-phase-5) |
+| 26 | 2026-10-19 | [Drop elaboration deferred to Phase 5](decisions/001-050.md#26-drop-elaboration-deferred-to-phase-5) (superseded by 46) |
 | 27 | 2026-10-19 | [Differential testing against rustc is the Phase 3 oracle](decisions/001-050.md#27-differential-testing-against-rustc-is-the-phase-3-oracle) |
 | 28 | 2026-10-19 | [`Print`, `PrintLine` and `Panic` are compiler builtins](decisions/001-050.md#28-print-printline-and-panic-are-compiler-builtins) |
 | 29 | 2026-10-19 | [The runtime library is C# compiled without an SDK](decisions/001-050.md#29-the-runtime-library-is-c-compiled-without-an-sdk) |
 | 30 | 2026-10-19 | [The ILVerify gate ignores only `ReturnPtrToStack`](decisions/001-050.md#30-the-ilverify-gate-ignores-only-returnptrtostack) |
 | 31 | 2026-10-19 | [`char` is a UTF-16 code unit](decisions/001-050.md#31-char-is-a-utf-16-code-unit) |
 | 32 | 2026-10-19 | [Signature lowering of references](decisions/001-050.md#32-signature-lowering-of-references) |
-| 33 | 2026-10-19 | [Panics and CLR arithmetic exceptions](decisions/001-050.md#33-panics-and-clr-arithmetic-exceptions) |
+| 33 | 2026-10-19 | [Panics and CLR arithmetic exceptions](decisions/001-050.md#33-panics-and-clr-arithmetic-exceptions) (`.ovf`: superseded by 43) |
 | 34 | 2026-10-19 | [One static class per module](decisions/001-050.md#34-one-static-class-per-module) |
-| 35 | 2026-10-19 | [Code generation gaps are hard errors](decisions/001-050.md#35-code-generation-gaps-are-hard-errors) |
+| 35 | 2026-10-19 | [Code generation gaps are hard errors](decisions/001-050.md#35-code-generation-gaps-are-hard-errors) (the gaps it names: closed by 42, 52 and 64) |
 | 36 | 2026-10-19 | [MIR building copies operands when they are evaluated](decisions/001-050.md#36-mir-building-copies-operands-when-they-are-evaluated) |
 | 37 | 2026-10-19 | [A seeded random program generator in the test suite](decisions/001-050.md#37-a-seeded-random-program-generator-in-the-test-suite) |
 | 38 | 2026-10-19 | [Mutation testing runs nightly](decisions/001-050.md#38-mutation-testing-runs-nightly) |
@@ -57,11 +58,11 @@ the last one passes about 40 KB.
 | 43 | 2026-10-29 | [Every run-time check is explicit and located](decisions/001-050.md#43-every-run-time-check-is-explicit-and-located) |
 | 44 | 2026-10-29 | [References to uninhabited types are uninhabited](decisions/001-050.md#44-references-to-uninhabited-types-are-uninhabited) |
 | 45 | 2026-10-29 | [Dependencies are checked with `cargo-deny`](decisions/001-050.md#45-dependencies-are-checked-with-cargo-deny) |
-| 46 | 2026-10-29 | [Drop elaboration lands in Phase 5, before enums](decisions/001-050.md#46-drop-elaboration-lands-in-phase-5-before-enums) |
+| 46 | 2026-10-29 | [Drop elaboration lands in Phase 5, before enums](decisions/001-050.md#46-drop-elaboration-lands-in-phase-5-before-enums) (`Drop` as a special case: superseded by 86) |
 | 47 | 2026-10-29 | [`Option`, `Result` and `?` move to Phase 6](decisions/001-050.md#47-option-result-and--move-to-phase-6) |
 | 48 | 2026-10-29 | [`Gc<System::String>` moves to Phase 7](decisions/001-050.md#48-gcsystemstring-moves-to-phase-7) |
 | 49 | 2026-10-29 | [Sabiko is a strict syntactic subset of Rust](decisions/001-050.md#49-sabiko-is-a-strict-syntactic-subset-of-rust) |
-| 50 | 2026-10-29 | [Performance is benchmarked nightly against C#](decisions/001-050.md#50-performance-is-benchmarked-nightly-against-c) |
+| 50 | 2026-10-29 | [Performance is benchmarked nightly against C#](decisions/001-050.md#50-performance-is-benchmarked-nightly-against-c) (refined by 68) |
 | 51 | 2026-10-29 | [The backend shapes IL for the JIT](decisions/051-060.md#51-the-backend-shapes-il-for-the-jit) |
 | 52 | 2026-10-29 | [Tuples and `()` values](decisions/051-060.md#52-tuples-and--values) |
 | 53 | 2026-10-29 | [Methods](decisions/051-060.md#53-methods) |
@@ -78,7 +79,7 @@ the last one passes about 40 KB.
 | 64 | 2026-11-05 | [References to references and to `()`](decisions/061-070.md#64-references-to-references-and-to-) |
 | 65 | 2026-11-05 | [A match guard fake-borrows rustc's set of places](decisions/061-070.md#65-a-match-guard-fake-borrows-rustcs-set-of-places) |
 | 66 | 2026-11-06 | [Assigned arrays and tuples evaluate the place last](decisions/061-070.md#66-assigned-arrays-and-tuples-evaluate-the-place-last) |
-| 67 | 2026-11-06 | [Nightly mutation testing is sharded](decisions/061-070.md#67-nightly-mutation-testing-is-sharded) |
+| 67 | 2026-11-06 | [Nightly mutation testing is sharded](decisions/061-070.md#67-nightly-mutation-testing-is-sharded) (revised by 97) |
 | 68 | 2026-11-07 | [Benchmark results are tracked over time](decisions/061-070.md#68-benchmark-results-are-tracked-over-time) |
 | 69 | 2026-11-07 | [Loans through a shared reference conflict with nothing](decisions/061-070.md#69-loans-through-a-shared-reference-conflict-with-nothing) |
 | 70 | 2026-11-07 | [Destructuring assignment](decisions/061-070.md#70-destructuring-assignment) |

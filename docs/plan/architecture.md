@@ -7,7 +7,7 @@ Part of [PLAN.md](../PLAN.md).
 | Area | Decision | Why |
 | --- | --- | --- |
 | Implementation language | Rust (`cargo` workspace) | Matches the Ferrite note; repo is already set up for Rust. |
-| Compile target | ECMA-335 CIL, .NET 8+ | Verifiable IL; CLR enforces byref safety and bounds checks for free. |
+| Compile target | ECMA-335 CIL, .NET 10+ (decision 2) | Verifiable IL; CLR enforces byref safety and bounds checks for free. |
 | Backend v1 | Emit textual `.il`, assemble with `ilasm` (`Microsoft.NETCore.ILAsm` NuGet) | Human-readable output, trivial golden tests, fastest bring-up. |
 | Backend v2 | Direct PE/metadata writer in Rust | Removes the `ilasm` dependency; only after v1 is stable. |
 | Borrow checking | On a MIR (control-flow graph), NLL-style, flow-sensitive | Same architecture as rustc; borrow checking on an AST does not scale. |
@@ -33,7 +33,7 @@ Part of [PLAN.md](../PLAN.md).
 | `unsafe` | None in v1. Pointer-touching primitives (`Box`, `Vec`, `Arena`) live in the C# runtime assembly | Every Sabiko-emitted assembly stays fully verifiable, so the `ilverify` gate stays meaningful. |
 | Integer overflow | Panic in debug, wrap in release; explicit `wrapping_*` / `checked_*` | Rust semantics. Differs from C#'s unchecked default. |
 
-Open questions to settle with the owner before Phase 5 (see §6).
+The owner's decisions and the questions still open are in [§6](open-questions.md).
 
 ## 2. Architecture
 
@@ -49,28 +49,39 @@ crates/
   sabiko_resolve     modules, scopes, name resolution -> HIR-lite (DefIds)
   sabiko_types       type checking, local inference (unification), trait resolution
   sabiko_mir         MIR: basic blocks, places, rvalues, terminators; AST->MIR lowering;
-                     drop elaboration and copy forwarding after borrow checking
+                     after borrow checking: lints, monomorphisation, compiler-written
+                     bodies (shims), drop elaboration and copy forwarding
   sabiko_borrowck    move checking, NLL loans/liveness, mutability
   sabiko_codegen     MIR -> CIL lowering, the CIL text model and .il emitter, metadata
                      (attributes, interop shapes); the planned separate sabiko_cil crate
                      was folded in, and the Phase 10 PE writer may split it out again
-  sabiko_metadata    ECMA-335 reader for referenced assemblies (Phase 8)
   sabiko_driver      pipeline orchestration, session, options
   sabikoc            CLI binary
-  sabiko (cli)       build/run/check/test front door (Phase 9)
+  sabiko_testgen     random program generator for the differential and property tests
 runtime/
-  Sabiko.Runtime/    C# library: PanicException, Box/Gc/Cell/RefCell helpers, Arena, attributes
+  Sabiko.Runtime/    C# library: PanicException, panics and checks, printing, arithmetic
+  tests/             IL probes that pin its behaviour
 library/
-  core/              Sabiko-written prelude (Option, Result, slice helpers) once the language can express it
+  core/              prelude written in Sabiko: Option, Result, slice methods, integer pow,
+                     From/Into, comparison traits
 tests/
   ui/                compile-fail + diagnostics golden tests
-  codegen/           .il golden tests
   run-pass/          compile, assemble, run, compare stdout
   interop/           C# programs (csc, no SDK) consuming Sabiko DLLs; later vice versa
   differential/      programs valid in both Rust and Sabiko, compared against rustc
+  pending/           programs for features that have not landed
+benchmarks/          the same programs in Sabiko and C#, measured nightly
+fuzz/                libFuzzer targets (own workspace, nightly Rust)
+scripts/             setup, runtime build, fuzzing, mutation testing, measurements
 docs/
-  PLAN.md, SPEC.md (grammar + semantics), DECISIONS.md (ADR log), THIRDPARTY.md
+  PLAN.md, SPEC.md, DECISIONS.md, TESTING.md     indexes, each with a directory of parts
+THIRDPARTY.md        notices for adapted code
 ```
+
+MIR and IL golden snapshots live with their crates (`crates/sabiko_mir/tests`,
+`crates/sabiko_codegen/tests`). Planned and not there yet: `sabiko_metadata`, an ECMA-335
+reader for referenced assemblies (Phase 8); the `sabiko` build/run/check/test front door
+(Phase 9); `Box`/`Gc`/`Cell`/`RefCell` helpers and `Arena` in the runtime (Phase 7).
 
 Pipeline: `source -> tokens -> AST -> resolved HIR -> typed HIR -> MIR -> (borrowck,
 lints, monomorphisation, drop elaboration, copy forwarding, MIR validation) -> CIL model ->

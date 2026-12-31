@@ -7,7 +7,7 @@
 //! `dotnet` and compares its stdout with `expected.stdout` (`BLESS=1` writes it). The
 //! program must exit with 0 and leave stderr empty. `lib.sabi` must also be valid Rust:
 //! when rustc is installed it checks the library with the builtins' prelude. See
-//! `docs/TESTING.md` (Interop tests).
+//! `docs/testing/interop.md`.
 
 mod common;
 

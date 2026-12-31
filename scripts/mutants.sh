@@ -49,14 +49,15 @@
 # sabiko_types killers of #165 were, but sabikoc's suites run up to eight sabikoc and
 # dotnet processes at once (parallel_map in crates/sabikoc/tests/common), each allowed the
 # full cap, so a runaway reached only through those could still exhaust a runner. A cap
-# on the whole run (a cgroup's MemoryMax) is a possible follow-up, docs/TESTING.md.
+# on the whole run (a cgroup's MemoryMax) is a possible follow-up,
+# docs/testing/mutation-testing.md.
 # Without prlimit (util-linux; macOS has none) the tests run uncapped, with a warning.
 #
 # The mutation score of a crate is (caught + timeout) / (caught + missed + timeout): a
 # mutant that makes the suite hang is killed too, and mutants that do not compile are not
 # counted. The exit status is non-zero when a crate scores below minimum_score (set just
 # under the score achieved when the thresholds were last recorded; raise them when tests
-# are added, never lower them without a note in docs/PLAN.md).
+# are added, never lower them without a note in docs/testing/).
 #
 # An interrupted in-place run can leave a mutated file behind: `git diff crates/` shows it,
 # `git checkout -- <file>` restores it.
@@ -81,14 +82,14 @@ test_packages() {
 # count 11 of them unviable, so 94.0% of 284 since 2026-10-22), codegen 95.5%
 # (233 of 244; 11 survivors, dead branches given the MIR the builder produces). Types,
 # recorded 2026-10-21: 98.5% (407 of 413; the 6 survivors are the equivalent mutants listed
-# in docs/TESTING.md). The 100% recorded for types on 2026-10-19 did not reproduce: the
-# first nightly run measured 66.9%, see docs/PLAN.md. Re-measured 2026-10-31 after the
+# in docs/testing/mutation-log-2026-10.md). The 100% recorded for types on 2026-10-19 did not reproduce: the
+# first nightly run measured 66.9%, see docs/plan/hardening.md. Re-measured 2026-10-31 after the
 # tuple survivors got tests: borrowck 94.9% (298 of 314), codegen 95.6% (494 of 517),
-# types 98.8% (570 of 577); see docs/TESTING.md. Codegen, nightly run 20 (2026-11-06, the
+# types 98.8% (570 of 577); see the mutation logs. Codegen, nightly run 20 (2026-11-06, the
 # first with an explicit test timeout): 95.2% (640 of 672), 96.3% (647) once the seven
 # survivors that change the IL got tests; the other 25 are equivalent, and 95 keeps room
 # for eight new survivors. Run 26 (2026-11-11): 94.2% with 42 survivors; tests, dead-code
-# removal and argued exclusions leave none of them (#142, docs/TESTING.md).
+# removal and argued exclusions leave none of them (#142).
 minimum_score() {
     case "$1" in
         sabiko_borrowck) echo 93 ;;

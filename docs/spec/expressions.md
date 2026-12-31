@@ -4,25 +4,29 @@ Part of [SPEC.md](../SPEC.md).
 
 ## Coercions and method calls
 
-- Coercions: `!` to any type, and `&mut T` to `&T`. Nothing else: no `&T` to `&mut T`, no
-  numeric widening, no autoref outside method receivers.
-- Method calls `e.Name(args)` (#7, decision 53). The receiver is checked first. Only
-  structs have methods; the method is the innermost type's (`e` dereferenced through every
-  reference), and the receiver is adjusted as rustc's probe does: the receiver's type and
-  then each type reached by one more dereference is matched against the method's receiver
-  type (`P`, `&P` or `&mut P`) by value, then as `&step`, then as `&mut step`, the first
-  match deciding. A reference matched by value is reborrowed (`r.Get()` for `r: &P` is
-  `P::Get(&*r)`, `m.Inc()` for `m: &mut P` is `P::Inc(&mut *m)`), a place matched by an
-  autoref is borrowed (`p.Inc()` is `P::Inc(&mut p)`, a temporary for any other
-  expression), and a by-value `self` reached through a reference copies (or, not `Copy`,
-  is E0407). The arguments are then checked against the parameters after the receiver
-  ("this method takes N arguments", E0304). No method of that name, or a receiver that is
-  not a struct, is E0319 (rustc's E0599), labelled "field, not a method" or "this is an
-  associated function, not a method" when that is the case; `e.Name` naming a method is
-  E0320 (rustc's E0615), also for a method of the prelude's block for a primitive type
-  (`x.pow` on an `i32`); a receiver of unknown type is E0313. Called as `P::Name(..)`, a
-  method takes its receiver as an ordinary first argument: no autoref or autoderef
-  (E0300 for `P::Get(p)` where `&P` is expected).
+- Coercions: `!` to any type; `&mut T` to `&T`; a reference to an array to one to a slice
+  (`&[T; N]` to `&[T]`); and a reference to a reference to one to its referent (`&&T` to
+  `&T`, decision 128; the rules are under "Coercions of references" in
+  [borrow checking](borrow-checking.md)). Nothing else: no `&T` to `&mut T`, no numeric
+  widening, no autoref outside method receivers.
+- Method calls `e.Name(args)` (#7, decision 53). The receiver is checked first. Structs and
+  enums have the methods of their `impl` blocks, and any type those of the traits it
+  implements and of the prelude ([traits](traits.md)). An inherent method is the innermost
+  type's (`e` dereferenced through every reference), and the receiver is adjusted as rustc's
+  probe does: the receiver's type and then each type reached by one more dereference is
+  matched against the method's receiver type (`P`, `&P` or `&mut P`) by value, then as
+  `&step`, then as `&mut step`, the first match deciding. A reference matched by value is
+  reborrowed (`r.Get()` for `r: &P` is `P::Get(&*r)`, `m.Inc()` for `m: &mut P` is
+  `P::Inc(&mut *m)`), a place matched by an autoref is borrowed (`p.Inc()` is `P::Inc(&mut
+  p)`, a temporary for any other expression), and a by-value `self` reached through a
+  reference copies (or, not `Copy`, is E0407). The arguments are then checked against the
+  parameters after the receiver ("this method takes N arguments", E0304). No method of that
+  name is E0319 (rustc's E0599), labelled "field, not a method" or "this is an associated
+  function, not a method" when that is the case; `e.Name` naming a method is E0320 (rustc's
+  E0615), also for a method of the prelude's block for a primitive type (`x.pow` on an
+  `i32`); a receiver of unknown type is E0313. Called as `P::Name(..)`, a method takes its
+  receiver as an ordinary first argument: no autoref or autoderef (E0300 for `P::Get(p)`
+  where `&P` is expected).
 
 ## Operators
 
@@ -33,13 +37,14 @@ Part of [SPEC.md](../SPEC.md).
     left type.
   - `== != < <= > >=`: both operands the same primitive type (integers, floats, `bool`,
     `char`, `()`); result `bool`. References compare their referents, as Rust's
-    `PartialEq`/`PartialOrd` impls for `&A` do: both operands must be references of the
-    same depth to the same comparable primitive (`&i32 == i32` is E0306, like rustc's
-    E0277). `==` and `!=` accept any mix of `&` and `&mut` at every level; `<`, `<=`, `>`
-    and `>=` need the same mutability on both sides, except that a `&mut` right operand of
-    a `&` left one is accepted (rustc coerces it to the `&B` of `impl PartialOrd<&B> for
-    &A`). Two `&str` compare as strings (#10). Structs do not compare (operator traits
-    arrive in Phase 6).
+    `PartialEq`/`PartialOrd` impls for `&A` do: both operands must be references of the same
+    depth to the same comparable primitive (`&i32 == i32` is E0306, like rustc's E0277).
+    `==` and `!=` accept any mix of `&` and `&mut` at every level; `<`, `<=`, `>` and `>=`
+    need the same mutability on both sides, except that a `&mut` right operand of a `&` left
+    one is accepted (rustc coerces it to the `&B` of `impl PartialOrd<&B> for &A`). Two
+    `&str` compare as strings (#10). Structs and enums do not compare with an operator,
+    derived or implemented comparison traits or not (E0306, #117); the traits' methods do
+    (`a.eq(&b)`).
   - `&& ||`: `bool` operands, `bool` result.
   - Unary `-`: signed integer or float. Unary `!`: integer or `bool`.
   - An operand of type `!` does not coerce to the other operand's type (#87, decision 75),
@@ -89,8 +94,9 @@ Part of [SPEC.md](../SPEC.md).
   | `bool` | yes | no | identity | no |
   | `char` | yes | no | no | identity |
 
-  Anything else, including references, structs, tuples and `()`, is E0308. An unsuffixed literal
-  takes the target type when the families agree.
+  A reference casts to its own type (`&a as &i32`; not to a slice, #313). Anything else,
+  including structs, tuples and `()`, is E0308. An unsuffixed literal takes the target type
+  when the families agree.
 
 ## Control flow, blocks, fields and calls
 

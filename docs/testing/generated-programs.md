@@ -5,51 +5,51 @@ Part of [TESTING.md](../TESTING.md).
 ## The generator
 
 - Generated programs (`crates/sabiko_testgen`, `crates/sabikoc/tests/generated.rs`): a
-  seeded generator produces random programs in the Phase 4 subset (every integer type,
-  `i128`/`u128` included) plus tuples (#6: tuple types of primitives, structs and tuples,
-  wide ones past `System.ValueTuple`'s seven direct elements, as locals, parameters,
-  returns and struct fields; element reads and writes; destructuring lets by value and
-  through a reference) and methods (#7: impl blocks, `self`/`mut self`/`&self`/`&mut self`
-  methods and associated constructors, called as `Type::Name(..)` or with method syntax on
-  places, references, call results and temporaries, chained, and in the two-phase shapes
-  of #15 where later arguments read the receiver or a reborrowed `&mut` argument) and drops
-  (#12: half of the non-`Copy` structs implement `Drop`, printing their name and a field,
-  so drop order, flags, reassignment, early exits and unwinding show in the output; no
-  value is moved out of them, and `reorder` counts a statement that binds, overwrites or
-  discards a value with drop glue as an effect) and enums and matching (#8: unit, tuple and
-  struct variants, `Copy` enums, enums with an `impl Drop` that matches on `self`,
-  fieldless ones with explicit discriminants cast with `as`, enum methods; `match` as a
-  statement, `let` initialiser and inline expression, `if let`, `while let` over a state
-  local, `let`-`else`, destructuring `let`s; patterns with nested variants, literals,
-  ranges, or-patterns, `..`, field shorthand, `mut`/`ref`/`ref mut`/`@` bindings and
-  guards, on places, references and temporaries, moving out of the scrutinee where the
-  scope model allows; every `match` exhaustive by construction, with covers of variants,
-  `bool` and contiguous integer ranges; the constructs it avoids carry a `TODO(#8
-  follow-up)`), arrays (#9, below) and strings and range indexing (#10, below); both
-  [oracles](oracles.md), panic locations included, are
-  applied to `SABIKO_GENERATED_SEEDS` programs (a small number per CI run, thousands
-  nightly), and to reorderings of them (see Properties). A failure prints the seed and the
-  program; `SABIKO_GENERATED_BASE_SEED` selects the range.
+  seeded generator produces random programs: the scalar core (every integer type,
+  `i128`/`u128` included, structs and references) plus tuples (#6: tuple types of
+  primitives, structs and tuples, wide ones past `System.ValueTuple`'s seven direct
+  elements, as locals, parameters, returns and struct fields; element reads and writes;
+  destructuring lets by value and through a reference) and methods (#7: impl blocks,
+  `self`/`mut self`/`&self`/`&mut self` methods and associated constructors, called as
+  `Type::Name(..)` or with method syntax on places, references, call results and
+  temporaries, chained, and in the two-phase shapes of #15 where later arguments read the
+  receiver or a reborrowed `&mut` argument) and drops (#12: half of the non-`Copy` structs
+  implement `Drop`, printing their name and a field, so drop order, flags, reassignment,
+  early exits and unwinding show in the output; no value is moved out of them, and `reorder`
+  counts a statement that binds, overwrites or discards a value with drop glue as an effect)
+  and enums and matching (#8: unit, tuple and struct variants, `Copy` enums, enums with an
+  `impl Drop` that matches on `self`, fieldless ones with explicit discriminants cast with
+  `as`, enum methods; `match` as a statement, `let` initialiser and inline expression, `if
+  let`, `while let` over a state local, `let`-`else`, destructuring `let`s; patterns with
+  nested variants, literals, ranges, or-patterns, `..`, field shorthand, `mut`/`ref`/`ref
+  mut`/`@` bindings and guards, on places, references and temporaries, moving out of the
+  scrutinee where the scope model allows; every `match` exhaustive by construction, with
+  covers of variants, `bool` and contiguous integer ranges; the constructs it avoids carry a
+  `TODO(#8 follow-up)`), arrays (#9, below) and strings and range indexing (#10, below);
+  both [oracles](oracles.md), panic locations included, are applied to
+  `SABIKO_GENERATED_SEEDS` programs (a small number per CI run, thousands nightly), and to
+  reorderings of them (see Properties). A failure prints the seed and the program;
+  `SABIKO_GENERATED_BASE_SEED` selects the range.
 
 ## Arrays and slices (#9)
 
-Arrays and slices (#9, `body/arrays.rs`): `[T; N]` of primitives, tuples, structs (`Copy`
-or not, with `impl Drop` or not), enums and arrays, of lengths 0 to 4 written as literals
-or `usize` constants (`[i32; LEN]`, `[u8; CAP + 1]`), as locals, struct fields, enum
-payloads, tuple elements, parameters and returns, copied and moved whole; `&[T]` and
-`&mut [T]` parameters, returns and annotated `let`s, coerced from references to arrays;
-array literals, `[]` where the type is known, `[x; N]` (a non-`Copy` operand only for N
-of 0 or 1); element reads, writes, compound assignments, borrows (`&mut a[i]`), method
-receivers and scrutinees with constant indices and with computed ones that are sometimes
-out of bounds or overflow, so rustc's `index out of bounds: the len is N but the index is
-M` is compared with its location; `.len()`; `while i < s.len()` loops. Nothing is moved
-out of an element (E0508) except by the violation knob, and a `&mut [T; N]` local coerced
-to `&mut [T]` is not treated as a two-phase reborrow (it is not one in rustc). `reorder`
-analyses indexing precisely (an index may panic unless it is a literal within an array's
-length; `&a[i]` takes `a`'s address). 2000 seeds at each of the bases 7000000, 8000000
-and 9000000 pass all five properties; the runs found four compiler bugs, fixed with
-regression programs (docs/PLAN.md, Phase 5 status). About 2.5% of borrow-clean programs
-end in an index-out-of-bounds panic, others in overflow panics of index arithmetic.
+Arrays and slices (#9, `body/arrays.rs`): `[T; N]` of primitives, tuples, structs (`Copy` or
+not, with `impl Drop` or not), enums and arrays, of lengths 0 to 4 written as literals or
+`usize` constants (`[i32; LEN]`, `[u8; CAP + 1]`), as locals, struct fields, enum payloads,
+tuple elements, parameters and returns, copied and moved whole; `&[T]` and `&mut [T]`
+parameters, returns and annotated `let`s, coerced from references to arrays; array literals,
+`[]` where the type is known, `[x; N]` (a non-`Copy` operand only for N of 0 or 1); element
+reads, writes, compound assignments, borrows (`&mut a[i]`), method receivers and scrutinees
+with constant indices and with computed ones that are sometimes out of bounds or overflow,
+so rustc's `index out of bounds: the len is N but the index is M` is compared with its
+location; `.len()`; `while i < s.len()` loops. Nothing is moved out of an element (E0508)
+except by the violation knob, and a `&mut [T; N]` local coerced to `&mut [T]` is not treated
+as a two-phase reborrow (it is not one in rustc). `reorder` analyses indexing precisely (an
+index may panic unless it is a literal within an array's length; `&a[i]` takes `a`'s
+address). 2000 seeds at each of the bases 7000000, 8000000 and 9000000 pass all five
+properties; the runs found four compiler bugs, fixed with regression programs ([Phase 5
+status](../plan/phase-5-data-types.md)). About 2.5% of borrow-clean programs end in an
+index-out-of-bounds panic, others in overflow panics of index arithmetic.
 
 ## Slice patterns (#45)
 

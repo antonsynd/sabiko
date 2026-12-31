@@ -166,7 +166,7 @@ Part of [SPEC.md](../SPEC.md).
   generic struct's or enum's `impl` block are evaluated the same way, at the type's
   generic arguments (`W::<Sq>::M`, `Self::M`), which must satisfy the block's bounds
   (E0341), so they may read a bounded parameter's constants. `<T as Trait>::N` is not
-  supported yet (E0102).
+  supported yet (E0107).
 
 ## Associated types
 
