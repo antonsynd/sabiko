@@ -56,11 +56,7 @@ pub fn uninhabited_operands(bodies: &[Body]) -> Vec<String> {
                 StatementKind::Assign(_, rvalue) => Some(rvalue.operands()),
                 _ => None,
             });
-            let terminator = match &data.terminator().kind {
-                TerminatorKind::Call { args, .. } => args.iter().collect(),
-                TerminatorKind::SwitchInt { discr, .. } => vec![discr],
-                _ => Vec::new(),
-            };
+            let terminator = data.terminator().kind.operands().iter().collect();
             for op in statements.chain(std::iter::once(terminator)).flatten() {
                 let ty = op.ty(body);
                 if ty.is_uninhabited() {

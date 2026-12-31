@@ -1,6 +1,6 @@
 ---
 source: crates/sabiko_mir/tests/snapshots.rs
-expression: "sabiko_mir::pretty::print_bodies(&bodies, &resolve, &typeck)"
+expression: "sabiko_mir::pretty::print_user_bodies(&bodies, &resolve, &typeck)"
 input_file: crates/sabiko_mir/tests/fixtures/slicing.sabi
 ---
 fn Tail(_1: &str) -> &str {
@@ -154,10 +154,7 @@ fn Main() {
         _4 = copy _3 as &[i32] (pointer coercion);
         StorageLive(_5);
         _5 = Subslice(copy _4, ..const 3_usize);
-        StorageLive(_6);
-        _6 = &(*_5);
-        _2 = Len((*_6));
-        StorageDead(_6);
+        _2 = Len((*_5));
         StorageDead(_5);
         StorageDead(_4);
         StorageDead(_3);

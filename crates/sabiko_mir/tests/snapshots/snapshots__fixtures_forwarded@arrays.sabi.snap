@@ -51,15 +51,12 @@ fn Sum(_1: &[i32]) -> i32 {
     bb1: {
         StorageLive(_4);
         StorageLive(_6);
-        StorageLive(_7);
-        _7 = &(*_1);
-        _6 = Len((*_7));
+        _6 = Len((*_1));
         _4 = Lt(copy _3, copy _6);
         switchInt(copy _4) -> [0: bb3, otherwise: bb2];
     }
 
     bb2: {
-        StorageDead(_7);
         StorageDead(_6);
         StorageDead(_4);
         StorageLive(_8);
@@ -74,7 +71,6 @@ fn Sum(_1: &[i32]) -> i32 {
     }
 
     bb3: {
-        StorageDead(_7);
         StorageDead(_6);
         StorageDead(_4);
         goto -> bb4;
@@ -139,9 +135,7 @@ fn Literals() -> i32 {
     bb1: {
         StorageLive(_11);
         StorageLive(_12);
-        StorageLive(_13);
-        _13 = &(*_4);
-        _12 = Len((*_13));
+        _12 = Len((*_4));
         _11 = copy _12 as i32;
         _7 = Add(copy _8, copy _11);
         StorageLive(_14);
@@ -152,16 +146,12 @@ fn Literals() -> i32 {
         _14 = copy _15 as i32;
         _6 = Add(copy _7, copy _14);
         StorageLive(_17);
-        StorageLive(_18);
-        _18 = const 0_usize;
-        _17 = copy _18 as i32;
+        _17 = const 0_usize as i32;
         _0 = Add(copy _6, copy _17);
-        StorageDead(_18);
         StorageDead(_17);
         StorageDead(_16);
         StorageDead(_15);
         StorageDead(_14);
-        StorageDead(_13);
         StorageDead(_12);
         StorageDead(_11);
         StorageDead(_10);

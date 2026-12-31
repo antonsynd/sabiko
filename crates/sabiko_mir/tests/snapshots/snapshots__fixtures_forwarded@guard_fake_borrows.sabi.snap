@@ -1,6 +1,6 @@
 ---
 source: crates/sabiko_mir/tests/snapshots.rs
-expression: "sabiko_mir::pretty::print_bodies(&bodies, &resolve, &typeck)"
+expression: "sabiko_mir::pretty::print_user_bodies(&bodies, &resolve, &typeck)"
 input_file: crates/sabiko_mir/tests/fixtures/guard_fake_borrows.sabi
 ---
 fn Unread(_1: P, _2: bool) -> i32 {
@@ -250,14 +250,12 @@ fn RefMut(_1: P, _2: bool) -> i32 {
     bb3: {
         StorageLive(_4);
         _4 = &mut _1.A;
-        StorageLive(_6);
-        _6 = &_4;
         StorageLive(_7);
         _7 = &_1.B;
         StorageLive(_8);
         _8 = &fake _1.A;
         StorageLive(_9);
-        _9 = Gt(copy (*(*_6)), copy (*_7));
+        _9 = Gt(copy (*_4), copy (*_7));
         switchInt(copy _9) -> [0: bb5, otherwise: bb4];
     }
 
@@ -284,7 +282,6 @@ fn RefMut(_1: P, _2: bool) -> i32 {
     bb7: {
         StorageDead(_8);
         StorageDead(_7);
-        StorageDead(_6);
         StorageDead(_3);
         goto -> bb8;
     }

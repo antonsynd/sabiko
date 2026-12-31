@@ -932,35 +932,26 @@ impl Rvalue {
 
 /// The places an rvalue reads, moves, borrows or measures.
 pub fn rvalue_places(rvalue: &Rvalue) -> impl Iterator<Item = &Place> {
-    let (one, many): (Option<&Place>, &[Operand]) = match rvalue {
+    let (place, ops, bounds): (Option<&Place>, [Option<&Operand>; 2], _) = match rvalue {
         Rvalue::Use(op)
         | Rvalue::UnaryOp(_, op)
         | Rvalue::Cast(op, _)
         | Rvalue::Repeat(op, _)
-        | Rvalue::PointerCoercion(op, _) => (op.place(), &[]),
-        Rvalue::BinaryOp(_, l, r) => {
-            return l
-                .place()
-                .into_iter()
-                .chain(r.place())
-                .collect::<Vec<_>>()
-                .into_iter();
+        | Rvalue::PointerCoercion(op, _) => (None, [Some(op), None], None),
+        Rvalue::BinaryOp(_, l, r) => (None, [Some(l), Some(r)], None),
+        Rvalue::Subslice(base, bounds) => (None, [Some(base), None], Some(bounds)),
+        Rvalue::Aggregate(..) => (None, [None, None], None),
+        Rvalue::Ref(_, p) | Rvalue::Discriminant(p) | Rvalue::Len(p) => {
+            (Some(p), [None, None], None)
         }
-        Rvalue::Aggregate(_, ops) => (None, ops.as_slice()),
-        Rvalue::Subslice(..) => {
-            return rvalue
-                .operands()
-                .into_iter()
-                .filter_map(Operand::place)
-                .collect::<Vec<_>>()
-                .into_iter();
-        }
-        Rvalue::Ref(_, p) | Rvalue::Discriminant(p) | Rvalue::Len(p) => (Some(p), &[]),
     };
-    one.into_iter()
-        .chain(many.iter().filter_map(Operand::place))
-        .collect::<Vec<_>>()
-        .into_iter()
+    let elems: &[Operand] = match rvalue {
+        Rvalue::Aggregate(_, ops) => ops,
+        _ => &[],
+    };
+    let ops = ops.into_iter().flatten().chain(elems);
+    let ops = ops.chain(bounds.into_iter().flat_map(|b| b.operands()));
+    place.into_iter().chain(ops.filter_map(Operand::place))
 }
 
 /// What an [`Rvalue::Aggregate`] builds.
@@ -1093,6 +1084,21 @@ pub enum TerminatorKind {
 }
 
 impl TerminatorKind {
+    /// The operands of the terminator, in evaluation order. A drop has none: it is not a
+    /// use of its place.
+    #[must_use]
+    pub fn operands(&self) -> &[Operand] {
+        match self {
+            TerminatorKind::SwitchInt { discr, .. } => std::slice::from_ref(discr),
+            TerminatorKind::Call { args, .. } => args,
+            TerminatorKind::Goto { .. }
+            | TerminatorKind::FalseEdge { .. }
+            | TerminatorKind::Drop { .. }
+            | TerminatorKind::Return
+            | TerminatorKind::Unreachable => &[],
+        }
+    }
+
     /// Every block this terminator may jump to.
     #[must_use]
     pub fn successors(&self) -> Vec<BasicBlock> {

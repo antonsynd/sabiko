@@ -1,0 +1,54 @@
+// The left operand's referent is borrowed before the right operand points the reference it
+// was reached through elsewhere: the comparison reads the old referent.
+struct P { A: i32, B: i32 }
+
+fn Direct() {
+    let x = 1;
+    let y = 2;
+    let mut q = &x;
+    PrintLine(PartialEq::eq(&*q, &{ q = &y; *q }));
+    PrintLine(*q);
+}
+
+fn Field() {
+    let x = P { A: 1, B: 2 };
+    let y = P { A: 3, B: 4 };
+    let mut q = &x;
+    PrintLine(PartialEq::eq(&(*q).A, &{ q = &y; (*q).A }));
+    PrintLine((*q).B);
+}
+
+fn Nested() {
+    let x = 1;
+    let y = 2;
+    let q = &x;
+    let w = &y;
+    let mut z = &q;
+    PrintLine(PartialOrd::lt(&**z, &{ z = &w; **z }));
+    PrintLine(**z);
+}
+
+fn Reborrowed() {
+    let x = 1;
+    let y = 2;
+    let mut q = &x;
+    let r = &*q;
+    q = &y;
+    PrintLine(r.eq(q));
+    PrintLine(*r);
+}
+
+fn Element() {
+    let a = [1, 2, 3];
+    let mut i = 0;
+    PrintLine(PartialEq::eq(&a[i], &{ i = 2; a[i] }));
+    PrintLine(i);
+}
+
+fn Main() {
+    Direct();
+    Field();
+    Nested();
+    Reborrowed();
+    Element();
+}

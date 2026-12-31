@@ -241,7 +241,11 @@ Statements and expressions. After borrow checking, copy forwarding (decision 51,
 itself at its single use when that use is later in the same block and nothing in between
 can write the memory the place reads: no assignment to `p`'s local, `p`'s local never
 borrowed, and, for a place read through a reference, no assignment through a reference or
-to a borrowed local in between; calls end blocks, so none can run in between. Copies
+to a borrowed local in between; calls end blocks, so none can run in between. Under the
+same conditions a shared reference read through once becomes a read of its referent:
+`copy (*_t).F` is `copy p.F` after `_t = &p` and `copy (*r).F` after `_t = copy r`. A place
+with an index is left alone, as its check stays where it is. A constant goes into its one
+use, and the length of an array is one. Copies, constants and shared borrows that
 nothing reads are deleted. `--emit=mir` prints the MIR before this pass, as the borrow
 checker sees it; `--emit=mir-elaborated` after drop elaboration (decision 55), the pass
 before it. The backend then walks the MIR (§11); every statement and terminator

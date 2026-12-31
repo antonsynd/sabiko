@@ -25,15 +25,12 @@ fn Sum(_1: &[i32]) -> i32 {
     bb1: {
         StorageLive(_4);
         StorageLive(_6);
-        StorageLive(_7);
-        _7 = &(*_1);
-        _6 = Len((*_7));
+        _6 = Len((*_1));
         _4 = Lt(copy _3, copy _6);
         switchInt(copy _4) -> [0: bb3, otherwise: bb2];
     }
 
     bb2: {
-        StorageDead(_7);
         StorageDead(_6);
         StorageDead(_4);
         StorageLive(_8);
@@ -48,7 +45,6 @@ fn Sum(_1: &[i32]) -> i32 {
     }
 
     bb3: {
-        StorageDead(_7);
         StorageDead(_6);
         StorageDead(_4);
         goto -> bb4;
@@ -310,24 +306,15 @@ fn CoercedTails(_1: &[i32; 2], _2: bool) -> usize {
         StorageDead(_16);
         StorageLive(_22);
         StorageLive(_23);
-        StorageLive(_24);
-        _24 = &(*_3.0);
-        _23 = Len((*_24));
+        _23 = Len((*_3.0));
         StorageLive(_25);
-        StorageLive(_26);
-        _26 = &(*_7.0);
-        _25 = Len((*_26));
+        _25 = Len((*_7.0));
         _22 = Add(copy _23, copy _25);
         StorageLive(_27);
-        StorageLive(_28);
-        _28 = &(*_13);
-        _27 = Len((*_28));
+        _27 = Len((*_13));
         _0 = Add(copy _22, copy _27);
-        StorageDead(_28);
         StorageDead(_27);
-        StorageDead(_26);
         StorageDead(_25);
-        StorageDead(_24);
         StorageDead(_23);
         StorageDead(_22);
         StorageDead(_13);
@@ -455,12 +442,9 @@ fn Main() {
         _17 = Add(copy _18, copy _26);
         StorageLive(_30);
         StorageLive(_31);
-        StorageLive(_32);
-        _32 = &(*_6);
-        _31 = Len((*_32));
+        _31 = Len((*_6));
         _30 = copy _31 as i32;
         _16 = Add(copy _17, copy _30);
-        StorageDead(_32);
         StorageDead(_31);
         StorageDead(_30);
         StorageDead(_29);

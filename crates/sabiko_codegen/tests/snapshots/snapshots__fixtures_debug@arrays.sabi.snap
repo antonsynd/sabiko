@@ -38,10 +38,9 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays.sabi
       [0] int32 't',
       [1] native uint 'i',
       [2] native uint '_6',
-      [3] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '_7',
-      [4] int32 '_8',
-      [5] native uint '_9',
-      [6] native uint '$tmp0'
+      [3] int32 '_8',
+      [4] native uint '_9',
+      [5] native uint '$tmp0'
     )
   BB0:
     ldc.i4.0
@@ -50,9 +49,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays.sabi
     conv.u
     stloc.1
   BB1:
-    ldarg.0
-    stloc.3
-    ldloca.s 3
+    ldarga.s 0
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     stloc.2
@@ -62,8 +59,8 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays.sabi
     brfalse BB3
   BB2:
     ldloc.1
-    stloc.s 5
-    ldloc.s 5
+    stloc.s 4
+    ldloc.s 4
     ldarga.s 0
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.i
@@ -71,21 +68,21 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays.sabi
     ldarga.s 0
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
-    ldloc.s 5
+    ldloc.s 4
     ldstr "arrays.sabi:20:14"
     call void [Sabiko.Runtime]Sabiko.Runtime.Checks::IndexOutOfBounds(native uint, native uint, string)
     ldnull
     throw
   L1:
     ldarga.s 0
-    ldloc.s 5
+    ldloc.s 4
     conv.i4
     call instance !0& modreq([System.Runtime]System.Runtime.InteropServices.InAttribute) valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Item(int32)
     ldind.i4
-    stloc.s 4
+    stloc.3
     ldloc.0
     conv.i8
-    ldloc.s 4
+    ldloc.3
     conv.i8
     add
     dup
@@ -103,7 +100,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays.sabi
     ldloc.1
     ldc.i4.1
     conv.u
-    ldloca.s 6
+    ldloca.s 5
     call bool [Sabiko.Runtime]Sabiko.Runtime.Arithmetic::AddOverflows(native uint, native uint, native uint&)
     brfalse L3
     ldstr "arrays.sabi:21:9"
@@ -111,7 +108,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays.sabi
     ldnull
     throw
   L3:
-    ldloc.s 6
+    ldloc.s 5
     stloc.1
     br BB1
   BB3:
@@ -128,46 +125,45 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays.sabi
       [2] valuetype '[i32; 0]' 'e',
       [3] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> 's',
       [4] int32 '_11',
-      [5] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '_13',
-      [6] int32 '_14',
-      [7] native uint '_16',
-      [8] int32 '_17',
-      [9] valuetype '[i32; 3]' '$tmp0',
-      [10] valuetype [System.Runtime]System.Span`1<int32> '$tmp1',
-      [11] valuetype '[u8; 4]' '$tmp2',
-      [12] valuetype '[i32; 0]' '$tmp3',
-      [13] valuetype [System.Runtime]System.Span`1<uint8> '$tmp4'
+      [5] int32 '_14',
+      [6] native uint '_16',
+      [7] int32 '_17',
+      [8] valuetype '[i32; 3]' '$tmp0',
+      [9] valuetype [System.Runtime]System.Span`1<int32> '$tmp1',
+      [10] valuetype '[u8; 4]' '$tmp2',
+      [11] valuetype '[i32; 0]' '$tmp3',
+      [12] valuetype [System.Runtime]System.Span`1<uint8> '$tmp4'
     )
   BB0:
-    ldloca.s 9
+    ldloca.s 8
     ldflda int32 '[i32; 3]'::'Element'
     ldc.i4.3
     call valuetype [System.Runtime]System.Span`1<!!0> [System.Runtime]System.Runtime.InteropServices.MemoryMarshal::CreateSpan<int32>(!!0&, int32)
-    stloc.s 10
-    ldloca.s 10
+    stloc.s 9
+    ldloca.s 9
     ldc.i4.0
     call instance !0& valuetype [System.Runtime]System.Span`1<int32>::get_Item(int32)
     ldc.i4.1
     stind.i4
-    ldloca.s 10
+    ldloca.s 9
     ldc.i4.1
     call instance !0& valuetype [System.Runtime]System.Span`1<int32>::get_Item(int32)
     ldc.i4.2
     stind.i4
-    ldloca.s 10
+    ldloca.s 9
     ldc.i4.2
     call instance !0& valuetype [System.Runtime]System.Span`1<int32>::get_Item(int32)
     ldc.i4.3
     stind.i4
-    ldloc.s 9
+    ldloc.s 8
     stloc.0
-    ldloca.s 11
+    ldloca.s 10
     initobj '[u8; 4]'
-    ldloc.s 11
+    ldloc.s 10
     stloc.1
-    ldloca.s 12
+    ldloca.s 11
     initobj '[i32; 0]'
-    ldloc.s 12
+    ldloc.s 11
     stloc.2
     ldloca.s 0
     ldflda int32 '[i32; 3]'::'Element'
@@ -180,9 +176,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays.sabi
     call valuetype [System.Runtime]System.ReadOnlySpan`1<!!0> [System.Runtime]System.Runtime.InteropServices.MemoryMarshal::CreateReadOnlySpan<int32>(!!0&, int32)
     call int32 'Arrays'::'Sum'(valuetype [System.Runtime]System.ReadOnlySpan`1<int32>)
   BB1:
-    ldloc.3
-    stloc.s 5
-    ldloca.s 5
+    ldloca.s 3
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     conv.i4
@@ -204,33 +198,33 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays.sabi
     conv.i4
     ldc.i4.1
     conv.u
-    stloc.s 7
+    stloc.s 6
     ldloca.s 1
     ldflda uint8 '[u8; 4]'::'Element'
     ldc.i4.4
     call valuetype [System.Runtime]System.Span`1<!!0> [System.Runtime]System.Runtime.InteropServices.MemoryMarshal::CreateSpan<uint8>(!!0&, int32)
-    stloc.s 13
-    ldloc.s 7
+    stloc.s 12
+    ldloc.s 6
     ldc.i4.4
     conv.i
     blt.un L2
     ldc.i4.4
     conv.u
-    ldloc.s 7
+    ldloc.s 6
     ldstr "arrays.sabi:31:32"
     call void [Sabiko.Runtime]Sabiko.Runtime.Checks::IndexOutOfBounds(native uint, native uint, string)
     ldnull
     throw
   L2:
-    ldloca.s 13
-    ldloc.s 7
+    ldloca.s 12
+    ldloc.s 6
     conv.i4
     call instance !0& valuetype [System.Runtime]System.Span`1<uint8>::get_Item(int32)
     ldind.u1
     conv.i4
-    stloc.s 6
+    stloc.s 5
     conv.i8
-    ldloc.s 6
+    ldloc.s 5
     conv.i8
     add
     dup
@@ -247,9 +241,9 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays.sabi
     ldc.i4.0
     conv.u
     conv.i4
-    stloc.s 8
+    stloc.s 7
     conv.i8
-    ldloc.s 8
+    ldloc.s 7
     conv.i8
     add
     dup

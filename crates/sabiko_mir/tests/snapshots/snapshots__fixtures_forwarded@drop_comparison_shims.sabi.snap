@@ -16,17 +16,11 @@ fn <Noisy as PartialEq>::eq(_1: &Noisy, _2: &Noisy) -> bool {
 
     bb1: {
         StorageDead(_3);
-        StorageLive(_4);
-        _4 = &(*_1).V;
-        StorageLive(_5);
-        _5 = &(*_2).V;
-        _0 = Eq(copy (*_4), copy (*_5));
+        _0 = Eq(copy (*_1).V, copy (*_2).V);
         goto -> bb2;
     }
 
     bb2: {
-        StorageDead(_5);
-        StorageDead(_4);
         goto -> bb3;
     }
 
