@@ -13,6 +13,7 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -116,6 +117,23 @@ class ParsingTest(unittest.TestCase):
         self.assertEqual(m["gc_collections"]["gen0"], 1)
         self.assertEqual(m["peak_working_set_mib"], 32.0)
         self.assertEqual(m["output"], "1\n")
+
+    def test_runtime_version(self):
+        self.assertEqual(rb.parse_runtime_version(".NET 10.0.16\n"), "10.0.16")
+        self.assertEqual(rb.parse_runtime_version(".NET 11.0.0-rc.1.25451.107"), "11.0.0-rc.1.25451.107")
+        for bad in ("", ".NET", "10.0.16", ".NET Framework 4.8"):
+            with self.assertRaises(rb.BenchError):
+                rb.parse_runtime_version(bad)
+
+    def test_runtime_version_comes_from_the_host(self):
+        # Several runtimes are installed on the CI runners, the oldest listed first: the
+        # version recorded is the one the host runs on, not one from `--list-runtimes`.
+        tc = rb.Toolchain(*[Path("dotnet")] * 5, rustc=None)
+        with mock.patch.object(rb, "run_checked", return_value=".NET 10.0.16\n") as run:
+            version = rb.runtime_version(tc, Path("BenchHost.dll"))
+        self.assertEqual(run.call_args.args[0], ["dotnet", "BenchHost.dll", "--runtime-version"])
+        self.assertEqual(version, "10.0.16")
+        self.assertEqual(rb.machine_info(tc, version, None, [])["dotnet_runtime"], "10.0.16")
 
     def test_args(self):
         args = rb.parse_args(["--smoke", "fibonacci", "--configs", "release"])

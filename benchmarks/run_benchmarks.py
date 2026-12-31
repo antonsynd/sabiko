@@ -281,6 +281,24 @@ def build_host(tc: Toolchain, build_dir: Path, rsp: Path, runtimeconfig: str) ->
     return out
 
 
+def parse_runtime_version(description: str) -> str:
+    """The version in RuntimeInformation.FrameworkDescription, e.g. ``.NET 10.0.16``."""
+    name, _, version = description.strip().partition(" ")
+    if name != ".NET" or not version[:1].isdigit():
+        raise BenchError(f"unexpected framework description {description!r}")
+    return version
+
+
+def runtime_version(tc: Toolchain, host: Path) -> str:
+    """The .NET version the benchmarks run on.
+
+    The host reports it from inside a process started with the benchmarks' own
+    runtimeconfig.json. ``dotnet --list-runtimes`` lists every installed version, and which
+    one is used depends on that file and on the roll-forward settings.
+    """
+    return parse_runtime_version(run_checked([str(tc.dotnet), str(host), "--runtime-version"], "BenchHost --runtime-version"))
+
+
 def build_benchmark(tc: Toolchain, bench: Path, config: Config, build_dir: Path, rsp: Path) -> Build:
     root = build_dir / config.name / bench.name
     build = Build(bench.name, config.name)
@@ -315,7 +333,7 @@ def build_benchmark(tc: Toolchain, bench: Path, config: Config, build_dir: Path,
         source.write_text(RUSTC_PRELUDE + (bench / "bench.sabi").read_text())
         exe = rust_dir / "bench"
         run_checked(
-            [str(tc.rustc), "--edition", "2021", "--crate-type", "bin", *config.rustc,
+            [str(tc.rustc), "--edition", "2024", "--crate-type", "bin", *config.rustc,
              "-A", "warnings", "-o", str(exe), str(source)],
             f"rustc {bench.name} ({config.name})",
         )
@@ -625,7 +643,7 @@ def render_markdown(results: dict) -> str:
     return "\n".join(lines)
 
 
-def machine_info(tc: Toolchain | None, label: str | None, notes: list[str]) -> dict:
+def machine_info(tc: Toolchain, dotnet_runtime: str, label: str | None, notes: list[str]) -> dict:
     cpu = platform.processor() or platform.machine()
     try:
         for line in Path("/proc/cpuinfo").read_text().splitlines():
@@ -649,16 +667,9 @@ def machine_info(tc: Toolchain | None, label: str | None, notes: list[str]) -> d
             if k.startswith("DOTNET_") and k not in ("DOTNET_ROOT", "DOTNET_CLI_TELEMETRY_OPTOUT", "DOTNET_NOLOGO")
         },
     }
-    if tc:
-        try:
-            runtimes = subprocess.run([str(tc.dotnet), "--list-runtimes"], capture_output=True, text=True).stdout
-            info["dotnet_runtime"] = next(
-                (line.split()[1] for line in runtimes.splitlines() if line.startswith("Microsoft.NETCore.App")), None
-            )
-        except OSError:
-            info["dotnet_runtime"] = None
-        if tc.rustc:
-            info["rustc"] = subprocess.run([str(tc.rustc), "--version"], capture_output=True, text=True).stdout.strip()
+    info["dotnet_runtime"] = dotnet_runtime
+    if tc.rustc:
+        info["rustc"] = subprocess.run([str(tc.rustc), "--version"], capture_output=True, text=True).stdout.strip()
     return info
 
 
@@ -719,15 +730,14 @@ def run(args: argparse.Namespace) -> dict:
             log(f"building {bench.name} ({config_name})")
             build = build_benchmark(tc, bench, CONFIGS[config_name], build_dir, rsp)
             builds.append((build, verify_outputs(build)))
-    host = None
-    if "inprocess" in args.modes:
-        runtimeconfig = builds[0][0].dlls["sabiko"].with_suffix(".runtimeconfig.json").read_text()
-        host = build_host(tc, build_dir, rsp, runtimeconfig)
+    # Built for process mode too: it reports the runtime version.
+    runtimeconfig = builds[0][0].dlls["sabiko"].with_suffix(".runtimeconfig.json").read_text()
+    host = build_host(tc, build_dir, rsp, runtimeconfig)
 
     results = {
         "schema": SCHEMA_VERSION,
         "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "machine": machine_info(tc, args.machine_label, args.note),
+        "machine": machine_info(tc, runtime_version(tc, host), args.machine_label, args.note),
         "settings": {
             "configs": args.configs,
             "modes": args.modes,
@@ -744,7 +754,7 @@ def run(args: argparse.Namespace) -> dict:
         if "process" in args.modes:
             log(f"process mode: {build.name} ({build.config}), {', '.join(build.commands)}")
             entry["process"] = measure_process(build, expected, args.process_warmup, args.process_runs, log)
-        if host is not None:
+        if "inprocess" in args.modes:
             log(f"in-process mode: {build.name} ({build.config})")
             entry["inprocess"] = measure_inprocess(
                 tc, host, build, expected, args.inproc_warmup, args.inproc_iterations

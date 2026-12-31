@@ -79,9 +79,11 @@ raw sample, `--markdown` the full report.
 
 Builds, per configuration and benchmark: `sabikoc --emit=exe` (and ILVerify on the result,
 as the run-pass tests do); `csc` from `tools/` against the reference assemblies with no .NET
-SDK (decision 29), given the very `runtimeconfig.json` sabikoc wrote, so both run on the same
-framework with the same settings; `rustc --edition 2021 -C opt-level=3` on the `.sabi` file
-with the differential harness's prelude (`Print`, `PrintLine`, `Panic`, `fn main()`).
+SDK (decision 29), given the very `runtimeconfig.json` sabikoc wrote, so both run on the
+same framework with the same settings; `rustc --edition 2024 -C opt-level=3` on the `.sabi`
+file with the differential harness's prelude (`Print`, `PrintLine`, `Panic`, `fn main()`).
+The .NET version in the report is the one `BenchHost` reports when it runs with that same
+`runtimeconfig.json`, not one read off the list of installed runtimes.
 
 Correctness guard: before anything is timed, every build runs once and all languages must
 exit with 0 and print byte-identical stdout; every timed launch is checked again, and the
@@ -214,6 +216,10 @@ python3 benchmarks/trend.py chart --weeks 26 --output /tmp/trend.svg
 `record --history` and `chart --history` point at another file, so a local run can be
 charted without touching the checked-in history. Only CI's runs belong in it: one
 machine label, one sample count.
+
+The `dotnet` field of the entries up to 2026-12-28 says 8.0.6 and is wrong: it was the first
+runtime installed on the runner. The programs ask for .NET 10.0, so they ran on the newest
+10.0 patch installed there (10.0.16 on 2026-12-31).
 
 ## Adding a benchmark
 
