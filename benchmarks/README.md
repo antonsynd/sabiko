@@ -30,24 +30,21 @@ same output. The workloads are sized to take roughly 50–250 ms per process lau
 | `arrays` | Arrays and slices in hot loops (#9): a sieve of Eratosthenes over a `[bool; 200000]` passed as `&mut [bool]`, an insertion sort over a `&mut [i32]`, and a 64×64 `[[f64; 64]; 64]` matrix product; Sabiko's arrays are inline arrays on the stack and its slices spans (decision 61), every index checked with rustc's message; the C# uses heap arrays allocated once, `Span<T>` parameters and a `double[,]` |
 | `enums` | Enums and `match` in a hot loop (#8): a stack machine whose instructions are an enum with unit, tuple and struct variants, interpreted by a `match` with a guard, and a state machine stepped by `state = match (state, input)` with or-patterns; the C# uses tagged structs with a `Kind` field and `switch` |
 
-They stay inside today's subset (integers, floats, `bool`, structs, tuples, references,
-functions, methods, `impl Drop`, enums and `match`, arrays and slices, `if`/`while`/`loop`):
-no generics, and no `for` loops or ranges. Two consequences (from before arrays):
-the n-body bodies are spelled out as struct fields with the ten pairs written out, and its
-square root is a Newton iteration (there is no `f64::sqrt`: methods on primitives come
-with traits). The C#
-programs use the same Newton function and the same struct-of-fields shape, so the
-comparison measures code generation, not libraries; otherwise the C# is what a developer
-would write (`for` loops, `const`, `ref`/`in` parameters, `Console.WriteLine`).
-Arithmetic never overflows in any benchmark, so the checked configuration computes the
-same results; there are no `wrapping_*` methods yet.
+They use integers, floats, `bool`, structs, tuples, references, functions, methods, `impl
+Drop`, enums and `match`, arrays and slices, and `if`/`while`/`loop`. None uses generics,
+traits or the `core` prelude yet, and Sabiko has no `for` loops. `nbody` dates from before
+arrays: its bodies are struct fields with the ten pairs written out, and its square root is
+a Newton iteration (there is still no `f64::sqrt`). The C# programs use the same Newton
+function and the same struct-of-fields shape, so the comparison measures code generation,
+not libraries; otherwise the C# is what a developer would write (`for` loops, `const`,
+`ref`/`in` parameters, `Console.WriteLine`). Arithmetic never overflows in any benchmark, so
+the checked configuration computes the same results; there are no `wrapping_*` methods yet.
 
-Still to add: spectral norm, quicksort (it needs slicing, `&a[lo..hi]`, which waits for
-ranges), and n-body over an array of bodies once `f64::sqrt` exists; with Phase 7's `Box`,
-`String` and `Vec`,
-binary trees (allocation) and string building. Each of those is where Sabiko's bounds
-checks, value-type layout and allocation strategy will differ from C#'s, which the current
-set cannot show.
+Still to add: spectral norm, quicksort (possible since range slicing, `&mut a[lo..hi]`,
+landed), generic code and trait calls, and n-body over an array of bodies once `f64::sqrt`
+exists; with Phase 7's `Box`, `String` and `Vec`, binary trees (allocation) and string
+building. Each of those is where Sabiko's bounds checks, value-type layout and allocation
+strategy will differ from C#'s, which the current set cannot show.
 
 ## Running
 
@@ -82,9 +79,11 @@ raw sample, `--markdown` the full report.
 
 Builds, per configuration and benchmark: `sabikoc --emit=exe` (and ILVerify on the result,
 as the run-pass tests do); `csc` from `tools/` against the reference assemblies with no .NET
-SDK (decision 29), given the very `runtimeconfig.json` sabikoc wrote, so both run on the same
-framework with the same settings; `rustc --edition 2021 -C opt-level=3` on the `.sabi` file
-with the differential harness's prelude (`Print`, `PrintLine`, `Panic`, `fn main()`).
+SDK (decision 29), given the very `runtimeconfig.json` sabikoc wrote, so both run on the
+same framework with the same settings; `rustc --edition 2024 -C opt-level=3` on the `.sabi`
+file with the differential harness's prelude (`Print`, `PrintLine`, `Panic`, `fn main()`).
+The .NET version in the report is the one `BenchHost` reports when it runs with that same
+`runtimeconfig.json`, not one read off the list of installed runtimes.
 
 Correctness guard: before anything is timed, every build runs once and all languages must
 exit with 0 and print byte-identical stdout; every timed launch is checked again, and the
@@ -152,14 +151,12 @@ essentially the second-largest sample; with fewer it is just the maximum. Read i
 slowest run or two", and prefer p50 and p90 for comparisons; more samples would make p99
 a real tail estimate but would not fit the nightly budget.
 
-Budget: the full run (8 benchmarks × 2 configurations × 3 languages × 105 launches, plus
-120 in-process iterations per benchmark, configuration and .NET language) took 810 s,
-builds included, on an otherwise idle 4-core container when `methods` was added (6
-benchmarks took 552 s on a loaded one, `results/latest.md`). Add 3–4 minutes of setup on a
-runner (Rust and .NET toolchains, building `sabikoc`): about 17 minutes, over the
-15-minute target but within the job's 30-minute timeout. Lower `--process-runs` (decision
-50 keeps 100 for the p99) or split the run before adding benchmarks that would approach
-the timeout.
+Budget: the full run is 11 benchmarks × 2 configurations × 3 languages × 105 launches, plus
+120 in-process iterations per benchmark, configuration and .NET language. The nightly job,
+setup included (Rust and .NET toolchains, building `sabikoc`), took just under 18 minutes on
+2026-12-31: over the 15-minute target but within the job's 30-minute timeout. Lower
+`--process-runs` (decision 50 keeps 100 for the p99) or split the run before adding
+benchmarks that would approach the timeout.
 
 ## Allocation gate
 
@@ -219,6 +216,10 @@ python3 benchmarks/trend.py chart --weeks 26 --output /tmp/trend.svg
 `record --history` and `chart --history` point at another file, so a local run can be
 charted without touching the checked-in history. Only CI's runs belong in it: one
 machine label, one sample count.
+
+The `dotnet` field of the entries up to 2026-12-28 says 8.0.6 and is wrong: it was the first
+runtime installed on the runner. The programs ask for .NET 10.0, so they ran on the newest
+10.0 patch installed there (10.0.16 on 2026-12-31).
 
 ## Adding a benchmark
 

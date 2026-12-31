@@ -33,22 +33,34 @@ and `&str` become spans.
 
 ## Status
 
-Phases 0–5 of [`docs/PLAN.md`](docs/PLAN.md) are done. **Phase 6, traits and generics, is
-in progress.**
+Phases 0–5 of the [plan](docs/PLAN.md) are done. **Phase 6, traits and generics, is in
+progress**: what is left of it is operators on user types and `for` loops.
 
 Supported today:
 - Primitive types, tuples, structs, enums, arrays, slices and `&str`.
-- Methods and constants.
+- Methods and constants, tuple and array constants included.
 - Generic functions, structs and enums, monomorphised; traits with provided methods,
-  supertraits, impls for any type including primitives, and bounds.
-- `match` with exhaustiveness checking, `if let`, `let`-`else`, let chains and `if let`
-  guards.
+  supertraits, associated constants and types, generic parameters, bounds, and impls for
+  any type including primitives.
+- `Option`, `Result` and `?` (converting errors through `From`), from a `core` prelude
+  written in Sabiko (`library/core/`), with slice methods such as `.get(i)`.
+- `#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]`. Derived comparisons are called
+  as methods for now (`a.eq(&b)`, `a.cmp(&b)`).
+- `match` with exhaustiveness checking, slice patterns, `if let`, `let`-`else`, let chains
+  and `if let` guards.
 - Drops at scope end and on unwinding.
 - Rust's overflow semantics: a panic in debug builds, wrapping with `--release`.
 - rustc's constant-propagation lints.
 - A borrow checker built on Polonius, using facts derived from MIR.
 
-Still to come: `Option`/`Result`, `Box`/`Gc`/`Cell`, and C# interop (Phases 6–8).
+Still to come:
+- Phase 6: operators on user types, `==` and `<` on structs, enums, tuples and arrays
+  included ([#117](https://github.com/antonsynd/sabiko/issues/117)); `for` loops and range
+  values ([#45](https://github.com/antonsynd/sabiko/issues/45)).
+- Phase 7: `Box`, `Gc`, `Cell`, `String` and `dyn Trait`.
+- Phase 8: C# interop in both directions. C# can already use a compiled library's
+  functions, structs, enums and arrays; importing .NET APIs has not started.
+- Phase 9: modules, explicit lifetimes and a build tool.
 
 ## Building
 
@@ -66,22 +78,33 @@ cargo run -p sabikoc -- examples/shapes.sabi --emit=mir   # or il, mir-elaborate
 cargo test --workspace
 ```
 
-Other flags: `--emit=dll` builds a library, `--release` makes overflow wrap, and `-A <lint>`
-allows a lint.
+Other flags: `--emit=dll` builds a library, `--release` makes overflow wrap, `-A <lint>`
+allows a lint, `--error-format json` prints diagnostics as JSON, and `--stop-after <stage>`
+stops early.
 
 ## Testing
 
-`cargo test` runs four kinds of tests:
+`cargo test` runs five kinds of tests:
 - UI golden tests and MIR/IL snapshots.
 - Run-pass programs, verified with ILVerify and executed.
 - Differential tests: each program is built with both Sabiko and rustc, and their
   verdicts, lints and output must match.
 - Generated programs, also checked against rustc.
+- Interop tests: C# programs that use a library compiled by Sabiko.
 
-The nightly build adds fuzzing, mutation testing and [benchmarks against
-C#](benchmarks/README.md). See [`docs/TESTING.md`](docs/TESTING.md), and for the compiler's
-stages, the [plan](docs/PLAN.md), [decisions](docs/DECISIONS.md) and
-[spec](docs/SPEC.md).
+The nightly build adds fuzzing, mutation testing, thousands more generated programs and
+[benchmarks against C#](benchmarks/README.md).
+
+## Documentation
+
+Each of these pages is a short index; the text is in the directory next to it.
+
+| Page | Contents |
+| --- | --- |
+| [`docs/SPEC.md`](docs/SPEC.md) | The language as implemented, and its lowering to CIL |
+| [`docs/PLAN.md`](docs/PLAN.md) | Architecture, phases, and the status of each |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | The numbered design decisions and their reasons |
+| [`docs/TESTING.md`](docs/TESTING.md) | Every test layer and how to update its expectations |
 
 ## Licence
 

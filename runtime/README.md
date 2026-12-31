@@ -28,7 +28,12 @@ public static class Panic
     [DoesNotReturn] public static void Fail(ReadOnlySpan<char> message); // same, for &str
     [DoesNotReturn] public static void Fail(string message, string location);
     [DoesNotReturn] public static void Fail(ReadOnlySpan<char> message, string location);
+    // "<message>: <value>" with Rust's Debug form of the value, for `unwrap` and `expect` of
+    // a Result. One overload per integer type and bool; a `string debug` for any other type.
+    [DoesNotReturn] public static void FailDebug(ReadOnlySpan<char> message, T value, string? location);
     public static int Unhandled(System.Exception exception);           // see below
+    public static void BeginCleanup();                                 // see below
+    public static int Filter(object exception);                        // see below
 }
 
 public static class Checks
@@ -47,8 +52,22 @@ public static class Checks
     public static void RemainderOverflow(string location);  // ... the remainder with overflow
     public static void ShiftLeftOverflow(string location);  // attempt to shift left with overflow
     public static void ShiftRightOverflow(string location); // attempt to shift right with overflow
+    public static void IndexOutOfBounds(nuint len, nuint index, string location);
+    // s[start..end], or s[start..=end] with `inclusive`: a string, and an array or slice
+    public static void StrSliceFail(nuint start, nuint end, bool inclusive, nuint len, string location);
+    public static void SliceFail(nuint start, nuint end, bool inclusive, nuint len, string location);
     public static void Unreachable();                       // internal error: entered unreachable code
 }
+
+public static class Str
+{
+    // Comparisons of `&str`, by UTF-16 code unit (decision 62).
+    public static bool Equal(ReadOnlySpan<char> a, ReadOnlySpan<char> b);
+    public static int Compare(ReadOnlySpan<char> a, ReadOnlySpan<char> b);
+}
+
+// `()` where it is stored: a parameter, a field, a tuple element (decision 52).
+public readonly struct Unit : IEquatable<Unit> { }
 
 public static class Console
 {
@@ -91,6 +110,12 @@ from .NET code. The message is:
 | `System.DivideByZeroException` | `attempt to divide by zero` |
 | any other `System.ArithmeticException` | `arithmetic error: <message>` |
 | anything else | `<full type name>: <message>` |
+
+`Panic.BeginCleanup` and `Panic.Filter` make a panic in a destructor during unwinding abort
+the process, as rustc does (decision 56). Every cleanup handler calls `BeginCleanup` first.
+`Filter` is the exception filter of the generated entry point: for a panic raised during
+cleanup it reports both panics and fails fast, and otherwise selects the handler that calls
+`Unhandled`.
 
 IL signatures, as the code generator emits them (`[Sabiko.Runtime]` is the
 `.assembly extern Sabiko.Runtime { .ver 0:1:0:0 }` reference):

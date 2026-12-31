@@ -2,9 +2,24 @@
 
 Sabiko is a Rust-inspired language compiling to verifiable .NET CIL. The compiler is a Rust
 workspace (`crates/`), the runtime library is C# (`runtime/`), and the .NET toolchain lives
-in `./tools` (gitignored, installed by `scripts/setup-dotnet.sh`). Start with `docs/PLAN.md`
-(phases and status paragraphs), `docs/DECISIONS.md` (numbered decisions; add a row when you
-make one) and `docs/SPEC.md` (the language as implemented).
+in `./tools` (gitignored, installed by `scripts/setup-dotnet.sh`).
+
+## Documentation
+
+`docs/{PLAN,SPEC,DECISIONS,TESTING}.md` are short indexes; the text is in `docs/plan/`,
+`docs/spec/`, `docs/decisions/` and `docs/testing/`. Read the index, then only the part you
+need.
+
+- `docs/PLAN.md`: where the project stands, and a file per phase and topic with its status
+  entries.
+- `docs/SPEC.md`: the language as implemented, by section, and what is not supported yet.
+- `docs/DECISIONS.md`: numbered decisions, about ten per file. A new one is a `## N. Title`
+  section in the last file of `docs/decisions/` and a row in the index.
+- `docs/TESTING.md`: every test layer and how to update its expectations.
+
+Keep the index files short. When a part passes about 40 KB, split it by topic and link the
+new file from its index. Keep the index paths and section numbers: diagnostics, tests and
+decisions refer to them.
 
 ## Commands
 
@@ -16,7 +31,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings   # pedantic lints are on; CI fails on any warning
 cargo test --workspace
 cargo run -q -p sabikoc -- file.sabi --emit=exe -o out/x.dll && dotnet out/x.dll
-cargo run -q -p sabikoc -- file.sabi --emit=mir|il|ast|pretty|tokens
+cargo run -q -p sabikoc -- file.sabi --emit=mir|mir-elaborated|il|ast|pretty|tokens
 scripts/build-runtime.sh      # after editing runtime/Sabiko.Runtime/*.cs
 scripts/check-runtime.sh      # pins the runtime's formatting and panic behaviour
 cargo install cargo-deny --locked --version 0.20.2
@@ -39,22 +54,26 @@ update a dependency (a new licence must be added to `deny.toml`'s allow list on 
 - Snapshot tests (insta): MIR in `crates/sabiko_mir/tests`, IL in
   `crates/sabiko_codegen/tests`. `INSTA_UPDATE=always cargo test -p <crate>` accepts;
   delete stray `.snap.new` files.
-- Run-pass: `tests/run-pass/**/*.sabi` + `.stdout`, `//@ exit-code: N`, `//@ release`.
+- Run-pass: `tests/run-pass/**/*.sabi` + `.stdout` (and `.stderr` for a program that
+  panics), `//@ exit-code: N`, `//@ release`.
   `BLESS=1 cargo test -p sabikoc --test run_pass` writes `.stdout`; read the output and
   check it against Rust semantics, there is no oracle.
 - Differential against rustc: `tests/differential/` (compile-time verdicts, `ok_`/`err_`
   names) and `tests/differential/run/` (both compilers build and run the program; stdout and
   exit code must match). Every program must be valid Rust too; the harness prepends a
   prelude defining `Print`, `PrintLine`, `Panic` and `fn main() { Main() }`.
+- Interop: `tests/interop/<name>/`, a C# program against a Sabiko library;
+  `BLESS=1 cargo test -p sabikoc --test interop` writes `expected.stdout`.
 - Generated programs: `crates/sabiko_testgen` + `crates/sabikoc/tests/generated.rs`;
   `SABIKO_GENERATED_SEEDS=400 SABIKO_GENERATED_BASE_SEED=<n>` scales a run; a failure prints
   the seed and the program. A construct the generator must avoid gets a TODO naming the bug.
 - Property tests: `PROPTEST_CASES=4096 cargo test -p sabiko_driver --test no_panic`.
 - Fuzzing (nightly Rust): `scripts/fuzz.sh pipeline 600`; crashes land in `fuzz/artifacts`.
   Setup for fuzzing and mutation testing, and the Homebrew `cargo`-shadows-rustup pitfall,
-  are in `docs/TESTING.md` (Fuzzing, Mutation testing).
+  are in `docs/testing/fuzzing.md` and `docs/testing/mutation-testing.md`.
 - Mutation testing: `scripts/mutants.sh sabiko_borrowck` (slow; thresholds inside);
-  triage survivors into tests or the equivalent-mutant list in `docs/TESTING.md`.
+  triage survivors into tests or the equivalent mutants of the latest
+  `docs/testing/mutation-log-*.md` (and `.cargo/mutants.toml`).
 - Hand-built MIR unit tests for the borrow checker live in `crates/sabiko_borrowck/tests`.
 - Benchmarks (nightly): `benchmarks/<name>/bench.sabi` + `bench.cs`, same output; see
   `benchmarks/README.md`. The nightly fails when a Sabiko benchmark allocates >10% over
@@ -62,26 +81,28 @@ update a dependency (a new licence must be added to `deny.toml`'s allow list on 
   --results <run_benchmarks.py --json output>` changes it, deliberately.
 - Generator coverage thresholds (`crates/sabiko_testgen/tests/validity.rs`) are set by rule:
   75% of the smallest of ten 500-seed windows. After changing what the generator draws, run
-  `scripts/measure_coverage.py` and update them from its output; do not hand-pick.
+  `scripts/measure_coverage.py` and update them, and the table in
+  `docs/testing/coverage-thresholds.md`, from its output; do not hand-pick.
 - `docs/TESTING.md` describes every layer; CI runs the fast parts on every push, the
   nightly workflow runs fuzzing, thousands of generated seeds and mutation testing.
 
 ## Architecture (one crate per stage)
 
-`sabiko_lexer` → `sabiko_parser` (AST in `sabiko_ast`) → `sabiko_resolve` (DefId/LocalId side
-tables; builtins `Print`/`PrintLine`/`Panic` appended after user items) → `sabiko_types`
-(inference, item signatures, const eval) → `sabiko_mir` (rustc-like MIR: build, validate,
-simplify, pretty) → `sabiko_borrowck` (mutability, init, moves, Polonius loans) →
-`sabiko_codegen` (textual IL) → `sabiko_driver` (pipeline, `Options`) → `sabikoc` (CLI,
-drives `ilasm`). `library/core/*.sabi` is the prelude (`Option`, `Result`), written in Sabiko,
-compiled into `sabikoc` and appended to every program (decision 90); it resolves in its own
-namespace and its bodies are borrow-checked once, by a `sabiko_driver` test, not per
-compilation. Harnesses reach the front end through `sabiko_driver::parse_and_resolve`.
-Diagnostics and error codes are in `sabiko_diagnostics`: E00xx lexer,
-E01xx parser (E0107 = not yet supported syntax), E02xx resolve, E03xx typeck, E04xx
-borrowck, E05xx codegen (E0500 = not yet supported by codegen), E06xx rustc's
-constant-propagation lints on MIR (E0600 `arithmetic_overflow`, E0601 `unconditional_panic`,
-only with `--emit=il|dll|exe`, `sabikoc -A <lint>` allows), E0900 internal.
+`sabiko_lexer` → `sabiko_parser` (AST in `sabiko_ast`) → `sabiko_resolve` (DefId/LocalId
+side tables; builtins `Print`/`PrintLine`/`Panic` appended after user items) →
+`sabiko_types` (inference, item signatures, const eval) → `sabiko_mir` (rustc-like MIR:
+build, validate, simplify, pretty) → `sabiko_borrowck` (mutability, init, moves, Polonius
+loans) → `sabiko_codegen` (textual IL) → `sabiko_driver` (pipeline, `Options`) → `sabikoc`
+(CLI, drives `ilasm`). `library/core/*.sabi` is the prelude (`Option`, `Result`, slice
+methods, integer `pow`, `From`/`Into`, the comparison traits), written in Sabiko, compiled
+into `sabikoc` and appended to every program (decision 90); it resolves in its own namespace
+and its bodies are borrow-checked once, by a `sabiko_driver` test, not per compilation.
+Harnesses reach the front end through `sabiko_driver::parse_and_resolve`. Diagnostics and
+error codes are in `sabiko_diagnostics`: E00xx lexer, E01xx parser (E0107 = not yet
+supported syntax), E02xx resolve, E03xx typeck, E04xx borrowck, E05xx codegen (E0500 = not
+yet supported by codegen), E06xx rustc's constant-propagation lints on MIR (E0600
+`arithmetic_overflow`, E0601 `unconditional_panic`, only with `--emit=il|dll|exe`, `sabikoc
+-A <lint>` allows), E0900 internal.
 
 ## Conventions
 
@@ -90,7 +111,9 @@ only with `--emit=il|dll|exe`, `sabikoc -A <lint>` allows), E0900 internal.
 - The MIR validator runs after every pass (debug builds panic on a violation).
 - Only emit IL that passes ILVerify; the single ignored error is `ReturnPtrToStack`
   (decision 30). Never silently miscompile: unsupported constructs are E0500 errors.
-- Keep each phase's status paragraph in `docs/PLAN.md` current, and document gaps there.
+- Keep the plan current: a status entry goes in the `docs/plan/phase-*.md` file of its
+  phase and topic, and "Where the project stands" in `docs/PLAN.md` changes with it. Change
+  the matching `docs/spec/` file with the language. A known gap is a GitHub issue.
 - Toolchain is pinned in `rust-toolchain.toml`; match the version in CI.
 
 ## Working through issues
@@ -99,8 +122,8 @@ only with `--emit=il|dll|exe`, `sabikoc -A <lint>` allows), E0900 internal.
   title like "Short description (#issue, decision N) (#PR)". `Closes #N` only when the issue
   is completely done, otherwise `Part of #N`.
 - Take the next free decision number on `origin/mainline` when you write the row, and
-  re-check it after merging `mainline` in; parallel PRs collide on `docs/DECISIONS.md` and
-  `docs/PLAN.md` and little else.
+  re-check it after merging `mainline` in; parallel PRs collide on `docs/DECISIONS.md`, the
+  last file of `docs/decisions/` and the current phase's files, and little else.
 - A bug outside the PR's scope gets an issue with a minimal reproducer and rustc's verdict,
   and a `TODO(#N)` where the generator must avoid it. It is fixed in its own PR unless the
   current one cannot land without it.
@@ -118,6 +141,8 @@ only with `--emit=il|dll|exe`, `sabikoc -A <lint>` allows), E0900 internal.
   `SABIKO_RUNTIME_DIR`) when a PR changes `runtime/`. Each worktree's `target/` is 4 to 7
   GB; delete it when the work is merged. Two heavy cargo jobs at once is the limit on a
   4-core machine.
-- The nightly (03:20 UTC, on `mainline`) is where mutation scores, fuzzing and thousands of
+- The nightly (03:17 UTC, on `mainline`) is where mutation scores, fuzzing and thousands of
   generated seeds run. Check its result the morning after a merge; a failure there is an
-  issue to file, not noise.
+  issue to file, not noise. Known: the `sabiko_types` mutation shards, and some of
+  `sabiko_codegen`'s, run into the 150-minute job limit (#315), so an incomplete score there
+  is not a new failure.

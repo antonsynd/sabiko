@@ -27,9 +27,17 @@ static class BenchHost
 {
     static int Main(string[] args)
     {
+        if (args is ["--runtime-version"])
+        {
+            // The runtime that hostfxr chose for this host's runtimeconfig.json, which is
+            // the benchmarks' own.
+            Console.WriteLine(RuntimeInformation.FrameworkDescription);
+            return 0;
+        }
         if (args.Length != 4)
         {
             Console.Error.WriteLine("usage: BenchHost <bench.dll> <warmup> <iterations> <result.json>");
+            Console.Error.WriteLine("       BenchHost --runtime-version");
             return 2;
         }
         string path = Path.GetFullPath(args[0]);

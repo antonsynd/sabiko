@@ -12,7 +12,7 @@
     │                 ─┬  
     │                  ╰── not supported in this version of Sabiko
     │ 
-    │ Note: only an index `e[a..b]` is supported until range values (generic types, Phase 6); see docs/PLAN.md
+    │ Note: only an index `e[a..b]` is supported until range values (planned for Phase 6); see docs/PLAN.md
 ────╯
 [E0112] Error: base expression required after `..`
     ╭─[ tests/ui/parse/destructuring_assignment.sabi:11:25 ]
@@ -62,7 +62,7 @@
     │                 ─┬  
     │                  ╰── not supported in this version of Sabiko
     │ 
-    │ Note: only an index `e[a..b]` is supported until range values (generic types, Phase 6); see docs/PLAN.md
+    │ Note: only an index `e[a..b]` is supported until range values (planned for Phase 6); see docs/PLAN.md
 ────╯
 [E0113] Error: `..` can only be used once per slice pattern
     ╭─[ tests/ui/parse/destructuring_assignment.sabi:18:13 ]

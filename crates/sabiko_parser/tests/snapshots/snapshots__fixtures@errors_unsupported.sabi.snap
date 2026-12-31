@@ -107,7 +107,7 @@ SourceFile
    │     ─┬─  
    │      ╰─── not supported in this version of Sabiko
    │ 
-   │ Note: planned for Phase 5; see docs/PLAN.md
+   │ Note: planned for Phase 6; see docs/PLAN.md
 ───╯
 [E0107] Error: not yet supported: range expressions outside an index
    ╭─[ errors_unsupported.sabi:8:18 ]
@@ -116,7 +116,7 @@ SourceFile
    │                  ─┬  
    │                   ╰── not supported in this version of Sabiko
    │ 
-   │ Note: only an index `e[a..b]` is supported until range values (generic types, Phase 6); see docs/PLAN.md
+   │ Note: only an index `e[a..b]` is supported until range values (planned for Phase 6); see docs/PLAN.md
 ───╯
 [E0107] Error: not yet supported: closures
    ╭─[ errors_unsupported.sabi:9:13 ]
@@ -134,7 +134,7 @@ SourceFile
     │     ───┬──  
     │        ╰──── not supported in this version of Sabiko
     │ 
-    │ Note: planned for Phase 5; see docs/PLAN.md
+    │ Note: not planned yet; see docs/PLAN.md
 ────╯
 [E0107] Error: not yet supported: `unsafe` blocks
     ╭─[ errors_unsupported.sabi:13:5 ]
@@ -233,7 +233,7 @@ SourceFile
     │             ┬  
     │             ╰── not supported in this version of Sabiko
     │ 
-    │ Note: planned for Phase 5; see docs/PLAN.md
+    │ Note: not planned yet; see docs/PLAN.md
 ────╯
 [E0100] Error: `<` is interpreted as a start of generic arguments for `i32`, not a comparison
     ╭─[ errors_unsupported.sabi:32:80 ]

@@ -176,7 +176,7 @@ impl Parser<'_, '_> {
                 )
                 .with_label(span, "not supported in this version of Sabiko")
                 .with_note(
-                    "only an index `e[a..b]` is supported until range values (generic types, Phase 6); see docs/PLAN.md",
+                    "only an index `e[a..b]` is supported until range values (planned for Phase 6); see docs/PLAN.md",
                 ),
                 AssigneeOnly::StructRest(span) => Diagnostic::error(
                     ErrorCode::MISSING_STRUCT_BASE,

@@ -1,0 +1,178 @@
+# Expressions, operators and constants
+
+Part of [SPEC.md](../SPEC.md).
+
+## Coercions and method calls
+
+- Coercions: `!` to any type; `&mut T` to `&T`; a reference to an array to one to a slice
+  (`&[T; N]` to `&[T]`); and a reference to a reference to one to its referent (`&&T` to
+  `&T`, decision 128; the rules are under "Coercions of references" in
+  [borrow checking](borrow-checking.md)). Nothing else: no `&T` to `&mut T`, no numeric
+  widening, no autoref outside method receivers.
+- Method calls `e.Name(args)` (#7, decision 53). The receiver is checked first. Structs and
+  enums have the methods of their `impl` blocks, and any type those of the traits it
+  implements and of the prelude ([traits](traits.md)). An inherent method is the innermost
+  type's (`e` dereferenced through every reference), and the receiver is adjusted as rustc's
+  probe does: the receiver's type and then each type reached by one more dereference is
+  matched against the method's receiver type (`P`, `&P` or `&mut P`) by value, then as
+  `&step`, then as `&mut step`, the first match deciding. A reference matched by value is
+  reborrowed (`r.Get()` for `r: &P` is `P::Get(&*r)`, `m.Inc()` for `m: &mut P` is
+  `P::Inc(&mut *m)`), a place matched by an autoref is borrowed (`p.Inc()` is `P::Inc(&mut
+  p)`, a temporary for any other expression), and a by-value `self` reached through a
+  reference copies (or, not `Copy`, is E0407). The arguments are then checked against the
+  parameters after the receiver ("this method takes N arguments", E0304). No method of that
+  name is E0319 (rustc's E0599), labelled "field, not a method" or "this is an associated
+  function, not a method" when that is the case; `e.Name` naming a method is E0320 (rustc's
+  E0615), also for a method of the prelude's block for a primitive type (`x.pow` on an
+  `i32`); a receiver of unknown type is E0313. Called as `P::Name(..)`, a method takes its
+  receiver as an ordinary first argument: no autoref or autoderef (E0300 for `P::Get(p)`
+  where `&P` is expected).
+
+## Operators
+
+- Operators, by operand type:
+  - `+ - * / %`: both operands the same integer or float type; result that type.
+  - `& | ^`: both operands the same integer type, or both `bool`.
+  - `<< >>`: left operand an integer type, right operand any integer type; result the
+    left type.
+  - `== != < <= > >=`: both operands the same primitive type (integers, floats, `bool`,
+    `char`, `()`); result `bool`. References compare their referents, as Rust's
+    `PartialEq`/`PartialOrd` impls for `&A` do: both operands must be references of the same
+    depth to the same comparable primitive (`&i32 == i32` is E0306, like rustc's E0277).
+    `==` and `!=` accept any mix of `&` and `&mut` at every level; `<`, `<=`, `>` and `>=`
+    need the same mutability on both sides, except that a `&mut` right operand of a `&` left
+    one is accepted (rustc coerces it to the `&B` of `impl PartialOrd<&B> for &A`). Two
+    `&str` compare as strings (#10). Structs and enums do not compare with an operator,
+    derived or implemented comparison traits or not (E0306, #117); the traits' methods do
+    (`a.eq(&b)`).
+  - `&& ||`: `bool` operands, `bool` result.
+  - Unary `-`: signed integer or float. Unary `!`: integer or `bool`.
+  - An operand of type `!` does not coerce to the other operand's type (#87, decision 75),
+    as rustc types the right operand against a variable that only the operator trait's
+    impl for the left type decides. Arithmetic, bitwise, shift and compound assignment
+    operators reject it (`1 + return 2`, `x += loop {}`: E0306), as does unary `-`
+    (E0307); unary `!` and `&& ||` accept it. A comparison accepts a `!` right operand
+    when the left operand's type is known by the end of the body, before literals take
+    their defaults, and has one impl: a primitive (`x == return true` for `x: i32`, but
+    not `1 == return true`, whose `{integer}` has one per integer type), or a reference
+    under `< <= > >=` (`&A` has two `PartialEq` impls, so `s == return true` is E0306 for
+    `s: &str`). A `!` left operand compares only with another `!`. A diverging variable
+    (`let y = return;`) that nothing has decided when the operator is checked is judged
+    as `!` if nothing decides it later either (a literal does: `let mut y = return; y =
+    5; y + 1` adds integers), and so is an open variable a later
+    diverging assignment makes diverging (`let y = x + 1; x = return;` is E0306, rustc's
+    E0277); a unary operator on one is E0313, as rustc needs its type at once. The
+    right operand of a comparison whose left type has more than one impl (a literal's, a
+    reference's under `==`/`!=`) is not decided by it either: when it is open the
+    comparison waits for a use that decides it (`1 == x; x = 5i64;` compares `i64`s), or
+    else for the literal's default (`1 == Mk()` compares `i32`s); one that is diverging
+    when the body is done is E0300 against a literal ("expected `i32`, found `!`",
+    rustc's E0308) and E0306 against a reference (E0277), and a reference's operand
+    nothing decides is E0313 (E0283; #183, decision 104). The same holds for the
+    referents of `&a op &b` (`&1 == &x; x = return;` is E0306, `&1 < &x` E0300); a right
+    referent that is `!` itself is E0306 against any left referent but `!` (`&x ==
+    &return; let q: u8 = x;`), except under `<` against a left referent already known,
+    a mismatch (E0300). A binary operator's operands are checked on their own and then
+    coerced, so its expected type reaches no block's tail, branch or `break` value
+    inside them (`1 + { x }` and `1 + loop { break x; }` leave `x` open), except the
+    right operand of a comparison whose left type has one impl (`n == { x }` makes `x`
+    an `i32` for `n: i32`); `-e` and `!e` pass their expectation into `e` (`let y: i32 =
+    -{ Mk() };`). A left type that only the literal defaults decide comes with the
+    never-type fallback, too late to take a `!` right operand (`let x = Mk(); 1 == x; x
+    == return` is E0306).
+  Violations are E0306 (binary) or E0307 (unary); an operand of the wrong type for an
+  operator whose other operand fixed the type is E0300.
+
+## Casts
+
+- Casts `e as T`, with Rust semantics (integer casts wrap, float to integer saturates):
+
+  | from \ to | integer | float | `bool` | `char` |
+  | --- | --- | --- | --- | --- |
+  | integer | yes | yes | no | only from `u8` |
+  | float | yes | yes | no | no |
+  | `bool` | yes | no | identity | no |
+  | `char` | yes | no | no | identity |
+
+  Any type casts to itself (`&a as &i32`, `(1, 2) as (i32, i32)`, `() as ()`), except that
+  code generation does not support it yet for structs and enums (E0500); a cast that would
+  coerce (`&[i32; 1]` to `&[i32]`) is E0308 (#313). Anything else is E0308. An unsuffixed
+  literal takes the target type when the families agree.
+
+## Control flow, blocks, fields and calls
+
+- `if c { a } else { b }`: `c` is `bool`; both branches have the same type, a diverging
+  branch taking the other's. `if` without `else` is `()`, so its block must be `()`.
+  `while` is `()`. `loop` has the type of its `break value`s, which must agree, and `!` if
+  it never breaks. `break value` is only allowed directly inside `loop` (E0312);
+  `break`/`continue` outside a loop is E0311.
+- A block has the type of its tail expression, even when an earlier statement diverges
+  (`{ return; 2u8 }` is `u8`, as in rustc); without a tail it is `!` when a statement in
+  it diverges and `()` otherwise. A block-like expression used as a statement (`if`, `while`, `loop`,
+  `{ .. }` without a trailing `;`) must be `()`.
+- A function body is a block checked against the declared return type (`()` when
+  omitted); `return;` has the value `()`.
+- Field access `e.f` auto-dereferences through any number of references (E0301 for an
+  unknown field or a non-struct, naming the type as written, references included:
+  "no field `W` on type `&Point`"). A struct literal must name every field exactly once
+  (E0301, E0302, E0303). A unit struct's name is a value; a named struct's is not (E0203).
+  A function name is only callable, not a value (E0317); calls check arity (E0304) and
+  argument types. Calling anything else is E0305 (rustc's E0618), "expected function,
+  found `T`" with the callee's type, whatever the callee is: a local, a field, a block,
+  the value a constructor call or a variant literal builds (`E::V(1)()`,
+  `(E::S { A: 1 })()`). The arguments are checked all the same, and a callee whose type
+  holds an error has been reported and is not again (`(undefined, 1)()`,
+  `Some(1)(2)(3)`; decision 111).
+
+## Assignment
+
+- Assignment `p = e` and compound assignment `p op= e` require `p` to be a place: a local
+  (not a constant), a field of a place, or a dereference (E0310). Their value is `()`.
+  Compound assignment follows the operator rules above.
+- Destructuring assignment (#50, decision 70): when the left side of `=` is a tuple, `()`,
+  a struct literal, a variant call `E::V(..)` or `_` (through parentheses), it is read as
+  a pattern and the assignment means what rustc desugars it to, `{ let (x, y) = e; a = x;
+  b = y; }`. Tuples, struct literals (with a trailing `..` and no base, `S { X: a, .. }`),
+  variant calls (one `..` among the elements, `(a, ..)`, `(.., b)`), `_` and paths naming
+  a unit struct or a variant nest; any other expression is a place, assigned as by `=`
+  (E0310 if it is not one, a constant included). The pattern is checked against the right
+  side's type without default binding modes (`(a, b) = &t` is E0300, as in rustc) and
+  must be irrefutable (E0329); each value is coerced to its place's type. Every part is
+  moved (or copied) out of the right side before any place is assigned, so `(t.1, t.0) =
+  t` swaps; the places are then evaluated and assigned left to right, each dropping its
+  old value, and `_` and `..` leave their parts where they are. A part with drop glue is
+  moved into a temporary of its assignment before its place is evaluated, so a panic in
+  the place drops it first, then the parts not yet assigned (decision 71). An array on the left
+  (`[a, .., b] = e`) is a slice pattern (#45), matched without looking through references
+  too (E0356). Elsewhere `_` is E0111, a lone `..` element
+  E0107 (a range outside an index) and a struct literal's trailing `..` E0112 (rustc's
+  E0797); a second `..` in a tuple, tuple-variant or slice pattern, also in `let` and
+  `match`, is E0113.
+- The `drop` of an `impl Drop` must be exactly `fn drop(&mut self)`: another receiver, a
+  missing receiver or a return type is E0321 (rustc's E0053/E0186), another parameter
+  count E0322 (E0050). Calling it, `d.drop()` or `D::drop(&mut d)`, is E0323 (E0040).
+  `#[derive(Copy)]` or `impl Copy` on a struct with `impl Drop` is E0324 (E0184); on a
+  struct with a field that has drop glue it is E0417, as for any non-`Copy` field.
+
+## Constants
+
+- A `const` initialiser is evaluated at compile time. Allowed: literals, arithmetic,
+  comparisons, logical operators, casts, references to other constants, tuples of these
+  and tuple fields of constants (`const Q: (i32, bool) = (P.1 * 2, true);`, #50), and
+  arrays (#45, decision 124): literals, repeats, `T[i]` and `T.len()` of an array. An index
+  out of range is E0316 (rustc's E0080), also in an array length; every element is
+  evaluated, read or not. Each use of an array constant is a fresh value, as in rustc:
+  `T[0] = 5;` changes a temporary. A constant of more than 65536 values (a repeated
+  element counts once, a tuple's elements count too) is E0315, as is one of more
+  than 134217720 bytes, and a chain of constants whose evaluation nests more than 14000
+  expressions is E0316. A temporary with a destructor, or of a type that may have one
+  (`[Self::X].len()` without `Self: Copy`), is E0315 (rustc's E0493). Not supported yet: array
+  constants in patterns (E0107), ranges of arrays and `is_empty` in constants (E0315). A tuple
+  constant is built where it is used; in a pattern it matches like the tuple pattern of its
+  elements (`P => ..` tests `p.0 == 1`, then `p.1 == 2`, and counts as `(1, 2)` for
+  exhaustiveness), as in rustc. Overflow,
+  division or remainder by zero, over-wide shifts and cycles between constants are errors
+  (E0316); blocks, calls, struct values, references and control flow are not constant
+  expressions yet (E0315). Values follow Rust exactly: integer casts wrap, float to
+  integer casts saturate (NaN gives 0), and an `f32` constant is rounded to `f32` after
+  every operation, so `0.1f32 as f64` is `0.10000000149011612`.

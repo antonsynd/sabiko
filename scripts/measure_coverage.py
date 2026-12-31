@@ -8,7 +8,7 @@ script lists it and exits with 1.
 Usage: python3 scripts/measure_coverage.py [--windows N]   (default 10: seeds 1-5000)
 
 Run it after a change to the generator moves the counts, and set the thresholds in
-validity.rs (and the table in docs/TESTING.md) from its output.
+validity.rs (and the table in docs/testing/coverage-thresholds.md) from its output.
 """
 
 import argparse

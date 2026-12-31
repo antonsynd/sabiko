@@ -888,7 +888,7 @@ impl Parser<'_, '_> {
             }
             TokenKind::LParen => {
                 let span = self.peek().span;
-                return Err(self.error_unsupported("tuple structs", span, "planned for Phase 5"));
+                return Err(self.error_unsupported("tuple structs", span, "not planned yet"));
             }
             TokenKind::LBrace => {
                 self.bump();
@@ -1227,7 +1227,7 @@ impl Parser<'_, '_> {
                 return Err(self.error_unsupported(
                     "the never type `!`",
                     start,
-                    "planned for Phase 5",
+                    "planned for Phase 9",
                 ))
             }
             TokenKind::Star => {
@@ -1237,12 +1237,15 @@ impl Parser<'_, '_> {
                     "not planned (Sabiko has no `unsafe`)",
                 ))
             }
-            TokenKind::Dyn | TokenKind::Impl => {
+            TokenKind::Dyn => {
                 return Err(self.error_unsupported(
                     "trait object types",
                     start,
-                    "planned for Phase 6",
+                    "planned for Phase 7",
                 ))
+            }
+            TokenKind::Impl => {
+                return Err(self.error_unsupported("`impl Trait` types", start, "not planned yet"))
             }
             TokenKind::Fn => {
                 return Err(self.error_unsupported(
@@ -1885,7 +1888,7 @@ impl Parser<'_, '_> {
                 "planned for Phase 9",
             )),
             TokenKind::Lifetime if self.nth_kind(1) == TokenKind::Colon => {
-                Err(self.error_unsupported("loop labels", start, "planned for Phase 5"))
+                Err(self.error_unsupported("loop labels", start, "not planned yet"))
             }
             _ => {
                 let id = self.new_id();

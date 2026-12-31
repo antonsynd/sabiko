@@ -5,7 +5,7 @@
     │              ─┬  
     │               ╰── not supported in this version of Sabiko
     │ 
-    │ Note: only an index `e[a..b]` is supported until range values (generic types, Phase 6); see docs/PLAN.md
+    │ Note: only an index `e[a..b]` is supported until range values (planned for Phase 6); see docs/PLAN.md
 ────╯
 [E0107] Error: not yet supported: range expressions outside an index
     ╭─[ tests/ui/parse/range_outside_index.sabi:14:16 ]
@@ -14,7 +14,7 @@
     │                ─┬  
     │                 ╰── not supported in this version of Sabiko
     │ 
-    │ Note: only an index `e[a..b]` is supported until range values (generic types, Phase 6); see docs/PLAN.md
+    │ Note: only an index `e[a..b]` is supported until range values (planned for Phase 6); see docs/PLAN.md
 ────╯
 [E0107] Error: not yet supported: range expressions outside an index
     ╭─[ tests/ui/parse/range_outside_index.sabi:16:14 ]
@@ -23,7 +23,7 @@
     │              ─┬─  
     │               ╰─── not supported in this version of Sabiko
     │ 
-    │ Note: only an index `e[a..b]` is supported until range values (generic types, Phase 6); see docs/PLAN.md
+    │ Note: only an index `e[a..b]` is supported until range values (planned for Phase 6); see docs/PLAN.md
 ────╯
 [E0107] Error: not yet supported: range expressions outside an index
     ╭─[ tests/ui/parse/range_outside_index.sabi:19:21 ]
@@ -32,7 +32,7 @@
     │                     ─┬  
     │                      ╰── not supported in this version of Sabiko
     │ 
-    │ Note: only an index `e[a..b]` is supported until range values (generic types, Phase 6); see docs/PLAN.md
+    │ Note: only an index `e[a..b]` is supported until range values (planned for Phase 6); see docs/PLAN.md
 ────╯
 [E0107] Error: not yet supported: range expressions outside an index
     ╭─[ tests/ui/parse/range_outside_index.sabi:21:16 ]
@@ -41,5 +41,5 @@
     │                ─┬  
     │                 ╰── not supported in this version of Sabiko
     │ 
-    │ Note: only an index `e[a..b]` is supported until range values (generic types, Phase 6); see docs/PLAN.md
+    │ Note: only an index `e[a..b]` is supported until range values (planned for Phase 6); see docs/PLAN.md
 ────╯

@@ -27,7 +27,8 @@ fn coverage_seeds() -> std::ops::RangeInclusive<u64> {
 /// 1), so it survives the reshuffle a change of the generator's draws makes, and still
 /// fails when a construct stops being generated. Re-measure with the script after a
 /// generator change that moves the counts, and update the thresholds with the numbers it
-/// prints (the measured numbers are in `docs/TESTING.md`).
+/// prints (the measured numbers are in
+/// `docs/testing/coverage-thresholds.md`).
 fn coverage(test: &str, counts: &[(&str, usize, usize)]) {
     let mut low = Vec::new();
     for &(name, count, min) in counts {

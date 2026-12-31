@@ -58,7 +58,7 @@ impl Parser<'_, '_> {
                 return Err(self.error_unsupported(
                     "range expressions outside an index",
                     span,
-                    "only an index `e[a..b]` is supported until range values (generic types, Phase 6)",
+                    "only an index `e[a..b]` is supported until range values (planned for Phase 6)",
                 ));
             };
             return self.parse_range_rest(Some(lhs), bracket);
@@ -655,7 +655,7 @@ impl Parser<'_, '_> {
                 self.bump();
                 if self.at(TokenKind::Lifetime) {
                     let span = self.peek().span;
-                    return Err(self.error_unsupported("loop labels", span, "planned for Phase 5"));
+                    return Err(self.error_unsupported("loop labels", span, "not planned yet"));
                 }
                 // Where a struct literal may not be bare, the `{` after `break` begins the
                 // body (`while break {}`), as in rustc. `return` has no such rule.
@@ -670,7 +670,7 @@ impl Parser<'_, '_> {
                 self.bump();
                 if self.at(TokenKind::Lifetime) {
                     let span = self.peek().span;
-                    return Err(self.error_unsupported("loop labels", span, "planned for Phase 5"));
+                    return Err(self.error_unsupported("loop labels", span, "not planned yet"));
                 }
                 Ok(self.mk(ExprKind::Continue, start))
             }
@@ -726,7 +726,7 @@ impl Parser<'_, '_> {
                 Err(self.misplaced_let(e.span, false))
             }
             TokenKind::For => {
-                Err(self.error_unsupported("`for` loops", start, "planned for Phase 5"))
+                Err(self.error_unsupported("`for` loops", start, "planned for Phase 6"))
             }
             TokenKind::Pipe | TokenKind::OrOr => {
                 Err(self.error_unsupported("closures", start, "not planned"))
@@ -765,7 +765,7 @@ impl Parser<'_, '_> {
             TokenKind::DotDot | TokenKind::DotDotEq => Err(self.error_unsupported(
                 "range expressions outside an index",
                 start,
-                "only an index `e[a..b]` is supported until range values (generic types, Phase 6)",
+                "only an index `e[a..b]` is supported until range values (planned for Phase 6)",
             )),
             TokenKind::Underscore => {
                 self.bump();
@@ -870,7 +870,7 @@ impl Parser<'_, '_> {
             return Err(self.error_unsupported(
                 "range expressions outside an index",
                 span,
-                "only an index `e[a..b]` is supported until range values (generic types, Phase 6)",
+                "only an index `e[a..b]` is supported until range values (planned for Phase 6)",
             ));
         }
         let e = self.mk(ExprKind::Let(Box::new(pat), Box::new(scrutinee)), start);
@@ -957,7 +957,7 @@ impl Parser<'_, '_> {
                     return Err(p.error_unsupported(
                         "struct update syntax (`..base`)",
                         span,
-                        "planned for Phase 5",
+                        "not planned yet",
                     ));
                 }
                 let fstart = p.peek().span;

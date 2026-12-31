@@ -5,7 +5,7 @@
    │              ───┬──  
    │                 ╰──── `==` on tuples is not yet supported
    │ 
-   │ Note: tuple comparison arrives with the comparison traits in Phase 6; see docs/PLAN.md. Compare the elements one by one instead
+   │ Note: planned for Phase 6; see docs/PLAN.md. Where the elements can be compared, the comparison trait's method works: `a.eq(&b)` for `a == b`
 ───╯
 [E0107] Error: not yet supported: comparing tuples
    ╭─[ tests/ui/typeck/tuple_unsupported.sabi:9:14 ]
@@ -14,7 +14,7 @@
    │              ────────┬───────  
    │                      ╰───────── `>` on tuples is not yet supported
    │ 
-   │ Note: tuple comparison arrives with the comparison traits in Phase 6; see docs/PLAN.md. Compare the elements one by one instead
+   │ Note: planned for Phase 6; see docs/PLAN.md. Where the elements can be compared, the comparison trait's method works: `a.gt(&b)` for `a > b`
 ───╯
 [E0107] Error: not yet supported: comparing tuples
     ╭─[ tests/ui/typeck/tuple_unsupported.sabi:10:16 ]
@@ -23,7 +23,7 @@
     │                ────┬───  
     │                    ╰───── `!=` on tuples is not yet supported
     │ 
-    │ Note: tuple comparison arrives with the comparison traits in Phase 6; see docs/PLAN.md. Compare the elements one by one instead
+    │ Note: planned for Phase 6; see docs/PLAN.md. Where the elements can be compared, the comparison trait's method works: `a.ne(b)` for `a != b`
 ────╯
 [E0107] Error: not yet supported: comparing tuples
     ╭─[ tests/ui/typeck/tuple_unsupported.sabi:11:18 ]
@@ -32,5 +32,5 @@
     │                  ─────────────┬────────────  
     │                               ╰────────────── `<=` on tuples is not yet supported
     │ 
-    │ Note: tuple comparison arrives with the comparison traits in Phase 6; see docs/PLAN.md. Compare the elements one by one instead
+    │ Note: planned for Phase 6; see docs/PLAN.md. Where the elements can be compared, the comparison trait's method works: `a.le(&b)` for `a <= b`
 ────╯

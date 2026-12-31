@@ -1,0 +1,23 @@
+// The notes of syntax that is not supported yet name the phase that brings it, if one does.
+struct T(i32); //~ ERROR E0107 tuple structs
+fn A(x: &dyn Tr) {} //~ ERROR E0107 trait object types
+fn B(x: &impl Tr) {} //~ ERROR E0107 `impl Trait` types
+fn C() -> ! { loop {} } //~ ERROR E0107 the never type `!`
+fn D() {
+    for i in x {} //~ ERROR E0107 `for` loops
+}
+fn E() {
+    'a: loop {} //~ ERROR E0107 loop labels
+}
+fn F() {
+    loop { break 'a; } //~ ERROR E0107 loop labels
+}
+fn G() {
+    loop { continue 'a; } //~ ERROR E0107 loop labels
+}
+fn H(s: S) -> S {
+    S { X: 1, ..s } //~ ERROR E0107 struct update syntax (`..base`)
+}
+fn I() {
+    let r = 1..2; //~ ERROR E0107 range expressions outside an index
+}
