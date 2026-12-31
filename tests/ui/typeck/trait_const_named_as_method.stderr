@@ -61,7 +61,7 @@
     │                       ──────┬─────  
     │                             ╰─────── function items are only callable
     │ 
-    │ Note: function pointers and closures are planned for Phase 6; see docs/PLAN.md
+    │ Note: function pointers are not planned yet; see docs/PLAN.md
 ────╯
 [E0200] Error: the name `Get` is defined multiple times
     ╭─[ tests/ui/typeck/trait_const_named_as_method.sabi:61:8 ]

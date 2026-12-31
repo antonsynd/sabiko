@@ -66,7 +66,7 @@
     │             ─┬─  
     │              ╰─── function items are only callable
     │ 
-    │ Note: function pointers and closures are planned for Phase 6; see docs/PLAN.md
+    │ Note: function pointers are not planned yet; see docs/PLAN.md
 ────╯
 [E0317] Error: function `Zero` cannot be used as a value yet
     ╭─[ tests/ui/typeck/calls.sabi:31:14 ]
@@ -75,7 +75,7 @@
     │              ──┬─  
     │                ╰─── function items are only callable
     │ 
-    │ Note: function pointers and closures are planned for Phase 6; see docs/PLAN.md
+    │ Note: function pointers are not planned yet; see docs/PLAN.md
 ────╯
 [E0300] Error: mismatched types
     ╭─[ tests/ui/typeck/calls.sabi:32:12 ]
@@ -112,5 +112,5 @@
     │             ──────┬──────  
     │                   ╰──────── tuple-variant constructors are only callable
     │ 
-    │ Note: function pointers and closures are planned for Phase 6; see docs/PLAN.md
+    │ Note: function pointers are not planned yet; see docs/PLAN.md
 ────╯

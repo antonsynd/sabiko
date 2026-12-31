@@ -33,7 +33,7 @@
     │             ──────┬──────  
     │                   ╰──────── function items are only callable
     │ 
-    │ Note: function pointers and closures are planned for Phase 6; see docs/PLAN.md
+    │ Note: function pointers are not planned yet; see docs/PLAN.md
 ────╯
 [E0317] Error: function `Sides` cannot be used as a value yet
     ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:66:5 ]
@@ -42,7 +42,7 @@
     │     ────┬───  
     │         ╰───── function items are only callable
     │ 
-    │ Note: function pointers and closures are planned for Phase 6; see docs/PLAN.md
+    │ Note: function pointers are not planned yet; see docs/PLAN.md
 ────╯
 [E0342] Error: multiple applicable items in scope
     ╭─[ tests/ui/typeck/trait_member_kinds_of_one_name.sabi:70:19 ]
