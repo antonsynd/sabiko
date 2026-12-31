@@ -124,9 +124,10 @@ Part of [SPEC.md](../SPEC.md).
   &[&[i32]] = &[&[1, 2], &[3]];`, rustc's rvalue hint; #94), also as the value of a block,
   `if` or `match` (`&{ [x, &[1]] }`), but not a repeat expression or a `loop`'s value, as in
   rustc. Arrays of `Copy` elements are `Copy`. Arrays are not printable, have no arithmetic
-  and do not cast; comparing arrays or slices with an operator (`==`, `<`, ...) is valid
-  Rust but E0107 (#117), while the comparison traits' methods work (`a.eq(&b)`; section 3,
-  decision 126). A struct containing itself through an array is E0206.
+  and cast only to their own type; comparing arrays or slices with an operator (`==`, `<`,
+  ...) is valid Rust but E0107 (#117), while the comparison traits' methods work
+  (`a.eq(&b)`; section 3, decision 126). A struct containing itself through an array is
+  E0206.
 
 ### Strings and range slicing
 
@@ -161,7 +162,8 @@ Part of [SPEC.md](../SPEC.md).
   with N elements, found one with M elements". `t.i` is element `i` of a tuple,
   auto-dereferencing through references; an index that is out of range, not plain decimal
   (`t.01`, `t.0x1`) or used on a non-tuple is E0301 ("no field `2` on type `(i32, bool)`").
-  Tuples are not printable, have no arithmetic and do not cast (E0300, E0306/E0307, E0308).
-  Comparing tuples with an operator (`==`, `<`, ... also through references) is valid Rust
-  but not yet supported (E0107, #117); the comparison traits' methods work (`t.eq(&u)`,
-  `t.cmp(&u)`; decision 131). `()` compares. A `const` may be a tuple (#50).
+  Tuples are not printable, have no arithmetic and cast only to their own type (E0300,
+  E0306/E0307, E0308). Comparing tuples with an operator (`==`, `<`, ... also through
+  references) is valid Rust but not yet supported (E0107, #117); the comparison traits'
+  methods work (`t.eq(&u)`, `t.cmp(&u)`; decision 131). `()` compares. A `const` may be a
+  tuple (#50).

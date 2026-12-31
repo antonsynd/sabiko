@@ -43,8 +43,8 @@ lowered with its arguments substituted and named after them: a generic type is a
 of its own (`'Pair<i32, bool>'`, the prelude's `'core::Option<u8>'`), a generic function a
 static method in the class of its function (`'Id<i32>'`). A trait has no representation
 either. A function of a trait `impl` block is a static method of the module class, named
-after the type and the trait (`'<i32 as T>::G'`), and every trait call is a direct `call` to
-it.
+after the type and the trait (`'<i32 as T>::G'`; `drop` is the exception, see Drops), and
+every trait call is a direct `call` to it.
 
 ### Assembly and module layout
 

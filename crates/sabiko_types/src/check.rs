@@ -4772,7 +4772,8 @@ impl<'a> FnCtxt<'a> {
     }
 
     fn binary_op_error(&mut self, op: BinOp, ty: &Ty, span: Span) {
-        let mut referent = self.shallow(ty);
+        let left = self.shallow(ty);
+        let mut referent = left.clone();
         while let Ty::Ref(_, inner) = referent {
             referent = self.shallow(&inner);
         }
@@ -4789,7 +4790,7 @@ impl<'a> FnCtxt<'a> {
                         op.as_str()
                     ),
                 )
-                .with_note(comparison_method_note(op)),
+                .with_note(comparison_method_note(op, &left)),
             );
             return;
         }
@@ -4805,7 +4806,7 @@ impl<'a> FnCtxt<'a> {
                     span,
                     format!("`{}` on tuples is not yet supported", op.as_str()),
                 )
-                .with_note(comparison_method_note(op)),
+                .with_note(comparison_method_note(op, &left)),
             );
             return;
         }
@@ -8318,8 +8319,10 @@ fn on_cycles(next: &[Vec<usize>]) -> Vec<bool> {
 }
 
 /// The note of a comparison operator on a tuple, an array or a slice: the comparison
-/// traits' methods work (decisions 126 and 131), the operators do not yet (#117).
-fn comparison_method_note(op: BinOp) -> String {
+/// traits' methods work (decisions 126 and 131), the operators do not yet (#117). A left
+/// operand of type `&T` is the method's receiver as it is, and then the right one is the
+/// argument as it is; any other left operand is borrowed, and so must the right one be.
+fn comparison_method_note(op: BinOp, left: &Ty) -> String {
     let method = match op {
         BinOp::Eq => "eq",
         BinOp::Ne => "ne",
@@ -8328,9 +8331,14 @@ fn comparison_method_note(op: BinOp) -> String {
         BinOp::Gt => "gt",
         _ => "ge",
     };
+    let borrow = if matches!(left, Ty::Ref(Mutability::Not, _)) {
+        ""
+    } else {
+        "&"
+    };
     format!(
-        "planned for Phase 6; see docs/PLAN.md. The method of the comparison trait works: \
-         `a.{method}(&b)` for `a {} b`",
+        "planned for Phase 6; see docs/PLAN.md. Where the elements can be compared, the \
+         comparison trait's method works: `a.{method}({borrow}b)` for `a {} b`",
         op.as_str()
     )
 }

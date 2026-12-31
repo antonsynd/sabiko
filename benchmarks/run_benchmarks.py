@@ -698,6 +698,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         args.process_warmup, args.process_runs, args.inproc_warmup, args.inproc_iterations = SMOKE_COUNTS
     args.configs = [c for c in args.configs.split(",") if c]
     args.modes = [m for m in args.modes.split(",") if m]
+    if not args.configs:
+        p.error("--configs names no configuration")
     for c in args.configs:
         if c not in CONFIGS:
             p.error(f"unknown configuration {c!r} (expected one of {', '.join(CONFIGS)})")

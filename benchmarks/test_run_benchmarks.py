@@ -146,7 +146,7 @@ class ParsingTest(unittest.TestCase):
         defaults = rb.parse_args([])
         self.assertEqual(defaults.configs, ["release", "checked"])
         self.assertEqual(defaults.process_runs, rb.DEFAULT_PROCESS_RUNS)
-        for bad in (["--configs", "fast"], ["--modes", "process,remote"], ["--process-runs", "0"]):
+        for bad in (["--configs", "fast"], ["--configs", ""], ["--modes", "process,remote"], ["--process-runs", "0"]):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 rb.parse_args(bad)
 

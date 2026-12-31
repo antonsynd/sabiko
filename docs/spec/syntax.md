@@ -4,7 +4,7 @@ Part of [SPEC.md](../SPEC.md).
 
 ## 1. Lexical structure
 
-Implemented by `sabiko_lexer`, after Rust's rules; the differences are named here.
+Implemented by `sabiko_lexer`, after Rust's rules; the known differences are named here.
 
 - Source files are UTF-8. Spaces, tabs, line feeds, carriage returns and form feeds
   separate tokens and mean nothing else.
@@ -29,7 +29,9 @@ Implemented by `sabiko_lexer`, after Rust's rules; the differences are named her
   and the white space after it. A character literal `'x'` is one UTF-16 code unit
   (decision 31): a character above U+FFFF is E0318. Escapes in both: `\n`, `\r`, `\t`,
   `\\`, `\0`, `\'`, `\"`, `\x41` and `\u{1F600}`. There are no raw, byte or C strings.
-- Known differences from rustc's lexer: #238, #245 (`1.` is not a float), #246 and #247.
+- Known differences from rustc's lexer: #238, #245 (`1.` is not a float), #246, #247 and
+  #343 (Rust's other reserved words, `async` and `try` among them, are identifiers; `/** ..
+  */` and `/*! .. */` are ordinary comments; a vertical tab is E0001).
 
 ## 2. Syntax
 

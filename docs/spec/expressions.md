@@ -94,9 +94,10 @@ Part of [SPEC.md](../SPEC.md).
   | `bool` | yes | no | identity | no |
   | `char` | yes | no | no | identity |
 
-  A reference casts to its own type (`&a as &i32`; not to a slice, #313). Anything else,
-  including structs, tuples and `()`, is E0308. An unsuffixed literal takes the target type
-  when the families agree.
+  Any type casts to itself (`&a as &i32`, `(1, 2) as (i32, i32)`, `() as ()`), except that
+  code generation does not support it yet for structs and enums (E0500); a cast that would
+  coerce (`&[i32; 1]` to `&[i32]`) is E0308 (#313). Anything else is E0308. An unsuffixed
+  literal takes the target type when the families agree.
 
 ## Control flow, blocks, fields and calls
 

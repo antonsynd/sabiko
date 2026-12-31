@@ -7,6 +7,7 @@ Work
   assemblies, output kinds (library/executable).
 - Explicit lifetimes `'a` on functions and structs; structs with reference fields
   become `ref struct`s; region inference replaces the Phase 3 elision-only rule.
+- `!` in a signature, which only the prelude may write today.
 - `sabiko` CLI: `new`, `build`, `run`, `check`, `test` (`#[test]` functions run under
   `dotnet`), `fmt` (basic).
 - Language server (optional, after the above): hover types, go to definition,

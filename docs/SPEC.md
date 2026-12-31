@@ -34,6 +34,6 @@ Not supported yet, each an E0107 unless noted: `for` loops, loop labels, range v
 structs, type aliases, `static` items, modules and `use`, explicit lifetimes and references
 in struct fields, `!` in a signature, struct update (`S { ..s }`), `const` generics,
 closures, function pointer types and function values (E0317), `dyn Trait` and `impl Trait`,
-qualified paths (`<T as Trait>::Name`), `extern` blocks, struct values in constants (E0315),
-operators on user types (E0306; tuples and arrays E0107), and macros. `unsafe` is not
-planned (decision 13).
+qualified paths (`<T as Trait>::Name`; E0103 in a type), `extern` blocks, struct and enum
+values in constants (E0315), operators on user types (E0306; tuples and arrays E0107), and
+macros (E0101 for `macro_rules!`). `unsafe` is not planned (decision 13).
