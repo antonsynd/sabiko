@@ -1,0 +1,9 @@
+// A binding cannot be moved in a guard (E0507).
+fn F(m: &mut i32) {
+    match m {
+        z if { let q = z; *q == 1 } => {}
+        _ => {}
+    }
+}
+
+fn Main() {}

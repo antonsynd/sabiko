@@ -1,0 +1,11 @@
+// Match of empty arrays after return.
+fn A(x: [i32; 0]) {}
+
+fn F(c: bool) {
+    A(match c {
+        true => { return; [] }
+        _ => { return; [] }
+    });
+}
+
+fn Main() {}

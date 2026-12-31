@@ -1,0 +1,8 @@
+// The parts are bound first, so the copy to `z` reads what `x` borrows (#329, rustc's E0503).
+fn F() {
+    let mut c = (1, 2);
+    let z @ (ref mut x, _) = c;
+    *x = 5;
+}
+
+fn Main() {}

@@ -144,3 +144,20 @@ hash, and names under the limit do not change. Tests:
 `run/generics/long_instance_names.sabi`, and a fixed case in `no_panic`. Still open: values
 of 2^61 bytes or more, which rustc rejects, compile (#230), and #223 (types over the CLR's
 134,217,720 bytes) is unchanged.
+
+## A discarded value, diverging arms and a crash of .NET's JIT (#331, #320, #334)
+
+Update (2026-12-31). Three fixes found by reviews and the nightly:
+
+- The value of a block, `if`, `match` or `loop` used as a statement was dropped before the
+  locals of the block (`{ let v = D { I: 1 }; a };` dropped `a` first). It is now a temporary
+  of the statement (#331).
+- `A(match c { true => [{ return; }, { return; }], .. })` failed MIR validation: a `match` in
+  which every arm diverges had type `!` although its arms are arrays (#320).
+- `if c {}` before a `let` with several values to drop crashed the process (#334): .NET's JIT
+  does not survive a conditional branch to the next instruction when two or more `.try`
+  blocks start there. Code generation puts a `nop` between them. Of 13 hand-written IL
+  methods, only those with a conditional branch, two regions and nothing in between crash.
+
+Tests: `run/drops/block_value_dropped_after_locals`, `run/drops/empty_branch_before_drops` and
+four programs in `tests/differential/never`.

@@ -1,0 +1,11 @@
+// Every arm diverges, and the `match` is still an array (#320).
+fn A(x: [&i32; 2]) {}
+
+fn F(c: bool) {
+    A(match c {
+        true => [{ return; }, { return; }],
+        _ => [{ return; }, { return; }],
+    });
+}
+
+fn Main() {}

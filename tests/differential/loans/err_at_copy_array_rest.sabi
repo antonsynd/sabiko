@@ -1,0 +1,8 @@
+// At copy array rest.
+fn F() {
+    let mut a = [1, 2, 3];
+    let z @ [x, ref mut rest @ ..] = a;
+    rest[1] = x;
+}
+
+fn Main() {}

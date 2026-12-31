@@ -1,0 +1,57 @@
+// The value of a block, `if`, `match` or `loop` used as a statement outlives the locals of
+// the block it comes from (#331).
+struct D { I: i32 }
+
+impl Drop for D {
+    fn drop(&mut self) {
+        PrintLine(self.I);
+    }
+}
+
+fn Mk(i: i32) -> D {
+    D { I: i }
+}
+
+fn Next(d: &D) -> D {
+    D { I: d.I + 1 }
+}
+
+fn Blocks() {
+    let a = Mk(90);
+    PrintLine("local");
+    { let v = Mk(1); a };
+    PrintLine("temporary of the tail");
+    { let v = Mk(1); Next(&Mk(5)) };
+    PrintLine("nested");
+    { let v = Mk(1); { let w = Mk(2); Mk(3) } };
+    PrintLine("tuple");
+    { let v = Mk(1); (Mk(2), Mk(3)) };
+    PrintLine("parentheses");
+    ({ let v = Mk(1); Mk(2) });
+    PrintLine("no value");
+    { let v = Mk(1); Mk(2); };
+}
+
+fn Branches(c: bool) {
+    PrintLine("if");
+    if c { let v = Mk(1); Mk(2) } else { let v = Mk(3); Mk(4) };
+    PrintLine("match");
+    match c {
+        true => { let v = Mk(1); Next(&v) }
+        _ => { let v = Mk(3); if c { return; } Mk(4) }
+    };
+    PrintLine("loop");
+    loop {
+        let v = Mk(1);
+        if c { break Mk(2); }
+        break Mk(3);
+    };
+    PrintLine("if let");
+    if let Some(d) = Some(Mk(1)) { Mk(2) } else { Mk(3) };
+}
+
+fn Main() {
+    Blocks();
+    Branches(true);
+    Branches(false);
+}

@@ -1,0 +1,13 @@
+// At copy match arm.
+fn F() {
+    let mut c = (1, 2);
+    match c {
+        z @ (ref mut x, 2) => {
+            *x = 5;
+            PrintLine(z.0);
+        }
+        _ => {}
+    }
+}
+
+fn Main() {}

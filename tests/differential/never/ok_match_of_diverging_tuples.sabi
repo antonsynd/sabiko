@@ -1,0 +1,11 @@
+// Match of diverging tuples.
+fn A(x: (i32, i32)) {}
+
+fn F(c: bool) {
+    A(match c {
+        true => ({ return; }, 1),
+        _ => (return, 2),
+    });
+}
+
+fn Main() {}

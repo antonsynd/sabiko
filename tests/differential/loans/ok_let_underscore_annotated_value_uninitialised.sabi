@@ -1,0 +1,9 @@
+// An annotation of any other type leaves the place alone.
+fn F() {
+    let t: (&i32, i32);
+    let _: (&i32, i32) = t;
+    let x: i32;
+    let _: i32 = x;
+}
+
+fn Main() {}

@@ -1,0 +1,8 @@
+// At copy with ref part.
+fn F() {
+    let c = (1, 2);
+    let z @ (ref x, _) = c;
+    PrintLine(*x + z.0);
+}
+
+fn Main() {}

@@ -26,7 +26,7 @@
 //! `Deref` of each binding's place; a match whose patterns test nothing and bind nothing
 //! behind a reference takes none (`match p { _ if g => .. }` reads nothing of `p`, so a
 //! live `&mut p` is no conflict). Inside the guard a name denotes `*g` for a reference `g`
-//! to its place (or `g` itself for a binding that is a reference, the arm's own local for
+//! to its place (a binding that is a reference itself included; the arm's own local for
 //! a `ref` binding, and `*g` for a `g` borrowing a `ref mut` binding's local), so a guard
 //! can neither move out of the scrutinee nor write through a binding (`mut n`, `ref mut
 //! n`: E0594 in rustc). A guard that fails ends its `ref`/`ref mut` bindings' storage and
@@ -825,12 +825,21 @@ impl Builder<'_> {
         }
     }
 
-    /// `pat @ sub`. In `z @ (N { I: x }, _)` the copies come first: moving the value to `z`
-    /// does not invalidate them. What is bound by reference or moved after the `@` comes
+    /// `pat @ sub`. When the whole is copied, the parts are bound before it, as in rustc.
+    /// When it is moved, in `z @ (N { I: x }, _)`, the copies come first: moving the value to
+    /// `z` does not invalidate them. What is bound by reference or moved after the `@` comes
     /// after `z`, so that it is a use of a moved value, which rustc rejects from the pattern
     /// alone (#312).
     fn bind_at(&mut self, pat: &Pat, sub: &Pat, place: Place, choice: &Choice, mode: BindMode) {
         let (outer, under_move) = (self.bind_part, self.under_move);
+        let copies_whole = !self.types.ref_bindings.contains_key(&pat.id)
+            && matches!(self.place_operand(place.clone()), Operand::Copy(_));
+        if copies_whole {
+            // The copy reads what a `ref mut` part borrows (`z @ (ref mut x, _)`, #329).
+            self.bind_pat(sub, place.clone(), choice, mode);
+            self.bind_local(pat, &place, mode);
+            return;
+        }
         if outer == BindPart::All {
             self.bind_part = BindPart::Copies;
             self.bind_pat(sub, place.clone(), choice, mode);
@@ -955,27 +964,15 @@ impl Builder<'_> {
                     };
                     self.guard_places.insert(id, guard_place);
                 } else {
-                    let ty = place.ty(&self.body);
-                    // A binding of a reference denotes a shared reborrow of it rather than
-                    // a reference to the reference.
-                    let (borrowed, inner_ref) = match &ty {
-                        Ty::Ref(_, inner) => (place.clone().deref(), Some((**inner).clone())),
-                        _ => (place.clone(), None),
-                    };
-                    let temp_ty = Ty::shared_ref(inner_ref.clone().unwrap_or(ty));
+                    let temp_ty = Ty::shared_ref(place.ty(&self.body));
                     let temp = self.new_temp(temp_ty, pat.span);
                     self.assign(
                         Place::local(temp),
-                        Rvalue::Ref(BorrowKind::Shared, borrowed),
+                        Rvalue::Ref(BorrowKind::Shared, place.clone()),
                         pat.span,
                     );
                     values.push(temp);
-                    let guard_place = if inner_ref.is_some() {
-                        Place::local(temp)
-                    } else {
-                        Place::local(temp).deref()
-                    };
-                    self.guard_places.insert(id, guard_place);
+                    self.guard_places.insert(id, Place::local(temp).deref());
                 }
                 if let Some(sub) = sub {
                     self.bind_for_guard(sub, place, choice, values);

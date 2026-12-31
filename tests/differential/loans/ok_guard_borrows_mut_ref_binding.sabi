@@ -1,0 +1,11 @@
+// In a guard `z` is the place, a `&mut i32` (#330).
+fn F(m: &mut i32) {
+    match m {
+        z if { let q = &z; **q == 1 } => {
+            *z = 3;
+        }
+        _ => {}
+    }
+}
+
+fn Main() {}

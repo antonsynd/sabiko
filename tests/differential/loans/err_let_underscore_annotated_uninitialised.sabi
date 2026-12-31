@@ -1,0 +1,7 @@
+// The coercion to `&i32` reborrows `r`, which reads it (#322, rustc's E0381).
+fn F() {
+    let r: &i32;
+    let _: &i32 = r;
+}
+
+fn Main() {}

@@ -2319,6 +2319,16 @@ impl<'a> Builder<'a> {
             {
                 self.as_temp(expr);
             }
+            // The value outlives the locals and temporaries of the block it comes from, so
+            // it is dropped after them (#331).
+            ExprKind::Block(_)
+            | ExprKind::If { .. }
+            | ExprKind::Match { .. }
+            | ExprKind::Loop { .. }
+                if self.typeck.items.needs_drop(self.ty(expr)) =>
+            {
+                self.as_temp(expr);
+            }
             ExprKind::Block(block) => self.lower_block_discard(block),
             ExprKind::If { cond, then, els } => {
                 self.lower_if(None, cond, then, els.as_deref(), span);

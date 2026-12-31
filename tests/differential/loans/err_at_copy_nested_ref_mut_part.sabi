@@ -1,0 +1,9 @@
+// At copy nested ref mut part.
+fn F() {
+    let mut c = ((1, 2), 3);
+    let z @ (w @ (x, _), ref mut y) = c;
+    *y = 7;
+    PrintLine(x);
+}
+
+fn Main() {}
