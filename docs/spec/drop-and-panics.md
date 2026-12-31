@@ -138,13 +138,15 @@ dropped as rustc drops them (edition 2024, decision 74):
   temporaries die at the end of the statement.
 - `let _ = <value>;` drops the value at once, `let _x = ..;` at the end of the block, and
   `let (_, y) = (..);` drops the unbound element at the end of the `let`; an expression
-  statement drops its value at its end. `let _ = place;` does nothing (§11.4).
+  statement drops its value at its end, after the locals of the block, `if`, `match` or
+  `loop` the value comes from (`{ let v = D { I: 1 }; a };` drops `v`, then `a`; #331). `let _ = place;` does nothing (§11.4).
 - `drop` cannot be called (E0323, rustc's E0040), and there is no `std::mem::drop` yet:
   passing a value to a function that takes it by value drops it there.
 - The implicit drop needs no `mut` binding. A drop at a scope end invalidates every loan
   of the value (E0413), an assignment that drops the old value every loan of the place
-  (E0410), but a drop is not a use of the references a value holds: dropping a `(&T, D)`
-  does not keep its loan alive. No non-`Copy` field may be moved out of a value whose type
+  (E0410). A drop is a use of the references a type that implements `Drop` holds in its
+  generic arguments (§6, decision 134), and of no other: dropping a `(&T, D)` for a `D`
+  without references does not keep the loan alive. No non-`Copy` field may be moved out of a value whose type
   implements `Drop` (E0418, rustc's E0509); `Copy` fields can be read. Inside `drop`,
   `self` is `&mut S`.
 

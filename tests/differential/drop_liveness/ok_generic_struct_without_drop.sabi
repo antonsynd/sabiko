@@ -1,0 +1,10 @@
+// Generic struct without drop.
+struct W<T> { A: T, B: i32 }
+
+fn F(c: bool, n: usize) {
+    let mut x = 0;
+    let r = W { A: &x, B: 1 };
+    x = 5;
+}
+
+fn Main() {}

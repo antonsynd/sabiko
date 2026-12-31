@@ -804,7 +804,7 @@ fn collect_actions(
 /// Whether a statement may panic: checked integer arithmetic, division, remainder and
 /// shifts (in any build mode, so the MIR is the same in both), the bounds check of any
 /// array or slice element it reads, writes or borrows, and the bounds of a sub-slice.
-fn statement_may_panic(body: &Body, stmt: &Statement) -> bool {
+pub fn statement_may_panic(body: &Body, stmt: &Statement) -> bool {
     if let StatementKind::PlaceMention(place) = &stmt.kind {
         return place.has_index();
     }

@@ -39,6 +39,7 @@ Directories group the rules:
 | `comparisons/` | The comparison traits' built-in impls: which exist, which leave an operand open, which relate lifetimes (decision 126); derives |
 | `const_arrays/` | Constants of array type (decision 124) |
 | `copy_bounds/` | The loans that copying a value joins through its type's `Copy` impl, and the uses that do not copy (decision 127) |
+| `drop_liveness/` | What the drop of a value uses of what it borrows, at the end of its scope, at an assignment and when a panic unwinds (#339, decision 134) |
 | `enums/` | Enums and patterns: casts, `..` in tuple and variant patterns, struct patterns, a `match` whose arms all diverge, `&` patterns, half-open and float ranges, variants with an empty-enum payload (left out where the place is valid, required where it is reached through a reference), nested empty generic instances, calls of a unit variant and of the value a constructor call or a variant literal builds (#226) |
 | `generics/` | Generic functions and types |
 | `jumps/` | What a `break` or `return` takes as its operand in a condition or a scrutinee (decision 115): `return` takes the `{`, `break` leaves it to the body, and the operand of either is not restricted. The `rej_` programs are syntax errors, which rustc reports without a code |

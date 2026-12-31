@@ -1,0 +1,23 @@
+// Two drops in order.
+struct D<T> { V: T }
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+struct N { I: i32 }
+
+impl Drop for N {
+    fn drop(&mut self) {}
+}
+
+fn G() {}
+
+fn F(c: bool, n: usize) {
+    let a = N { I: 1 };
+    let b = D { V: &a };
+    let e = D { V: &b };
+    G();
+}
+
+fn Main() {}

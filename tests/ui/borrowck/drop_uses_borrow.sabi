@@ -1,0 +1,52 @@
+struct D<T> { V: T }
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+struct N { I: i32 }
+
+impl Drop for N {
+    fn drop(&mut self) {}
+}
+
+fn G() {}
+
+fn Take<T>(x: T) {}
+
+fn Written() {
+    let mut x = 0;
+    let r = D { V: &x };
+    x = 5; //~ ERROR E0410 cannot assign to `x` because it is borrowed
+}
+
+fn InTuple() {
+    let mut x = 0;
+    let r = (D { V: &x }, 1);
+    x = 5; //~ ERROR E0410 cannot assign to `x` because it is borrowed
+}
+
+fn Replaced() {
+    let mut x = 0;
+    let y = 1;
+    let mut r = D { V: &x };
+    x = 5; //~ ERROR E0410 cannot assign to `x` because it is borrowed
+    r = D { V: &y };
+}
+
+fn DiesFirst() {
+    let r;
+    let x = 0;
+    r = D { V: &x }; //~ ERROR E0413 `x` does not live long enough
+}
+
+fn Unwinds() {
+    let m = N { I: 0 };
+    let mut r = D { V: &m };
+    let x = N { I: 1 };
+    r.V = &x; //~ ERROR E0413 `x` does not live long enough
+    G();
+    Take(r);
+}
+
+fn Main() {}

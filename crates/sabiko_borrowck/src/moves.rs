@@ -325,7 +325,7 @@ fn for_each_move_path_place(body: &Body, mut f: impl FnMut(&Place)) {
     }
 }
 
-fn for_each_rvalue_operand<'a>(rvalue: &'a Rvalue, mut f: impl FnMut(&'a Operand)) {
+pub(crate) fn for_each_rvalue_operand<'a>(rvalue: &'a Rvalue, mut f: impl FnMut(&'a Operand)) {
     match rvalue {
         Rvalue::Use(op)
         | Rvalue::UnaryOp(_, op)
@@ -345,7 +345,10 @@ fn for_each_rvalue_operand<'a>(rvalue: &'a Rvalue, mut f: impl FnMut(&'a Operand
     }
 }
 
-fn for_each_terminator_operand<'a>(terminator: &'a Terminator, mut f: impl FnMut(&'a Operand)) {
+pub(crate) fn for_each_terminator_operand<'a>(
+    terminator: &'a Terminator,
+    mut f: impl FnMut(&'a Operand),
+) {
     match &terminator.kind {
         TerminatorKind::SwitchInt { discr, .. } => f(discr),
         TerminatorKind::Call { args, .. } => args.iter().for_each(f),

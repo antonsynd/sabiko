@@ -181,6 +181,7 @@ impl BodyBuilder {
                 blocks: Vec::new(),
                 cleanups: Vec::new(),
                 ascribed: sabiko_span::fx::HashMap::default(),
+                replacements: sabiko_span::fx::HashSet::default(),
                 span: Span::new(FileId(0), 0, 1),
             },
             next_span: 1000,

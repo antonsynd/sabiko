@@ -1,0 +1,24 @@
+// Moved without unwinding.
+struct D<T> { V: T }
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+struct N { I: i32 }
+
+impl Drop for N {
+    fn drop(&mut self) {}
+}
+
+fn Take<T>(x: T) {}
+
+fn F(c: bool, n: usize) {
+    let m = N { I: 0 };
+    let mut r = D { V: &m };
+    let x = N { I: 1 };
+    r.V = &x;
+    Take(r);
+}
+
+fn Main() {}

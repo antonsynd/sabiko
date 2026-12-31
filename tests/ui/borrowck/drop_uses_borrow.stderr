@@ -1,0 +1,64 @@
+[E0410] Error: cannot assign to `x` because it is borrowed
+    ╭─[ tests/ui/borrowck/drop_uses_borrow.sabi:20:5 ]
+    │
+ 19 │     let r = D { V: &x };
+    │                    ─┬  
+    │                     ╰── `x` is borrowed here
+ 20 │     x = 5; //~ ERROR E0410 cannot assign to `x` because it is borrowed
+    │     ──┬──  
+    │       ╰──── assignment to borrowed `x` occurs here
+ 21 │ }
+    │ ┬  
+    │ ╰── borrow might be used here, when `r` is dropped and runs the `Drop` code for type `D<&i32>`
+────╯
+[E0410] Error: cannot assign to `x` because it is borrowed
+    ╭─[ tests/ui/borrowck/drop_uses_borrow.sabi:26:5 ]
+    │
+ 25 │     let r = (D { V: &x }, 1);
+    │                     ─┬  
+    │                      ╰── `x` is borrowed here
+ 26 │     x = 5; //~ ERROR E0410 cannot assign to `x` because it is borrowed
+    │     ──┬──  
+    │       ╰──── assignment to borrowed `x` occurs here
+ 27 │ }
+    │ ┬  
+    │ ╰── borrow might be used here, when `r` is dropped and runs the destructor for type `(D<&i32>, i32)`
+────╯
+[E0410] Error: cannot assign to `x` because it is borrowed
+    ╭─[ tests/ui/borrowck/drop_uses_borrow.sabi:33:5 ]
+    │
+ 32 │     let mut r = D { V: &x };
+    │                        ─┬  
+    │                         ╰── `x` is borrowed here
+ 33 │     x = 5; //~ ERROR E0410 cannot assign to `x` because it is borrowed
+    │     ──┬──  
+    │       ╰──── assignment to borrowed `x` occurs here
+ 34 │     r = D { V: &y };
+    │     ───────┬───────  
+    │            ╰───────── borrow might be used here, when `r` is dropped and runs the `Drop` code for type `D<&i32>`
+────╯
+[E0413] Error: `x` does not live long enough
+    ╭─[ tests/ui/borrowck/drop_uses_borrow.sabi:40:16 ]
+    │
+ 40 │     r = D { V: &x }; //~ ERROR E0413 `x` does not live long enough
+    │                ─┬  
+    │                 ╰── borrowed value does not live long enough
+ 41 │ }
+    │ ┬  
+    │ ╰── `x` dropped here while still borrowed
+    │ │  
+    │ ╰── borrow might be used here, when `r` is dropped and runs the `Drop` code for type `D<&i32>`
+────╯
+[E0413] Error: `x` does not live long enough
+    ╭─[ tests/ui/borrowck/drop_uses_borrow.sabi:47:11 ]
+    │
+ 47 │     r.V = &x; //~ ERROR E0413 `x` does not live long enough
+    │           ─┬  
+    │            ╰── borrowed value does not live long enough
+    │ 
+ 50 │ }
+    │ ┬  
+    │ ╰── `x` dropped here while still borrowed
+    │ │  
+    │ ╰── borrow might be used here, when `r` is dropped and runs the `Drop` code for type `D<&N>`
+────╯

@@ -125,6 +125,7 @@ pub(crate) fn emit_const_array(cx: &mut Cx<'_>, constant: &ConstArray, out: &mut
             blocks: Vec::new(),
             cleanups: Vec::new(),
             ascribed: sabiko_span::fx::HashMap::default(),
+            replacements: sabiko_span::fx::HashSet::default(),
             span: *span,
         };
         let mut f = FnCx::new(cx, &body);

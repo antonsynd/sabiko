@@ -490,6 +490,7 @@ mod tests {
             blocks,
             cleanups: Vec::new(),
             ascribed: sabiko_span::fx::HashMap::default(),
+            replacements: sabiko_span::fx::HashSet::default(),
             span: Span::dummy(),
         }
     }

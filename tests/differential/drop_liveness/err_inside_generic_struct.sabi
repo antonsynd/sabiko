@@ -1,0 +1,16 @@
+// Inside generic struct.
+struct D<T> { V: T }
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+struct W<T> { A: T, B: i32 }
+
+fn F(c: bool, n: usize) {
+    let mut x = 0;
+    let r = W { A: D { V: &x }, B: 1 };
+    x = 5;
+}
+
+fn Main() {}

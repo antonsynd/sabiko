@@ -1,0 +1,20 @@
+// `x` is moved while `r`, dropped later, borrows it (E0505).
+struct D<T> { V: T }
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+struct N { I: i32 }
+
+impl Drop for N {
+    fn drop(&mut self) {}
+}
+
+fn F(c: bool, n: usize) {
+    let x = N { I: 1 };
+    let r = D { V: &x };
+    let y = x;
+}
+
+fn Main() {}

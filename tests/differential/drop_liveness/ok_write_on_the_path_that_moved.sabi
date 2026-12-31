@@ -1,0 +1,23 @@
+// The drop after the join does not keep `x` borrowed on the path that moved `r`.
+struct D<T> { V: T }
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+fn G() {}
+
+fn Take<T>(x: T) {}
+
+fn F(c: bool, n: usize) {
+    let mut x = 0;
+    let r = D { V: &x };
+    if c {
+        Take(r);
+        x = 5;
+    } else {
+        G();
+    }
+}
+
+fn Main() {}

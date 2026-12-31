@@ -350,6 +350,7 @@ impl<'a> Builder<'a> {
             blocks: vec![BasicBlockData::default()],
             cleanups: Vec::new(),
             ascribed: HashMap::default(),
+            replacements: HashSet::default(),
             span: item.span,
         };
         Self {
@@ -2501,6 +2502,9 @@ impl<'a> Builder<'a> {
             // precedes the store), so a panic there still drops `v`.
             self.push_stmt(StatementKind::PlaceMention(place.clone()), span);
         }
+        if self.typeck.items.needs_drop(&target) {
+            self.body.replacements.insert(span);
+        }
         self.assign(place, rhs, span);
     }
 
@@ -2564,6 +2568,9 @@ impl<'a> Builder<'a> {
             // `(a[i], ..) = ..`: the index is checked before the value moves, as for
             // `a[i] = v`.
             self.push_stmt(StatementKind::PlaceMention(place.clone()), target.span);
+        }
+        if self.typeck.items.needs_drop(&target_ty) {
+            self.body.replacements.insert(target.span);
         }
         self.assign(place, Rvalue::Use(value), target.span);
     }

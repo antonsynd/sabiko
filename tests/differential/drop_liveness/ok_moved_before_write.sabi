@@ -1,0 +1,17 @@
+// A moved value is not dropped here.
+struct D<T> { V: T }
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+fn Take<T>(x: T) {}
+
+fn F(c: bool, n: usize) {
+    let mut x = 0;
+    let r = D { V: &x };
+    Take(r);
+    x = 5;
+}
+
+fn Main() {}
