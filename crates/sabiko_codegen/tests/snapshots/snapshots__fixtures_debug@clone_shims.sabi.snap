@@ -120,14 +120,12 @@ input_file: crates/sabiko_codegen/tests/fixtures/clone_shims.sabi
       [9] valuetype '(Loud, &str)' '_12',
       [10] valuetype 'Loud' '_13',
       [11] valuetype '[core::Option<i32>; 2]' 'd',
-      [12] valuetype '[core::Option<i32>; 2]' '_16',
-      [13] valuetype 'core::Option<i32>' '_17',
-      [14] valuetype 'core::Option<i32>' '_18',
-      [15] valuetype '[core::Option<i32>; 2]'& '_19',
-      [16] valuetype '[Token; 2]' '$tmp0',
-      [17] valuetype [System.Runtime]System.Span`1<valuetype 'Token'> '$tmp1',
-      [18] valuetype '[core::Option<i32>; 2]' '$tmp2',
-      [19] valuetype [System.Runtime]System.Span`1<valuetype 'core::Option<i32>'> '$tmp3'
+      [12] valuetype 'core::Option<i32>' '_17',
+      [13] valuetype 'core::Option<i32>' '_18',
+      [14] valuetype '[Token; 2]' '$tmp0',
+      [15] valuetype [System.Runtime]System.Span`1<valuetype 'Token'> '$tmp1',
+      [16] valuetype '[core::Option<i32>; 2]' '$tmp2',
+      [17] valuetype [System.Runtime]System.Span`1<valuetype 'core::Option<i32>'> '$tmp3'
     )
   BB0:
     ldloca.s 1
@@ -148,22 +146,22 @@ input_file: crates/sabiko_codegen/tests/fixtures/clone_shims.sabi
     ldc.i4.4
     stfld int32 'Token'::'Id'
   BB3:
-    ldloca.s 16
+    ldloca.s 14
     ldflda valuetype 'Token' '[Token; 2]'::'Element'
     ldc.i4.2
     call valuetype [System.Runtime]System.Span`1<!!0> [System.Runtime]System.Runtime.InteropServices.MemoryMarshal::CreateSpan<valuetype 'Token'>(!!0&, int32)
-    stloc.s 17
-    ldloca.s 17
+    stloc.s 15
+    ldloca.s 15
     ldc.i4.0
     call instance !0& valuetype [System.Runtime]System.Span`1<valuetype 'Token'>::get_Item(int32)
     ldloc.3
     stobj 'Token'
-    ldloca.s 17
+    ldloca.s 15
     ldc.i4.1
     call instance !0& valuetype [System.Runtime]System.Span`1<valuetype 'Token'>::get_Item(int32)
     ldloc.s 4
     stobj 'Token'
-    ldloc.s 16
+    ldloc.s 14
     stloc.2
   BB4:
     ldloca.s 0
@@ -226,41 +224,36 @@ input_file: crates/sabiko_codegen/tests/fixtures/clone_shims.sabi
     call valuetype '(Loud, &str)' 'CloneShims'::'<(Loud, &str) as core::Clone>::clone'(valuetype '(Loud, &str)'&)
     stloc.s 8
   BB9:
-    ldloca.s 13
+    ldloca.s 12
     initobj 'core::Option<i32>'
-    ldloca.s 13
+    ldloca.s 12
     ldc.i4.1
     stfld int32 'core::Option<i32>'::'Tag'
-    ldloca.s 13
+    ldloca.s 12
     ldflda valuetype 'core::Option<i32>'/'SomePayload' 'core::Option<i32>'::'Some'
     ldc.i4.7
     stfld int32 'core::Option<i32>'/'SomePayload'::'Item1'
-    ldloca.s 14
+    ldloca.s 13
     initobj 'core::Option<i32>'
-    ldloca.s 14
+    ldloca.s 13
     ldc.i4.0
     stfld int32 'core::Option<i32>'::'Tag'
-    ldloca.s 18
+    ldloca.s 16
     ldflda valuetype 'core::Option<i32>' '[core::Option<i32>; 2]'::'Element'
     ldc.i4.2
     call valuetype [System.Runtime]System.Span`1<!!0> [System.Runtime]System.Runtime.InteropServices.MemoryMarshal::CreateSpan<valuetype 'core::Option<i32>'>(!!0&, int32)
-    stloc.s 19
-    ldloca.s 19
+    stloc.s 17
+    ldloca.s 17
     ldc.i4.0
+    call instance !0& valuetype [System.Runtime]System.Span`1<valuetype 'core::Option<i32>'>::get_Item(int32)
+    ldloc.s 12
+    stobj 'core::Option<i32>'
+    ldloca.s 17
+    ldc.i4.1
     call instance !0& valuetype [System.Runtime]System.Span`1<valuetype 'core::Option<i32>'>::get_Item(int32)
     ldloc.s 13
     stobj 'core::Option<i32>'
-    ldloca.s 19
-    ldc.i4.1
-    call instance !0& valuetype [System.Runtime]System.Span`1<valuetype 'core::Option<i32>'>::get_Item(int32)
-    ldloc.s 14
-    stobj 'core::Option<i32>'
-    ldloc.s 18
-    stloc.s 12
-    ldloca.s 12
-    stloc.s 15
-    ldloc.s 15
-    ldobj '[core::Option<i32>; 2]'
+    ldloc.s 16
     stloc.s 11
   BB10:
     ldloca.s 5

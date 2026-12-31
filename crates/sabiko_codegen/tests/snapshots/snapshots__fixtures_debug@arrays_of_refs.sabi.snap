@@ -1,6 +1,5 @@
 ---
 source: crates/sabiko_codegen/tests/snapshots.rs
-assertion_line: 194
 expression: il
 input_file: crates/sabiko_codegen/tests/fixtures/arrays_of_refs.sabi
 ---
@@ -19,8 +18,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays_of_refs.sabi
       [0] native uint '_3',
       [1] int32 '_4',
       [2] native uint '_5',
-      [3] valuetype 'Slice`1'<valuetype 'Ref`1'<int32>> '_7',
-      [4] native uint '$tmp0'
+      [3] native uint '$tmp0'
     )
   BB0:
     ldc.i4.0
@@ -65,14 +63,12 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays_of_refs.sabi
     call instance !0& modreq([System.Runtime]System.Runtime.InteropServices.InAttribute) valuetype 'Slice`1'<valuetype 'Ref`1'<int32>>::get_Item(int32)
     ldfld !0& valuetype 'Ref`1'<int32>::'Value'
     ldind.i4
-    ldarg.0
-    stloc.3
-    ldloca.s 3
+    ldarga.s 0
     call instance int32 valuetype 'Slice`1'<valuetype 'Ref`1'<int32>>::get_Length()
     conv.u
     ldc.i4.1
     conv.u
-    ldloca.s 4
+    ldloca.s 3
     call bool [Sabiko.Runtime]Sabiko.Runtime.Arithmetic::SubOverflows(native uint, native uint, native uint&)
     brfalse L3
     ldstr "arrays_of_refs.sabi:5:16"
@@ -80,7 +76,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/arrays_of_refs.sabi
     ldnull
     throw
   L3:
-    ldloc.s 4
+    ldloc.3
     stloc.2
     ldloc.2
     ldarga.s 0

@@ -176,14 +176,11 @@ fn Main() {
         StorageLive(_18);
         _18 = Option::None;
         _16 = [copy _17, copy _18];
-        StorageLive(_19);
-        _19 = &_16;
-        _15 = copy (*_19);
+        _15 = copy _16;
         goto -> bb13;
     }
 
     bb13 (cleanup c7): {
-        StorageDead(_19);
         StorageDead(_18);
         StorageDead(_17);
         StorageDead(_16);

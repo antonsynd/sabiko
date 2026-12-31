@@ -30,6 +30,14 @@
 //! and never read is deleted too (reads have no side effects), unless the copy reads an
 //! element: its bounds check may panic, so a copy of an element is never forwarded nor
 //! deleted. The length of an array is read off its type first (`fold_array_lens`).
+//!
+//! A borrow whose reference is only read through once, `t = &p; .. copy (*t).F ..`, is
+//! forwarded alike, as `copy p.F`: what a comparison of two references leaves once its call
+//! is lowered ([`crate::comparison_calls`]). Here `p`'s local may be borrowed, as the borrow
+//! checker let nothing write `p` while `t` is live; but `q` may be assigned while `*q` is
+//! borrowed, so the conditions on the statements in between stay. A constant is forwarded
+//! into its one use too.
+//!
 //! The pass removes the storage markers of the temporaries it deletes, and the
 //! `nop`s it leaves.
 
@@ -38,8 +46,8 @@ use sabiko_types::ty::Ty;
 use sabiko_types::ConstValue;
 
 use crate::{
-    Body, BorrowKind, Constant, Local, LocalKind, Operand, Place, PlaceElem, Rvalue, StatementKind,
-    TerminatorKind,
+    rvalue_places, BasicBlockData, Body, BorrowKind, Constant, Local, LocalKind, Operand, Place,
+    PlaceElem, Rvalue, StatementKind, TerminatorKind,
 };
 
 /// Runs copy forwarding on every body.
@@ -52,8 +60,7 @@ pub fn forward_all(bodies: &mut [Body]) {
 /// Runs copy forwarding on one body until no candidate is left.
 pub fn forward_body(body: &mut Body) {
     let mut changed = fold_array_lens(body);
-    while let Some(candidate) = find_candidate(body) {
-        apply(body, &candidate);
+    while forward_once(body) {
         changed = true;
     }
     if changed {
@@ -269,9 +276,17 @@ struct Candidate {
     /// Index of the statement `t = copy p`.
     def: usize,
     temp: Local,
-    /// The operand that replaces the use (`copy p` or `move p`) and where the use is.
-    /// `None` when `t` is never read and the copy is simply deleted.
-    source: Option<(Operand, UseSite)>,
+    /// What replaces the use and where the use is. `None` when `t` is never read and the
+    /// copy is simply deleted.
+    source: Option<(Source, UseSite)>,
+}
+
+/// What a use of a temporary `t` becomes.
+enum Source {
+    /// `t = copy p`: this operand, in place of `copy t`.
+    Value(Operand),
+    /// `t = &p`: this place, in place of `*t`.
+    Referent(Place),
 }
 
 /// Where in its block a temporary is read.
@@ -281,55 +296,94 @@ enum UseSite {
     Terminator,
 }
 
-fn find_candidate(body: &Body) -> Option<Candidate> {
+/// Forwards every candidate that one walk over the body finds. Whether there was one.
+///
+/// The mentions are counted once, before the walk: counting again after each candidate made
+/// the pass quadratic. A candidate moves the mention of its source to the use, which leaves
+/// the counts as they are, except that a borrowed local may become one that is only read. So
+/// they never claim less than there is, and what they hide is found by the next walk.
+fn forward_once(body: &mut Body) -> bool {
     let m = mentions(body);
-    for (b, data) in body.blocks.iter().enumerate() {
-        for (i, stmt) in data.statements.iter().enumerate() {
-            let StatementKind::Assign(dest, Rvalue::Use(source)) = &stmt.kind else {
-                continue;
-            };
-            let Some(src) = source.place() else {
-                continue;
-            };
-            if !dest.is_local() {
-                continue;
+    let mut deleted = vec![false; body.locals.len()];
+    for b in 0..body.blocks.len() {
+        for i in 0..body.blocks[b].statements.len() {
+            if let Some(candidate) = candidate_at(body, &m, b, i) {
+                apply(body, &candidate);
+                deleted[candidate.temp.index()] = true;
             }
-            let temp = dest.local;
-            let decl = body.local_decl(temp);
-            let tm = &m[temp.index()];
-            if decl.kind != LocalKind::Temp || tm.defs != 1 || tm.other != 0 || src.local == temp {
-                continue;
-            }
-            // An element read checks its index, which may panic: it is not deleted when
-            // its value is never used (`a[i];`), nor moved past a statement that may panic
-            // too, which would change which panic happens.
-            if src.has_index() {
-                continue;
-            }
-            if tm.uses == 0 {
-                return Some(Candidate {
-                    block: b,
-                    def: i,
-                    temp,
-                    source: None,
-                });
-            }
-            let sm = &m[src.local.index()];
-            if tm.uses != 1 || sm.borrowed || src.ty(body) != decl.ty {
-                continue;
-            }
-            let Some(site) = find_use(body, &m, b, i, temp, src) else {
-                continue;
-            };
-            return Some(Candidate {
-                block: b,
-                def: i,
-                temp,
-                source: Some((source.clone(), site)),
-            });
         }
     }
-    None
+    if !deleted.contains(&true) {
+        return false;
+    }
+    // The temporaries are gone; so are their storage markers, wherever they are.
+    for data in &mut body.blocks {
+        for stmt in &mut data.statements {
+            if let StatementKind::StorageLive(l) | StatementKind::StorageDead(l) = stmt.kind {
+                if deleted[l.index()] {
+                    stmt.kind = StatementKind::Nop;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// The candidate whose copy is statement `i` of block `b`, given the mentions `m`.
+fn candidate_at(body: &Body, m: &[Mentions], b: usize, i: usize) -> Option<Candidate> {
+    let data = &body.blocks[b];
+    let StatementKind::Assign(dest, rvalue) = &data.statements[i].kind else {
+        return None;
+    };
+    let temp = dest.local;
+    let decl = body.local_decl(temp);
+    let tm = &m[temp.index()];
+    if !dest.is_local() || decl.kind != LocalKind::Temp || tm.defs != 1 {
+        return None;
+    }
+    let candidate = |source| {
+        Some(Candidate {
+            block: b,
+            def: i,
+            temp,
+            source,
+        })
+    };
+    let source = match rvalue {
+        Rvalue::Use(source) if tm.other == 0 => source,
+        // An index is checked where the element is borrowed.
+        Rvalue::Ref(BorrowKind::Shared, p)
+            if (tm.uses, tm.other) == (0, 1) && !p.has_index() && p.local != temp =>
+        {
+            let site = find_use(body, m, b, i, temp, p)?;
+            if !reads_through(data, site, temp) {
+                return None;
+            }
+            return candidate(Some((Source::Referent(p.clone()), site)));
+        }
+        _ => return None,
+    };
+    let Some(src) = source.place() else {
+        if tm.uses != 1 {
+            return None;
+        }
+        let site = first_mention(data, i, temp)?;
+        return candidate(Some((Source::Value(source.clone()), site)));
+    };
+    // An element read checks its index, which may panic: it is not deleted when its value is
+    // never used (`a[i];`), nor moved past a statement that may panic too, which would change
+    // which panic happens.
+    if src.local == temp || src.has_index() {
+        return None;
+    }
+    if tm.uses == 0 {
+        return candidate(None);
+    }
+    if tm.uses != 1 || m[src.local.index()].borrowed || src.ty(body) != decl.ty {
+        return None;
+    }
+    let site = find_use(body, m, b, i, temp, src)?;
+    candidate(Some((Source::Value(source.clone()), site)))
 }
 
 /// The use of `temp` after statement `def` of block `b`, if it is in that block and no
@@ -345,7 +399,7 @@ fn find_use(
     let through_ref = src.projection.contains(&PlaceElem::Deref);
     let data = &body.blocks[b];
     for (j, stmt) in data.statements.iter().enumerate().skip(def + 1) {
-        if statement_reads(&stmt.kind, temp) {
+        if statement_mentions(&stmt.kind, temp) {
             return Some(UseSite::Statement(j));
         }
         match &stmt.kind {
@@ -368,35 +422,82 @@ fn find_use(
             _ => {}
         }
     }
-    let reads = match &data.terminator().kind {
-        TerminatorKind::SwitchInt { discr, .. } => is_temp(discr, temp),
-        TerminatorKind::Call { args, .. } => args.iter().any(|a| is_temp(a, temp)),
-        TerminatorKind::Goto { .. }
-        | TerminatorKind::FalseEdge { .. }
-        | TerminatorKind::Drop { .. }
-        | TerminatorKind::Return
-        | TerminatorKind::Unreachable => false,
-    };
-    reads.then_some(UseSite::Terminator)
+    terminator_mentions(&data.terminator().kind, temp).then_some(UseSite::Terminator)
+}
+
+/// The first mention of `temp` after statement `def` of its block.
+fn first_mention(data: &BasicBlockData, def: usize, temp: Local) -> Option<UseSite> {
+    let mut stmts = data.statements.iter().enumerate().skip(def + 1);
+    stmts
+        .find(|(_, stmt)| statement_mentions(&stmt.kind, temp))
+        .map(|(j, _)| UseSite::Statement(j))
+        .or_else(|| {
+            terminator_mentions(&data.terminator().kind, temp).then_some(UseSite::Terminator)
+        })
 }
 
 fn is_temp(op: &Operand, temp: Local) -> bool {
     op.place().is_some_and(|p| p.is_local() && p.local == temp)
 }
 
-fn statement_reads(kind: &StatementKind, temp: Local) -> bool {
-    let StatementKind::Assign(_, rvalue) = kind else {
-        return false;
-    };
-    rvalue.operands().into_iter().any(|o| is_temp(o, temp))
+/// Whether the value a statement assigns reads or borrows `temp` or what it points to.
+fn statement_mentions(kind: &StatementKind, temp: Local) -> bool {
+    matches!(kind, StatementKind::Assign(_, rvalue)
+        if rvalue_places(rvalue).any(|p| p.local == temp))
 }
 
-fn replace(op: &mut Operand, temp: Local, source: &Operand) -> bool {
-    if is_temp(op, temp) {
-        *op = source.clone();
-        true
-    } else {
-        false
+/// As [`statement_mentions`], for the operands of a terminator, read before it writes.
+fn terminator_mentions(kind: &TerminatorKind, temp: Local) -> bool {
+    terminator_operands(kind)
+        .iter()
+        .any(|op| op.place().is_some_and(|p| p.local == temp))
+}
+
+fn terminator_operands(kind: &TerminatorKind) -> &[Operand] {
+    match kind {
+        TerminatorKind::SwitchInt { discr, .. } => std::slice::from_ref(discr),
+        TerminatorKind::Call { args, .. } => args,
+        TerminatorKind::Goto { .. }
+        | TerminatorKind::FalseEdge { .. }
+        | TerminatorKind::Drop { .. }
+        | TerminatorKind::Return
+        | TerminatorKind::Unreachable => &[],
+    }
+}
+
+/// Whether the mention of the reference `temp` at `site` is of what it points to.
+fn reads_through(data: &BasicBlockData, site: UseSite, temp: Local) -> bool {
+    let through = |p: &Place| p.local == temp && p.projection.first() == Some(&PlaceElem::Deref);
+    match site {
+        UseSite::Statement(j) => matches!(&data.statements[j].kind,
+            StatementKind::Assign(_, rvalue) if rvalue_places(rvalue).any(through)),
+        UseSite::Terminator => terminator_operands(&data.terminator().kind)
+            .iter()
+            .any(|op| op.place().is_some_and(through)),
+    }
+}
+
+/// Puts `referent` in place of `*temp` where `place` starts with it.
+fn read_directly(place: &mut Place, temp: Local, referent: &Place) -> bool {
+    if place.local != temp {
+        return false;
+    }
+    let mut direct = referent.clone();
+    direct.projection.extend(place.projection.drain(1..));
+    *place = direct;
+    true
+}
+
+fn replace(op: &mut Operand, temp: Local, source: &Source) -> bool {
+    match (source, op) {
+        (Source::Value(value), op) if is_temp(op, temp) => {
+            *op = value.clone();
+            true
+        }
+        (Source::Referent(referent), Operand::Copy(place) | Operand::Move(place)) => {
+            read_directly(place, temp, referent)
+        }
+        _ => false,
     }
 }
 
@@ -419,7 +520,10 @@ fn apply(body: &mut Body, c: &Candidate) {
                         replace(base, c.temp, source)
                             || bounds.operands_mut().any(|o| replace(o, c.temp, source))
                     }
-                    Rvalue::Ref(..) | Rvalue::Discriminant(_) | Rvalue::Len(_) => false,
+                    Rvalue::Ref(_, p) | Rvalue::Discriminant(p) | Rvalue::Len(p) => match source {
+                        Source::Referent(referent) => read_directly(p, c.temp, referent),
+                        Source::Value(_) => false,
+                    },
                 },
                 _ => false,
             },
@@ -434,16 +538,6 @@ fn apply(body: &mut Body, c: &Candidate) {
         assert!(replaced, "copy forwarding lost the use of _{}", c.temp.0);
     }
     data.statements[c.def].kind = StatementKind::Nop;
-    // The temporary is gone; so are its storage markers, wherever they are.
-    for data in &mut body.blocks {
-        for stmt in &mut data.statements {
-            if let StatementKind::StorageLive(l) | StatementKind::StorageDead(l) = stmt.kind {
-                if l == c.temp {
-                    stmt.kind = StatementKind::Nop;
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -456,9 +550,9 @@ mod tests {
 
     use super::forward_body;
     use crate::{
-        BasicBlock, BasicBlockData, BinOp, Body, ConstValue, Constant, Local, LocalDecl, LocalKind,
-        Mutability, Operand, Place, Rvalue, Statement, StatementKind, Terminator, TerminatorKind,
-        Ty,
+        BasicBlock, BasicBlockData, BinOp, Body, BorrowKind, ConstValue, Constant, Local,
+        LocalDecl, LocalKind, Mutability, Operand, Place, Rvalue, Statement, StatementKind,
+        Terminator, TerminatorKind, Ty,
     };
 
     fn decl(kind: LocalKind, ty: Ty) -> LocalDecl {
@@ -824,5 +918,119 @@ mod tests {
         let out = forwarded(b);
         assert_eq!(out.len(), 3, "{out:?}");
         assert!(kept(&out, 0, add(copy(2), one())), "{out:?}");
+    }
+
+    fn i32_ref() -> Ty {
+        Ty::shared_ref(Ty::I32)
+    }
+
+    fn borrow(place: Place) -> Rvalue {
+        Rvalue::Ref(BorrowKind::Shared, place)
+    }
+
+    fn read(place: Place) -> Rvalue {
+        Rvalue::Use(Operand::Copy(place))
+    }
+
+    /// `_2 = &_1; <between>; _0 = <use>`, with `extra` locals from `_3` on. Returns whether
+    /// the borrow survived, and the statements.
+    fn borrow_kept_with(
+        source: Place,
+        between: Vec<Statement>,
+        used: Rvalue,
+        extra: &[(LocalKind, Ty)],
+    ) -> (bool, Vec<StatementKind>) {
+        let mut locals = vec![(LocalKind::Temp, i32_ref())];
+        locals.extend_from_slice(extra);
+        let mut stmts = vec![assign(2, borrow(source.clone()))];
+        stmts.extend(between);
+        stmts.push(assign(0, used));
+        let out = forwarded(body(&locals, vec![ret(stmts)]));
+        (kept(&out, 2, borrow(source)), out)
+    }
+
+    #[test]
+    fn reads_the_referent_of_a_borrow_directly() {
+        // _2 = &_1; _0 = copy (*_2)  =>  _0 = copy _1
+        let referent = Place::local(Local(2)).deref();
+        let (kept_, out) = borrow_kept_with(Place::local(Local(1)), vec![], read(referent), &[]);
+        assert!(!kept_, "{out:?}");
+        assert!(kept(&out, 0, Rvalue::Use(copy(1))), "{out:?}");
+    }
+
+    #[test]
+    fn keeps_a_borrow_whose_source_is_written_before_the_read() {
+        // `*_3` is borrowed and `_3` then points elsewhere, which borrow checking allows:
+        // _2 = &(*_3); _3 = copy _4; _0 = copy (*_2)
+        let referent = || Place::local(Local(2)).deref();
+        let refs = [(LocalKind::User, i32_ref()), (LocalKind::User, i32_ref())];
+        let through = Place::local(Local(3)).deref();
+        let reassign = vec![assign(3, Rvalue::Use(copy(4)))];
+        let (kept_, out) = borrow_kept_with(through.clone(), reassign, read(referent()), &refs);
+        assert!(kept_, "{out:?}");
+        // The same without the assignment.
+        let (kept_, out) = borrow_kept_with(through, vec![], read(referent()), &refs);
+        assert!(!kept_, "{out:?}");
+    }
+
+    #[test]
+    fn keeps_a_borrow_of_an_element_and_one_used_as_a_reference() {
+        let referent = || Place::local(Local(2)).deref();
+        // `_2 = &_3[_1]` checks the index where it is.
+        let array = [(LocalKind::User, Ty::Array(Box::new(Ty::I32), 4))];
+        let element = Place::local(Local(3)).index(Local(1));
+        let (kept_, out) = borrow_kept_with(element, vec![], read(referent()), &array);
+        assert!(kept_, "{out:?}");
+        // `_0 = &_2` borrows the reference itself.
+        let itself = borrow(Place::local(Local(2)));
+        let (kept_, out) = borrow_kept_with(Place::local(Local(1)), vec![], itself, &[]);
+        assert!(kept_, "{out:?}");
+        // Read twice.
+        let twice = add(Operand::Copy(referent()), Operand::Copy(referent()));
+        let (kept_, out) = borrow_kept_with(Place::local(Local(1)), vec![], twice, &[]);
+        assert!(kept_, "{out:?}");
+    }
+
+    #[test]
+    fn keeps_a_mutable_borrow_and_a_borrow_read_in_another_block() {
+        let referent = || Place::local(Local(2)).deref();
+        let unique = Rvalue::Ref(BorrowKind::Mut { two_phase: false }, Place::local(Local(1)));
+        let b = body(
+            &[(LocalKind::Temp, Ty::mut_ref(Ty::I32))],
+            vec![ret(vec![
+                assign(2, unique.clone()),
+                assign(0, read(referent())),
+            ])],
+        );
+        assert!(kept(&forwarded(b), 2, unique));
+        let shared = borrow(Place::local(Local(1)));
+        let goto = TerminatorKind::Goto {
+            target: BasicBlock(1),
+        };
+        let b = body(
+            &[(LocalKind::Temp, i32_ref())],
+            vec![
+                block(vec![assign(2, shared.clone())], goto),
+                ret(vec![assign(0, read(referent()))]),
+            ],
+        );
+        assert!(kept(&forwarded(b), 2, shared));
+    }
+
+    #[test]
+    fn forwards_a_constant_into_its_single_use_only() {
+        let constant = || assign(2, Rvalue::Use(one()));
+        let b = body(
+            &[TEMP],
+            vec![ret(vec![constant(), assign(0, add(copy(1), copy(2)))])],
+        );
+        let out = forwarded(b);
+        assert!(kept(&out, 0, add(copy(1), one())), "{out:?}");
+        let b = body(
+            &[TEMP],
+            vec![ret(vec![constant(), assign(0, add(copy(2), copy(2)))])],
+        );
+        let out = forwarded(b);
+        assert!(kept(&out, 2, Rvalue::Use(one())), "{out:?}");
     }
 }

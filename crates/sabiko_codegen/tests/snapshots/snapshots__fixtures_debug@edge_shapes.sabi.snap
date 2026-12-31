@@ -269,21 +269,17 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     .maxstack 6
     .locals init (
       [0] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '_8',
-      [1] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '_9',
-      [2] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '_12',
-      [3] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '_13',
-      [4] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '_16',
-      [5] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '_17',
-      [6] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '_20',
-      [7] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '_21',
-      [8] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '$tmp0',
-      [9] native uint '$tmp1'
+      [1] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '_12',
+      [2] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '_16',
+      [3] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '_20',
+      [4] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '$tmp0',
+      [5] native uint '$tmp1'
     )
   BB0:
     ldarg.0
-    stloc.s 8
+    stloc.s 4
     ldarg.1
-    ldloca.s 8
+    ldloca.s 4
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     bgt.un L1
@@ -293,7 +289,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     conv.u
     ldarg.1
     ldc.i4.0
-    ldloca.s 8
+    ldloca.s 4
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     ldstr "edge_shapes.sabi:37:6"
@@ -301,7 +297,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     ldnull
     throw
   L2:
-    ldloca.s 8
+    ldloca.s 4
     ldc.i4.0
     conv.u
     conv.i4
@@ -312,22 +308,20 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     conv.i4
     call instance valuetype [System.Runtime]System.ReadOnlySpan`1<!0> valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::Slice(int32, int32)
     stloc.0
-    ldloc.0
-    stloc.1
-    ldloca.s 1
+    ldloca.s 0
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     ldarg.0
-    stloc.s 8
+    stloc.s 4
     br L4
   L3:
     ldc.i4.0
     conv.u
-    ldloca.s 8
+    ldloca.s 4
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     ldc.i4.0
-    ldloca.s 8
+    ldloca.s 4
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     ldstr "edge_shapes.sabi:37:22"
@@ -335,11 +329,11 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     ldnull
     throw
   L4:
-    ldloca.s 8
+    ldloca.s 4
     ldc.i4.0
     conv.u
     conv.i4
-    ldloca.s 8
+    ldloca.s 4
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     ldc.i4.0
@@ -347,13 +341,11 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     sub
     conv.i4
     call instance valuetype [System.Runtime]System.ReadOnlySpan`1<!0> valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::Slice(int32, int32)
-    stloc.2
-    ldloc.2
-    stloc.3
-    ldloca.s 3
+    stloc.1
+    ldloca.s 1
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
-    ldloca.s 9
+    ldloca.s 5
     call bool [Sabiko.Runtime]Sabiko.Runtime.Arithmetic::AddOverflows(native uint, native uint, native uint&)
     brfalse L5
     ldstr "edge_shapes.sabi:37:5"
@@ -361,12 +353,12 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     ldnull
     throw
   L5:
-    ldloc.s 9
+    ldloc.s 5
     ldarg.0
-    stloc.s 8
+    stloc.s 4
     ldc.i4.3
     conv.u
-    ldloca.s 8
+    ldloca.s 4
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     bgt.un L6
@@ -377,7 +369,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     ldc.i4.3
     conv.u
     ldc.i4.0
-    ldloca.s 8
+    ldloca.s 4
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     ldstr "edge_shapes.sabi:37:37"
@@ -385,7 +377,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     ldnull
     throw
   L7:
-    ldloca.s 8
+    ldloca.s 4
     ldc.i4.1
     conv.u
     conv.i4
@@ -396,13 +388,11 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     sub
     conv.i4
     call instance valuetype [System.Runtime]System.ReadOnlySpan`1<!0> valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::Slice(int32, int32)
-    stloc.s 4
-    ldloc.s 4
-    stloc.s 5
-    ldloca.s 5
+    stloc.2
+    ldloca.s 2
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
-    ldloca.s 9
+    ldloca.s 5
     call bool [Sabiko.Runtime]Sabiko.Runtime.Arithmetic::AddOverflows(native uint, native uint, native uint&)
     brfalse L8
     ldstr "edge_shapes.sabi:37:5"
@@ -410,12 +400,12 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     ldnull
     throw
   L8:
-    ldloc.s 9
+    ldloc.s 5
     ldarg.0
-    stloc.s 8
+    stloc.s 4
     ldc.i4.2
     conv.u
-    ldloca.s 8
+    ldloca.s 4
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     bge.un L9
@@ -426,7 +416,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     ldc.i4.2
     conv.u
     ldc.i4.1
-    ldloca.s 8
+    ldloca.s 4
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     ldstr "edge_shapes.sabi:37:53"
@@ -434,7 +424,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     ldnull
     throw
   L10:
-    ldloca.s 8
+    ldloca.s 4
     ldc.i4.2
     conv.u
     conv.i4
@@ -448,13 +438,11 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     sub
     conv.i4
     call instance valuetype [System.Runtime]System.ReadOnlySpan`1<!0> valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::Slice(int32, int32)
-    stloc.s 6
-    ldloc.s 6
-    stloc.s 7
-    ldloca.s 7
+    stloc.3
+    ldloca.s 3
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
-    ldloca.s 9
+    ldloca.s 5
     call bool [Sabiko.Runtime]Sabiko.Runtime.Arithmetic::AddOverflows(native uint, native uint, native uint&)
     brfalse L11
     ldstr "edge_shapes.sabi:37:5"
@@ -462,7 +450,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     ldnull
     throw
   L11:
-    ldloc.s 9
+    ldloc.s 5
     ret
   }
 
@@ -472,15 +460,14 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     .locals init (
       [0] native uint 'm',
       [1] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '_9',
-      [2] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '_10',
-      [3] native uint '$tmp0',
-      [4] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '$tmp1'
+      [2] native uint '$tmp0',
+      [3] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '$tmp1'
     )
   BB0:
     ldarg.1
     ldc.i4.1
     conv.u
-    ldloca.s 3
+    ldloca.s 2
     call bool [Sabiko.Runtime]Sabiko.Runtime.Arithmetic::AddOverflows(native uint, native uint, native uint&)
     brfalse L1
     ldstr "edge_shapes.sabi:46:13"
@@ -488,15 +475,15 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     ldnull
     throw
   L1:
-    ldloc.3
+    ldloc.2
     stloc.0
     ldloc.0
     call void [Sabiko.Runtime]Sabiko.Runtime.Console::PrintLine(native uint)
   BB1:
     ldarg.0
-    stloc.s 4
+    stloc.3
     ldloc.0
-    ldloca.s 4
+    ldloca.s 3
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     bgt.un L2
@@ -506,7 +493,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     conv.u
     ldloc.0
     ldc.i4.0
-    ldloca.s 4
+    ldloca.s 3
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     ldstr "edge_shapes.sabi:48:6"
@@ -514,7 +501,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     ldnull
     throw
   L3:
-    ldloca.s 4
+    ldloca.s 3
     ldc.i4.0
     conv.u
     conv.i4
@@ -525,9 +512,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/edge_shapes.sabi
     conv.i4
     call instance valuetype [System.Runtime]System.ReadOnlySpan`1<!0> valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::Slice(int32, int32)
     stloc.1
-    ldloc.1
-    stloc.2
-    ldloca.s 2
+    ldloca.s 1
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     ret
