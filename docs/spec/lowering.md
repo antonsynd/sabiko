@@ -260,7 +260,9 @@ computed or read at a different time than without these steps. Blocks are emitte
 reverse postorder of a depth-first walk from `bb0` (a `switchInt`'s `otherwise` successor
 falling through), so the only backward branches are loop back edges: the JIT compiles a
 method with a backward branch as a loop (instrumented Tier0, OSR). A jump to a block that
-only returns is emitted as `ldloc; ret` in place. A place is accessed through its address: `ldloca`/`ldarga` for a local or
+only returns is emitted as `ldloc; ret` in place. A `nop` separates a conditional branch from
+its target when nothing else does and two or more `.try` blocks start there: .NET's JIT
+crashes the process otherwise (#334). A place is accessed through its address: `ldloca`/`ldarga` for a local or
 argument, `ldflda` for a field (a tuple element past the seventh first goes through
 `ldflda Rest`), the pointer value itself for `*r`; the final load or store is
 `ldloc`/`stloc`, `ldfld`/`stfld` or `ldind.*`/`stind.*` (`ldobj`/`stobj` for structs and

@@ -1,0 +1,9 @@
+// Guard reborrows through shared ref to binding.
+fn F(m: &mut i32) {
+    match m {
+        z if { let q = &z; let p: &mut i32 = *q; *p == 1 } => {}
+        _ => {}
+    }
+}
+
+fn Main() {}

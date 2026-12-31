@@ -45,7 +45,7 @@ pub mod validate;
 
 pub use sabiko_ast::{BinOp, UnOp};
 use sabiko_resolve::{DefId, LocalId};
-use sabiko_span::fx::HashMap;
+use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 pub use sabiko_types::{ConstValue, Mutability, Ty};
 
@@ -230,6 +230,11 @@ pub struct Body {
     /// The locals with a type the program wrote, if its well-formedness relates lifetimes.
     /// For the borrow checker; later passes neither use nor update it.
     pub ascribed: HashMap<Local, Ascribed>,
+    /// Assignments that cannot panic here but unwind in rustc's MIR, by span and
+    /// destination: `p = e` to a place with drop glue, whose old value rustc drops (even
+    /// where there is none), and what rustc compiles to a call, a `len()` and a comparison
+    /// of references, strings or `()`. For the borrow checker, as `ascribed`.
+    pub unwinding: HashSet<(Span, Place)>,
     pub span: Span,
 }
 
@@ -1198,6 +1203,7 @@ mod tests {
             ],
             cleanups: Vec::new(),
             ascribed: sabiko_span::fx::HashMap::default(),
+            unwinding: sabiko_span::fx::HashSet::default(),
             span: Span::dummy(),
         };
         // The `else` before the `then`, the loop's exit before its body, then the block

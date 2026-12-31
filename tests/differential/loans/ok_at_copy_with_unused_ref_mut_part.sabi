@@ -1,0 +1,8 @@
+// `x` is dead when `z` is copied.
+fn F() {
+    let mut c = (1, 2);
+    let z @ (ref mut x, _) = c;
+    PrintLine(z.0);
+}
+
+fn Main() {}

@@ -1,0 +1,10 @@
+// Without the annotation `v` is only mentioned.
+fn F() {
+    let x = 1;
+    let mut v = &x;
+    let m = &mut v;
+    let _ = v;
+    *m = &x;
+}
+
+fn Main() {}

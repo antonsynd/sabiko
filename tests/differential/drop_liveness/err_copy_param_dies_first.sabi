@@ -1,0 +1,11 @@
+// The end of a `T: Copy` local still ends its loans.
+struct D<T> { V: T }
+impl<T> Drop for D<T> { fn drop(&mut self) {} }
+fn A<T: Copy>(t: T) {
+    let r;
+    {
+        let w = t;
+        r = D { V: &w };
+    }
+}
+fn Main() {}

@@ -163,12 +163,10 @@ input_file: crates/sabiko_codegen/tests/fixtures/take_and_pow.sabi
     and
     ldc.i4.1
     ceq
-    brfalse BB11
+    brfalse BB8
   BB5:
     ldloc.0
-  BB6:
     ldarg.0
-  BB7:
     ldloca.s 1
     call bool [Sabiko.Runtime]Sabiko.Runtime.Arithmetic::MulOverflows(int64, int64, int64&)
     brfalse L1
@@ -178,25 +176,22 @@ input_file: crates/sabiko_codegen/tests/fixtures/take_and_pow.sabi
     throw
   L1:
     ldloc.1
-  BB8:
+  BB6:
     stloc.0
-  BB9:
     ldarg.2
     ldc.i4.1
     ceq
-    brfalse BB11
-  BB10:
+    brfalse BB8
+  BB7:
     ldloc.0
     ret
-  BB11:
+  BB8:
     ldarg.2
     ldc.i4.2
     div.un
     starg.s 2
     ldarg.0
-  BB12:
     ldarg.0
-  BB13:
     ldloca.s 1
     call bool [Sabiko.Runtime]Sabiko.Runtime.Arithmetic::MulOverflows(int64, int64, int64&)
     brfalse L2
@@ -206,7 +201,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/take_and_pow.sabi
     throw
   L2:
     ldloc.1
-  BB14:
+  BB9:
     starg.s 0
     br BB4
   }

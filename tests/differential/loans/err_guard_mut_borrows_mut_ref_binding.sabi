@@ -1,0 +1,9 @@
+// Guard mut borrows mut ref binding.
+fn F(m: &mut i32) {
+    match m {
+        z if { let q = &mut z; **q == 1 } => {}
+        _ => {}
+    }
+}
+
+fn Main() {}

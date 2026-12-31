@@ -1,0 +1,9 @@
+// Guard compares mut ref binding.
+fn F(m: &mut i32) {
+    match m {
+        z if z == z => {}
+        _ => {}
+    }
+}
+
+fn Main() {}

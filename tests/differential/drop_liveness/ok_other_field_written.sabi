@@ -1,0 +1,14 @@
+// Other field written.
+struct D<T> { V: T }
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+fn F(c: bool, n: usize) {
+    let mut v = (1, 2);
+    let r = D { V: &mut v.0 };
+    v.1 = 5;
+}
+
+fn Main() {}

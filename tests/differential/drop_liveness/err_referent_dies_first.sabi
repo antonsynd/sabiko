@@ -1,0 +1,14 @@
+// `x` is declared after `r`, so it is dead when `r` is dropped (E0597).
+struct D<T> { V: T }
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+fn F(c: bool, n: usize) {
+    let r;
+    let x = 0;
+    r = D { V: &x };
+}
+
+fn Main() {}

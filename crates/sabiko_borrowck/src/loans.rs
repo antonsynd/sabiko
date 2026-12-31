@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use polonius_engine::{Algorithm, Output};
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
 use sabiko_mir::{
-    Body, FakeBorrowKind, Local, LocalKind, Place, StatementKind, TerminatorKind, Ty,
+    Body, CleanupScope, FakeBorrowKind, Local, LocalKind, Place, StatementKind, TerminatorKind, Ty,
 };
 use sabiko_resolve::{DefKind, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
@@ -102,7 +102,9 @@ pub fn check_loans(
             ),
         );
     }
-    let output = Output::compute(&facts.all, Algorithm::DatafrogOpt, true);
+    // `Hybrid` first ignores the order of the points, which is much cheaper and finds every
+    // error `DatafrogOpt` does; only a body with a possible error gets the precise analysis.
+    let output = Output::compute(&facts.all, Algorithm::Hybrid, true);
     let mut successors: HashMap<Point, Vec<Point>> = HashMap::default();
     let mut predecessors: HashMap<Point, Vec<Point>> = HashMap::default();
     for &(from, to) in &facts.all.cfg_edge {
@@ -111,6 +113,7 @@ pub fn check_loans(
     }
     let reporter = Reporter {
         body,
+        resolve,
         typeck,
         facts: &facts,
         output: &output,
@@ -143,6 +146,7 @@ fn report_missing_lifetime(sig: &FnSig, input_origins: usize, sink: &mut Diagnos
 
 struct Reporter<'a> {
     body: &'a Body,
+    resolve: &'a ResolveResults,
     typeck: &'a TypeckResults,
     facts: &'a Facts,
     output: &'a Output<SabikoFacts>,
@@ -183,11 +187,10 @@ impl Reporter<'_> {
     ///   `let r = &v; v.Add(1); r.N` activates another borrow of `v` against another loan,
     ///   and that error is not reported either.
     fn report_errors(&self, sink: &mut DiagnosticSink) {
-        let mut errors: Vec<(Location, Point, Loan)> = Vec::new();
+        let mut errors: Vec<(Point, Loan)> = Vec::new();
         for (&point, loans) in &self.output.errors {
             debug_assert!(!LocationTable::is_mid(point), "invalidations are at Start");
-            let location = self.facts.table.location(point);
-            errors.extend(loans.iter().map(|&loan| (location, point, loan)));
+            errors.extend(loans.iter().map(|&loan| (point, loan)));
         }
         if errors.is_empty() {
             return;
@@ -197,19 +200,23 @@ impl Reporter<'_> {
         for (index, bb) in self.body.reverse_postorder().into_iter().enumerate() {
             rpo_index[bb.index()] = index;
         }
-        errors.sort_unstable_by_key(|&(location, point, loan)| {
-            (
-                rpo_index[location.block.index()],
-                location.statement_index,
-                point,
-                loan,
-            )
+        errors.sort_unstable_by_key(|&(point, loan)| {
+            let table = &self.facts.table;
+            // Unwinding comes last: what it drops while borrowed is mostly an error where
+            // the scope ends, too.
+            let order = if table.cleanup_scope(point).is_some() {
+                (usize::MAX, usize::MAX)
+            } else {
+                let location = table.location(point);
+                (rpo_index[location.block.index()], location.statement_index)
+            };
+            (order, point, loan)
         });
         errors.dedup();
         let mut reported: HashSet<(Place, Span)> = HashSet::default();
         let mut storage_ended: HashSet<Place> = HashSet::default();
         let mut reservation_errors: HashSet<Place> = HashSet::default();
-        for (location, point, loan) in errors {
+        for (point, loan) in errors {
             let Some(invalidation) = self.facts.invalidations.get(&(point, loan)) else {
                 continue;
             };
@@ -223,7 +230,7 @@ impl Reporter<'_> {
             // which must not hide it.
             let ends_storage = invalidation.kind == AccessKind::StorageDead;
             let access = (invalidation.kind != AccessKind::Return && !ends_storage)
-                .then(|| (invalidation.place.clone(), self.span_at(location)));
+                .then(|| (invalidation.place.clone(), self.point_span(point)));
             if access.as_ref().is_some_and(|key| reported.contains(key))
                 || (ends_storage && storage_ended.contains(&invalidation.place))
             {
@@ -246,16 +253,16 @@ impl Reporter<'_> {
             if invalidation.kind == AccessKind::Reservation {
                 reservation_errors.insert(invalidation.place.clone());
             }
-            if let Some(diag) = self.loan_error(location, point, loan) {
+            if let Some(diag) = self.loan_error(point, loan) {
                 sink.emit(diag);
             }
         }
     }
 
-    fn loan_error(&self, location: Location, point: Point, loan: Loan) -> Option<Diagnostic> {
+    fn loan_error(&self, point: Point, loan: Loan) -> Option<Diagnostic> {
         let invalidation = self.facts.invalidations.get(&(point, loan))?;
         let data = &self.facts.loans[loan.index()];
-        let span = self.span_at(location);
+        let span = self.point_span(point);
         let borrowed = self.describe(&data.place);
         let accessed = self.describe(&invalidation.place);
         if data.fake == Some(FakeBorrowKind::Guard) {
@@ -341,7 +348,7 @@ impl Reporter<'_> {
             .with_label(span, format!("move out of {accessed} occurs here"))
             .with_label(data.span, format!("borrow of {borrowed} occurs here")),
             AccessKind::StorageDead | AccessKind::Drop | AccessKind::Return => {
-                return Some(self.lifetime_error(location, point, loan, invalidation.kind));
+                return Some(self.lifetime_error(point, loan, invalidation.kind));
             }
         };
         Some(self.with_later_use(diag, point, loan))
@@ -350,13 +357,8 @@ impl Reporter<'_> {
     /// The borrowed local's storage ends while the loan is live: E0414 when the loan
     /// escapes through the return value, E0413 otherwise. As in rustc, the primary label
     /// is the borrow; the drop and the later use are context.
-    fn lifetime_error(
-        &self,
-        location: Location,
-        point: Point,
-        loan: Loan,
-        kind: AccessKind,
-    ) -> Diagnostic {
+    fn lifetime_error(&self, point: Point, loan: Loan, kind: AccessKind) -> Diagnostic {
+        let at = self.point_span(point);
         let data = &self.facts.loans[loan.index()];
         let borrowed = self.describe(&data.place);
         let root = data.place.local;
@@ -377,20 +379,20 @@ impl Reporter<'_> {
                 "creates a temporary value which is freed while still in use",
             )
             .with_label(
-                drop_span(self.span_at(location)),
+                drop_span(at),
                 "temporary value is freed at the end of this statement",
             )
         } else {
             let (span, label) = if kind == AccessKind::Return {
                 (
-                    self.span_at(location),
+                    at,
                     format!(
                         "{local} dropped here, when the function returns, while still borrowed"
                     ),
                 )
             } else {
                 (
-                    drop_span(self.span_at(location)),
+                    drop_span(at),
                     format!("{local} dropped here while still borrowed"),
                 )
             };
@@ -491,17 +493,30 @@ impl Reporter<'_> {
 
     /// Adds the "borrow later used here" label: the first use, after the error, of a
     /// variable whose type holds an origin that contained the loan when the error
-    /// happened. A loan that only the signature keeps alive is used when the function
-    /// returns.
+    /// happened, or the drop that may use it. A loan that only the signature keeps alive is
+    /// used when the function returns.
     fn with_later_use(&self, diag: Diagnostic, point: Point, loan: Loan) -> Diagnostic {
         let holders = self.origins_containing(point, loan);
-        if let Some((location, local)) = self.later_use(point, &holders) {
-            let label = if local == Local::RETURN {
-                "borrow later used here, when the function returns"
-            } else {
-                "borrow later used here"
-            };
-            return diag.with_label(self.span_at(location), label);
+        match self.later_use(point, &holders) {
+            Some((at, LaterUse::Read(local))) => {
+                let label = if local == Local::RETURN {
+                    "borrow later used here, when the function returns"
+                } else {
+                    "borrow later used here"
+                };
+                return diag.with_label(self.point_span(at), label);
+            }
+            Some((at, LaterUse::Drop(local))) => {
+                let span = self.point_span(at);
+                // A replaced value is used at `Start`, any other drop is at `Mid`.
+                let span = if LocationTable::is_mid(at) {
+                    drop_span(span)
+                } else {
+                    span
+                };
+                return diag.with_label(span, self.drop_label(local));
+            }
+            None => {}
         }
         let universal: Vec<Origin> = self.facts.universal.iter().map(|u| u.origin).collect();
         if universal.iter().any(|origin| holders.contains(origin)) {
@@ -532,25 +547,58 @@ impl Reporter<'_> {
         origins.iter().any(|origin| containing.contains(origin))
     }
 
+    /// rustc's words for a borrow that a drop may use.
+    fn drop_label(&self, local: Local) -> String {
+        let decl = self.body.local_decl(local);
+        let ty = decl.ty.display(self.resolve);
+        let code = match &decl.ty {
+            Ty::Adt(def, _) if self.typeck.items.drop_impl(*def).is_some() => "`Drop` code",
+            _ => "destructor",
+        };
+        let what = match user_place(&Place::local(local), self.body, self.typeck) {
+            Some(name) => format!("`{name}`"),
+            None => "that temporary".to_owned(),
+        };
+        format!(
+            "borrow might be used here, when {what} is dropped and runs the {code} for type `{ty}`"
+        )
+    }
+
     /// Breadth-first over the CFG from `from`: the first point where a local whose type
-    /// holds one of `origins` is used.
-    fn later_use(&self, from: Point, origins: &HashSet<Origin>) -> Option<(Location, Local)> {
+    /// holds one of `origins` is used, or dropped with a drop that uses it. Unwinding is
+    /// looked at only when nothing else uses it, as in rustc.
+    fn later_use(&self, from: Point, origins: &HashSet<Origin>) -> Option<(Point, LaterUse)> {
+        self.later_use_along(from, origins, false)
+            .or_else(|| self.later_use_along(from, origins, true))
+    }
+
+    fn later_use_along(
+        &self,
+        from: Point,
+        origins: &HashSet<Origin>,
+        unwinding: bool,
+    ) -> Option<(Point, LaterUse)> {
+        let table = &self.facts.table;
+        let holds = |held: &[Origin]| held.iter().any(|origin| origins.contains(origin));
         let mut seen: HashSet<_> = std::iter::once(from).collect();
         let mut queue = VecDeque::from([from]);
         while let Some(point) = queue.pop_front() {
             if let Some(locals) = self.facts.uses_at.get(&point) {
-                let hit = locals.iter().copied().find(|local| {
-                    self.facts.locals[local.index()]
-                        .origins()
-                        .iter()
-                        .any(|origin| origins.contains(origin))
-                });
-                if let Some(local) = hit {
-                    return Some((self.facts.table.location(point), local));
+                let mut locals = locals.iter().copied();
+                if let Some(local) =
+                    locals.find(|local| holds(&self.facts.locals[local.index()].origins()))
+                {
+                    return Some((point, LaterUse::Read(local)));
+                }
+            }
+            if let Some(locals) = self.facts.drops_at.get(&point) {
+                let mut locals = locals.iter().copied();
+                if let Some(local) = locals.find(|local| holds(&self.facts.drop_origins[local])) {
+                    return Some((point, LaterUse::Drop(local)));
                 }
             }
             for &next in self.successors.get(&point).into_iter().flatten() {
-                if seen.insert(next) {
+                if (unwinding || table.cleanup_scope(next).is_none()) && seen.insert(next) {
                     queue.push_back(next);
                 }
             }
@@ -565,6 +613,10 @@ impl Reporter<'_> {
     fn report_subset_errors(&self, sink: &mut DiagnosticSink) {
         let mut by_pair: BTreeMap<(Origin, Origin), BTreeSet<Point>> = BTreeMap::new();
         for (&point, pairs) in &self.output.subset_errors {
+            // Unwinding relates no origins.
+            if self.facts.table.cleanup_scope(point).is_some() {
+                continue;
+            }
             for &pair in pairs {
                 by_pair.entry(pair).or_default().insert(point);
             }
@@ -641,6 +693,27 @@ impl Reporter<'_> {
         location.span(self.body)
     }
 
+    /// The span of the location a point belongs to; where unwinding drops a local, the end
+    /// of its scope.
+    fn point_span(&self, point: Point) -> Span {
+        match self.facts.table.cleanup_scope(point) {
+            Some(scope) => self.cleanup_span(scope),
+            None => self.span_at(self.facts.table.location(point)),
+        }
+    }
+
+    /// The span of the drop of the local `scope` protects at the end of its scope, or of
+    /// the body when no path gets there.
+    fn cleanup_span(&self, scope: CleanupScope) -> Span {
+        let local = self.body.cleanup(scope).local;
+        self.body
+            .blocks
+            .iter()
+            .filter_map(|data| data.terminator.as_ref())
+            .find(|t| matches!(&t.kind, TerminatorKind::Drop { place, .. } if *place == Place::local(local)))
+            .map_or(self.body.span, |t| t.span)
+    }
+
     /// The span of the function's `return`, if it has one.
     fn return_span(&self) -> Option<Span> {
         self.body.blocks.iter().find_map(|data| {
@@ -650,6 +723,15 @@ impl Reporter<'_> {
                 .map(|t| t.span)
         })
     }
+}
+
+/// What keeps a loan alive after an error (see [`Reporter::later_use`]).
+#[derive(Clone, Copy, Debug)]
+enum LaterUse {
+    /// A read of the local.
+    Read(Local),
+    /// A drop of the local, whose type's drop uses it.
+    Drop(Local),
 }
 
 /// `StorageDead` carries the span of the scope it closes; point at its last character

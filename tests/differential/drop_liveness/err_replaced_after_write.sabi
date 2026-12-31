@@ -1,0 +1,16 @@
+// The assignment to `r` drops its old value, which borrows `x`.
+struct D<T> { V: T }
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+fn F(c: bool, n: usize) {
+    let mut x = 0;
+    let y = 1;
+    let mut r = D { V: &x };
+    x = 5;
+    r = D { V: &y };
+}
+
+fn Main() {}

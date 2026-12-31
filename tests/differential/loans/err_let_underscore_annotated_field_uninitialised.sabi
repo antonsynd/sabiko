@@ -1,0 +1,7 @@
+// Let underscore annotated field uninitialised.
+fn F() {
+    let t: (&i32, i32);
+    let _: &i32 = t.0;
+}
+
+fn Main() {}

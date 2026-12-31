@@ -1,0 +1,11 @@
+// Match diverging array and return.
+fn A(x: [&i32; 2]) {}
+
+fn F(c: bool) {
+    A(match c {
+        true => [{ return; }, { return; }],
+        _ => return,
+    });
+}
+
+fn Main() {}

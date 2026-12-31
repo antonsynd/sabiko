@@ -37,12 +37,15 @@
 //!   place against every other live loan. "In between" is rustc's dominance test: the
 //!   point is dominated by the reservation's successor but not by the activation.
 
+mod drops;
+
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use polonius_engine::{AllFacts, FactTypes};
 use sabiko_mir::{
-    AggregateKind, Ascribed, BasicBlock, Body, FakeBorrowKind, FakeReadCause, Local, LocalKind,
-    Mutability, Operand, Place, PlaceElem, Rvalue, StatementKind, TerminatorKind, Ty,
+    AggregateKind, Ascribed, BasicBlock, Body, CleanupScope, FakeBorrowKind, FakeReadCause, Local,
+    LocalKind, Mutability, Operand, Place, PlaceElem, Rvalue, StatementKind, TerminatorKind, Ty,
 };
 use sabiko_resolve::{Builtin, DefId};
 use sabiko_span::fx::{HashMap, HashSet};
@@ -110,9 +113,31 @@ impl LocationTable {
         point.0 % 2 == 1
     }
 
-    /// The location a point belongs to.
+    /// The first of the two points where unwinding drops the local of `scope` (see
+    /// `facts/drops.rs`); they come after those of the locations.
+    #[must_use]
+    pub fn cleanup_start(&self, scope: CleanupScope) -> Point {
+        Point(2 * (self.len() + scope.index()))
+    }
+
+    /// The cleanup scope a point belongs to, if it is no location's.
+    #[must_use]
+    pub fn cleanup_scope(&self, point: Point) -> Option<CleanupScope> {
+        let index = (point.0 / 2).checked_sub(self.len())?;
+        Some(CleanupScope(
+            u32::try_from(index).expect("fewer than 2^32 cleanup scopes"),
+        ))
+    }
+
+    /// The number of locations.
+    fn len(&self) -> usize {
+        self.block_starts.last().copied().unwrap_or_default()
+    }
+
+    /// The location a point belongs to, which is not a cleanup scope's.
     #[must_use]
     pub fn location(&self, point: Point) -> Location {
+        debug_assert!(self.cleanup_scope(point).is_none(), "a cleanup point");
         let index = point.0 / 2;
         let block = self.block_starts.partition_point(|&start| start <= index) - 1;
         Location::new(
@@ -261,6 +286,9 @@ pub struct Facts {
     pub invalidations: HashMap<(Point, Loan), Invalidation>,
     /// The locals read at each point (`var_used_at`, indexed).
     pub uses_at: HashMap<Point, Vec<Local>>,
+    /// The locals whose drop at each point uses origins of theirs, and those origins.
+    pub drops_at: HashMap<Point, Vec<Local>>,
+    pub drop_origins: BTreeMap<Local, Vec<Origin>>,
     /// Calls whose callee's bounds, and copies whose type's `Copy`, the type checker proved
     /// but this pass could not relate the regions of (decisions 95 and 127): an internal
     /// error, never a silent "no relation".
@@ -328,6 +356,7 @@ pub fn generate(body: &Body, typeck: &TypeckResults) -> Result<Facts, FactsError
         supply,
         table: LocationTable::new(body),
         dominators: Dominators::new(body, &predecessors),
+        predecessors,
         loans: Vec::new(),
         loan_at: HashMap::default(),
         activations: HashMap::default(),
@@ -335,6 +364,8 @@ pub fn generate(body: &Body, typeck: &TypeckResults) -> Result<Facts, FactsError
         all: AllFacts::default(),
         invalidations: HashMap::default(),
         uses_at: HashMap::default(),
+        drops_at: HashMap::default(),
+        drop_origins: BTreeMap::new(),
         unrelated_bounds: Vec::new(),
         opaque_outlives: Vec::new(),
         ascribed_places: HashMap::default(),
@@ -355,6 +386,8 @@ pub fn generate(body: &Body, typeck: &TypeckResults) -> Result<Facts, FactsError
         universal,
         invalidations: generator.invalidations,
         uses_at: generator.uses_at,
+        drops_at: generator.drops_at,
+        drop_origins: generator.drop_origins,
         unrelated_bounds: generator.unrelated_bounds,
         short_types,
     })
@@ -366,6 +399,7 @@ struct Generator<'a> {
     supply: OriginSupply,
     table: LocationTable,
     dominators: Dominators,
+    predecessors: Vec<Vec<BasicBlock>>,
     loans: Vec<LoanData>,
     loan_at: HashMap<Location, Loan>,
     /// The two-phase loans each location activates.
@@ -374,6 +408,8 @@ struct Generator<'a> {
     all: AllFacts<SabikoFacts>,
     invalidations: HashMap<(Point, Loan), Invalidation>,
     uses_at: HashMap<Point, Vec<Local>>,
+    drops_at: HashMap<Point, Vec<Local>>,
+    drop_origins: BTreeMap<Local, Vec<Origin>>,
     unrelated_bounds: Vec<(Span, String)>,
     /// The type parameters of the body, and associated types of them, that must outlive an
     /// origin, and where.
@@ -455,7 +491,7 @@ impl Generator<'_> {
 
     fn visit_body(&mut self) {
         for (local, region) in self.locals.iter().enumerate() {
-            declare_origins(&mut self.all, local, region);
+            declare_origins(&mut self.all, Variable(local), region.origins());
         }
         for bb in self.body.block_ids() {
             let data = self.body.block(bb);
@@ -471,6 +507,7 @@ impl Generator<'_> {
             self.cfg_edges(location, &terminator.kind.successors());
             self.visit_terminator(&terminator.kind, location);
         }
+        self.drops();
         self.relate_ascribed();
     }
 
@@ -488,7 +525,7 @@ impl Generator<'_> {
             before.entry(to).or_default().push(from);
         }
         let mut uses: HashMap<Local, Vec<Point>> = HashMap::default();
-        for (&point, locals) in &self.uses_at {
+        for (&point, locals) in self.uses_at.iter().chain(&self.drops_at) {
             for &local in locals.iter().filter(|local| places.contains_key(local)) {
                 uses.entry(local).or_default().push(point);
             }
@@ -563,11 +600,9 @@ impl Generator<'_> {
                 self.define(*local, location);
                 // A local with drop glue was just dropped, which invalidated the same
                 // loans: one error is enough.
-                if !self
-                    .typeck
-                    .items
-                    .needs_drop(&self.body.local_decl(*local).ty)
-                {
+                let items = &self.typeck.items;
+                let env = items.param_env(self.body.def);
+                if !items.needs_drop_in(&self.body.local_decl(*local).ty, env) {
                     self.access(&Place::local(*local), AccessKind::StorageDead, location);
                 }
                 self.kill_loans_of_local(*local, location);
@@ -700,19 +735,17 @@ impl Generator<'_> {
                         .iter()
                         .any(|elem| matches!(elem, PlaceElem::Deref));
                     if is_local_data {
-                        self.all.loan_invalidated_at.push((start, Loan(index)));
-                        self.invalidations
-                            .entry((start, Loan(index)))
-                            .or_insert_with(|| Invalidation {
-                                kind: AccessKind::Return,
-                                place: loan.place.clone(),
-                            });
+                        invalidate(
+                            &mut self.all,
+                            &mut self.invalidations,
+                            (start, Loan(index)),
+                            AccessKind::Return,
+                            &loan.place,
+                        );
                     }
                 }
             }
-            // A drop writes everything the place owns. It is not a use: no type with drop
-            // glue holds a reference that its drop could use (drop-liveness), so a tuple
-            // `(&T, D)` is dropped without keeping its reference alive.
+            // A drop writes everything the place owns. What it uses is in `drops.rs`.
             TerminatorKind::Drop { place, .. } => {
                 self.access(place, AccessKind::Drop, location);
             }
@@ -877,7 +910,7 @@ impl Generator<'_> {
             let mut classes = OriginClasses::default();
             classes.unite_linked(&used.project(below).origins(), &links);
             used.map_origins(&mut |origin| classes.root(origin));
-            declare_origins(&mut self.all, place.local.index(), &used);
+            declare_origins(&mut self.all, Variable(place.local.index()), used.origins());
             self.field_copies.insert(place.clone(), used.clone());
             used
         };
@@ -1314,13 +1347,13 @@ impl Generator<'_> {
                 loan.mutability
             };
             if places_conflict(place, kind, &loan.place, mutability) {
-                self.all.loan_invalidated_at.push((start, Loan(index)));
-                self.invalidations
-                    .entry((start, Loan(index)))
-                    .or_insert_with(|| Invalidation {
-                        kind,
-                        place: place.clone(),
-                    });
+                invalidate(
+                    &mut self.all,
+                    &mut self.invalidations,
+                    (start, Loan(index)),
+                    kind,
+                    place,
+                );
             }
         }
     }
@@ -1407,13 +1440,33 @@ fn operand_uses(body: &Body) -> HashMap<Local, Vec<Location>> {
     uses
 }
 
-/// Makes the origins of `region` live wherever the local with index `local` is.
-fn declare_origins(all: &mut AllFacts<SabikoFacts>, local: usize, region: &RegionTy) {
-    let mut origins = region.origins();
+/// Makes `origins` live wherever `variable` is, and returns them sorted, each once.
+fn declare_origins(
+    all: &mut AllFacts<SabikoFacts>,
+    variable: Variable,
+    mut origins: Vec<Origin>,
+) -> Vec<Origin> {
     origins.sort_unstable();
     origins.dedup();
     all.use_of_var_derefs_origin
-        .extend(origins.into_iter().map(|origin| (Variable(local), origin)));
+        .extend(origins.iter().map(|&origin| (variable, origin)));
+    origins
+}
+
+/// Records that an access to `place` at a point invalidates a loan, for the engine and, the
+/// first such access, for the error message.
+fn invalidate(
+    all: &mut AllFacts<SabikoFacts>,
+    invalidations: &mut HashMap<(Point, Loan), Invalidation>,
+    at: (Point, Loan),
+    kind: AccessKind,
+    place: &Place,
+) {
+    all.loan_invalidated_at.push(at);
+    invalidations.entry(at).or_insert_with(|| Invalidation {
+        kind,
+        place: place.clone(),
+    });
 }
 
 /// The places that `copy` operands read, where, and whether the operand is repeated more

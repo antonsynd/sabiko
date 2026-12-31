@@ -1,0 +1,20 @@
+// `x` has no drop glue: unwinding does nothing to it.
+struct D<T> { V: T }
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+fn G() {}
+
+fn Take<T>(x: T) {}
+
+fn F(c: bool, n: usize) {
+    let r;
+    let x = 1;
+    r = D { V: &x };
+    G();
+    Take(r);
+}
+
+fn Main() {}

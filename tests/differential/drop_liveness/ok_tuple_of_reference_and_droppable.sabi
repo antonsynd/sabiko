@@ -1,0 +1,14 @@
+// The drop of the tuple drops `N` only: a reference is not used by a drop.
+struct N { I: i32 }
+
+impl Drop for N {
+    fn drop(&mut self) {}
+}
+
+fn F(c: bool, n: usize) {
+    let mut x = 0;
+    let r = (&x, N { I: 1 });
+    x = 5;
+}
+
+fn Main() {}

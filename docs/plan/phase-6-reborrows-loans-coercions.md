@@ -113,3 +113,36 @@ still open (`F(s, (a, 1))` with `x: (T::X, i32)`). Checked with a table of rustc
 value that is never read (accepted; rustc reports a lifetime error); an annotated `_` does not
 read an uninitialised `&T` place; and the temporaries of a `let .. else`, or of a `let` with
 an or-pattern, are not extended (E0413, with or without an annotation).
+
+## Drops use what they may read, and three smaller fixes (#339, #322, #329, #330, decision 134)
+
+Update (2026-12-31). Four programs that rustc rejects were accepted, or crashed the
+compiler:
+
+- A drop was no use of the references the value holds, so a local that a `D<&T>` borrows
+  could be written, moved or dropped before the `D` (#339). Drops now use what the type's
+  `Drop` code may read, on the unwinding paths too (decision 134).
+- `let _: &T = r;` did not read `r` (#322). The issue said that every annotation makes the
+  `let` read its place; rustc does so only for a reference type, whose coercion reborrows
+  the place.
+- `let z @ (ref mut x, _) = c;` copied `c` to `z` before `x` borrowed it (#329). The parts are
+  now bound first when the whole is copied; what #312 did for a moved whole stays.
+- A guard that borrowed a by-value binding of type `&mut T` (`z if H(&z)`) failed MIR
+  validation (#330): the binding was read through a reborrow of its referent, a `&T`. It is
+  now read through a reference to the binding's place, as any other.
+
+Checked against rustc 1.99.1 with tables of 95, 55 and 48 programs for drops, 65 for
+annotated `let`s, 46 for `@` patterns and 31 for guards, and with 18,000 random functions
+around drops, of which rustc rejects 7,200: the same verdicts and codes. The review compared
+another 160,000 random functions and found that a `T: Copy` counted as having drop glue in a
+generic body, which made valid programs E0413, and that #329 was open in arms with a guard;
+both are fixed. The engine now runs `Algorithm::Hybrid`, which makes bodies without errors
+four to five times as fast to check when many references are live. Tests: 50 programs in
+`tests/differential/drop_liveness`, 20 in `tests/differential/loans`, the UI test
+`borrowck/drop_uses_borrow` and `run/matches/guard_borrows_mut_ref_binding`. Gaps: an
+annotated `let y: &T = v` with `v` mutably borrowed is E0411 where rustc reports E0502
+(E0408; #347); a `loop` that nothing jumps back to (#348); a function that only leaves by
+unwinding (#349); a reborrow through a `&mut` that a dropped value holds (#350); a `&mut`
+operand of an ordering operator (#351); and a borrowed temporary in a struct literal (`D { V:
+&N { .. } }`, #300) or of a constant (`D { V: &1 }`, #106) lives only to the end of the
+statement, so the drop of the `D` is now E0413.

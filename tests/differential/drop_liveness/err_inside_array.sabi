@@ -1,0 +1,14 @@
+// Inside array.
+struct D<T> { V: T }
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+fn F(c: bool, n: usize) {
+    let mut x = 0;
+    let r = [D { V: &x }];
+    x = 5;
+}
+
+fn Main() {}

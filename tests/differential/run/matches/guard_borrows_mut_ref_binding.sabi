@@ -1,0 +1,38 @@
+// In a guard a by-value binding of a `&mut` is the place it binds (#330): it can be
+// borrowed and compared, and the arm then moves it.
+fn IsOne(x: &&mut i32) -> bool {
+    **x == 1
+}
+
+fn Any<T>(x: &T) -> bool {
+    true
+}
+
+fn A(m: &mut i32) -> i32 {
+    match m {
+        z if IsOne(&z) => { *z = 5; 1 }
+        z if { let q = &z; **q == 5 } && z == z => { *z += 1; 2 }
+        z if Any(&z) && *z > 5 => 3,
+        _ => 4,
+    }
+}
+
+fn B(m: Option<&mut i32>, k: i32) -> i32 {
+    match m {
+        Some(z) if { let q = (&z, &k); **q.0 == *q.1 } => { *z = 7; k }
+        Some(z) => *z,
+        None => 0,
+    }
+}
+
+fn Main() {
+    let mut x = 1;
+    PrintLine(A(&mut x));
+    PrintLine(A(&mut x));
+    PrintLine(A(&mut x));
+    x = 0;
+    PrintLine(A(&mut x));
+    PrintLine(B(Some(&mut x), 0));
+    PrintLine(B(Some(&mut x), 0));
+    PrintLine(x);
+}

@@ -1,0 +1,17 @@
+// The new value of `r` borrows nothing.
+struct D<T> { V: T }
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+enum E<T> { A(T), B }
+
+fn F(c: bool, n: usize) {
+    let mut x = 0;
+    let mut r = E::A(D { V: &x });
+    r = E::B;
+    x = 5;
+}
+
+fn Main() {}

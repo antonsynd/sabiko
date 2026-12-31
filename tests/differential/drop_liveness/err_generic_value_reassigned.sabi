@@ -1,0 +1,14 @@
+// 
+struct D<T> { V: T }
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+fn F<T>(x: T, z: T) {
+    let mut y = x;
+    let r = D { V: &y };
+    y = z;
+}
+
+fn Main() {}

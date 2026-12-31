@@ -1,0 +1,15 @@
+// Guard passes mut ref binding by ref.
+fn H(x: &&mut i32) -> bool {
+    **x == 1
+}
+
+fn F(m: &mut i32) {
+    match m {
+        z if H(&z) => {
+            *z = 3;
+        }
+        _ => {}
+    }
+}
+
+fn Main() {}

@@ -1,0 +1,13 @@
+// The loan is of `*x`, which the drop of `r` may read.
+struct D<T> { V: T }
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+fn F(x: &mut i32) {
+    let r = D { V: &*x };
+    *x = 1;
+}
+
+fn Main() {}

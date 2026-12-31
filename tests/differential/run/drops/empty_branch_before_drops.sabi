@@ -1,0 +1,53 @@
+// An empty branch right before a `let` with several values to drop: .NET's JIT crashed the
+// process on a conditional branch to the next instruction when two or more protected
+// regions start there (#334).
+struct D { X: i32 }
+
+impl Drop for D {
+    fn drop(&mut self) {
+        PrintLine(self.X);
+    }
+}
+
+fn Mk(x: i32) -> D {
+    D { X: x }
+}
+
+fn If(c: bool) {
+    if c {}
+    let v = if c { [&Mk(8), &Mk(9)] } else { [&Mk(13), &Mk(14)] };
+}
+
+fn Compare(n: i32) {
+    if n == 1 {}
+    let v = if n == 1 { [&Mk(18), &Mk(19)] } else { [&Mk(23), &Mk(24)] };
+}
+
+fn Match(n: i32) {
+    match n {
+        1 => {}
+        2 => {}
+        _ => {}
+    }
+    let v = if n == 1 { [&Mk(28), &Mk(29)] } else { [&Mk(33), &Mk(34)] };
+}
+
+fn Loop(c: bool) {
+    let mut i = 0;
+    while i < 2 {
+        i += 1;
+        if c {}
+        let v = if c { (&Mk(38), &Mk(39)) } else { (&Mk(43), &Mk(44)) };
+    }
+}
+
+fn Main() {
+    If(true);
+    If(false);
+    Compare(1);
+    Compare(2);
+    Match(1);
+    Match(3);
+    Loop(true);
+    Loop(false);
+}

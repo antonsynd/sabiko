@@ -24,7 +24,7 @@ use std::cell::RefCell;
 
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
 use sabiko_resolve::{CoreItem, DefId, LangItem, PrimTy, ResolveResults};
-use sabiko_span::fx::HashMap;
+use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 use sabiko_types::traits::BuiltinTrait;
 use sabiko_types::{AdtDef, ConstValue, FieldDef, Mutability, Ty, TypeckResults};
@@ -257,6 +257,7 @@ impl<'a> Builder<'a> {
             blocks: vec![BasicBlockData::default()],
             cleanups: Vec::new(),
             ascribed: HashMap::default(),
+            unwinding: HashSet::default(),
             span,
         };
         Self {

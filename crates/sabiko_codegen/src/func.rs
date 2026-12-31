@@ -125,6 +125,7 @@ pub(crate) fn emit_const_array(cx: &mut Cx<'_>, constant: &ConstArray, out: &mut
             blocks: Vec::new(),
             cleanups: Vec::new(),
             ascribed: sabiko_span::fx::HashMap::default(),
+            unwinding: sabiko_span::fx::HashSet::default(),
             span: *span,
         };
         let mut f = FnCx::new(cx, &body);
@@ -204,7 +205,60 @@ fn emit_method(cx: &mut Cx<'_>, body: &Body, out: &mut String) {
         &symbol
     };
     let track_caller = f.cx.resolve.is_track_caller(body.def);
+    separate_branches_from_regions(&mut f.code);
     f.write_method(name, track_caller, out);
+}
+
+/// Puts a `nop` after each conditional branch whose target is the instruction after it,
+/// when two or more protected regions start there. .NET's JIT crashes the process on such a
+/// method (seen on .NET 11.0.1), although it is valid and verifies (#334); one region, or
+/// an instruction between the two, is fine. `if c {}` before a `let` with several values to
+/// drop gives one.
+fn separate_branches_from_regions(code: &mut Vec<Instr>) {
+    let mut i = 0;
+    while i < code.len() {
+        if branches_into_nested_regions(&code[i..]) {
+            code.insert(
+                i + 1,
+                Instr::Op {
+                    text: "nop".to_owned(),
+                    pops: 0,
+                    pushes: 0,
+                },
+            );
+        }
+        i += 1;
+    }
+}
+
+/// Whether `code` starts with a conditional branch to its next instruction, the first one
+/// of two or more nested `.try` blocks.
+fn branches_into_nested_regions(code: &[Instr]) -> bool {
+    let Some((
+        Instr::Op {
+            text, pops: 1.., ..
+        },
+        rest,
+    )) = code.split_first()
+    else {
+        return false;
+    };
+    let Some((opcode, target)) = text.split_once(' ') else {
+        return false;
+    };
+    let mut regions = 0;
+    for instr in rest {
+        match instr {
+            Instr::Directive(text) if text == ".try" => regions += 1,
+            Instr::Directive(text) if text == "{" => {}
+            Instr::Label(label) if label == target => {
+                return opcode.starts_with('b') && regions > 1
+            }
+            Instr::Label(_) => {}
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// The order blocks are emitted in, and which blocks need a label of their own.

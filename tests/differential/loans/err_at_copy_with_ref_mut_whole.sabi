@@ -1,0 +1,9 @@
+// At copy with ref mut whole.
+fn F() {
+    let mut c = (1, 2);
+    let z @ ref mut x @ (y, _) = c;
+    *x = (4, 5);
+    PrintLine(z.0 + y);
+}
+
+fn Main() {}

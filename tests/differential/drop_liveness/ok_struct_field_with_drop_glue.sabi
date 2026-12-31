@@ -1,0 +1,16 @@
+// `X` has drop glue through its field `N` and no `Drop` of its own.
+struct N { I: i32 }
+
+impl Drop for N {
+    fn drop(&mut self) {}
+}
+
+struct X<T> { V: T, N: N }
+
+fn F(c: bool, n: usize) {
+    let mut x = 0;
+    let r = X { V: &x, N: N { I: 1 } };
+    x = 5;
+}
+
+fn Main() {}

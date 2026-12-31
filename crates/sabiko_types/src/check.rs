@@ -194,7 +194,8 @@ pub struct BodyTypes {
     pub ref_bindings: HashMap<NodeId, Mutability>,
     /// References that are reborrowed where they are coerced: a `&mut T` rather than moved
     /// (`&mut *e`, or `&*e` where a `&T` is expected), and a reference to a reference
-    /// where one to its referent is expected (rustc's deref coercion: `&**e`, #293).
+    /// where one to its referent is expected (rustc's deref coercion: `&**e`, #293); and the
+    /// place a `let` with a reference type matches without binding it (`let _: &T = e;`, #322).
     /// rustc's reborrow adjustment, which its coercion inserts only when the target type
     /// is already known to be a reference at the coercion site: a parameter of type
     /// `&mut u8` reborrows its argument, one of type `T` (an inference variable then)
@@ -1062,7 +1063,7 @@ impl<'a> FnCtxt<'a> {
         if to.is_mut() && !from.is_mut() {
             return Err(());
         }
-        // A `&mut` is reborrowed; a `&` is copied.
+        // A `&mut` is reborrowed; a `&` is copied (but see `reborrow_matched_place`).
         let reborrow = from.is_mut().then_some(Reborrow {
             mutability: *to,
             derefs: 1,
@@ -1266,6 +1267,28 @@ impl<'a> FnCtxt<'a> {
         ty
     }
 
+    /// `let _: &T = r;`: rustc's coercion to an annotated reference reborrows a `&` too
+    /// (`&*r`), so the pattern is matched against that new reference, and `r` is read
+    /// whatever the pattern does with it (#322). A plain binding copies `r` anyway, and
+    /// `let _: T = r;` for any other type only mentions the place.
+    fn reborrow_matched_place(&mut self, pat: &Pat, init: &Expr) {
+        let init = strip_parens(init);
+        let is_plain_binding = matches!(
+            &pat.kind,
+            PatKind::Ident { by_ref: false, sub: None, .. }
+                if self.resolve.local_of_pat(pat.id).is_some()
+        );
+        if is_place_expr(self.resolve, init)
+            && !is_plain_binding
+            && !self.coercions.contains_key(&init.id)
+        {
+            self.reborrows.entry(init.id).or_insert(Reborrow {
+                mutability: Mutability::Not,
+                derefs: 1,
+            });
+        }
+    }
+
     fn check_stmt(&mut self, stmt: &Stmt) {
         // rustc selects its pending obligations at least once per statement, when it
         // resolves a type for a coercion: an index an earlier statement decided is
@@ -1304,7 +1327,14 @@ impl<'a> FnCtxt<'a> {
                             self.demand_annotated_type(init, &ty, annot);
                             ty
                         }
-                        Some(annot) => self.check_expr(init, Some(annot)),
+                        Some(annot) => {
+                            let is_ref = matches!(self.shallow(annot), Ty::Ref(..));
+                            let ty = self.check_expr(init, Some(annot));
+                            if is_ref {
+                                self.reborrow_matched_place(&l.pat, init);
+                            }
+                            ty
+                        }
                         None => self.check_scrutinee(init, [&l.pat]),
                     }
                 });
@@ -3517,10 +3547,11 @@ impl<'a> FnCtxt<'a> {
             return Ty::Never;
         }
         match many.merged {
-            Some(t) if expected.is_none() || !all_diverge => t,
+            // Also when every arm diverges: `[{ return; }]` is an array (#320).
+            Some(t) => t,
             None if !all_diverge => many.target,
             // `!` arms only diverge.
-            _ => Ty::Never,
+            None => Ty::Never,
         }
     }
 
@@ -4858,11 +4889,9 @@ impl<'a> FnCtxt<'a> {
     /// Checks an assignment target and returns its type.
     fn check_place(&mut self, expr: &Expr) -> Ty {
         let target = strip_parens(expr);
-        let is_place = match &target.kind {
-            ExprKind::Path(_) => matches!(self.resolve.res(target.id), Res::Local(_) | Res::Err),
-            ExprKind::Field(..) | ExprKind::Deref(_) | ExprKind::Index(..) => true,
-            _ => false,
-        };
+        let is_place = is_place_expr(self.resolve, target)
+            || matches!(target.kind, ExprKind::Path(_))
+                && matches!(self.resolve.res(target.id), Res::Err);
         let ty = if is_place || !matches!(target.kind, ExprKind::Path(_)) {
             self.check_expr(expr, None)
         } else {
@@ -8377,6 +8406,18 @@ pub(crate) fn strip_parens(mut e: &Expr) -> &Expr {
         e = inner;
     }
     e
+}
+
+/// Whether `expr` denotes a place (a local, a field of a place, a dereference) rather than
+/// a value to evaluate.
+#[must_use]
+pub fn is_place_expr(resolve: &ResolveResults, expr: &Expr) -> bool {
+    let expr = strip_parens(expr);
+    match &expr.kind {
+        ExprKind::Path(_) => matches!(resolve.res(expr.id), Res::Local(_)),
+        ExprKind::Field(..) | ExprKind::Deref(_) | ExprKind::Index(..) => true,
+        _ => false,
+    }
 }
 
 /// The `Self` of the trait `tr`, if it may be unsized: that of `Clone` (and so of `Copy`),

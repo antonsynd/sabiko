@@ -34,7 +34,10 @@ Moves (E0406, E0407):
   the local for liveness only: a reference mentioned there keeps its loans live up to it
   (`let r = &x; x = 2; let _ = r;` and `let _ = *r;` there are E0410), but the mention
   itself conflicts with no loan. A value initialiser (`let _ = F();`) is evaluated into a
-  temporary that dies at the end of the statement.
+  temporary that dies at the end of the statement. With a reference type as annotation
+  (`let _: &T = r;`, `&_`, `&[T]`, `&str`) the place is coerced, which reborrows it: `r` is
+  read, so E0405 before it is initialised (rustc's E0381) and E0408 while it is mutably
+  borrowed (E0502). Any other annotation leaves the place alone (#322).
 - Every other `let` with an initialiser is such a use of its variable, or of the place its
   pattern is matched against, at the end of the initialiser: after the initialiser's blocks
   end, before the statement's temporaries do (#301, decision 133; rustc's
@@ -118,7 +121,10 @@ Moves (E0406, E0407):
   is not coerced and must have the annotated type (`let ref x: &i32 = &&5;` is E0300).
 - Bindings after an `@` (#312): what is copied is copied before the whole is bound, so
   `let z @ (N { I: x }, _) = t;` is accepted. When the whole is moved to `z`, a part bound by
-  move or by reference is E0406 (`let z @ (x, y) = &mut *m;`), used later or not.
+  move or by reference is E0406 (`let z @ (x, y) = &mut *m;`), used later or not. When the
+  whole is copied to `z`, every part is bound before it, so the copy reads what a `ref mut`
+  part borrows: `let z @ (ref mut x, _) = c;` is E0411 (rustc's E0503) if `x` is used
+  afterwards (#329), and in an arm with a guard E0408 (E0502).
 - Where nothing gives the type of the branches of an `if` or `match`, of an array's elements
   or of a `loop`'s `break` values, it is their least upper bound (#144, #302): each value is
   coerced to the type merged so far or, failing that, all earlier ones are coerced to the
@@ -190,9 +196,19 @@ Loans (E0408–E0413):
   disjoint (`&mut a[i].X` and `&mut a[j].Y`). Writing an element kills no loan.
 - A referent must outlive every reference to it: a reference to an inner-block local used
   after the block ends is E0413. A value with drop glue is dropped at the end of its scope
-  (§7), which ends its loans the same way; the drop is not a use of the references the
-  value holds (drop-liveness). A temporary receiver dies with its statement:
+  (§7), which ends the loans of it the same way. A temporary receiver dies with its statement:
   `let r = Make().XRef();` followed by a use of `r` is E0413 (rustc's E0716).
+- A drop uses the references its `Drop` code may read (drop-liveness, #339, decision 134).
+  For a type that implements `Drop` those are all the references in its generic arguments:
+  after `let r = D { V: &x };`, `x = 5;` is E0410 (E0506), and `x` must not be declared after
+  `r` (E0413, E0597). A type with drop glue but no `Drop` of its own uses what its fields'
+  drops use, so a `(&T, D<i32>)` does not keep its reference's loans alive. Only a value that
+  may still be there is dropped: not one that was moved as a whole, on the paths that moved
+  it. An assignment to the variable uses what the old value holds.
+- A panic drops the values in scope as well, innermost first, from every call (`len()`
+  and a comparison of references, strings or `()` are calls in rustc), drop, checked operation, assignment to a place with drop glue, and loop. So `G();` between `r = D { V: &x
+  };` and `Take(r);` is E0413 when `x` has drop glue and is declared after `r`, and `x = 5;
+  loop {}` is E0410 while such an `r` is in scope.
 
 ### Two-phase borrows
 
@@ -286,8 +302,9 @@ leaves its memory as it was; decision 60). Each place is tested once along a pat
 rustc's decision tree (decision 72): an arm after a failed guard that moved the scrutinee
 out reuses what earlier arms read on every path to it and reads nothing more of a place
 they all tested, while reading a place some path to it has not tested yet is a use of the
-moved value (E0406); in the guard the arm's bindings denote shared references to their
-parts, so a guard cannot move out of them, cannot assign a binding (`mut n`) or write
+moved value (E0406); in the guard the arm's bindings are read through shared references to
+their parts, a `&mut` one too (`&z` is a `&&mut T` there, #330), so a guard cannot move out
+of them, cannot assign a binding (`mut n`) or write
 through one (`ref mut n`), both E0403 (rustc's E0594). The bindings are made before the
 fake borrows, as in rustc (#100): a `ref`/`ref mut` binding takes the reference its arm
 uses before the guard runs, so while the arm uses it the guard may not read or borrow a

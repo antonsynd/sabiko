@@ -809,9 +809,22 @@ impl ItemTypes {
     /// struct, enum or tuple with a field (element) that has drop glue. References,
     /// primitives, `()` and `Copy` types never do. A field through which a type holds
     /// itself (E0206) is passed over: its instances may never end (`enum L<T> {
-    /// A(L<W<T>>) }`, #199), and without those fields no type reaches itself.
+    /// A(L<W<T>>) }`, #199), and without those fields no type reaches itself. A type
+    /// parameter counts as having drop glue; [`Self::needs_drop_in`] looks at its bounds.
     #[must_use]
     pub fn needs_drop(&self, ty: &Ty) -> bool {
+        self.needs_drop_where(ty, &|_| true)
+    }
+
+    /// Whether a value of `ty` may have drop glue where the bounds `env` hold: a type
+    /// parameter with a `Copy` bound has none.
+    #[must_use]
+    pub fn needs_drop_in(&self, ty: &Ty, env: &[Predicate]) -> bool {
+        self.needs_drop_where(ty, &|open| !self.is_copy_in(open, env))
+    }
+
+    /// [`Self::needs_drop`], with `open` for type parameters and associated types.
+    fn needs_drop_where(&self, ty: &Ty, open: &dyn Fn(&Ty) -> bool) -> bool {
         match ty {
             Ty::Adt(def, args) if args.is_empty() => self.needs_drop.contains(def),
             // An instance of a generic type: its own `impl Drop`, or a field that needs drop
@@ -826,20 +839,21 @@ impl ItemTypes {
                 // A plain loop: a chain of types recurses here once per link, and iterator
                 // adapters made its frame half as large again.
                 for (k, t) in adt.all_field_tys().enumerate() {
-                    if !self.is_recursive_field(*def, k) && self.needs_drop(&adt.field_ty(t, args))
+                    if !self.is_recursive_field(*def, k)
+                        && self.needs_drop_where(&adt.field_ty(t, args), open)
                     {
                         return true;
                     }
                 }
                 false
             }
-            Ty::Tuple(elems) => elems.iter().any(|e| self.needs_drop(e)),
+            Ty::Tuple(elems) => elems.iter().any(|e| self.needs_drop_where(e, open)),
             // An empty array holds nothing to drop, as in rustc.
-            Ty::Array(elem, n) => *n > 0 && self.needs_drop(elem),
+            Ty::Array(elem, n) => *n > 0 && self.needs_drop_where(elem, open),
             // It may be instantiated with a type that has drop glue, so a generic body
             // drops it, as rustc's does; monomorphisation removes the drops an instance
             // does not need (decision 82).
-            Ty::Param(_) | Ty::Assoc(_) => true,
+            Ty::Param(_) | Ty::Assoc(_) => open(ty),
             _ => false,
         }
     }
