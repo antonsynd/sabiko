@@ -115,3 +115,30 @@
     │ 
     │ Note: not planned yet; see docs/PLAN.md
 ────╯
+[E0107] Error: not yet supported: `static` items
+    ╭─[ tests/ui/parse/unsupported_phases.sabi:29:1 ]
+    │
+ 29 │ static O: i32 = 1; //~ ERROR E0107 `static` items
+    │ ───┬──  
+    │    ╰──── not supported in this version of Sabiko
+    │ 
+    │ Note: not planned yet; see docs/PLAN.md
+────╯
+[E0107] Error: not yet supported: items inside function bodies
+    ╭─[ tests/ui/parse/unsupported_phases.sabi:31:5 ]
+    │
+ 31 │     fn M() {} //~ ERROR E0107 items inside function bodies
+    │     ─┬  
+    │      ╰── not supported in this version of Sabiko
+    │ 
+    │ Note: not planned yet; see docs/PLAN.md
+────╯
+[E0107] Error: not yet supported: inner attributes (`#![...]`)
+    ╭─[ tests/ui/parse/unsupported_phases.sabi:33:2 ]
+    │
+ 33 │ #![allow(unused)] //~ ERROR E0107 inner attributes
+    │  ┬  
+    │  ╰── not supported in this version of Sabiko
+    │ 
+    │ Note: not planned yet; see docs/PLAN.md
+────╯

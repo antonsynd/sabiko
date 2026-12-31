@@ -133,7 +133,7 @@ impl Parser<'_, '_> {
                 return Err(self.unsupported_item("`extern` blocks", "planned for Phase 8"))
             }
             TokenKind::Static => {
-                return Err(self.unsupported_item("`static` items", "planned for Phase 7"))
+                return Err(self.unsupported_item("`static` items", "not planned yet"))
             }
             TokenKind::Type => return Err(self.unsupported_item("type aliases", "not planned yet")),
             TokenKind::Eof if docs.is_empty() && attrs.is_empty() && vis == Visibility::Private => {
@@ -183,7 +183,7 @@ impl Parser<'_, '_> {
             return Err(self.error_unsupported(
                 "inner attributes (`#![...]`)",
                 span,
-                "planned for Phase 9",
+                "not planned yet",
             ));
         }
         self.expect(TokenKind::LBracket)?;
@@ -1883,7 +1883,7 @@ impl Parser<'_, '_> {
             k if is_item_start(k) && k != TokenKind::Hash => Err(self.error_unsupported(
                 "items inside function bodies",
                 start,
-                "planned for Phase 9",
+                "not planned yet",
             )),
             TokenKind::Lifetime if self.nth_kind(1) == TokenKind::Colon => {
                 Err(self.error_unsupported("loop labels", start, "not planned yet"))
