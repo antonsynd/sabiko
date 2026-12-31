@@ -76,8 +76,8 @@ use super::{
     is_compared_by_call, is_extending_pattern, is_place_expr, Builder, LoopScope, ValueDest,
 };
 use crate::{
-    BasicBlock, BinOp, Body, BorrowKind, Constant, FakeBorrowKind, FakeReadCause, Local, LocalDecl,
-    LocalKind, Operand, Place, PlaceElem, Rvalue, StatementKind, SubsliceKind, TerminatorKind,
+    BasicBlock, BinOp, Body, BorrowKind, Constant, FakeReadCause, Local, LocalDecl, LocalKind,
+    Operand, Place, PlaceElem, Rvalue, StatementKind, SubsliceKind, TerminatorKind,
 };
 
 /// An enum and the index of one of its variants.
@@ -1180,7 +1180,7 @@ impl Builder<'_> {
                 let temp = self.new_temp(Ty::shared_ref(fake.ty(&self.body)), span);
                 self.assign(
                     Place::local(temp),
-                    Rvalue::Ref(BorrowKind::Fake(FakeBorrowKind::Guard), fake.clone()),
+                    Rvalue::Ref(BorrowKind::Fake, fake.clone()),
                     span,
                 );
                 temp

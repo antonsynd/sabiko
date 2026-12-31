@@ -379,8 +379,9 @@ input_file: crates/sabiko_codegen/tests/fixtures/comparisons.sabi
     call int32 [Sabiko.Runtime]Sabiko.Runtime.Str::Compare(valuetype [System.Runtime]System.ReadOnlySpan`1<char>, valuetype [System.Runtime]System.ReadOnlySpan`1<char>)
     ldc.i4.0
     clt
-    brfalse BB2
   BB1:
+    brfalse BB3
+  BB2:
     ldloca.s 0
     initobj 'core::Ordering'
     ldloca.s 0
@@ -388,12 +389,13 @@ input_file: crates/sabiko_codegen/tests/fixtures/comparisons.sabi
     stfld int32 'core::Ordering'::'Tag'
     ldloc.0
     ret
-  BB2:
+  BB3:
     ldarg.0
     ldarg.1
     call bool [Sabiko.Runtime]Sabiko.Runtime.Str::Equal(valuetype [System.Runtime]System.ReadOnlySpan`1<char>, valuetype [System.Runtime]System.ReadOnlySpan`1<char>)
-    brfalse BB4
-  BB3:
+  BB4:
+    brfalse BB6
+  BB5:
     ldloca.s 0
     initobj 'core::Ordering'
     ldloca.s 0
@@ -401,7 +403,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/comparisons.sabi
     stfld int32 'core::Ordering'::'Tag'
     ldloc.0
     ret
-  BB4:
+  BB6:
     ldloca.s 0
     initobj 'core::Ordering'
     ldloca.s 0

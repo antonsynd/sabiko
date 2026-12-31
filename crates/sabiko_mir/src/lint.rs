@@ -21,7 +21,7 @@
 //!   is evaluated); the zero and overflow checks of `/` and `%`; with overflow checks,
 //!   those of `+`, `-`, `*`, `<<`, `>>`, unary `-` and a cast of a variant whose
 //!   discriminant derives from an explicit one; and the calls rustc makes for `.len()`,
-//!   string and reference comparisons and range slicing;
+//!   range slicing and a pattern's comparison of strings and references;
 //! - a local borrowed (unless rustc promotes the borrow to a static, see `promotable`),
 //!   dropped after drop elaboration (if only while unwinding) or larger than 1024 bytes
 //!   holds no value. A borrow counts only in a block rustc's MIR has: an arm an earlier
@@ -478,7 +478,7 @@ impl<'a> Lints<'a> {
                         // rustc removes fake borrows before this lint, and promotes a
                         // shared borrow of a constant temporary to a static.
                         let promoted = *kind == BorrowKind::Shared && self.promotable(borrowed);
-                        if kind.fake().is_none() && !promoted {
+                        if !kind.is_fake() && !promoted {
                             forbid(&mut modes, borrowed);
                         }
                     }
@@ -1228,7 +1228,7 @@ impl<'a> Lints<'a> {
     fn binary(&mut self, op: BinOp, l: &Operand, r: &Operand, span: Span) -> Option<Value> {
         let lty = l.ty(self.body);
         let Some(prim) = lty.as_prim().filter(|p| *p != PrimTy::Str) else {
-            // A comparison of references or strings: a call in rustc.
+            // A string pattern's comparison: a call in rustc.
             self.end_block();
             return None;
         };

@@ -93,9 +93,9 @@
 //! as locals outliving a block of their own (`stmt_ref_aggregate` writes `[&T; N]`,
 //! `&[&T]`, `(&T, U)` and `[&mut T; 2]` locals of primitive referents used in one block;
 //! TODO(#92)), user-defined generic items and bounds (#116), closures, returned double references and
-//! three levels of references, `&mut str`, comparisons of `str` places, non-ASCII text,
+//! three levels of references, `&mut str`, non-ASCII text,
 //! references (`&str` and `&&T` included, #92) in struct fields, tuples, arrays or enum
-//! payloads, `()` values, comparisons of tuples, structs, enums or arrays with operators, `&` patterns below the top of a
+//! payloads, `()` values, `&` patterns below the top of a
 //! pattern (references are never fields or payloads), recursion, shadowing, unbounded
 //! loops, and reads of uninitialised locals.
 //!

@@ -1,0 +1,11 @@
+// Only scalars compare in a constant: any other comparison calls a method (#117). rustc's
+// E0015 for a type of the program, "not yet stable as a const trait" for these.
+const A: bool = () == (); //~ ERROR E0315 function calls cannot be used in constants yet
+const B: bool = (1, 2) == (1, 2); //~ ERROR E0315 function calls cannot be used in constants yet
+const C: bool = "a" == "a"; //~ ERROR E0315 function calls cannot be used in constants yet
+const D: bool = [1] < [2]; //~ ERROR E0315 function calls cannot be used in constants yet
+const E: bool = 1 == 1 && 'a' < 'b' && 1.5 >= 1.0 && true != false;
+
+fn Main() {
+    PrintLine(E);
+}

@@ -35,16 +35,26 @@ Part of [SPEC.md](../SPEC.md).
   - `& | ^`: both operands the same integer type, or both `bool`.
   - `<< >>`: left operand an integer type, right operand any integer type; result the
     left type.
-  - `== != < <= > >=`: both operands the same primitive type (integers, floats, `bool`,
-    `char`, `()`); result `bool`. References compare their referents, as Rust's
-    `PartialEq`/`PartialOrd` impls for `&A` do: both operands must be references of the same
-    depth to the same comparable primitive (`&i32 == i32` is E0306, like rustc's E0277).
-    `==` and `!=` accept any mix of `&` and `&mut` at every level; `<`, `<=`, `>` and `>=`
-    need the same mutability on both sides, except that a `&mut` right operand of a `&` left
-    one is accepted (rustc coerces it to the `&B` of `impl PartialOrd<&B> for &A`). Two
-    `&str` compare as strings (#10). Structs and enums do not compare with an operator,
-    derived or implemented comparison traits or not (E0306, #117); the traits' methods do
-    (`a.eq(&b)`).
+  - `== != < <= > >=`: calls of `PartialEq::eq` and `ne` and `PartialOrd::lt`, `le`, `gt`
+    and `ge`, as in Rust (#117, decision 135); result `bool`. The left operand's type must
+    implement the trait for the right operand's: `L: PartialEq<R>` or `L: PartialOrd<R>`,
+    E0306 where it does not (rustc's E0369, or E0277 where it does for another `R`). So
+    structs and enums that derive or implement the traits compare, as do type parameters
+    with the bound, tuples, arrays, slices (`*s == *t` as well as `s == t`), `str` and
+    references; [section 1](names-and-prelude.md) has the implementations of the language's
+    types. References compare their referents: `==` and `!=` accept any mix of `&` and
+    `&mut` at every level; `<`, `<=`, `>` and `>=` need the same mutability on both sides,
+    except that a `&mut` right operand of a `&` left one is reborrowed. `&i32 == i32` is
+    E0306. The operands are borrowed, the left one before the right one is evaluated, and
+    stay usable: `a == b` does not move `a`, and `r == { r = &y; r }` is E0410 (E0506).
+    Two scalars of the same type (integers, floats, `bool`, `char`) are compared by the
+    machine and not borrowed, and only they compare in a constant: any other comparison is a
+    function call there (E0315, rustc's E0015).
+  - The implementation decides the right operand's type: where the left type has one, the
+    right operand is coerced to it, into its blocks and branches (`n == { x }` makes `x` an
+    `i32` for `n: i32`; `s < &[1, 2]` unsizes the array for a slice `s: &[i32]`); where it
+    has several, the operand decides the implementation. Two scalars, or two references to
+    scalars, must have the same type in any case (E0300).
   - `&& ||`: `bool` operands, `bool` result.
   - Unary `-`: signed integer or float. Unary `!`: integer or `bool`.
   - An operand of type `!` does not coerce to the other operand's type (#87, decision 75),
@@ -52,34 +62,22 @@ Part of [SPEC.md](../SPEC.md).
     impl for the left type decides. Arithmetic, bitwise, shift and compound assignment
     operators reject it (`1 + return 2`, `x += loop {}`: E0306), as does unary `-`
     (E0307); unary `!` and `&& ||` accept it. A comparison accepts a `!` right operand
-    when the left operand's type is known by the end of the body, before literals take
-    their defaults, and has one impl: a primitive (`x == return true` for `x: i32`, but
-    not `1 == return true`, whose `{integer}` has one per integer type), or a reference
-    under `< <= > >=` (`&A` has two `PartialEq` impls, so `s == return true` is E0306 for
-    `s: &str`). A `!` left operand compares only with another `!`. A diverging variable
-    (`let y = return;`) that nothing has decided when the operator is checked is judged
-    as `!` if nothing decides it later either (a literal does: `let mut y = return; y =
-    5; y + 1` adds integers), and so is an open variable a later
+    when the left operand's type is known and has one implementation, whose type the operand
+    is coerced to (`x == return true` for `x: i32`, a struct with a derive or a `T:
+    PartialEq`, but not `1 == return true`, whose `{integer}` has one per integer type, nor
+    `s == return true` for `s: &str`, as `&A` has two for `==`): E0306. A `!` left operand
+    compares only with another `!`. A referent is not coerced: `&n == &return` is E0306. A
+    diverging variable (`let y = return;`) that nothing has decided when an arithmetic
+    operator is checked is judged as `!` if nothing decides it later either (a literal does:
+    `let mut y = return; y = 5; y + 1` adds integers), and so is an open variable a later
     diverging assignment makes diverging (`let y = x + 1; x = return;` is E0306, rustc's
-    E0277); a unary operator on one is E0313, as rustc needs its type at once. The
-    right operand of a comparison whose left type has more than one impl (a literal's, a
-    reference's under `==`/`!=`) is not decided by it either: when it is open the
-    comparison waits for a use that decides it (`1 == x; x = 5i64;` compares `i64`s), or
-    else for the literal's default (`1 == Mk()` compares `i32`s); one that is diverging
-    when the body is done is E0300 against a literal ("expected `i32`, found `!`",
-    rustc's E0308) and E0306 against a reference (E0277), and a reference's operand
-    nothing decides is E0313 (E0283; #183, decision 104). The same holds for the
-    referents of `&a op &b` (`&1 == &x; x = return;` is E0306, `&1 < &x` E0300); a right
-    referent that is `!` itself is E0306 against any left referent but `!` (`&x ==
-    &return; let q: u8 = x;`), except under `<` against a left referent already known,
-    a mismatch (E0300). A binary operator's operands are checked on their own and then
-    coerced, so its expected type reaches no block's tail, branch or `break` value
-    inside them (`1 + { x }` and `1 + loop { break x; }` leave `x` open), except the
-    right operand of a comparison whose left type has one impl (`n == { x }` makes `x`
-    an `i32` for `n: i32`); `-e` and `!e` pass their expectation into `e` (`let y: i32 =
-    -{ Mk() };`). A left type that only the literal defaults decide comes with the
-    never-type fallback, too late to take a `!` right operand (`let x = Mk(); 1 == x; x
-    == return` is E0306).
+    E0277); a unary operator on one is E0313, as rustc needs its type at once.
+  - An operand whose type is open leaves the operation to a use that decides it (`1 == x; x
+    = 5i64;` compares `i64`s), or else to the literal's default (`1 == Mk()` compares
+    `i32`s); one nothing decides is E0313 (E0283). An arithmetic operator's operands are
+    checked on their own and then coerced, so its expected type reaches no block's tail,
+    branch or `break` value inside them (`1 + { x }` and `1 + loop { break x; }` leave `x`
+    open). `-e` and `!e` pass their expectation into `e` (`let y: i32 = -{ Mk() };`).
   Violations are E0306 (binary) or E0307 (unary); an operand of the wrong type for an
   operator whose other operand fixed the type is E0300.
 
@@ -157,7 +155,7 @@ Part of [SPEC.md](../SPEC.md).
 ## Constants
 
 - A `const` initialiser is evaluated at compile time. Allowed: literals, arithmetic,
-  comparisons, logical operators, casts, references to other constants, tuples of these
+  comparisons of scalars, logical operators, casts, references to other constants, tuples of these
   and tuple fields of constants (`const Q: (i32, bool) = (P.1 * 2, true);`, #50), and
   arrays (#45, decision 124): literals, repeats, `T[i]` and `T.len()` of an array. An index
   out of range is E0316 (rustc's E0080), also in an array length; every element is

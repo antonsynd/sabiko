@@ -17,7 +17,7 @@
     │
  17 │ ╭─▶     let same = r == {
     │ │                  ┬  
-    │ │                  ╰── borrow of `*r` occurs here
+    │ │                  ╰── borrow of `r` occurs here
  18 │ │           let t = r; //~ ERROR E0412 cannot move out of `r` because it is borrowed
     │ │                   ┬  
     │ │                   ╰── move out of `r` occurs here

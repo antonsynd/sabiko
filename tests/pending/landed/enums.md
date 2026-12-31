@@ -190,7 +190,7 @@ gaps, `reference_patterns.sabi` (`&p` patterns) and `half_open_range_patterns.sa
 
 | file | gap | rustc |
 | --- | --- | --- |
-| `enum_equality.sabi` | `==` on enums, until the operators use the comparison traits (#117; `eq` runs, decision 131) | exit 0 |
+| `enum_equality.sabi` | landed with the comparison operators (#117, decision 135) as `tests/differential/run/enums/equality.sabi` | exit 0 |
 
 ## Rules rustc applies (each confirmed by the program named)
 

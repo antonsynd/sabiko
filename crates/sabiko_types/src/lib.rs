@@ -584,15 +584,21 @@ mod tests {
     use std::fmt::Write as _;
 
     use sabiko_resolve::DefKind;
-    use sabiko_span::FileId;
+    use sabiko_span::{FileId, SourceMap};
 
     use super::*;
 
+    /// Checks `src` as a program, with the `core` prelude, whose traits operators use.
     fn run(src: &str) -> (TypeckResults, ResolveResults, Vec<String>) {
         let mut sink = DiagnosticSink::new();
-        let mut ast = sabiko_parser::parse_file(FileId(0), src, &mut sink);
+        let mut source_map = SourceMap::new();
+        let file = source_map.add("test.sabi", src);
+        let options = sabiko_parser::ParseOptions::default();
+        let (mut ast, next_id) = sabiko_parser::parse_file_with(file, src, options, &mut sink);
         assert!(!sink.has_errors(), "parse errors: {:?}", sink.diagnostics());
-        let resolve = sabiko_resolve::resolve(&mut ast, &mut sink);
+        let start =
+            sabiko_parser::prelude::add_core_prelude(&mut ast, next_id, &mut source_map, &mut sink);
+        let resolve = sabiko_resolve::resolve_program(&mut ast, start, &mut sink);
         let results = typeck(&ast, &resolve, &mut sink);
         let mut diags = sink.into_vec();
         sabiko_diagnostics::sort(&mut diags);
@@ -1087,8 +1093,8 @@ const M: i32 = { 1 };
     }
 
     /// `==`, `!=`, `<`, `<=`, `>`, `>=` (in that order) on less, equal and greater
-    /// operands of every comparable kind; NaN compares unequal to everything. Expected
-    /// results are rustc's, except `()` operands, which rustc does not allow in constants.
+    /// operands of every scalar kind; NaN compares unequal to everything. Expected results
+    /// are rustc's, which allows no other operands in constants.
     #[test]
     fn constant_comparisons_like_rustc() {
         const OPS: [&str; 6] = ["==", "!=", "<", "<=", ">", ">="];
@@ -1118,7 +1124,6 @@ const M: i32 = { 1 };
                 "(0.0 / 0.0)",
                 [false, true, false, false, false, false],
             ),
-            ("()", "()", [true, false, false, true, false, true]),
         ];
         let input: Vec<_> = cases
             .iter()

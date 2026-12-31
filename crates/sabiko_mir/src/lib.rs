@@ -232,8 +232,8 @@ pub struct Body {
     pub ascribed: HashMap<Local, Ascribed>,
     /// Assignments that cannot panic here but unwind in rustc's MIR, by span and
     /// destination: `p = e` to a place with drop glue, whose old value rustc drops (even
-    /// where there is none), and what rustc compiles to a call, a `len()` and a comparison
-    /// of references, strings or `()`. For the borrow checker, as `ascribed`.
+    /// where there is none), and what rustc compiles to a call, a `len()` and a pattern's
+    /// comparison with a string or `()`. For the borrow checker, as `ascribed`.
     pub unwinding: HashSet<(Span, Place)>,
     pub span: Span,
 }
@@ -786,7 +786,14 @@ pub enum BorrowKind {
     /// A *fake* borrow: it exists only for the borrow checker, creates no reference at
     /// run time (code generation emits nothing for it, and copy forwarding does not count
     /// it as borrowing its place), and its temporary is only ever mentioned.
-    Fake(FakeBorrowKind),
+    ///
+    /// Made while a match guard runs, of a place the match inspects (a place a test reads,
+    /// or a place before a `Deref` in it or in a binding's place; rustc's set, see
+    /// `build::matches`): it conflicts with assignments to and mutable borrows of the
+    /// place or of a prefix of it (rustc's E0510), not with those of places below it (it is
+    /// shallow, as rustc's is), nor with reads or moves (decision 60). Taking it is no
+    /// access: in rustc it conflicts with no loan, a live `&mut` of the place included.
+    Fake,
     /// `&mut place`. A *two-phase* borrow (`two_phase`) is only reserved where it is
     /// created and activated at its single use, the call it is an argument of (or the
     /// variant aggregate of a constructor call; it has none when a later argument diverges,
@@ -796,26 +803,6 @@ pub enum BorrowKind {
     /// the reborrow of a `&mut` argument, a variant constructor's included (rustc's rules,
     /// #15, #145).
     Mut { two_phase: bool },
-}
-
-/// What a [`BorrowKind::Fake`] borrow stands for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum FakeBorrowKind {
-    /// Made while a match guard runs, of a place the match inspects (a place a test reads,
-    /// or a place before a `Deref` in it or in a binding's place; rustc's set, see
-    /// `build::matches`): it conflicts with assignments to and mutable borrows of the
-    /// place or of a prefix of it (rustc's E0510), not with those of places below it (it is
-    /// shallow, as rustc's is), nor with reads or moves (decision 60). Taking it is no
-    /// access: in rustc it conflicts with no loan, a live `&mut` of the place included.
-    Guard,
-    /// Of a reference place compared by `==`, `<`, ...: rustc passes `&r` to
-    /// `PartialEq::eq`, borrowing the reference itself until the comparison, while MIR
-    /// building reborrows `&*r` (decision 63). The reborrow already conflicts with every
-    /// deep access (writes through `r`, moves of `r`, `&mut r`); this borrow adds the
-    /// shallow writes of `r` and of its prefixes (`r = &y`, `t = ..` for `t.0`), which
-    /// overwrite the reference without touching its referent. It conflicts with nothing
-    /// else, so no access is reported twice, and it is printed `&fake shallow r`.
-    Shallow,
 }
 
 impl BorrowKind {
@@ -831,17 +818,14 @@ impl BorrowKind {
     #[must_use]
     pub fn mutability(self) -> Mutability {
         match self {
-            Self::Shared | Self::Fake(_) => Mutability::Not,
+            Self::Shared | Self::Fake => Mutability::Not,
             Self::Mut { .. } => Mutability::Mut,
         }
     }
 
     #[must_use]
-    pub fn fake(self) -> Option<FakeBorrowKind> {
-        match self {
-            Self::Fake(kind) => Some(kind),
-            Self::Shared | Self::Mut { .. } => None,
-        }
+    pub fn is_fake(self) -> bool {
+        self == Self::Fake
     }
 
     #[must_use]

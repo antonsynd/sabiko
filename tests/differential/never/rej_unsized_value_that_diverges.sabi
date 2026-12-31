@@ -1,0 +1,22 @@
+// Only a place may be unsized: a `return` where a `str` or a slice is expected, and a local
+// that is decided to be one after its `let`, are errors though they never run (#117).
+//@ rustc: E0277
+//@ sabiko: E0208
+fn Local() -> bool {
+    let x = return true;
+    let s: &str = &x;
+    false
+}
+
+fn InATuple() -> bool {
+    let (x, n) = (return true, 1);
+    let s: &[i32] = &x;
+    false
+}
+
+fn Compared(s: &str) -> bool {
+    let x = return true;
+    *s < x
+}
+
+fn Main() {}

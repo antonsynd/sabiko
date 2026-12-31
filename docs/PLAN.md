@@ -22,11 +22,10 @@ a Borrow-Checked CIL Language* and *Designing Ferrite*).
 
 Phases 0 to 5 are complete. Phase 6 (tracking issue #118) is in progress: generic
 functions and types, traits with associated constants and types, the `core` prelude, `?`,
-`Clone` and the comparison traits with their derives have landed. Left in it:
+`Clone`, and the comparison traits with their derives and operators have landed. Left in it:
 
-- Operators on user types (#117): the operator traits (`Add`, `Neg`, `AddAssign`, ...),
-  `==` and `<` through the comparison traits (their methods `eq`, `lt`, ... work, the
-  operators on structs, enums, tuples and arrays do not), and arithmetic on references.
+- Operators on user types (#117): the operator traits (`Add`, `Neg`, `AddAssign`, ...) and
+  arithmetic on references. `==`, `<` and the other comparisons go through their traits.
 - `for` loops and range values, `contains` and `split_at_mut` (#45).
 - The interop test in which C# consumes generic instances (`Pair<i32, bool>`,
   `Option<i32>`).

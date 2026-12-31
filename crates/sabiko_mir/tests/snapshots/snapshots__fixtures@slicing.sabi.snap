@@ -144,20 +144,23 @@ fn Main() {
     let mut _19: &str;
     let mut _20: &str;
     let mut _21: &str;
-    let mut _22: &str;
+    let mut _22: &&str;
     let mut _23: &str;
-    let _24: bool;                       // before
-    let mut _25: &str;
-    let mut _26: &&str;
-    let mut _27: ();
-    let mut _28: i32;
-    let mut _29: &str;
-    let mut _30: &str;
-    let mut _31: &str;
-    let mut _32: ();
-    let mut _33: bool;
-    let mut _34: ();
-    let mut _35: bool;
+    let mut _24: &str;
+    let mut _25: &&str;
+    let _26: bool;                       // before
+    let mut _27: &&str;
+    let mut _28: &str;
+    let mut _29: &&str;
+    let mut _30: ();
+    let mut _31: i32;
+    let mut _32: &str;
+    let mut _33: &str;
+    let mut _34: &str;
+    let mut _35: ();
+    let mut _36: bool;
+    let mut _37: ();
+    let mut _38: bool;
 
     bb0: {
         StorageLive(_1);
@@ -222,77 +225,91 @@ fn Main() {
         _21 = Subslice(copy _20, ..);
         _19 = &(*_21);
         StorageLive(_22);
+        _22 = &_19;
         StorageLive(_23);
-        _23 = copy _17;
-        _22 = Tail(copy _23) -> bb2;
+        StorageLive(_24);
+        _24 = copy _17;
+        _23 = Tail(copy _24) -> bb2;
     }
 
     bb2: {
-        _18 = Eq(copy _19, copy _22);
+        StorageLive(_25);
+        _25 = &_23;
+        _18 = PartialEq::eq::<&str, &str>(copy _22, copy _25) -> bb3;
+    }
+
+    bb3: {
+        StorageDead(_25);
+        StorageDead(_24);
         StorageDead(_23);
         StorageDead(_22);
         StorageDead(_21);
         StorageDead(_20);
         StorageDead(_19);
-        StorageLive(_24);
-        StorageLive(_25);
-        _25 = copy _17;
         StorageLive(_26);
-        _26 = &fake shallow _17;
-        PlaceMention(_26);
-        _24 = Lt(copy _25, const "help");
-        StorageDead(_26);
-        StorageDead(_25);
         StorageLive(_27);
+        _27 = &_17;
         StorageLive(_28);
+        _28 = const "help";
         StorageLive(_29);
-        StorageLive(_30);
-        _30 = &(*_17);
-        StorageLive(_31);
-        _31 = Subslice(copy _30, ..=const 0_usize);
-        _29 = &(*_31);
-        _28 = Kind(copy _29) -> bb3;
-    }
-
-    bb3: {
-        _27 = PrintLine(copy _28) -> bb4;
+        _29 = &_28;
+        _26 = PartialOrd::lt::<&str, &str>(copy _27, copy _29) -> bb4;
     }
 
     bb4: {
-        StorageDead(_31);
-        StorageDead(_30);
         StorageDead(_29);
         StorageDead(_28);
         StorageDead(_27);
+        StorageLive(_30);
+        StorageLive(_31);
         StorageLive(_32);
         StorageLive(_33);
-        _33 = copy _18;
-        _32 = PrintLine(copy _33) -> bb5;
+        _33 = &(*_17);
+        StorageLive(_34);
+        _34 = Subslice(copy _33, ..=const 0_usize);
+        _32 = &(*_34);
+        _31 = Kind(copy _32) -> bb5;
     }
 
     bb5: {
-        StorageDead(_33);
-        StorageDead(_32);
-        StorageLive(_34);
-        StorageLive(_35);
-        _35 = copy _24;
-        _34 = PrintLine(copy _35) -> bb6;
+        _30 = PrintLine(copy _31) -> bb6;
     }
 
     bb6: {
-        StorageDead(_35);
         StorageDead(_34);
+        StorageDead(_33);
+        StorageDead(_32);
+        StorageDead(_31);
+        StorageDead(_30);
+        StorageLive(_35);
+        StorageLive(_36);
+        _36 = copy _18;
+        _35 = PrintLine(copy _36) -> bb7;
+    }
+
+    bb7: {
+        StorageDead(_36);
+        StorageDead(_35);
+        StorageLive(_37);
+        StorageLive(_38);
+        _38 = copy _26;
+        _37 = PrintLine(copy _38) -> bb8;
+    }
+
+    bb8: {
+        StorageDead(_38);
+        StorageDead(_37);
         _0 = const ();
-        StorageDead(_24);
+        StorageDead(_26);
         StorageDead(_18);
         StorageDead(_17);
         StorageDead(_7);
         StorageDead(_2);
         StorageDead(_1);
-        goto -> bb7;
+        goto -> bb9;
     }
 
-    bb7: {
+    bb9: {
         return;
     }
 }

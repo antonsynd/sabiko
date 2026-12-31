@@ -1,5 +1,4 @@
-// KNOWN GAP (#117): `==` on enums. `#[derive(PartialEq)]` gives `a.eq(&b)` (decision 131),
-// but the operators do not go through the comparison traits yet.
+// `==` and `!=` on an enum that derives `PartialEq` (#117).
 #[derive(Copy, Clone, PartialEq)]
 enum Light { Red, Green, Blinking(i32) }
 

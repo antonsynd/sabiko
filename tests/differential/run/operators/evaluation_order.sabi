@@ -1,0 +1,52 @@
+// The left operand is evaluated and borrowed first; both live to the end of the statement
+// and are dropped in reverse order (#117).
+struct Noisy {
+    V: i32,
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        PrintLine("drop");
+        PrintLine(self.V);
+    }
+}
+
+impl PartialEq for Noisy {
+    fn eq(&self, other: &Noisy) -> bool {
+        PrintLine("eq");
+        self.V == other.V
+    }
+}
+
+fn Mk(v: i32) -> Noisy {
+    PrintLine("make");
+    PrintLine(v);
+    Noisy { V: v }
+}
+
+fn Early(n: &Noisy) -> bool {
+    let kept = Mk(20);
+    *n == { return true; }
+}
+
+fn Main() {
+    let same = Mk(1) == Mk(1);
+    PrintLine(same);
+    let a = Mk(2);
+    // Neither operand is moved.
+    PrintLine(a == Mk(3));
+    PrintLine(a != a);
+    PrintLine((Mk(4), 1) == (Mk(5), 1));
+    PrintLine([Mk(6)] == [Mk(6)]);
+    PrintLine(Early(&a));
+    if Mk(7) == Mk(7) {
+        PrintLine("then");
+    }
+    loop {
+        let c = Mk(8) == { break; };
+    }
+    let mut i = 0;
+    let t = [1, 2, 3];
+    PrintLine(t[{ i += 1; i }] < t[{ i += 1; i }]);
+    PrintLine(i);
+}

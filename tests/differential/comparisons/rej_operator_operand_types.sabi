@@ -1,0 +1,29 @@
+// Operands whose types do not go together, or are never decided (#117).
+//@ rustc: E0277 E0282 E0308
+//@ sabiko: E0300 E0306 E0313
+#[derive(PartialEq, PartialOrd)]
+struct S {
+    V: i32,
+}
+
+fn Other(s: S) -> bool {
+    s == 1
+}
+
+fn Swapped(s: S) -> bool {
+    1 == s
+}
+
+fn Arity() -> bool {
+    (1, 2) == (1, 2, 3)
+}
+
+fn Elements() -> bool {
+    [1, 2] == ['a', 'b']
+}
+
+fn Undecided() -> bool {
+    None == None
+}
+
+fn Main() {}

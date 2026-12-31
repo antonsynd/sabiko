@@ -13,6 +13,7 @@ validity.rs (and the table in docs/testing/coverage-thresholds.md) from its outp
 
 import argparse
 import collections
+import concurrent.futures
 import os
 import re
 import subprocess
@@ -42,12 +43,16 @@ def main():
     args = parser.parse_args()
     seen = collections.defaultdict(list)
     current = {}
-    for w in range(args.windows):
-        base = 1 + 500 * w
-        print(f"window {w + 1}/{args.windows}: seeds {base}-{base + 499}", file=sys.stderr)
-        for key, (count, threshold) in measure(base).items():
-            seen[key].append(count)
-            current[key] = threshold
+    # Built once, then the windows side by side: each is one thread (`--test-threads=1`).
+    subprocess.run(["cargo", "test", "-q", "-p", "sabiko_testgen", "--test", "validity",
+                    "--no-run"], check=True)
+    bases = [1 + 500 * w for w in range(args.windows)]
+    with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+        for base, counts in zip(bases, pool.map(measure, bases)):
+            print(f"seeds {base}-{base + 499} counted", file=sys.stderr)
+            for key, (count, threshold) in counts.items():
+                seen[key].append(count)
+                current[key] = threshold
     print("| test | count | min | mean | max | threshold now | 75% of min |")
     print("| --- | --- | --- | --- | --- | --- | --- |")
     absent = []

@@ -1,0 +1,67 @@
+// The right operand's type decides the implementation where the left type has several, and
+// the implementation decides the operand's where it has one (#117).
+#[derive(Copy, Clone, PartialEq)]
+struct Meters {
+    V: f64,
+}
+
+impl PartialEq<f64> for Meters {
+    fn eq(&self, other: &f64) -> bool {
+        PrintLine("Meters == f64");
+        self.V == *other
+    }
+}
+
+impl PartialEq<Meters> for f64 {
+    fn eq(&self, other: &Meters) -> bool {
+        PrintLine("f64 == Meters");
+        *self == other.V
+    }
+}
+
+impl PartialOrd<Meters> for f64 {
+    fn partial_cmp(&self, other: &Meters) -> Option<Ordering> {
+        self.partial_cmp(&other.V)
+    }
+}
+
+struct Small;
+
+impl PartialEq<u8> for Small {
+    fn eq(&self, other: &u8) -> bool {
+        *other < 10
+    }
+}
+
+impl PartialEq<i64> for Small {
+    fn eq(&self, other: &i64) -> bool {
+        PrintLine(*other);
+        true
+    }
+}
+
+struct One;
+
+impl PartialEq<u8> for One {
+    fn eq(&self, other: &u8) -> bool {
+        *other == 1
+    }
+}
+
+fn Main() {
+    let m = Meters { V: 1.5 };
+    PrintLine(m == m);
+    PrintLine(m == 1.5);
+    PrintLine(1.5 == m);
+    PrintLine(2.5 == 1.5 && 1.5 != m);
+    PrintLine(1.0 < m);
+    PrintLine(1.0 < 0.5);
+    PrintLine(Small == 9u8);
+    PrintLine(Small == 9i64);
+    // The one block makes the literal a `u8`, and the block's tail.
+    PrintLine(One == 1);
+    let x;
+    PrintLine(One == { x = 255; x });
+    PrintLine(&m == &m);
+    PrintLine(&m == &1.5);
+}

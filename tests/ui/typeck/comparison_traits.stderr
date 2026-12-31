@@ -21,7 +21,7 @@
     │     ──────┬──────  
     │           ╰──────── the trait `PartialEq` is not implemented for `S`
     │ 
-    │ Note: write `impl PartialEq for S`: deriving the comparison traits is not supported yet (#117)
+    │ Note: derive it with `#[derive(PartialEq)]`, or write `impl PartialEq for S`
 ────╯
 [E0341] Error: the trait bound `S: PartialEq` is not satisfied
     ╭─[ tests/ui/typeck/comparison_traits.sabi:31:5 ]
@@ -30,7 +30,7 @@
     │     ──────┬──────  
     │           ╰──────── the trait `PartialEq` is not implemented for `S`
     │ 
-    │ Note 1: write `impl PartialEq for S`: deriving the comparison traits is not supported yet (#117)
+    │ Note 1: derive it with `#[derive(PartialEq)]`, or write `impl PartialEq for S`
     │ 
     │ Note 2: required for `&S` to implement `PartialEq`
 ────╯
@@ -41,7 +41,7 @@
     │     ──────┬──────  
     │           ╰──────── the trait `PartialEq` is not implemented for `S`
     │ 
-    │ Note 1: write `impl PartialEq for S`: deriving the comparison traits is not supported yet (#117)
+    │ Note 1: derive it with `#[derive(PartialEq)]`, or write `impl PartialEq for S`
     │ 
     │ Note 2: required for `Option<S>` to implement `PartialEq`
 ────╯
@@ -59,7 +59,7 @@
     │     ──┬─  
     │       ╰─── the trait `PartialEq<_>` is not implemented for `P`
     │ 
-    │ Note: implement it for `P`: deriving the comparison traits is not supported yet (#117)
+    │ Note: derive it with `#[derive(PartialEq)]`, or write `impl PartialEq for P`
 ────╯
 [E0341] Error: the trait bound `[{integer}; 2]: PartialEq<[_; 3]>` is not satisfied
     ╭─[ tests/ui/typeck/comparison_traits.sabi:36:5 ]

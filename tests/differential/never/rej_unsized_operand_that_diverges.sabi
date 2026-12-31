@@ -1,0 +1,17 @@
+// The right operand of `*s < ..` is a `str`, which only a place can be: rustc's E0161, from
+// its borrow checker (#117).
+//@ rustc: E0161
+//@ sabiko: E0208
+fn Returns(s: &str) -> bool {
+    *s < return true
+}
+
+fn Loops(s: &[i32]) -> bool {
+    s[1..] < loop {}
+}
+
+fn Branches(s: &str, c: bool) -> bool {
+    *s < if c { return true } else { return false }
+}
+
+fn Main() {}

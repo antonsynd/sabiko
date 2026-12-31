@@ -44,8 +44,8 @@ use std::rc::Rc;
 
 use polonius_engine::{AllFacts, FactTypes};
 use sabiko_mir::{
-    AggregateKind, Ascribed, BasicBlock, Body, CleanupScope, FakeBorrowKind, FakeReadCause, Local,
-    LocalKind, Mutability, Operand, Place, PlaceElem, Rvalue, StatementKind, TerminatorKind, Ty,
+    AggregateKind, Ascribed, BasicBlock, Body, CleanupScope, FakeReadCause, Local, LocalKind,
+    Mutability, Operand, Place, PlaceElem, Rvalue, StatementKind, TerminatorKind, Ty,
 };
 use sabiko_resolve::{Builtin, DefId};
 use sabiko_span::fx::{HashMap, HashSet};
@@ -166,9 +166,9 @@ pub struct LoanData {
     /// argument after it diverges (`s.Push(Panic(".."))`, #177): as rustc's
     /// `TwoPhaseActivation::NotActivated`, it stays reserved.
     pub activation: Option<Location>,
-    /// For a fake borrow (`BorrowKind::Fake`), what it stands for: a place a match
-    /// inspects, while a guard runs, or a compared reference. Both are shallow.
-    pub fake: Option<FakeBorrowKind>,
+    /// Whether this is a fake borrow (`BorrowKind::Fake`) of a place a match inspects,
+    /// while a guard runs. It is shallow.
+    pub fake: bool,
     /// Whether the borrowed place is reached through a shared reference (`&*m`, `&(*m).0`
     /// with `m: &T`). As in rustc (`BorrowData` is not even created for one, see
     /// `ignore_borrow`), no access conflicts with such a loan: whatever happens to the
@@ -456,7 +456,7 @@ impl Generator<'_> {
                         span: statement.span,
                         two_phase,
                         activation,
-                        fake: kind.fake(),
+                        fake: kind.is_fake(),
                         behind_shared_ref: is_behind_shared_ref(self.body, place),
                     });
                 }
@@ -1046,14 +1046,12 @@ impl Generator<'_> {
         } else {
             AccessKind::SharedBorrow
         };
-        // Taking a fake borrow is no access of its own. A compared reference's: the
-        // operand's reborrow (`&*r`) or copy, just before it, already reads the place
-        // deeply. A guard's: in rustc it reads the place shallowly, which conflicts with no
+        // Taking a fake borrow is no access of its own: in rustc it reads the place shallowly, which conflicts with no
         // loan (not with shared ones, and a shallow fake borrow coexists with mutable ones),
         // so `match p.A { _ if { r.A += 1; false } => .., 1 => .., _ => .. }` may write
         // through a `r = &mut p` taken before the match; a test, a binding or a write in a
         // guard is what conflicts.
-        if self.loans[loan.index()].fake.is_none() {
+        if !self.loans[loan.index()].fake {
             self.access(place, kind, location);
         }
         let origin = self.loans[loan.index()].origin;
@@ -1326,15 +1324,14 @@ impl Generator<'_> {
             }
             // A move leaves the scrutinee's memory as it was, so a guard may move it out
             // (rustc leaves this to the move checks, which reject any later use).
-            if loan.fake == Some(FakeBorrowKind::Guard) && kind == AccessKind::Move {
+            if loan.fake && kind == AccessKind::Move {
                 continue;
             }
             // A fake borrow is shallow (rustc's `FakeBorrowKind::Shallow`): it does not
-            // cover the places below its own. A compared reference's does not cover its
-            // referent (`*r = 3`, `&mut *r` are the reborrow's to check, if any); a guard's
-            // freezes what the match tested, not the rest of the value (a write to an
-            // enum's payload in a guard that tested only its discriminant).
-            if loan.fake.is_some() && place.projection.len() > loan.place.projection.len() {
+            // cover the places below its own. It freezes what the match tested, not the
+            // rest of the value (a write to an enum's payload in a guard that tested only
+            // its discriminant).
+            if loan.fake && place.projection.len() > loan.place.projection.len() {
                 continue;
             }
             let reading = matches!(

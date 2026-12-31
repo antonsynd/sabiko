@@ -318,20 +318,14 @@ compare it unsigned against the left operand's bit width and throw a `PanicExcep
 `bits - 1`; `>>` is `shr` for signed and `shr.un` for unsigned left operands, and `<<` on a
 narrow type truncates. Comparisons are `ceq`/`clt`/`cgt` with the `.un` forms for unsigned
 integers, `bool` and `char`; `!=`, `<=` and `>=` negate the opposite comparison, using the
-unordered forms on floats so that any comparison with NaN but `!=` is false. A comparison of
-references is the comparison of the referents: MIR building evaluates each operand to a
-shared reference temporary (a place operand is reborrowed, `&*r`, so a `&mut` is not
-moved), and the comparison reads `*l` and `*r` (`ldind.*`) after both operands ran, as
-rustc's `PartialEq::eq(&l, &r)` does. The referents therefore stay borrowed while the right
-operand runs (`r == { *r = 3; s }` is E0410, rustc E0506). rustc also borrows the left
-operand's reference *itself* (`&r`), so a left place operand gets a shallow fake borrow
-(`&fake shallow r`, decision 63) kept live until the comparison: assigning, moving or
-mutably borrowing `r` (or a prefix of it: `t = ..` for `t.0`, `a[j] = ..` for `a[i]`) in
-the right operand is a conflict, as in rustc (`r == { r = &y; r }` is E0410, rustc E0506),
-and so is reassigning a compared `&str` place (`s == { s = "b"; s }`), which is copied
-rather than reborrowed. A conflict both borrows see is reported once, as the reborrow's.
-The fake borrow emits no code and does not count as borrowing `r` for copy forwarding, so a
-comparison compiles to the same IL as without it. Casts: integer
+unordered forms on floats so that any comparison with NaN but `!=` is false. Any other
+comparison is a call of the trait's method on two shared borrows, `PartialEq::eq(&a, &b)`
+(decision 135), the left operand borrowed before the right one is evaluated. The operands
+therefore stay borrowed while the right one runs (`r == { r = &y; r }` and `r == { *r = 3; s
+}` are E0410, rustc's E0506), and a `&mut` is not moved. Monomorphisation turns the methods
+of the language's types into the operator, a shim or a function of the prelude (decision
+126), and copy forwarding reads the operands directly, so `&i32 == &i32` is two `ldind.i4`
+and a `ceq`. Casts: integer
 to integer `conv.*` chosen by the target, with sign extension decided by the source
 (`conv.i8` from signed, `conv.u8` from unsigned sources); integer to float `conv.r4`/`conv.r8`
 preceded by `conv.r.un` for unsigned sources; float to `i32`/`i64`/`isize` and their

@@ -1,6 +1,6 @@
 ---
 source: crates/sabiko_mir/tests/snapshots.rs
-expression: "sabiko_mir::pretty::print_bodies(&bodies, &resolve, &typeck)"
+expression: "sabiko_mir::pretty::print_user_bodies(&bodies, &resolve, &typeck)"
 input_file: crates/sabiko_mir/tests/fixtures/never_borrow.sabi
 ---
 fn DerefMut() -> i32 {
@@ -90,7 +90,9 @@ fn LoopValue(_1: i32) -> i32 {
 fn Compare() -> bool {
     let mut _0: bool;
     let mut _1: &!;
-    let mut _2: &!;
+    let mut _2: &&!;
+    let mut _3: &!;
+    let mut _4: &&!;
 
     bb0: {
         StorageLive(_1);

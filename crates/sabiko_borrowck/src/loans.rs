@@ -24,9 +24,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use polonius_engine::{Algorithm, Output};
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
-use sabiko_mir::{
-    Body, CleanupScope, FakeBorrowKind, Local, LocalKind, Place, StatementKind, TerminatorKind, Ty,
-};
+use sabiko_mir::{Body, CleanupScope, Local, LocalKind, Place, StatementKind, TerminatorKind, Ty};
 use sabiko_resolve::{DefKind, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
@@ -265,7 +263,7 @@ impl Reporter<'_> {
         let span = self.point_span(point);
         let borrowed = self.describe(&data.place);
         let accessed = self.describe(&invalidation.place);
-        if data.fake == Some(FakeBorrowKind::Guard) {
+        if data.fake {
             // What the match inspects is frozen while a guard runs (rustc's E0510); moving
             // it out does not conflict with the fake borrow.
             let (message, label) = match invalidation.kind {

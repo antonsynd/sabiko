@@ -380,11 +380,19 @@ impl InferCtxt {
         }
     }
 
+    /// Makes the open variable `v` be `!`, which [`Self::unify`] never does: where the type
+    /// it stands for is `!` itself, not a value a `!` was coerced to.
+    pub fn bind_never(&mut self, v: TyVid) {
+        let root = self.root(v);
+        self.bind(root, Ty::Never);
+    }
+
     /// Makes `a` and `b` the same type, binding variables as needed. `Error` unifies with
     /// anything; a variable unified with it becomes `Error` (as rustc's `ty_error`), so a
     /// type that only an error determines is not reported again as unknown
-    /// (`fn F() -> Result<i32, Missing> { Ok(1) }`: one E0201, no E0313). `Never` does not unify with other types here: coercion
-    /// from `!` is handled by the caller, so that `!` never leaks into a variable.
+    /// (`fn F() -> Result<i32, Missing> { Ok(1) }`: one E0201, no E0313). `Never` does not
+    /// unify with other types here: coercion from `!` is handled by the caller, so that `!`
+    /// never leaks into a variable.
     pub fn unify(&mut self, a: &Ty, b: &Ty) -> Result<(), UnifyError> {
         let a = self.shallow_resolve(a);
         let b = self.shallow_resolve(b);

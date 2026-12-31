@@ -1,0 +1,50 @@
+// Operands that are places: fields, elements, dereferences of references to types that are
+// not `Copy`, strings and slices behind references (#194), and `&mut` (#351).
+#[derive(PartialEq, PartialOrd)]
+struct Name {
+    Id: i32,
+}
+
+struct Holder {
+    A: Name,
+    B: [Name; 2],
+}
+
+fn Compare(h: &Holder, m: &mut Name) -> bool {
+    h.A == h.B[0] && h.B[0] < h.B[1] && *m == h.A && h.A <= *m
+}
+
+fn Strings(s: &str, t: &str) {
+    PrintLine(*s == *t);
+    PrintLine(s[..2] == t[..2]);
+    PrintLine(s[1..] < t[1..]);
+    PrintLine(&s[1..] != t);
+}
+
+fn Slices(a: &[i32], b: &mut [i32]) {
+    PrintLine(*a == *b);
+    PrintLine(a[1..] < b[..1]);
+    PrintLine(a == b);
+    PrintLine(*a == [1, 2, 3]);
+    PrintLine([1, 2, 3] != *a);
+    PrintLine(a < &[1, 2]);
+}
+
+fn Main() {
+    let h = Holder { A: Name { Id: 1 }, B: [Name { Id: 1 }, Name { Id: 2 }] };
+    let mut m = Name { Id: 1 };
+    PrintLine(Compare(&h, &mut m));
+    Strings("abc", "abd");
+    Slices(&[1, 2, 3], &mut [1, 2, 3]);
+    let mut x = 1;
+    let mut y = 2;
+    let a = &mut x;
+    let b = &mut y;
+    PrintLine(a < b);
+    PrintLine(&*a < b);
+    PrintLine(a == b);
+    *a += 5;
+    *b += 1;
+    PrintLine(&x > &y);
+    PrintLine(() == () && () <= ());
+}

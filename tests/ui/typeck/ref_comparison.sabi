@@ -11,25 +11,25 @@ fn Main(p: &P, q: &P, s: &str) {
     let c = &a == a; //~ ERROR E0306 can't compare `&{integer}` with `{integer}`
     let r = &a;
     let d = r != 1; //~ ERROR E0306 can't compare `&{integer}` with `{integer}`
-    let e = a == &a; //~ ERROR E0300 mismatched types
-    let f = &mut b < &a; //~ ERROR E0306 can't compare `&mut {integer}` with `&{integer}`
-    let g = &&a < &&mut b; //~ ERROR E0306 can't compare `&&{integer}` with `&&mut {integer}`
+    let e = a == &a; //~ ERROR E0306 can't compare `{integer}` with `&{integer}`
+    let f = &mut b < &a; //~ ERROR E0300 mismatched types
+    let g = &&a < &&mut b; //~ ERROR E0300 mismatched types
     let h = &a == &1.0; //~ ERROR E0300 mismatched types
     let i = p == q; //~ ERROR E0306 binary operation `==` cannot be applied to type `&P`
     let j = &p.X >= &q.X;
     // `&str` operands are compared as strings (#10), but only at the same depth.
-    let k = s == &s; //~ ERROR E0306 can't compare `&str` with `&&str`
-    let l = &&a == &a; //~ ERROR E0306 can't compare `&&{integer}` with `&{integer}`
+    let k = s == &s; //~ ERROR E0306 can't compare `str` with `&str`
+    let l = &&a == &a; //~ ERROR E0306 can't compare `&{integer}` with `{integer}`
     let fine = &a < &mut b && &mut b == &a && &&a == &&mut b && r <= &a;
 }
 
 // An operand whose type is only known later is judged once it is.
 fn Deferred(p: P) {
     let x;
-    let same = x == x; //~ ERROR E0306 binary operation `==` cannot be applied to type `P`
+    let same = x == x; //~ ERROR E0306 can't compare `P` with `P`
     x = p;
     let r;
-    let alsoSame = r != r; //~ ERROR E0306 binary operation `!=` cannot be applied to type `&P`
+    let alsoSame = r != r; //~ ERROR E0306 can't compare `P` with `P`
     r = &x;
     let y;
     let deep = &y == &&1;
@@ -39,7 +39,7 @@ fn Deferred(p: P) {
     let fineLater = &u == &u;
     u = 5;
     let v;
-    let badLater = &v == &v; //~ ERROR E0306 binary operation `==` cannot be applied to type `&P`
+    let badLater = &v == &v; //~ ERROR E0306 can't compare `P` with `P`
     v = P { X: 1 };
     // A right operand of unknown type takes the left one's.
     let w;

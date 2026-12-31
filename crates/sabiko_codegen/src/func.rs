@@ -578,7 +578,7 @@ fn stackable_locals(body: &Body) -> Vec<bool> {
             let StatementKind::Assign(place, rvalue) = &stmt.kind else {
                 continue;
             };
-            if let Rvalue::Ref(sabiko_mir::BorrowKind::Fake(_), _) = rvalue {
+            if let Rvalue::Ref(sabiko_mir::BorrowKind::Fake, _) = rvalue {
                 // Emits nothing.
                 continue;
             }
@@ -735,7 +735,7 @@ fn wrapped_locals(body: &Body) -> Vec<bool> {
     for data in &body.blocks {
         for stmt in &data.statements {
             if let StatementKind::Assign(_, Rvalue::Ref(kind, place)) = &stmt.kind {
-                if !matches!(kind, sabiko_mir::BorrowKind::Fake(_))
+                if !matches!(kind, sabiko_mir::BorrowKind::Fake)
                     && place.is_local()
                     && Cx::is_byref(&body.local_decl(place.local).ty)
                 {
@@ -795,7 +795,7 @@ impl FnCx<'_, '_> {
         for data in &body.blocks {
             for stmt in &data.statements {
                 if let StatementKind::Assign(place, rvalue) = &stmt.kind {
-                    if !matches!(rvalue, Rvalue::Ref(sabiko_mir::BorrowKind::Fake(_), _)) {
+                    if !matches!(rvalue, Rvalue::Ref(sabiko_mir::BorrowKind::Fake, _)) {
                         written[place.local.index()] = true;
                     }
                 }
@@ -1536,7 +1536,7 @@ impl FnCx<'_, '_> {
             match rvalue {
                 Rvalue::Use(Operand::Copy(src) | Operand::Move(src)) => self.load(src, span),
                 Rvalue::Ref(kind, src)
-                    if src.has_index() && !matches!(kind, sabiko_mir::BorrowKind::Fake(_)) =>
+                    if src.has_index() && !matches!(kind, sabiko_mir::BorrowKind::Fake) =>
                 {
                     self.addr(src, span);
                     self.op("pop", 1, 0);
@@ -1557,7 +1557,7 @@ impl FnCx<'_, '_> {
             self.variant_aggregate(place, *def, *variant, args, operands, span);
             return;
         }
-        if let Rvalue::Ref(sabiko_mir::BorrowKind::Fake(_), _) = rvalue {
+        if let Rvalue::Ref(sabiko_mir::BorrowKind::Fake, _) = rvalue {
             // A fake borrow only exists for the borrow checker.
             return;
         }

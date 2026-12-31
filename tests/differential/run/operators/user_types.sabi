@@ -1,0 +1,72 @@
+// The comparison operators call the traits' methods on the program's types (#117): derived
+// ones, blocks that print each call, provided methods and one a block replaces.
+#[derive(Copy, Clone, PartialEq, PartialOrd)]
+struct Point {
+    X: i32,
+    Y: f64,
+}
+
+#[derive(PartialEq, PartialOrd)]
+enum Shape {
+    Empty,
+    Circle(f64),
+    Rect { W: i32, H: i32 },
+}
+
+struct Loud {
+    V: i32,
+}
+
+impl PartialEq for Loud {
+    fn eq(&self, other: &Loud) -> bool {
+        PrintLine("eq");
+        PrintLine(self.V);
+        PrintLine(other.V);
+        self.V == other.V
+    }
+}
+
+impl PartialOrd for Loud {
+    fn partial_cmp(&self, other: &Loud) -> Option<Ordering> {
+        PrintLine("partial_cmp");
+        self.V.partial_cmp(&other.V)
+    }
+    fn ge(&self, other: &Loud) -> bool {
+        PrintLine("ge");
+        self.V >= other.V
+    }
+}
+
+#[derive(PartialEq, PartialOrd)]
+struct Pair {
+    A: Loud,
+    B: Loud,
+}
+
+fn Main() {
+    let p = Point { X: 1, Y: 2.0 };
+    let q = Point { X: 1, Y: 0.0 / 0.0 };
+    PrintLine(p == p);
+    PrintLine(q == q);
+    PrintLine(q != q);
+    PrintLine(p < q);
+    PrintLine(p >= Point { X: 0, Y: 9.0 });
+    PrintLine(&p <= &p);
+    PrintLine(Shape::Circle(1.0) == Shape::Circle(1.0));
+    PrintLine(Shape::Empty < Shape::Circle(0.0));
+    PrintLine(Shape::Rect { W: 1, H: 2 } > Shape::Rect { W: 1, H: 1 });
+
+    let a = Loud { V: 1 };
+    let b = Loud { V: 2 };
+    PrintLine(a == b);
+    PrintLine(a != b);
+    PrintLine(a < b);
+    PrintLine(a >= b);
+    PrintLine(&a > &b);
+    PrintLine(a == b || a <= b && b != a);
+    let x = Pair { A: Loud { V: 1 }, B: Loud { V: 2 } };
+    PrintLine(x == Pair { A: Loud { V: 1 }, B: Loud { V: 3 } });
+    PrintLine(x < Pair { A: Loud { V: 2 }, B: Loud { V: 0 } });
+    PrintLine(Some(3) == Some(3) && Some(1) < Some(2) && None < Some(0));
+    PrintLine((a == b) == (b == a));
+}

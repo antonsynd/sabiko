@@ -27,8 +27,7 @@
 //! `&str` in a reference parameter's referent other than `&&str`. TODO(#92)
 //! `&str` in the arrays and tuple types of locals and parameters (and so in their
 //! patterns): only temporaries `["a", s][i]` hold strings (#43); structs and enums wait
-//! for lifetimes. TODO(E0208) comparisons of `str` places (`*s == *t`): only `&str`
-//! operands are compared. Ranges as values (E0107 outside an index), `&mut str`, and
+//! for lifetimes. Ranges as values (E0107 outside an index), `&mut str`, and
 //! non-ASCII text (see `STR_LITERALS` and decision 62).
 
 use super::{BodyGen, Expr, LoopKind};
@@ -228,7 +227,7 @@ impl BodyGen<'_> {
         Expr::value(format!("{}.len()", base.text))
     }
 
-    /// `(a op b)` between two `&str` operands, the left one's loans held while the right
+    /// `(a op b)` between two `&str` operands, or the `str`s they refer to, the left one's loans held while the right
     /// one is generated (both are alive until the comparison).
     pub(super) fn str_compare(&mut self, op: &str, depth: u32) -> Expr {
         if self.rng.chance(15) {
@@ -241,6 +240,10 @@ impl BodyGen<'_> {
         self.lock(&a.roots);
         let b = self.str_expr(depth);
         self.unlock(&a.roots);
+        if self.rng.chance(20) {
+            // Of the strings themselves, which are unsized (decision 135).
+            return Expr::value(format!("(*{} {op} *{})", a.text, b.text));
+        }
         Expr::value(format!("({} {op} {})", a.text, b.text))
     }
 

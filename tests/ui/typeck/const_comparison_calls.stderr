@@ -1,0 +1,28 @@
+[E0315] Error: function calls cannot be used in constants yet
+   ╭─[ tests/ui/typeck/const_comparison_calls.sabi:3:17 ]
+   │
+ 3 │ const A: bool = () == (); //~ ERROR E0315 function calls cannot be used in constants yet
+   │                 ────┬───  
+   │                     ╰───── in this constant
+───╯
+[E0315] Error: function calls cannot be used in constants yet
+   ╭─[ tests/ui/typeck/const_comparison_calls.sabi:4:17 ]
+   │
+ 4 │ const B: bool = (1, 2) == (1, 2); //~ ERROR E0315 function calls cannot be used in constants yet
+   │                 ────────┬───────  
+   │                         ╰───────── in this constant
+───╯
+[E0315] Error: function calls cannot be used in constants yet
+   ╭─[ tests/ui/typeck/const_comparison_calls.sabi:5:17 ]
+   │
+ 5 │ const C: bool = "a" == "a"; //~ ERROR E0315 function calls cannot be used in constants yet
+   │                 ─────┬────  
+   │                      ╰────── in this constant
+───╯
+[E0315] Error: function calls cannot be used in constants yet
+   ╭─[ tests/ui/typeck/const_comparison_calls.sabi:6:17 ]
+   │
+ 6 │ const D: bool = [1] < [2]; //~ ERROR E0315 function calls cannot be used in constants yet
+   │                 ────┬────  
+   │                     ╰────── in this constant
+───╯

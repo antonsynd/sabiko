@@ -121,7 +121,7 @@ whose source is known; #204, selection in `structurally_resolve`). Three more
 differences from rustc were found and filed: #242 (a block with a diverging tail under an
 expected type is `!`, a false rejection), #243 (a mismatch reported twice) and #244 (an
 ordering comparison of references with an open right operand is not checked, and reaches
-E0500). The list is in `docs/TESTING.md`, Mutation testing.
+E0500; fixed with decision 135). The list is in `docs/TESTING.md`, Mutation testing.
 
 ## `sabiko_types`: outside `check.rs` (#166)
 

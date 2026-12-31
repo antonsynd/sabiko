@@ -60,9 +60,8 @@ use matches::{ascribes_type, has_or, BindMode};
 
 use crate::{
     AdtArgs, AggregateKind, Ascribed, BasicBlock, BasicBlockData, Body, BorrowKind, CleanupData,
-    CleanupDrop, CleanupScope, Constant, FakeBorrowKind, FakeReadCause, Local, LocalDecl,
-    LocalKind, Operand, Place, Rvalue, SliceBounds, Statement, StatementKind, Terminator,
-    TerminatorKind,
+    CleanupDrop, CleanupScope, Constant, FakeReadCause, Local, LocalDecl, LocalKind, Operand,
+    Place, Rvalue, SliceBounds, Statement, StatementKind, Terminator, TerminatorKind,
 };
 
 /// Lowers every function in `file` whose body type-checked without errors, in source
@@ -1577,26 +1576,15 @@ impl<'a> Builder<'a> {
             ExprKind::Binary(op @ (BinOp::And | BinOp::Or), lhs, rhs) => {
                 self.lower_logical(dest, *op, lhs, rhs, span);
             }
-            ExprKind::Binary(op, lhs, rhs)
-                if op.is_comparison() && self.comparison_derefs(lhs, rhs) > 0 =>
-            {
-                self.lower_ref_comparison(dest, *op, lhs, rhs, span);
-            }
             ExprKind::Binary(op, lhs, rhs) => {
-                let (lhs, fake) = match self.compared_ref_place(*op, lhs) {
-                    Some((lhs, fake)) => (lhs, Some(fake)),
-                    None => (self.as_operand(lhs), None),
-                };
-                let rhs = self.as_operand(rhs);
-                if let Some(fake) = fake {
-                    self.push_stmt(StatementKind::PlaceMention(Place::local(fake)), span);
-                }
-                let is_call = op.is_comparison() && is_compared_by_call(&lhs.ty(&self.body));
-                let rvalue = Rvalue::BinaryOp(*op, lhs, rhs);
-                if is_call {
-                    self.assign_unwinding(dest.clone(), rvalue, span);
+                if let Some(&method) = self.types.comparison_calls.get(&expr.id) {
+                    self.in_operand_scope(Some(expr), span, |this| {
+                        this.lower_comparison_call(dest, expr, method, (lhs, rhs), span);
+                    });
                 } else {
-                    self.assign(dest.clone(), rvalue, span);
+                    let lhs = self.as_operand(lhs);
+                    let rhs = self.as_operand(rhs);
+                    self.assign(dest.clone(), Rvalue::BinaryOp(*op, lhs, rhs), span);
                 }
             }
             ExprKind::Assign(..) | ExprKind::AssignOp(..) => {
@@ -2346,119 +2334,43 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// How many references both operands of a comparison have: `r == s` for `r, s: &&i32`
-    /// compares `**r` with `**s`. Zero for primitive operands and when either side
-    /// diverges.
-    fn comparison_derefs(&self, lhs: &Expr, rhs: &Expr) -> usize {
-        let (mut a, mut b) = (self.ty(lhs), self.ty(rhs));
-        let mut derefs = 0;
-        while let (Ty::Ref(_, x), Ty::Ref(_, y)) = (a, b) {
-            if **x == Ty::Prim(PrimTy::Str) {
-                // `&str` operands are compared as they are (#10): `str` is unsized.
-                break;
-            }
-            a = x;
-            b = y;
-            derefs += 1;
-        }
-        derefs
-    }
-
-    /// `r == s` (or any comparison) on references compares the referents, as Rust's
-    /// `PartialEq`/`PartialOrd` impls for `&A` do. Each operand is evaluated to a shared
-    /// reference first and both are dereferenced in the comparison itself, after both
-    /// were evaluated: rustc passes `&r` and `&s` to `PartialEq::eq`, so the referents
-    /// stay borrowed while the right operand runs (`r == { *r = 3; s }` is a conflict),
-    /// and a `&mut` operand is only borrowed, not moved. The reference `r` itself stays
-    /// borrowed too (`r == { r = &y; r }` is a conflict): a left place operand also gets a
-    /// shallow fake borrow, mentioned once the right operand ran (decision 63). The right
-    /// operand needs none, as nothing runs between its evaluation and the comparison.
-    fn lower_ref_comparison(
+    /// `lhs op rhs` where the comparison calls `method`, `PartialEq::eq` or another: each
+    /// operand is borrowed where it is, the left one before the right one is evaluated, and
+    /// the call reads both (decision 135).
+    fn lower_comparison_call(
         &mut self,
         dest: &Place,
-        op: BinOp,
-        lhs: &Expr,
-        rhs: &Expr,
+        expr: &Expr,
+        method: DefId,
+        (lhs, rhs): (&Expr, &Expr),
         span: Span,
     ) {
-        let derefs = self.comparison_derefs(lhs, rhs);
-        let (mut lhs, fake) = self.comparison_operand(lhs, true);
-        let (mut rhs, _) = self.comparison_operand(rhs, false);
-        if let Some(fake) = fake {
-            self.push_stmt(StatementKind::PlaceMention(Place::local(fake)), span);
-        }
-        for _ in 0..derefs {
-            lhs = lhs.deref();
-            rhs = rhs.deref();
-        }
-        let lhs = self.place_operand(lhs);
-        let rhs = self.place_operand(rhs);
-        self.assign_unwinding(dest.clone(), Rvalue::BinaryOp(op, lhs, rhs), span);
-    }
-
-    /// A reference operand of a comparison, as a temporary holding the reference. A place
-    /// is reborrowed shared (`&*r`), so a `&mut` place is not moved; anything else is
-    /// evaluated into the temporary. With `fake`, a place also gets a shallow fake borrow
-    /// (`&fake shallow r`, see [`FakeBorrowKind::Shallow`]), whose temporary is returned
-    /// for the caller to mention where the borrow must still be live.
-    fn comparison_operand(&mut self, expr: &Expr, fake: bool) -> (Place, Option<Local>) {
-        let is_place = match &strip_parens(expr).kind {
-            ExprKind::Path(_) => matches!(self.path_res(expr), Some(Res::Local(_))),
-            ExprKind::Field(..) | ExprKind::Deref(_) | ExprKind::Index(..) => true,
-            _ => false,
-        };
-        if !is_place {
-            return (Place::local(self.as_temp(expr)), None);
-        }
-        let ty = self.ty(expr).clone();
-        let Ty::Ref(_, referent) = ty.clone() else {
-            unreachable!("comparison operands with derefs are references")
-        };
-        let place = self.as_place(expr);
-        let temp = self.new_temp(Ty::shared_ref(*referent), expr.span);
-        self.assign(
-            Place::local(temp),
-            Rvalue::Ref(BorrowKind::Shared, place.clone().deref()),
-            expr.span,
-        );
-        let fake = fake.then(|| {
-            let fake = self.new_temp(Ty::shared_ref(ty), expr.span);
+        let generic_args = self.types.generic_args[&expr.id].clone();
+        let args = [(lhs, &generic_args[0]), (rhs, &generic_args[1])].map(|(operand, ty)| {
+            let place = if self.ty(operand).is_never() && !ty.is_never() {
+                // `s == return`: never written, as any value a `!` is coerced to.
+                let temp = Place::local(self.new_temp(ty.clone(), operand.span));
+                self.expr_into_dest(&temp, operand);
+                temp
+            } else if self.is_adjusted(operand) {
+                // A `&mut` where the impl takes a `&` is reborrowed first.
+                match self.coerced_operand(operand, false) {
+                    Operand::Copy(place) | Operand::Move(place) => place,
+                    Operand::Constant(_) => unreachable!("a reborrow is a place"),
+                }
+            } else {
+                self.as_place_mut(operand, Mutability::Not)
+            };
+            let ty = Ty::shared_ref(place.ty(&self.body));
+            let temp = self.new_temp(ty, operand.span);
             self.assign(
-                Place::local(fake),
-                Rvalue::Ref(BorrowKind::Fake(FakeBorrowKind::Shallow), place),
-                expr.span,
+                Place::local(temp),
+                Rvalue::Ref(BorrowKind::Shared, place),
+                operand.span,
             );
-            fake
+            self.place_operand(Place::local(temp))
         });
-        (Place::local(temp), fake)
-    }
-
-    /// The left operand of a comparison of references compared as they are (`&str`, #10),
-    /// when it is a place: copied into a temporary as any operand, with a shallow fake
-    /// borrow of the place (`&fake shallow s`, see [`FakeBorrowKind::Shallow`]) whose
-    /// temporary the caller mentions once the right operand ran. rustc passes `&s` to
-    /// `PartialEq::eq`, so `s == { s = "b"; s }` is a conflict (decision 63).
-    fn compared_ref_place(&mut self, op: BinOp, lhs: &Expr) -> Option<(Operand, Local)> {
-        let ty = self.ty(lhs).clone();
-        if !op.is_comparison()
-            || !matches!(ty, Ty::Ref(Mutability::Not, _))
-            || !is_place_expr(self.resolve, lhs)
-            || self.has_pending_coercion(lhs)
-            || self.place_mutability.is_mut()
-        {
-            return None;
-        }
-        let place = self.as_place(lhs);
-        let temp = self.new_temp(ty.clone(), lhs.span);
-        let value = self.place_operand(place.clone());
-        self.assign(Place::local(temp), Rvalue::Use(value), lhs.span);
-        let fake = self.new_temp(Ty::shared_ref(ty), lhs.span);
-        self.assign(
-            Place::local(fake),
-            Rvalue::Ref(BorrowKind::Fake(FakeBorrowKind::Shallow), place),
-            lhs.span,
-        );
-        Some((self.place_operand(Place::local(temp)), fake))
+        self.call_into(dest, expr, method, generic_args, args.into(), span);
     }
 
     /// `p = e` and `p op= e`. The right-hand side is evaluated first, then the place, as
@@ -3158,8 +3070,8 @@ fn strip_parens(mut e: &Expr) -> &Expr {
     e
 }
 
-/// Whether rustc compiles a comparison of two values of type `ty`, by an operator or a
-/// pattern, to a call of `PartialEq` or `PartialOrd`, not to an operation of its MIR.
+/// Whether rustc compiles a pattern's comparison of two values of type `ty` to a call of
+/// `PartialEq`, not to an operation of its MIR.
 fn is_compared_by_call(ty: &Ty) -> bool {
     matches!(ty, Ty::Ref(..) | Ty::Unit)
 }

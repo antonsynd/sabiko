@@ -308,7 +308,7 @@ impl Generator<'_> {
         let dropped = Place::local(data.local);
         for (index, loan) in self.loans.iter().enumerate() {
             if loan.behind_shared_ref
-                || loan.fake.is_some()
+                || loan.fake
                 || !places_conflict(&dropped, AccessKind::Drop, &loan.place, loan.mutability)
             {
                 continue;

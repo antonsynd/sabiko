@@ -87,3 +87,31 @@ may be assigned while `*q` is borrowed. The pass applies all candidates of one w
 of counting the mentions again after each: 2000 comparisons in one function compile in a
 third of the time.
 Tests: unit tests of `forward`, `run/comparisons/operand_reassigned_after_borrow`.
+
+## Comparison operators through the traits (#117, decision 135)
+
+Status (2026-12-31): `==`, `!=`, `<`, `<=`, `>` and `>=` work on every type that implements
+`PartialEq` or `PartialOrd`: structs and enums, type parameters with a bound, tuples, arrays,
+slices, `str` and `()`, and with a right operand of another type (`impl PartialEq<Meters>
+for f64`). The type checker selects the trait as rustc does, MIR building calls its method on
+two borrows, and only two scalars are compared by an operator. This removed the special rules
+of comparisons for references, `!` operands and operands still open.
+
+Checked against rustc with a table of 1,241 small programs: the verdicts differ only where a
+feature is not supported yet (a `where` clause on a type other than a parameter, a `Rhs` that
+is a reference or unsized, `if` and references in constants) and for a shift whose result is
+compared before its operand is known (#160). Three programs that waited for this landed in
+`tests/differential/run/{tuples,enums,arrays}/`; the new ones are in
+`tests/differential/run/operators/` and `tests/differential/comparisons/`. Generated programs
+compare aggregates, `str` places and operands of two types by operators, and the reordering
+test knows that such a comparison may print. Closes #351 (a `&mut` operand is reborrowed) and
+#244, and the comparison halves of #160 and #194 (`*s == *t` and `s[..2] == t[..2]` run).
+
+A fuzzer that writes one random comparison per function (operands of 40 types, valid and
+nearly so) found no difference from rustc in 10,500 functions in the end. Before that it found
+two about `!`: a `return` where an unsized value is expected (`*s < return`, or a local that
+turns out to be a `str`) was accepted and is E0208, and `!` compared with an operand still open
+(`(return) == Mk()`) was E0313 and is accepted.
+
+Not done: arithmetic operators through `Add` and the like, and the `op=` traits (#117). A
+comparison other than of two scalars is not allowed in a constant (E0315), as in rustc.

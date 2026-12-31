@@ -147,6 +147,7 @@ the last one passes about 40 KB.
 | 132 | 2026-12-25 | [Well-formed types relate lifetimes](decisions/131-140.md#132-well-formed-types-relate-lifetimes) |
 | 133 | 2026-12-25 | [A `let` uses its variable](decisions/131-140.md#133-a-let-uses-its-variable) |
 | 134 | 2026-12-31 | [A drop uses what its `Drop` code may read](decisions/131-140.md#134-a-drop-uses-what-its-drop-code-may-read) |
+| 135 | 2026-12-31 | [Comparison operators call the comparison traits](decisions/131-140.md#135-comparison-operators-call-the-comparison-traits) |
 
 ## Open
 

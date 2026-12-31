@@ -1,0 +1,25 @@
+// The one implementation's type is what the right operand is coerced to: into its branches,
+// from an array to a slice, a `&mut` to a `&`, and a `!` to anything (#117).
+#[derive(PartialEq, PartialOrd)]
+struct S {
+    V: i32,
+}
+
+fn F(s: &[i32], n: i32, m: &mut S, c: bool) -> bool {
+    let x = 3;
+    let a = n == if c { x } else { 2 };
+    let b = s < &[1, 2];
+    let d = &S { V: 1 } < m;
+    m.V = 1;
+    let e = S { V: 1 } == return false;
+    a && b && d && e
+}
+
+fn Bound<T: PartialEq>(t: T) -> bool {
+    t == return true
+}
+
+fn Main() {
+    let w = return;
+    let b = S { V: 1 } != w;
+}

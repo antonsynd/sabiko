@@ -1,8 +1,7 @@
 // Sabiko codes for rustc's: E0306 for E0369, E0307 for E0600, E0308 for E0605, E0300 for
 // E0277.
 // Arrays have no arithmetic and do not cast: `a + b` is E0369, `-a` E0600, `a as i32`
-// E0605, and an element plus an array E0277. (`==` and `<` on arrays are valid Rust:
-// known_gap/array_equality.sabi.)
+// E0605, and an element plus an array E0277.
 fn Main() {
     let a: [i32; 2] = [1, 2];
     let b: [i32; 2] = [3, 4];
