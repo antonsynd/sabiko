@@ -16,8 +16,8 @@ use sabiko_types::{Mutability, Ty, TypeckResults};
 
 use crate::mono::place_ty;
 use crate::{
-    BinOp, BorrowKind, LocalDecl, LocalKind, Operand, Place, PlaceElem, Rvalue, Statement,
-    StatementKind, Terminator, TerminatorKind,
+    BinOp, BorrowKind, ConstValue, Constant, LocalDecl, LocalKind, Operand, Place, PlaceElem,
+    Rvalue, Statement, StatementKind, Terminator, TerminatorKind,
 };
 
 /// The operator the method `name` of a comparison trait is for two primitives; `None` for
@@ -71,8 +71,7 @@ pub(crate) fn lower(
             Some(target) if !generic_args[0].is_never() => {
                 // A panic is located at the operator, or the call, as rustc's
                 // `#[track_caller]` on these methods does.
-                let value = block.operator(op, args);
-                block.assign(destination.clone(), value);
+                block.operator(op, args, destination.clone());
                 TerminatorKind::Goto { target }
             }
             // `!: Not`, of which no value exists.
@@ -215,8 +214,8 @@ impl Block<'_> {
     }
 
     /// The operator of the trait `op` on the values of `args`, each a primitive or a
-    /// reference to one.
-    fn operator(&mut self, op: OpTrait, args: &[Operand]) -> Rvalue {
+    /// reference to one, with its result in `destination`.
+    fn operator(&mut self, op: OpTrait, args: &[Operand], destination: Place) {
         let value = |arg: &Operand| match arg {
             Operand::Copy(place) | Operand::Move(place)
                 if matches!(place_ty(place, self.locals), Ty::Ref(..)) =>
@@ -225,11 +224,22 @@ impl Block<'_> {
             }
             arg => arg.clone(),
         };
-        match (args, op.operator()) {
+        let result = match (args, op.operator()) {
             ([l, r], Operator::Binary(op)) => Rvalue::BinaryOp(op, value(l), value(r)),
+            ([l, r], Operator::Assign(op)) => {
+                let result = Rvalue::BinaryOp(op, value(l), value(r));
+                let assigned = self.place(l).deref();
+                self.assign(assigned, result);
+                Rvalue::Use(Operand::Constant(Constant {
+                    ty: Ty::Unit,
+                    value: ConstValue::Unit,
+                    span: self.span,
+                }))
+            }
             ([operand], Operator::Unary(op)) => Rvalue::UnaryOp(op, value(operand)),
             _ => unreachable!("{op:?} of {} operands", args.len()),
-        }
+        };
+        self.assign(destination, result);
     }
 
     /// The place holding the value of `op`: a constant (`"a"`) gets a temporary.

@@ -1,0 +1,48 @@
+// An operand nothing has decided yet waits for a later use, as any obligation does.
+fn Mk<T>() -> T {
+    Panic("")
+}
+#[derive(Copy, Clone)]
+struct V {
+    X: i32,
+}
+
+impl AddAssign<i32> for V {
+    fn add_assign(&mut self, o: i32) {
+        self.X += o;
+    }
+}
+
+fn Right() {
+    let mut x = 1i32;
+    let y = Mk();
+    x += y;
+    let z: &i32 = y;
+    let mut v = V { X: 1 };
+    let w = Mk();
+    v += w;
+    let u: i32 = w;
+}
+
+fn Left() {
+    let mut x = Mk();
+    x += 1i32;
+    let y: i32 = x;
+}
+
+fn Literals() {
+    let mut x = 1;
+    x += &1u8;
+    let y: u8 = x;
+    let mut z = 5;
+    z <<= 3u64;
+    let w: i64 = z;
+}
+
+fn Diverging() {
+    let mut x = return;
+    x += 1;
+    let y: i32 = x;
+}
+
+fn Main() {}

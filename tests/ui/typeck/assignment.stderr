@@ -68,38 +68,38 @@
     │          ──┬──  
     │            ╰──── expected `{integer}`, found `()`
 ────╯
-[E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/assignment.sabi:27:10 ]
+[E0306] Error: cannot add-assign `bool` to `{integer}`
+    ╭─[ tests/ui/typeck/assignment.sabi:27:5 ]
     │
- 27 │     x += true; //~ ERROR E0300 mismatched types
-    │          ──┬─  
-    │            ╰─── expected `{integer}`, found `bool`
+ 27 │     x += true; //~ ERROR E0306 cannot add-assign `bool` to `{integer}`
+    │     ────┬────  
+    │         ╰────── no implementation for `{integer} += bool`
 ────╯
-[E0306] Error: binary operation `-` cannot be applied to type `bool`
+[E0306] Error: binary assignment operation `-=` cannot be applied to type `bool`
     ╭─[ tests/ui/typeck/assignment.sabi:29:5 ]
     │
- 29 │     b -= b; //~ ERROR E0306 binary operation `-` cannot be applied to type `bool`
+ 29 │     b -= b; //~ ERROR E0306 binary assignment operation `-=` cannot be applied to type `bool`
     │     ───┬──  
-    │        ╰──── no implementation for `bool - bool`
+    │        ╰──── no implementation for `bool -= bool`
 ────╯
-[E0306] Error: binary operation `<<` cannot be applied to type `{float}`
+[E0306] Error: binary assignment operation `<<=` cannot be applied to type `{float}`
     ╭─[ tests/ui/typeck/assignment.sabi:32:5 ]
     │
- 32 │     fl <<= 1; //~ ERROR E0306 binary operation `<<` cannot be applied to type `{float}`
+ 32 │     fl <<= 1; //~ ERROR E0306 binary assignment operation `<<=` cannot be applied to type `{float}`
     │     ────┬───  
-    │         ╰───── no implementation for `{float} << {integer}`
+    │         ╰───── no implementation for `{float} <<= {integer}`
 ────╯
-[E0306] Error: binary operation `<<` cannot be applied to type `{float}`
+[E0306] Error: no implementation for `{integer} <<= {float}`
     ╭─[ tests/ui/typeck/assignment.sabi:33:5 ]
     │
- 33 │     x <<= 2.0; //~ ERROR E0306 binary operation `<<` cannot be applied to type `{float}`
+ 33 │     x <<= 2.0; //~ ERROR E0306 no implementation for `{integer} <<= {float}`
     │     ────┬────  
-    │         ╰────── no implementation for `{integer} << {float}`
+    │         ╰────── no implementation for `{integer} <<= {float}`
 ────╯
-[E0306] Error: binary operation `>>` cannot be applied to type `bool`
+[E0306] Error: no implementation for `{integer} >>= bool`
     ╭─[ tests/ui/typeck/assignment.sabi:34:5 ]
     │
- 34 │     x >>= true; //~ ERROR E0306 binary operation `>>` cannot be applied to type `bool`
+ 34 │     x >>= true; //~ ERROR E0306 no implementation for `{integer} >>= bool`
     │     ─────┬────  
-    │          ╰────── no implementation for `{integer} >> bool`
+    │          ╰────── no implementation for `{integer} >>= bool`
 ────╯

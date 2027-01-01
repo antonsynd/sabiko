@@ -22,11 +22,12 @@ a Borrow-Checked CIL Language* and *Designing Ferrite*).
 
 Phases 0 to 5 are complete. Phase 6 (tracking issue #118) is in progress: generic
 functions and types, traits with associated constants and types, the `core` prelude, `?`,
-`Clone`, the comparison traits with their derives, and operators on user types have landed.
+`Clone`, the comparison traits with their derives, and operators on user types, compound
+assignment among them, have landed.
 Left in it:
 
-- Compound assignment on user types (#117): the `*Assign` traits. All other operators go
-  through their traits.
+- What is left of #117: associated types in bounds (`T: Add<Output = T>`), a benchmark of
+  the operators, and their mutation scores.
 - `for` loops and range values, `contains` and `split_at_mut` (#45).
 - The interop test in which C# consumes generic instances (`Pair<i32, bool>`,
   `Option<i32>`).

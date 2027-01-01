@@ -1,0 +1,18 @@
+// The assignment is a `()`.
+//@ rustc: E0308
+//@ sabiko: E0300
+#[derive(Copy, Clone)]
+struct V {
+    X: i32,
+}
+
+impl AddAssign<i32> for V {
+    fn add_assign(&mut self, o: i32) {
+        self.X += o;
+    }
+}
+
+fn Main() {
+    let mut v = V { X: 1 };
+    let n: i32 = (v += 1);
+}

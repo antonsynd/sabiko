@@ -1,0 +1,11 @@
+// An operand nothing decides.
+//@ rustc: E0283
+//@ sabiko: E0313
+fn Mk<T>() -> T {
+    Panic("")
+}
+
+fn Main() {
+    let mut x = 1i32;
+    x += Mk();
+}

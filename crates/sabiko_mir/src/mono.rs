@@ -516,6 +516,8 @@ fn resolve_trait_calls(
         }
         crate::operator_calls::lower(term, &mut data.statements, locals, resolve, typeck);
     }
+    // The compound assignments of the primitives.
+    crate::simplify::end_two_phase_borrows(body);
 }
 
 /// For `CloneFrom::<T>(dest, src)` at a concrete `T` (decision 124): makes it a call of the

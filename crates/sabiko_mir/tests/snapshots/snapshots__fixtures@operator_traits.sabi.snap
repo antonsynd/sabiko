@@ -73,6 +73,24 @@ fn <D as Neg>::neg(_1: D) -> i32 {
     }
 }
 
+fn <D as AddAssign<i32>>::add_assign(_1: &mut D, _2: i32) {
+    let mut _0: ();
+    let mut _3: i32;
+
+    bb0: {
+        StorageLive(_3);
+        _3 = copy _2;
+        (*_1).X = Add(copy (*_1).X, copy _3);
+        StorageDead(_3);
+        _0 = const ();
+        goto -> bb1;
+    }
+
+    bb1: {
+        return;
+    }
+}
+
 fn Values(_1: D, _2: D) -> i32 {
     let mut _0: i32;
     let mut _3: D;
@@ -203,12 +221,110 @@ fn Generic<T, U>(_1: T, _2: U) -> <T as Shl<U>>::Output {
     }
 }
 
+fn Assign(_1: &mut D, _2: &mut [i32], _3: usize) {
+    let mut _0: ();
+    let mut _4: ();
+    let mut _5: &mut D;
+    let mut _6: i32;
+    let mut _7: ();
+    let mut _8: usize;
+    let mut _9: &mut i32;
+    let mut _10: &i32;
+
+    bb0: {
+        StorageLive(_4);
+        StorageLive(_5);
+        _5 = &two_phase mut (*_1);
+        StorageLive(_6);
+        _6 = copy (*_1).X;
+        _4 = AddAssign::add_assign::<D, i32>(move _5, copy _6) -> bb1;
+    }
+
+    bb1: {
+        StorageDead(_6);
+        StorageDead(_5);
+        StorageDead(_4);
+        StorageLive(_7);
+        StorageLive(_8);
+        _8 = copy _3;
+        FakeRead(ForIndex, (*_2));
+        StorageLive(_9);
+        _9 = &two_phase mut (*_2)[_8];
+        StorageLive(_10);
+        _10 = &(*_1).X;
+        _7 = SubAssign::sub_assign::<i32, &i32>(move _9, copy _10) -> bb2;
+    }
+
+    bb2: {
+        StorageDead(_10);
+        StorageDead(_9);
+        StorageDead(_8);
+        StorageDead(_7);
+        _0 = const ();
+        goto -> bb3;
+    }
+
+    bb3: {
+        return;
+    }
+}
+
+fn GenericAssign<T, U>(_1: T, _2: U) -> T {
+    let mut _0: T;
+    let mut _3: ();
+    let mut _4: &mut T;
+    let mut _5: U;
+    cleanup c0: _1 => drop(_1);
+    cleanup c1 in c0: _2 => drop(_2);
+    cleanup c2 in c1: _5 => drop(_5);
+
+    bb0 (cleanup c1): {
+        StorageLive(_3);
+        StorageLive(_4);
+        _4 = &two_phase mut _1;
+        StorageLive(_5);
+        _5 = move _2;
+        goto -> bb1;
+    }
+
+    bb1 (cleanup c2): {
+        _3 = MulAssign::mul_assign::<T, U>(move _4, move _5) -> bb2;
+    }
+
+    bb2 (cleanup c1): {
+        drop(_5) -> bb3;
+    }
+
+    bb3 (cleanup c1): {
+        StorageDead(_5);
+        StorageDead(_4);
+        StorageDead(_3);
+        _0 = move _1;
+        goto -> bb4;
+    }
+
+    bb4 (cleanup c0): {
+        drop(_2) -> bb5;
+    }
+
+    bb5: {
+        drop(_1) -> bb6;
+    }
+
+    bb6: {
+        return;
+    }
+}
+
 fn Main() {
     let mut _0: ();
     let mut _1: i32;
     let mut _2: u8;
     let mut _3: &u8;
     let mut _4: u8;
+    let mut _5: i32;
+    let mut _6: &i32;
+    let mut _7: i32;
 
     bb0: {
         StorageLive(_1);
@@ -229,11 +345,23 @@ fn Main() {
         StorageDead(_4);
         StorageDead(_3);
         StorageDead(_2);
-        _0 = const ();
-        goto -> bb3;
+        StorageLive(_5);
+        StorageLive(_6);
+        StorageLive(_7);
+        _7 = const 4_i32;
+        _6 = &_7;
+        _5 = GenericAssign::<i32, &i32>(const 2_i32, copy _6) -> bb3;
     }
 
     bb3: {
+        StorageDead(_7);
+        StorageDead(_6);
+        StorageDead(_5);
+        _0 = const ();
+        goto -> bb4;
+    }
+
+    bb4: {
         return;
     }
 }

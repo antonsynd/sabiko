@@ -1,0 +1,20 @@
+// The place is evaluated first, and what it borrowed is borrowed still.
+#[derive(Copy, Clone)]
+struct V {
+    X: i32,
+}
+
+impl AddAssign<i32> for V {
+    fn add_assign(&mut self, o: i32) {
+        self.X += o;
+    }
+}
+
+fn Get(v: &mut V) -> &mut V {
+    v
+}
+
+fn Main() {
+    let mut v = V { X: 1 };
+    *Get(&mut v) += v.X;
+}

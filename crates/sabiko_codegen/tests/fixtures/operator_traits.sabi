@@ -1,5 +1,5 @@
-// The arithmetic operators as calls of their traits' methods: of the program's types, of
-// references to primitives, and of a type parameter (#117).
+// The arithmetic operators and the compound assignments as calls of their traits' methods: of
+// the program's types, of references to primitives, and of a type parameter (#117).
 struct D {
     X: i32,
 }
@@ -22,6 +22,12 @@ impl Neg for D {
     }
 }
 
+impl AddAssign<i32> for D {
+    fn add_assign(&mut self, o: i32) {
+        self.X += o;
+    }
+}
+
 fn Values(a: D, b: D) -> i32 {
     -(a + b)
 }
@@ -34,7 +40,18 @@ fn Generic<T: Shl<U>, U: Copy>(t: T, by: U) -> T::Output {
     t << by
 }
 
+fn Assign(d: &mut D, xs: &mut [i32], i: usize) {
+    *d += d.X;
+    xs[i] -= &d.X;
+}
+
+fn GenericAssign<T: MulAssign<U>, U>(mut t: T, by: U) -> T {
+    t *= by;
+    t
+}
+
 fn Main() {
     Generic(1, 3i64);
     Generic(&1u8, 3);
+    GenericAssign(2, &4);
 }

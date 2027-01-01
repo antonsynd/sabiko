@@ -217,8 +217,11 @@ impl that could convert it, as rustc's selection does: `Err(5)?` in a function r
   without `Rhs`. The [operators](expressions.md#operators) call them, whatever hides their
   names. The language implements them for the primitive types and for one shared reference
   to one on either side, so their methods can be called (`1.add(2)`) and bounds hold (`G(&1)`
-  for `T: Neg`). An implementation for a reference, or with one as `Rhs`, is E0107 (Phase
-  9). The `*Assign` traits are not there yet.
+  for `T: Neg`). An implementation for a reference, or with one as `Rhs`, is E0107 (Phase 9).
+- The traits of the compound assignments (#117, decision 137): `AddAssign`, `SubAssign` and so
+  on for the ten binary operators above, each `trait AddAssign<Rhs = Self> { fn
+  add_assign(&mut self, rhs: Rhs); }`. The language implements them for the primitive types,
+  with the value or one shared reference to it on the right.
 - `Ordering` and the operators' traits are in `std::cmp` and `std::ops` in Rust, outside its
   prelude. Until a program can write `use` (Phase 9) their names are visible as if imported
   with a glob: a program's own item of the name hides it. The methods of such a trait step

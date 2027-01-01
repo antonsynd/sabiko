@@ -145,17 +145,17 @@
     │             ───┬───  
     │                ╰───── no implementation for `() / ()`
 ────╯
-[E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/operators.sabi:29:10 ]
+[E0306] Error: cannot add-assign `bool` to `{integer}`
+    ╭─[ tests/ui/typeck/operators.sabi:29:5 ]
     │
- 29 │     y += true; //~ ERROR E0300 mismatched types
-    │          ──┬─  
-    │            ╰─── expected `{integer}`, found `bool`
+ 29 │     y += true; //~ ERROR E0306 cannot add-assign `bool` to `{integer}`
+    │     ────┬────  
+    │         ╰────── no implementation for `{integer} += bool`
 ────╯
-[E0306] Error: binary operation `-` cannot be applied to type `bool`
+[E0306] Error: binary assignment operation `-=` cannot be applied to type `bool`
     ╭─[ tests/ui/typeck/operators.sabi:31:5 ]
     │
- 31 │     z -= z; //~ ERROR E0306 binary operation `-` cannot be applied to type `bool`
+ 31 │     z -= z; //~ ERROR E0306 binary assignment operation `-=` cannot be applied to type `bool`
     │     ───┬──  
-    │        ╰──── no implementation for `bool - bool`
+    │        ╰──── no implementation for `bool -= bool`
 ────╯

@@ -1,0 +1,53 @@
+[E0402] Error: cannot borrow `n` as mutable, as `n` is not declared as mutable
+    ╭─[ tests/ui/borrowck/compound_assignment.sabi:14:5 ]
+    │
+ 13 │ fn Immutable(n: N, x: i32, r: &N) {
+    │              ┬  
+    │              ╰── help: consider changing this to be mutable: `mut n`
+ 14 │     n += 1; //~ ERROR E0402 cannot borrow `n` as mutable, as `n` is not declared as mutable
+    │     ┬  
+    │     ╰── cannot borrow as mutable
+────╯
+[E0402] Error: cannot borrow `x` as mutable, as `x` is not declared as mutable
+    ╭─[ tests/ui/borrowck/compound_assignment.sabi:15:5 ]
+    │
+ 13 │ fn Immutable(n: N, x: i32, r: &N) {
+    │                    ┬  
+    │                    ╰── help: consider changing this to be mutable: `mut x`
+    │ 
+ 15 │     x += &1; //~ ERROR E0402 cannot borrow `x` as mutable, as `x` is not declared as mutable
+    │     ┬  
+    │     ╰── cannot borrow as mutable
+────╯
+[E0404] Error: cannot borrow `*r` as mutable, as it is behind a `&` reference
+    ╭─[ tests/ui/borrowck/compound_assignment.sabi:16:5 ]
+    │
+ 16 │     *r += 1; //~ ERROR E0404 cannot borrow
+    │     ─┬  
+    │      ╰── `r` is a `&` reference, so the data it refers to cannot be borrowed as mutable
+────╯
+[E0410] Error: cannot assign to `n.V` because it is borrowed
+    ╭─[ tests/ui/borrowck/compound_assignment.sabi:21:9 ]
+    │
+ 20 │ ╭─▶     n += {
+    │ │       ┬  
+    │ │       ╰── `n` is borrowed here
+ 21 │ │           n.V = 2; //~ ERROR E0410 cannot assign to `n.V` because it is borrowed
+    │ │           ───┬───  
+    │ │              ╰───── assignment to borrowed `n.V` occurs here
+    ┆ ┆   
+ 23 │ ├─▶     };
+    │ │            
+    │ ╰──────────── borrow later used here
+────╯
+[E0408] Error: cannot borrow `x` as mutable because it is also borrowed as immutable
+    ╭─[ tests/ui/borrowck/compound_assignment.sabi:24:5 ]
+    │
+ 24 │     x += &x; //~ ERROR E0408 cannot borrow `x` as mutable because it is also borrowed as immutable
+    │     ───┬──┬  
+    │        ╰───── mutable borrow occurs here
+    │        │  │  
+    │        ╰───── borrow later used here
+    │           │  
+    │           ╰── immutable borrow occurs here
+────╯

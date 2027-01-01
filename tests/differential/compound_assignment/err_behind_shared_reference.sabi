@@ -1,0 +1,17 @@
+// Nor one behind a shared reference.
+#[derive(Copy, Clone)]
+struct V {
+    X: i32,
+}
+
+impl AddAssign<i32> for V {
+    fn add_assign(&mut self, o: i32) {
+        self.X += o;
+    }
+}
+
+fn F(v: &V) {
+    *v += 1;
+}
+
+fn Main() {}

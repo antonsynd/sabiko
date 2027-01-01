@@ -124,7 +124,8 @@ work on every type with an impl of `Add`, `Neg` and the other traits of `std::op
 prelude now has (`library/core/ops.sabi`): on the program's types, in generic code (`T: Add`
 gives `t + u` as a `T::Output`), with a right operand of another type, and on references to
 primitives (`a + &b`, `-&x`). Type checking is one function for the comparisons and these, as
-in rustc, and the "open operations" remain only for compound assignment.
+in rustc, and the "open operations" remain only for compound assignment (since gone, decision
+137).
 
 Closes #160 (the result of a shift was known too early), #207 (`v = 1u8 + v` decided `v`), #236
 and #243 (several reports for one rejected operator), and the unary half of #253, except for
@@ -144,4 +145,25 @@ Tests: `tests/differential/arithmetic/`, `tests/differential/run/operators/`, th
 IL fixtures `operator_traits`. Compiling an empty program takes about 1 ms longer in a debug
 build of the compiler, for the twelve traits.
 
-Not done: the `*Assign` traits (#117).
+Not done: the `*Assign` traits (since done, decision 137).
+
+## Compound assignment through the traits (#117, decision 137)
+
+Status (2027-01-01): `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=` and `>>=` work on
+every type with an impl of `AddAssign` and the other `*Assign` traits, in generic code (`T:
+AddAssign`), and on a primitive with a reference on the right (`n += &m`). The place is
+borrowed in two phases, so `v += v.X` is accepted. The open operations, which the type checker
+kept beside the obligations, are gone.
+
+Checked against rustc with a table of 204 small programs: what differs is syntax and impl
+headers not supported yet, and two errors for one mistake. A fuzzer with a random compound
+assignment per function (on locals, fields, elements and through references, with a right
+operand that reads, writes or moves the place) found no new difference in 40,800 functions, of
+which 10,000 also ran. Generated programs assign to the program's structs, to a local of a
+generic type, to a type parameter, and to primitives with a reference on the right.
+
+Tests: `tests/differential/compound_assignment/`, `tests/differential/run/operators/`, the UI
+tests `compound_assignment` of `typeck` and `borrowck`, and the MIR and IL fixtures
+`operator_traits`.
+
+Not done: a benchmark of the operators, and their mutation scores (#117).

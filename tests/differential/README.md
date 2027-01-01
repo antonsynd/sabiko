@@ -38,6 +38,7 @@ Directories group the rules:
 | `branches/` | The type of an `if`, a `match`, an array's elements and a `loop`'s `break` values: least upper bounds and coercions (decision 128) |
 | `builtins/` | `Print`, `PrintLine` and `Panic` |
 | `comparisons/` | The comparison traits' built-in impls: which exist, which leave an operand open, which relate lifetimes (decision 126); derives |
+| `compound_assignment/` | `+=` and the others as calls of `AddAssign` and the like (decision 137): the two-phase borrow of the place, references to primitives, undecided operands, missing impls |
 | `const_arrays/` | Constants of array type (decision 124) |
 | `copy_bounds/` | The loans that copying a value joins through its type's `Copy` impl, and the uses that do not copy (decision 127) |
 | `drop_liveness/` | What the drop of a value uses of what it borrows, at the end of its scope, at an assignment and when a panic unwinds (#339, decision 134) |

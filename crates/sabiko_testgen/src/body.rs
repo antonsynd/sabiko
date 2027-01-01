@@ -1080,10 +1080,15 @@ impl<'a> BodyGen<'a> {
         if self.rng.chance(15) {
             // The program's own operators (decision 136), which move both operands.
             let f = self.val_expr(ty, depth);
-            let op = if self.rng.chance(50) { "+" } else { "-" };
             let mut roots = e.roots;
             roots.extend(f.roots);
-            let text = format!("(GenNum {{ V: {} }} {op} {})", e.text, f.text);
+            let num = format!("GenNum {{ V: {} }}", e.text);
+            let text = match self.rng.weighted(&[1, 1, 1]) {
+                0 => format!("({num} + {})", f.text),
+                1 => format!("({num} - {})", f.text),
+                // A compound assignment drops what the local held (decision 137).
+                _ => format!("{{ let mut g = {num}; g += {}; g.V }}", f.text),
+            };
             return Expr { text, roots };
         }
         // A `Copy` value also through a `T: Copy` bound, and any value through a `T:
@@ -1291,10 +1296,11 @@ impl<'a> BodyGen<'a> {
         };
         if self.prog.traits && p.is_int() && self.rng.chance(8) {
             // The operators of a type parameter (decision 136).
-            return Expr::value(if self.rng.chance(50) {
-                format!("GenBits({}, {})", lhs.text, rhs.text)
-            } else {
-                format!("GenNot({})", lhs.text)
+            return Expr::value(match self.rng.weighted(&[2, 2, 1, 1]) {
+                0 => format!("GenBits({}, {})", lhs.text, rhs.text),
+                1 => format!("GenNot({})", lhs.text),
+                2 => format!("GenMasked({}, {})", lhs.text, rhs.text),
+                _ => format!("GenMasked({}, &{{ {} }})", lhs.text, rhs.text),
             });
         }
         let (a, b) = (self.operand(lhs.text), self.operand(rhs.text));
@@ -2423,7 +2429,46 @@ impl<'a> BodyGen<'a> {
         true
     }
 
+    /// `p += e;` where it is a call of the program's `add_assign` on a struct, or of a
+    /// primitive's with a reference to the right operand (#117, decision 137). The place is
+    /// evaluated first then, and borrowed in two phases: the right operand may read it.
+    fn stmt_compound_call(&mut self, depth: u32) -> bool {
+        let structs = self.rng.chance(50);
+        let found = self.pick_place(Access::Borrow(true), |t| match t {
+            ValTy::Struct(_) => structs,
+            ValTy::Prim(p) => !structs && p.is_numeric(),
+            _ => false,
+        });
+        let Some((mut place, _)) = found else {
+            return false;
+        };
+        self.finish_place(&mut place, Ranges::Mut);
+        // An element of a range place is borrowed through an `IndexMut` call at once.
+        let loan = [(place.root, has_range(&place.text))];
+        self.lock(&loan);
+        let saved = self.prefer_root.replace(place.root);
+        let (op, e) = if let ValTy::Prim(p) = place.ty {
+            let op = if p.is_int() {
+                *self.rng.pick(&["+=", "-=", "*=", "&=", "|=", "^="])
+            } else {
+                *self.rng.pick(&["+=", "-=", "*=", "/="])
+            };
+            let e = self.prim_expr(p, depth);
+            (op, format!("&{{ {} }}", e.text))
+        } else {
+            let e = self.prim_expr(Prim::Int(IntTy::I32), depth);
+            ("+=", format!("({},)", e.text))
+        };
+        self.prefer_root = saved;
+        self.unlock(&loan);
+        self.line(&format!("{} {op} {e};", place.text));
+        true
+    }
+
     fn stmt_compound(&mut self, depth: u32) -> bool {
+        if self.prog.traits && self.rng.chance(50) && self.stmt_compound_call(depth) {
+            return true;
+        }
         let Some((mut place, violation)) = self.pick_place(
             Access::Write,
             |t| matches!(t, ValTy::Prim(p) if p.is_numeric()),

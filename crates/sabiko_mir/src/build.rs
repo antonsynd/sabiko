@@ -1589,7 +1589,9 @@ impl<'a> Builder<'a> {
             ExprKind::Binary(op @ (BinOp::And | BinOp::Or), lhs, rhs) => {
                 self.lower_logical(dest, *op, lhs, rhs, span);
             }
-            ExprKind::Binary(_, lhs, rhs) if self.types.operator_calls.contains_key(&expr.id) => {
+            ExprKind::Binary(_, lhs, rhs) | ExprKind::AssignOp(_, lhs, rhs)
+                if self.types.operator_calls.contains_key(&expr.id) =>
+            {
                 self.lower_operator_call(dest, expr, &[lhs, rhs], span);
             }
             ExprKind::Binary(op, lhs, rhs) => {
@@ -2305,7 +2307,10 @@ impl<'a> Builder<'a> {
                 let inner = self.enter_paren(expr, inner);
                 self.lower_expr_discard(inner);
             }
-            ExprKind::Assign(..) | ExprKind::AssignOp(..) => self.lower_assign(expr),
+            ExprKind::Assign(..) => self.lower_assign(expr),
+            ExprKind::AssignOp(..) if !self.types.operator_calls.contains_key(&expr.id) => {
+                self.lower_assign(expr);
+            }
             ExprKind::DestructuringAssign(pat, rhs) => {
                 self.lower_destructuring_assign(pat, rhs, span);
             }
@@ -2336,22 +2341,21 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// The operator `expr` on `operands` where it calls a method of its trait: a comparison
-    /// borrows each operand where it is, the left one before the right one is evaluated, and
-    /// the call reads both (decision 135); any other operator takes their values (decision
-    /// 136).
+    /// The operator `expr` on `operands` where it calls a method of its trait, which says how
+    /// it takes each: a comparison borrows both where they are, the left one before the right
+    /// one is evaluated, and the call reads both (decision 135); a compound assignment
+    /// borrows its place, in two phases (decision 137); any other operand is a value
+    /// (decision 136).
     fn lower_operator_call(&mut self, dest: &Place, expr: &Expr, operands: &[&Expr], span: Span) {
         let method = self.types.operator_calls[&expr.id];
         let generic_args = self.types.generic_args[&expr.id].clone();
-        let borrows = matches!(&expr.kind, ExprKind::Binary(op, ..) if op.is_comparison());
+        let params = &self.typeck.items.fn_sig(method).inputs;
         self.in_operand_scope(Some(expr), span, |this| {
-            let args = operands.iter().zip(&generic_args);
-            let args = args.map(|(operand, ty)| {
-                if borrows {
-                    this.compared_operand(operand, ty)
-                } else {
-                    this.as_operand(operand)
-                }
+            let args = operands.iter().zip(params).zip(&generic_args);
+            let args = args.map(|((operand, param), ty)| match param {
+                Ty::Ref(Mutability::Not, _) => this.compared_operand(operand, ty),
+                Ty::Ref(Mutability::Mut, _) => this.assigned_operand(operand),
+                _ => this.as_operand(operand),
             });
             let args = args.collect();
             this.call_into(dest, expr, method, generic_args, args, span);
@@ -2379,7 +2383,15 @@ impl<'a> Builder<'a> {
         self.place_operand(temp)
     }
 
-    /// `p = e` and `p op= e`. The right-hand side is evaluated first, then the place, as
+    /// A mutable borrow of the place `operand` of a compound assignment, used once the right
+    /// operand is evaluated: `v += v.X` reads `v` meanwhile.
+    fn assigned_operand(&mut self, operand: &Expr) -> Operand {
+        let place = self.as_place_mut(operand, Mutability::Mut);
+        let temp = self.borrow_place(place, BorrowKind::Mut { two_phase: true }, operand.span);
+        self.place_operand(temp)
+    }
+
+    /// `p = e` and `p op= e` on two scalars. The right-hand side is evaluated first, then the place, as
     /// in rustc.
     fn lower_assign(&mut self, expr: &Expr) {
         let span = self.span_of(expr);

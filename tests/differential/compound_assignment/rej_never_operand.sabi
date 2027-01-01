@@ -1,0 +1,36 @@
+// `!` is coerced to what one impl takes, and has none of its own where there are several.
+//@ rustc: E0277
+//@ sabiko: E0306
+#[derive(Copy, Clone)]
+struct V {
+    X: i32,
+}
+
+impl AddAssign<i32> for V {
+    fn add_assign(&mut self, o: i32) {
+        self.X += o;
+    }
+}
+
+impl SubAssign<i32> for V {
+    fn sub_assign(&mut self, o: i32) {}
+}
+
+impl SubAssign<u8> for V {
+    fn sub_assign(&mut self, o: u8) {}
+}
+
+fn One(mut v: V) {
+    v += return;
+}
+
+fn Several(mut v: V) {
+    v -= return;
+}
+
+fn Left() {
+    let mut x = return;
+    x += 1;
+}
+
+fn Main() {}

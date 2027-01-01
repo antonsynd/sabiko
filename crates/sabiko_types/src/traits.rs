@@ -18,7 +18,8 @@
 
 use std::sync::Arc;
 
-use sabiko_resolve::{DefId, LangItem, OpTrait, PrimTy, ResolveResults};
+use sabiko_ast::UnOp;
+use sabiko_resolve::{DefId, LangItem, OpTrait, Operator, PrimTy, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
@@ -449,20 +450,28 @@ impl OperandTy {
 /// The built-in impl of the operator's trait `op` that could prove `ty: op<args>`: `core`'s
 /// for the primitives, each for the values and for a shared reference in place of either
 /// (`&i32: Add<i32>`), which gives the primitive: the left one's for a shift, whose operands
-/// may be of two integer types, the same for all the others. And `!: Not`. With a variable
+/// may be of two integer types, the same for all the others. A compound assignment's are for
+/// the primitive itself on the left and have no output. And `!: Not`. With a variable
 /// that several primitives fit there are several (`{integer}: Add<{integer}>`, `i32:
 /// Add<_>`), as rustc counts them.
 fn operator_impl(op: OpTrait, ty: &Ty, args: &[Ty], vars: &mut dyn Vars) -> Option<BuiltinImpl> {
+    let assigns = matches!(op.operator(), Operator::Assign(_));
     let when = |ty: Ty, args: Vec<Ty>, output: Ty| BuiltinImpl::When {
         ty,
         args,
         nested: Vec::new(),
-        output: Some(output),
+        output: (!assigns).then_some(output),
     };
-    if op == OpTrait::Not && ty.is_never() {
+    if op.operator() == Operator::Unary(UnOp::Not) && ty.is_never() {
         return Some(when(Ty::Never, Vec::new(), Ty::Never));
     }
-    let left = OperandTy::new(ty, vars)?;
+    let mut left = OperandTy::new(ty, vars)?;
+    if assigns {
+        match left.by_ref {
+            Some(true) => return None,
+            _ => left.by_ref = Some(false),
+        }
+    }
     let right = match args.first() {
         Some(rhs) => Some(OperandTy::new(rhs, vars)?),
         None => None,
@@ -2043,12 +2052,23 @@ impl<T: Tr + Copy> Clone for W<T> { fn clone(&self) -> W<T> { loop {} } }
             "&bool Not = &bool Not -> bool",
             "{f} Not = none",
             "! Not = ! Not -> !",
+            "i32 AddAssign i32 = i32 AddAssign i32",
+            "i32 AddAssign &i32 = i32 AddAssign &i32",
+            "{i} AddAssign &u8 = u8 AddAssign &u8",
+            "_ AddAssign &u8 = u8 AddAssign &u8",
+            "&i32 AddAssign i32 = none",
+            "i32 AddAssign u8 = none",
+            "i32 SubAssign _ = several",
+            "{i} MulAssign {i} = several",
+            "bool BitXorAssign bool = bool BitXorAssign bool",
+            "bool AddAssign bool = none",
+            "u8 ShlAssign &i64 = u8 ShlAssign &i64",
+            "u8 ShrAssign {i} = several",
+            "! AddAssign _ = none",
         ] {
             let (asked, expected) = row.split_once(" = ").unwrap();
             let words: Vec<&str> = asked.split(' ').collect();
-            let op = *(OpTrait::ALL.iter())
-                .find(|op| op.name() == words[1])
-                .unwrap();
+            let op = OpTrait::all().find(|op| op.name() == words[1]).unwrap();
             let tr = resolve.core_item(CoreItem::Operator(op)).unwrap();
             let args: Vec<Ty> = words.iter().skip(2).map(|t| parse(t)).collect();
             let found = items.builtin_impl(&parse(words[0]), tr, &args, &mut Literals);
@@ -2059,12 +2079,12 @@ impl<T: Tr + Copy> Clone for W<T> { fn clone(&self) -> W<T> { loop {} } }
                     ty,
                     args,
                     nested,
-                    output: Some(output),
+                    output,
                 }) if nested.is_empty() => {
                     let args: Vec<String> = args.iter().map(|a| a.display(&resolve)).collect();
-                    let (ty, output) = (ty.display(&resolve), output.display(&resolve));
-                    let asked = [&[ty, words[1].to_owned()][..], &args].concat();
-                    format!("{} -> {output}", asked.join(" "))
+                    let asked = [&[ty.display(&resolve), words[1].to_owned()][..], &args].concat();
+                    let output = output.map(|ty| format!(" -> {}", ty.display(&resolve)));
+                    asked.join(" ") + &output.unwrap_or_default()
                 }
                 other => panic!("{row}: {other:?}"),
             };

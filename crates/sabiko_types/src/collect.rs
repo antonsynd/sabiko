@@ -1446,7 +1446,7 @@ pub(crate) fn collect(
             items.builtin_traits.insert(tr, builtin);
         }
     }
-    for op in OpTrait::ALL {
+    for op in OpTrait::all() {
         if let Some(tr) = resolve.core_item(CoreItem::Operator(op)) {
             items.op_traits.insert(tr, op);
         }

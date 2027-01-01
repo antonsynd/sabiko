@@ -546,7 +546,9 @@ impl FnCx<'_, '_> {
             }
             ExprKind::AssignOp(_, lhs, rhs) => {
                 s.effect = true;
-                self.expr(lhs, Mode::Write, s);
+                let calls = self.types.operator_calls.contains_key(&e.id);
+                let mode = if calls { Mode::BorrowMut } else { Mode::Write };
+                self.expr(lhs, mode, s);
                 self.expr(rhs, Mode::Read, s);
             }
             ExprKind::DestructuringAssign(pat, rhs) => {

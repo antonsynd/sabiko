@@ -1,6 +1,6 @@
 // As `rej_block_operand_in_compound_assignment`, for a shift and the value of a loop.
 //@ rustc: E0277 E0308
-//@ sabiko: E0300
+//@ sabiko: E0300 E0306
 struct S;
 
 impl Not for S {
