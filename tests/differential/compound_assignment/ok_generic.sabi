@@ -1,0 +1,27 @@
+// Through the bound of a type parameter, whose argument decides the right operand.
+struct W<T> {
+    X: T,
+}
+
+impl<T: AddAssign> AddAssign for W<T> {
+    fn add_assign(&mut self, o: W<T>) {
+        self.X += o.X;
+    }
+}
+
+fn Own<T: AddAssign + Copy>(mut a: T, b: T) {
+    a += b;
+    a += a;
+}
+
+fn Other<T: AddAssign<U> + AddAssign<i64>, U>(a: &mut T, b: U, n: i64) {
+    *a += n;
+    *a += b;
+}
+
+fn Main() {
+    Own(1, 2);
+    Own(1.5, 2.5);
+    let mut w = W { X: W { X: 1u8 } };
+    w += W { X: W { X: 2 } };
+}

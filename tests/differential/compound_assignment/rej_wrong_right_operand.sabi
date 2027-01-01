@@ -1,0 +1,29 @@
+// Several impls, or those of a primitive, and none for the right operand.
+//@ rustc: E0277
+//@ sabiko: E0306
+#[derive(Copy, Clone)]
+struct V {
+    X: i32,
+}
+
+impl AddAssign<i32> for V {
+    fn add_assign(&mut self, o: i32) {
+        self.X += o;
+    }
+}
+
+impl AddAssign<u8> for V {
+    fn add_assign(&mut self, o: u8) {}
+}
+
+fn F(mut v: V, mut x: i32, mut f: f64, w: V) {
+    v += true;
+    v += &1;
+    x += w;
+    x -= &&2;
+    x *= &mut 2;
+    f += 1;
+    x <<= 1.5;
+}
+
+fn Main() {}

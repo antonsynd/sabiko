@@ -1,13 +1,13 @@
 //! The traits of the operators, Rust's `core::ops` (#117, decision 136): `a + b` is
-//! `Add::add(a, b)`, and so for the others. The compound assignments (`a += b`) have traits
-//! of their own in Rust, which are not here yet: they are for the language's types only.
+//! `Add::add(a, b)`, and so for the others, and `a += b` is `AddAssign::add_assign(&mut a, b)`
+//! (decision 137).
 //!
 //! They are `std::ops::Add` and so on there, outside the prelude; as for `Ordering`,
 //! `#[std_path]` makes the names visible everywhere until Sabiko has `use` for a program
 //! (Phase 9). An item of the program with one of the names hides it.
 //!
 //! The primitives have no `impl` blocks here: their implementations, for the values and for
-//! one reference on either side (`1 + &2`), are rules of the trait solver
+//! one reference on either side (`1 + &2`, `n += &2`), are rules of the trait solver
 //! (`ItemTypes::builtin_impl`), and monomorphisation lowers a call of their methods to the
 //! operator (`sabiko_mir::operator_calls`).
 
@@ -117,4 +117,74 @@ pub trait Not {
     type Output;
     /// `!self`.
     fn not(self) -> Self::Output;
+}
+
+/// The compound assignment `+=` of the addition.
+#[std_path]
+pub trait AddAssign<Rhs = Self> {
+    /// `self += rhs`.
+    fn add_assign(&mut self, rhs: Rhs);
+}
+
+/// The compound assignment `-=` of the subtraction.
+#[std_path]
+pub trait SubAssign<Rhs = Self> {
+    /// `self -= rhs`.
+    fn sub_assign(&mut self, rhs: Rhs);
+}
+
+/// The compound assignment `*=` of the multiplication.
+#[std_path]
+pub trait MulAssign<Rhs = Self> {
+    /// `self *= rhs`.
+    fn mul_assign(&mut self, rhs: Rhs);
+}
+
+/// The compound assignment `/=` of the division.
+#[std_path]
+pub trait DivAssign<Rhs = Self> {
+    /// `self /= rhs`.
+    fn div_assign(&mut self, rhs: Rhs);
+}
+
+/// The compound assignment `%=` of the remainder.
+#[std_path]
+pub trait RemAssign<Rhs = Self> {
+    /// `self %= rhs`.
+    fn rem_assign(&mut self, rhs: Rhs);
+}
+
+/// The compound assignment `&=` of the bitwise (for `bool` logical) and.
+#[std_path]
+pub trait BitAndAssign<Rhs = Self> {
+    /// `self &= rhs`.
+    fn bitand_assign(&mut self, rhs: Rhs);
+}
+
+/// The compound assignment `|=` of the bitwise (for `bool` logical) or.
+#[std_path]
+pub trait BitOrAssign<Rhs = Self> {
+    /// `self |= rhs`.
+    fn bitor_assign(&mut self, rhs: Rhs);
+}
+
+/// The compound assignment `^=` of the bitwise (for `bool` logical) exclusive or.
+#[std_path]
+pub trait BitXorAssign<Rhs = Self> {
+    /// `self ^= rhs`.
+    fn bitxor_assign(&mut self, rhs: Rhs);
+}
+
+/// The compound assignment `<<=` of the left shift.
+#[std_path]
+pub trait ShlAssign<Rhs = Self> {
+    /// `self <<= rhs`.
+    fn shl_assign(&mut self, rhs: Rhs);
+}
+
+/// The compound assignment `>>=` of the right shift.
+#[std_path]
+pub trait ShrAssign<Rhs = Self> {
+    /// `self >>= rhs`.
+    fn shr_assign(&mut self, rhs: Rhs);
 }

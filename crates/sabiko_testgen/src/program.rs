@@ -362,8 +362,9 @@ fn GenOr<T>(o: GenOpt<T>, d: T) -> T { match o { GenOpt::Yes(v) => v, GenOpt::No
 /// `GenTaken(GenOnce { V: e })` and `GenTaken(GenVia { I: GenOnce { V: e } })` are `e`,
 /// with its loans if it is a reference; and `GenNum<T>` has operators (#117, decision
 /// 136): `GenNum { V: e } - f` and `1i32 << GenNum { V: e }` are `e`, `GenNum { V: e } + f`
-/// is `f` and `-GenNum { V: e }` is `e`, with its loans. `GenBits(a, b)` and `GenNot(a)` are
-/// the operators of a type parameter. One line each, at column 0, so no statement is ever
+/// is `f` and `-GenNum { V: e }` is `e`, with its loans; `n += f` makes `n.V` `f` (decision
+/// 137). `GenBits(a, b)`, `GenMasked(a, b)` and `GenNot(a)` are the operators of a type
+/// parameter. One line each, at column 0, so no statement is ever
 /// inserted into them.
 pub const TRAIT_HELPERS: &str = "trait GenKeep { fn Keep(self) -> Self; fn KeepRef(&self) -> &Self { self } }\n\
 impl<T> GenKeep for T { fn Keep(self) -> Self { self } }\n\
@@ -400,8 +401,10 @@ impl<T> Add<T> for GenNum<T> { type Output = T; fn add(self, o: T) -> T { PrintL
 impl<T> Sub<T> for GenNum<T> { type Output = T; fn sub(self, o: T) -> T { PrintLine(\"sub\"); self.V } }\n\
 impl<T> Shl<GenNum<T>> for i32 { type Output = T; fn shl(self, o: GenNum<T>) -> T { o.V } }\n\
 impl<T> Neg for GenNum<T> { type Output = T; fn neg(self) -> T { self.V } }\n\
+impl<T> AddAssign<T> for GenNum<T> { fn add_assign(&mut self, o: T) { PrintLine(\"add_assign\"); self.V = o; } }\n\
 impl<T> Not for GenNum<T> { type Output = GenNum<T>; fn not(self) -> GenNum<T> { self } }\n\
 fn GenBits<T: BitXor>(a: T, b: T) -> T::Output { a ^ b }\n\
+fn GenMasked<T: BitXorAssign<U> + BitAndAssign<U>, U: Copy>(mut a: T, b: U) -> T { a ^= b; a &= b; a }\n\
 fn GenNot<T: Not>(a: T) -> T::Output { !a }\n";
 
 /// Generic functions using `?` (decision 93) that the bodies of a program with
@@ -807,6 +810,17 @@ impl Program {
                     out,
                     "impl Drop for {0} {{\n    fn drop(&mut self) {{\n        Print(\"drop {0} \");\n        PrintLine(self{leaf});\n    }}\n}}\n",
                     s.name
+                );
+            }
+            if self.traits {
+                // `s += (n,)` prints, and changes an `i32` field (#117, decision 137).
+                let i32_ = ValTy::Prim(Prim::Int(IntTy::I32));
+                let field = s.fields.iter().find(|f| f.ty == i32_);
+                let _ = writeln!(
+                    out,
+                    "impl AddAssign<(i32,)> for {0} {{ fn add_assign(&mut self, o: (i32,)) {{ Print(\"{0} += \"); PrintLine(o.0);{1} }} }}\n",
+                    s.name,
+                    field.map_or(String::new(), |f| format!(" self.{} ^= o.0;", f.name))
                 );
             }
         }

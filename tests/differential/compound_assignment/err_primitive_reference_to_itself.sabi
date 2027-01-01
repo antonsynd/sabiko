@@ -1,0 +1,6 @@
+// A reference to the place is still alive at the call, unlike a value read from it.
+
+fn Main() {
+    let mut x = 1;
+    x += &x;
+}

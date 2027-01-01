@@ -1,0 +1,68 @@
+// The compound assignments through the bound of a type parameter: of the primitives, with a
+// value or a reference on the right, and of the program's types; and by the method's name.
+struct W<T> {
+    X: T,
+}
+
+impl<T: AddAssign> AddAssign for W<T> {
+    fn add_assign(&mut self, o: W<T>) {
+        self.X += o.X;
+    }
+}
+
+impl<T: AddAssign + Copy> MulAssign<i32> for W<T> {
+    fn mul_assign(&mut self, n: i32) {
+        let b = self.X;
+        let mut i = 1;
+        while i < n {
+            self.X += b;
+            i += 1;
+        }
+    }
+}
+
+fn Sum<T: AddAssign + Copy>(xs: &[T], mut sum: T) -> T {
+    let mut i = 0;
+    while i < xs.len() {
+        sum += xs[i];
+        i += 1;
+    }
+    sum
+}
+
+fn Mix<T: BitXorAssign<U> + ShrAssign<U>, U: Copy>(t: &mut T, u: U) {
+    *t ^= u;
+    *t >>= u;
+}
+
+trait Total {
+    fn Add3(&mut self);
+}
+
+impl<T: AddAssign<i32>> Total for T {
+    fn Add3(&mut self) {
+        *self += 1;
+        *self += 2;
+    }
+}
+
+fn Main() {
+    PrintLine(Sum(&[1, 2, 3], 4));
+    PrintLine(Sum(&[200u8, 50], 5));
+    PrintLine(Sum(&[0.5, 1.5], 0.25));
+    let mut n = 1000;
+    Mix(&mut n, 3);
+    Mix(&mut n, &2);
+    PrintLine(n);
+    let mut w = W { X: W { X: 5 } };
+    w += W { X: W { X: 2 } };
+    w.X *= 4;
+    w.X.X.Add3();
+    PrintLine(w.X.X);
+    let mut i = 1;
+    i.add_assign(4);
+    i.sub_assign(&2);
+    AddAssign::add_assign(&mut i, 6);
+    i32::mul_assign(&mut i, 7);
+    PrintLine(i);
+}

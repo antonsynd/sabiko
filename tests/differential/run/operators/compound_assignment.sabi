@@ -1,0 +1,167 @@
+// The compound assignments of the program's types (#117, decision 137): which impl runs, in
+// which order the operands are evaluated, and what is dropped when.
+#[derive(Copy, Clone)]
+struct V {
+    X: i32,
+}
+
+impl AddAssign for V {
+    fn add_assign(&mut self, o: V) {
+        self.X += o.X;
+    }
+}
+
+impl AddAssign<i32> for V {
+    fn add_assign(&mut self, o: i32) {
+        self.X += o * 10;
+    }
+}
+
+impl ShlAssign<u8> for V {
+    fn shl_assign(&mut self, o: u8) {
+        self.X <<= o;
+    }
+}
+
+struct D {
+    N: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {
+        Print("~");
+        PrintLine(self.N);
+    }
+}
+
+impl AddAssign for D {
+    fn add_assign(&mut self, o: D) {
+        PrintLine("add");
+        self.N += o.N;
+    }
+}
+
+impl SubAssign<i32> for D {
+    fn sub_assign(&mut self, o: i32) {
+        self.N -= o;
+    }
+}
+
+enum Shape {
+    Empty,
+    Full(i32),
+}
+
+impl BitOrAssign<i32> for Shape {
+    fn bitor_assign(&mut self, o: i32) {
+        match self {
+            Shape::Full(n) => *n |= o,
+            Shape::Empty => *self = Shape::Full(o),
+        }
+    }
+}
+
+struct Unit;
+
+impl MulAssign<()> for Unit {
+    fn mul_assign(&mut self, o: ()) {
+        PrintLine("unit");
+    }
+}
+
+impl AddAssign<Unit> for i32 {
+    fn add_assign(&mut self, o: Unit) {
+        *self += 100;
+    }
+}
+
+fn At(i: usize) -> usize {
+    Print("at ");
+    i
+}
+
+fn Value(n: i32) -> i32 {
+    Print("value ");
+    n
+}
+
+fn Place(v: &mut V) -> &mut V {
+    Print("place ");
+    v
+}
+
+fn Mk(n: i32) -> D {
+    D { N: n }
+}
+
+fn Values() {
+    let mut v = V { X: 2 };
+    v += V { X: 3 };
+    PrintLine(v.X);
+    v += 5;
+    PrintLine(v.X);
+    v <<= 3;
+    PrintLine(v.X);
+    v += v;
+    v += v.X;
+    PrintLine(v.X);
+    let r = &mut v;
+    *r += r.X;
+    PrintLine(r.X);
+    let mut s = Shape::Empty;
+    s |= 5;
+    s |= 8;
+    if let Shape::Full(n) = s {
+        PrintLine(n);
+    }
+    let (mut a, mut b) = (Unit, Unit);
+    a *= (b *= ());
+    let mut n = 1;
+    n += Unit;
+    n += 1;
+    n += &1;
+    PrintLine(n);
+}
+
+fn Order() {
+    let mut a = [V { X: 1 }, V { X: 2 }];
+    a[At(1)] += Value(1);
+    PrintLine(a[1].X);
+    *Place(&mut a[0]) += Value(2);
+    PrintLine(a[0].X);
+    let mut i = 0;
+    a[i] += {
+        i = 1;
+        1
+    };
+    Print(a[0].X);
+    Print(" ");
+    PrintLine(a[1].X);
+    // A primitive's right operand comes first, unless it is a reference: a call then.
+    let mut b = [1, 2];
+    b[At(1)] += Value(1);
+    b[At(0)] += &Value(2);
+    Print(b[0]);
+    Print(" ");
+    PrintLine(b[1]);
+}
+
+fn Drops(c: bool) {
+    let mut d = Mk(1);
+    d += Mk(2);
+    d += {
+        let e = Mk(30);
+        Mk(4)
+    };
+    d -= Mk(50).N;
+    PrintLine(d.N);
+    d += if c { Mk(7) } else { return };
+    PrintLine("end");
+}
+
+fn Main() {
+    Values();
+    Order();
+    Drops(true);
+    Drops(false);
+}

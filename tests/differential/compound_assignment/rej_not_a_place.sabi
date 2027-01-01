@@ -1,0 +1,22 @@
+// The left operand must be a place.
+//@ rustc: E0067
+//@ sabiko: E0310
+#[derive(Copy, Clone)]
+struct V {
+    X: i32,
+}
+
+impl AddAssign<i32> for V {
+    fn add_assign(&mut self, o: i32) {
+        self.X += o;
+    }
+}
+
+fn Mk() -> V {
+    V { X: 1 }
+}
+
+fn Main() {
+    Mk() += 1;
+    1 += &1;
+}

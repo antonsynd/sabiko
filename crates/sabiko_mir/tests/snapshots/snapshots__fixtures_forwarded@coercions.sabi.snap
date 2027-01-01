@@ -1,6 +1,6 @@
 ---
 source: crates/sabiko_mir/tests/snapshots.rs
-expression: "sabiko_mir::pretty::print_bodies(&bodies, &resolve, &typeck)"
+expression: "sabiko_mir::pretty::print_user_bodies(&bodies, &resolve, &typeck)"
 input_file: crates/sabiko_mir/tests/fixtures/coercions.sabi
 ---
 fn Read(_1: &i32, _2: &i32) -> i32 {
@@ -59,7 +59,7 @@ fn Generic(_1: &mut i32) -> i32 {
     bb0: {
         StorageLive(_2);
         StorageLive(_3);
-        _3 = &two_phase mut (*_1);
+        _3 = &mut (*_1);
         _2 = Id::<&mut i32>(move _3) -> bb1;
     }
 
@@ -115,7 +115,7 @@ fn Main() {
         _2 = &mut _1;
         StorageLive(_3);
         StorageLive(_4);
-        _4 = &two_phase mut (*_2);
+        _4 = &mut (*_2);
         _3 = Bump(move _4) -> bb1;
     }
 
@@ -153,7 +153,7 @@ fn Main() {
         StorageDead(_16);
         StorageLive(_17);
         StorageLive(_18);
-        _18 = &two_phase mut (*_15);
+        _18 = &mut (*_15);
         _17 = View(move _18) -> bb3;
     }
 

@@ -1,0 +1,7 @@
+// `n += &m` is a call, whose panic is the operator's.
+fn Main() {
+    let mut n = 250u8;
+    let m = 10;
+    PrintLine(n);
+    n += &m;
+}

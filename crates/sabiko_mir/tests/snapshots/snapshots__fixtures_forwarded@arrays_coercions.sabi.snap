@@ -156,7 +156,7 @@ fn Fill(_1: &mut [i32], _2: i32) -> i32 {
         StorageLive(_9);
         StorageLive(_10);
         StorageLive(_11);
-        _11 = &two_phase mut (*_1);
+        _11 = &mut (*_1);
         _10 = Head(move _11) -> bb2;
     }
 

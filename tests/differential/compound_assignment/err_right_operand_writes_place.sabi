@@ -1,0 +1,19 @@
+// The right operand may read the borrowed place, not write it.
+#[derive(Copy, Clone)]
+struct V {
+    X: i32,
+}
+
+impl AddAssign<i32> for V {
+    fn add_assign(&mut self, o: i32) {
+        self.X += o;
+    }
+}
+
+fn Main() {
+    let mut v = V { X: 1 };
+    v += {
+        v.X = 9;
+        1
+    };
+}

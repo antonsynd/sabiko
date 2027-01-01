@@ -1,0 +1,8 @@
+// Two primitives must be one, rustc reporting the impl too.
+//@ rustc: E0277 E0308
+//@ sabiko: E0300
+fn Main() {
+    let mut x = 1u8;
+    x += 1i32;
+    x += &1i32;
+}

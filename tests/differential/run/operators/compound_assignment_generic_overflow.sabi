@@ -1,0 +1,10 @@
+// An overflow in a generic function is at its operator.
+fn Shift<T: ShlAssign<U>, U>(mut t: T, u: U) -> T {
+    t <<= u;
+    t
+}
+
+fn Main() {
+    PrintLine(Shift(1i32, &4u8));
+    PrintLine(Shift(1i32, 32));
+}

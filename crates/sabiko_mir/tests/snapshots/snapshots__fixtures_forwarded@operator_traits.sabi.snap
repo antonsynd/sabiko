@@ -64,6 +64,21 @@ fn <D as Neg>::neg(_1: D) -> i32 {
     }
 }
 
+fn <D as AddAssign<i32>>::add_assign(_1: &mut D, _2: i32) {
+    let mut _0: ();
+    let mut _3: i32;
+
+    bb0: {
+        (*_1).X = Add(copy (*_1).X, copy _2);
+        _0 = const ();
+        goto -> bb1;
+    }
+
+    bb1: {
+        return;
+    }
+}
+
 fn Values(_1: D, _2: D) -> i32 {
     let mut _0: i32;
     let mut _3: D;
@@ -143,12 +158,55 @@ fn References(_1: &i32, _2: &i32) -> i32 {
     }
 }
 
+fn Assign(_1: &mut D, _2: &mut [i32], _3: usize) {
+    let mut _0: ();
+    let mut _4: ();
+    let mut _5: &mut D;
+    let mut _6: i32;
+    let mut _7: ();
+    let mut _8: usize;
+    let mut _9: &mut i32;
+    let mut _10: &i32;
+
+    bb0: {
+        StorageLive(_4);
+        StorageLive(_5);
+        _5 = &mut (*_1);
+        _4 = <D as AddAssign<i32>>::add_assign(move _5, copy (*_1).X) -> bb1;
+    }
+
+    bb1: {
+        StorageDead(_5);
+        StorageDead(_4);
+        StorageLive(_8);
+        _8 = copy _3;
+        StorageLive(_9);
+        _9 = &mut (*_2)[_8];
+        (*_9) = Sub(copy (*_9), copy (*_1).X);
+        goto -> bb2;
+    }
+
+    bb2: {
+        StorageDead(_9);
+        StorageDead(_8);
+        _0 = const ();
+        goto -> bb3;
+    }
+
+    bb3: {
+        return;
+    }
+}
+
 fn Main() {
     let mut _0: ();
     let mut _1: i32;
     let mut _2: u8;
     let mut _3: &u8;
     let mut _4: u8;
+    let mut _5: i32;
+    let mut _6: &i32;
+    let mut _7: i32;
 
     bb0: {
         StorageLive(_1);
@@ -169,11 +227,23 @@ fn Main() {
         StorageDead(_4);
         StorageDead(_3);
         StorageDead(_2);
-        _0 = const ();
-        goto -> bb3;
+        StorageLive(_5);
+        StorageLive(_6);
+        StorageLive(_7);
+        _7 = const 4_i32;
+        _6 = &_7;
+        _5 = GenericAssign::<i32, &i32>(const 2_i32, copy _6) -> bb3;
     }
 
     bb3: {
+        StorageDead(_7);
+        StorageDead(_6);
+        StorageDead(_5);
+        _0 = const ();
+        goto -> bb4;
+    }
+
+    bb4: {
         return;
     }
 }
@@ -234,6 +304,37 @@ fn Generic<&u8, i32>(_1: &u8, _2: i32) -> u8 {
     }
 
     bb4: {
+        return;
+    }
+}
+
+fn GenericAssign<i32, &i32>(_1: i32, _2: &i32) -> i32 {
+    let mut _0: i32;
+    let mut _3: ();
+    let mut _4: &mut i32;
+    let mut _5: &i32;
+
+    bb0: {
+        StorageLive(_4);
+        _4 = &mut _1;
+        StorageLive(_5);
+        _5 = copy _2;
+        goto -> bb1;
+    }
+
+    bb1: {
+        (*_4) = Mul(copy (*_4), copy (*_5));
+        goto -> bb2;
+    }
+
+    bb2: {
+        StorageDead(_5);
+        StorageDead(_4);
+        _0 = copy _1;
+        goto -> bb3;
+    }
+
+    bb3: {
         return;
     }
 }

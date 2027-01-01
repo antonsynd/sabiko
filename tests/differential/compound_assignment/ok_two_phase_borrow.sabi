@@ -1,0 +1,43 @@
+// The place is borrowed in two phases: the right operand reads it, and what it lies in.
+#[derive(Copy, Clone)]
+struct V {
+    X: i32,
+}
+
+impl AddAssign<i32> for V {
+    fn add_assign(&mut self, o: i32) {
+        self.X += o;
+    }
+}
+
+impl AddAssign for V {
+    fn add_assign(&mut self, o: V) {
+        self.X += o.X;
+    }
+}
+
+struct Pair {
+    A: V,
+    B: V,
+}
+
+fn Fields(p: &mut Pair, mut v: V) {
+    v += v.X;
+    v += v;
+    p.A += p.B;
+    p.B += p.A.X;
+    p.A += p.A;
+}
+
+fn Elements(a: &mut [V], i: usize) {
+    a[i] += a[0].X;
+    a[0] += a[i];
+    a[i] += { a.len() as i32 };
+}
+
+fn Shared(v: &mut V) {
+    let r = &v.X;
+    *v += *r;
+}
+
+fn Main() {}

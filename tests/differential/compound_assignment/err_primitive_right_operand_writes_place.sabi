@@ -1,0 +1,9 @@
+// The place of a primitive is borrowed first as well when the operator is a call.
+
+fn Main() {
+    let mut i = 1;
+    i += &{
+        i = 5;
+        1
+    };
+}

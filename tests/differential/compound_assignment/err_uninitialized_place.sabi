@@ -1,0 +1,16 @@
+// The place must hold a value.
+#[derive(Copy, Clone)]
+struct V {
+    X: i32,
+}
+
+impl AddAssign<i32> for V {
+    fn add_assign(&mut self, o: i32) {
+        self.X += o;
+    }
+}
+
+fn Main() {
+    let mut v: V;
+    v += 1;
+}

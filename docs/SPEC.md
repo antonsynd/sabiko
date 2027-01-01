@@ -37,5 +37,5 @@ places, #346), modules and `use`, explicit lifetimes and references in struct fi
 a signature, struct update (`S { ..s }`), `const` generics, closures, function pointer types
 and function values (E0317), `dyn Trait` and `impl Trait`, qualified paths (`<T as
 Trait>::Name`; E0103 in a type), `extern` blocks, struct and enum values in constants
-(E0315), compound assignment on user types (`a += b`, E0306, #117), and macros (E0101 for
+(E0315), and macros (E0101 for
 `macro_rules!`, E0100 in a body). `unsafe` is not planned (decision 13).

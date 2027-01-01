@@ -1,0 +1,27 @@
+// No impl for the type on the left, whatever the right operand is.
+//@ rustc: E0368
+//@ sabiko: E0306
+struct S;
+
+impl Add for S {
+    type Output = S;
+    fn add(self, o: S) -> S {
+        o
+    }
+}
+
+fn Mk<T>() -> T {
+    Panic("")
+}
+
+fn F<T: Add>(mut s: S, mut b: bool, mut f: f64, r: &mut i32, mut t: T, u: T, mut w: &str) {
+    s += S;
+    s -= Mk();
+    b += true;
+    f &= 1.0;
+    r += 1;
+    t += u;
+    w += "a";
+}
+
+fn Main() {}

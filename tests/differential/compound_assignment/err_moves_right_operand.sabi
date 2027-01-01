@@ -1,0 +1,18 @@
+// The right operand is moved.
+
+struct M {
+    N: i32,
+}
+
+impl SubAssign for M {
+    fn sub_assign(&mut self, o: M) {
+        self.N -= o.N;
+    }
+}
+
+fn Main() {
+    let mut a = M { N: 1 };
+    let b = M { N: 2 };
+    a -= b;
+    a -= b;
+}

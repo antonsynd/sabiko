@@ -1,0 +1,12 @@
+// The place is evaluated, and its index checked, before the right operand of a call.
+fn Value() -> i32 {
+    PrintLine("value");
+    1
+}
+
+fn Main() {
+    let mut a = [1, 2];
+    let i = a.len();
+    a[i - 1] += &Value();
+    a[i] += &Value();
+}

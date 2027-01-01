@@ -1,0 +1,28 @@
+// A compound assignment that calls a method borrows its place (#117, decision 137).
+#[derive(Copy, Clone)]
+struct N {
+    V: i32,
+}
+
+impl AddAssign<i32> for N {
+    fn add_assign(&mut self, o: i32) {
+        self.V += o;
+    }
+}
+
+fn Immutable(n: N, x: i32, r: &N) {
+    n += 1; //~ ERROR E0402 cannot borrow `n` as mutable, as `n` is not declared as mutable
+    x += &1; //~ ERROR E0402 cannot borrow `x` as mutable, as `x` is not declared as mutable
+    *r += 1; //~ ERROR E0404 cannot borrow
+}
+
+fn Conflicts(mut n: N, mut x: i32) {
+    n += {
+        n.V = 2; //~ ERROR E0410 cannot assign to `n.V` because it is borrowed
+        1
+    };
+    x += &x; //~ ERROR E0408 cannot borrow `x` as mutable because it is also borrowed as immutable
+    n += n.V;
+}
+
+fn Main() {}

@@ -106,12 +106,15 @@ fn arithmetic_operators() {
 struct P<T> { X: T }
 impl<T: Add> Add for P<T> { type Output = P<T::Output>; fn add(self, o: P<T>) -> P<T::Output> { P { X: self.X + o.X } } }
 impl<T> Mul<i64> for P<T> { type Output = i64; fn mul(self, o: i64) -> i64 { o } }
+impl<T: AddAssign> AddAssign for P<T> { fn add_assign(&mut self, o: P<T>) { self.X += o.X; } }
 fn Mk<T>() -> T { loop {} }
 ";
     for line in [
         "let p = P { X: 1 }; s = s + (p + p + p) * s;",
         "let n = 1; let m = &n * &2 + 3; s = s + &((-&m - &1) as i64);",
         "let mut o = Mk(); s = s + o; let q = 1 + o; o = 1i64;",
+        "let mut p = P { X: 1 }; p += p; s += &1; s -= p * 2;",
+        "let mut n = 1; n += &2; let mut o = Mk(); s += o; o = 1i64;",
     ] {
         check(items, line, 1000);
     }

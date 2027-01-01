@@ -1,0 +1,7 @@
+// The place may not be moved while it is borrowed.
+
+fn G<T: AddAssign>(mut a: T) {
+    a += a;
+}
+
+fn Main() {}

@@ -1,0 +1,40 @@
+// The compound assignments call the methods of their traits (#117, decision 137): what is
+// reported where no impl fits, and where the place cannot be borrowed.
+#[derive(Copy, Clone)]
+struct N {
+    V: i32,
+}
+
+impl AddAssign<i32> for N {
+    fn add_assign(&mut self, o: i32) {
+        self.V += o;
+    }
+}
+
+fn LeftHasNone<T: Add>(mut n: N, r: &mut i32, mut t: T, u: T) {
+    n -= 1; //~ ERROR E0306 binary assignment operation `-=` cannot be applied to type `N`
+    r += 1; //~ ERROR E0306 binary assignment operation `+=` cannot be applied to type `&mut i32`
+    t += u; //~ ERROR E0306 binary assignment operation `+=` cannot be applied to type `T`
+}
+
+fn OneOther(mut n: N) {
+    n += 1.5; //~ ERROR E0300 mismatched types
+}
+
+fn RightFitsNone(mut x: i32, n: N) {
+    x += n; //~ ERROR E0306 cannot add-assign `N` to `i32`
+    x %= &&2; //~ ERROR E0306 cannot calculate and assign the remainder of `i32` divided by `&&{integer}`
+    x |= 1.5; //~ ERROR E0306 no implementation for `i32 |= {float}`
+}
+
+fn Result(mut n: N) -> i32 {
+    n += 1 //~ ERROR E0300 mismatched types
+}
+
+fn Undecided<T>() -> T {
+    let mut x = 1u8;
+    x += Undecided(); //~ ERROR E0313 type annotations needed
+    Panic("x")
+}
+
+fn Main() {}

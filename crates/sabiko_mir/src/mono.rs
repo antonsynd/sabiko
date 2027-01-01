@@ -19,8 +19,8 @@ use sabiko_types::{ConstValue, ItemTypes, Ty, TypeckResults};
 
 use crate::shims::Shims;
 use crate::{
-    AggregateKind, Body, CleanupScope, Local, LocalKind, Operand, Place, PlaceElem, Rvalue,
-    StatementKind, TerminatorKind,
+    AggregateKind, Body, BorrowKind, CleanupScope, Local, LocalKind, Operand, Place, PlaceElem,
+    Rvalue, StatementKind, TerminatorKind,
 };
 
 /// How deep a chain of instances may get, each instantiated from the one before at a
@@ -470,6 +470,9 @@ impl LimitReports {
 /// (decision 84). A call of a block's method that is not generic then names no instance;
 /// one still naming a method without a body names its shim (decision 122), unless it only
 /// copies. A call of the prelude's `CloneFrom` becomes one of the function for its type.
+///
+/// The two-phase borrows become ordinary ones: only the borrow checker tells them apart, and
+/// the call one is for may become an operator here.
 fn resolve_trait_calls(
     body: &mut Body,
     resolve: &ResolveResults,
@@ -478,6 +481,13 @@ fn resolve_trait_calls(
 ) {
     let Body { blocks, locals, .. } = body;
     for data in blocks {
+        for stmt in &mut data.statements {
+            if let StatementKind::Assign(_, Rvalue::Ref(BorrowKind::Mut { two_phase }, _)) =
+                &mut stmt.kind
+            {
+                *two_phase = false;
+            }
+        }
         let term = data.terminator.as_mut().expect("block has a terminator");
         if let TerminatorKind::Call {
             func,

@@ -1,0 +1,24 @@
+// The primitives' assignments take a reference to the right operand too, and a read of the
+// place before it is written is no conflict.
+fn Operators(mut x: i32, y: &i32, mut f: f64, mut b: bool, mut l: i64) {
+    x += y;
+    x -= &2;
+    x *= &{ x };
+    x <<= &3u8;
+    l >>= y;
+    f /= &2.0;
+    b ^= &true;
+    b |= &b.clone();
+}
+
+fn Places(r: &mut i32, t: &mut (i32, i32), a: &mut [i32]) {
+    *r += &1;
+    t.0 += &t.1;
+    a[0] += &First(a);
+}
+
+fn First(a: &[i32]) -> i32 {
+    a[0]
+}
+
+fn Main() {}

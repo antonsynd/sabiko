@@ -1,1 +1,1 @@
-mod SabikoStd { pub use std::cmp::Ordering; pub use std::ops::{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Rem, Shl, Shr, Sub}; } use SabikoStd::*;
+mod SabikoStd { pub use std::cmp::Ordering; pub use std::ops::{Add, AddAssign, BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Div, DivAssign, Mul, MulAssign, Neg, Not, Rem, RemAssign, Shl, ShlAssign, Shr, ShrAssign, Sub, SubAssign}; } use SabikoStd::*;

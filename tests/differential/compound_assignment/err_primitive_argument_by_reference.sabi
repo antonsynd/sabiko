@@ -1,0 +1,7 @@
+// Of a primitive too where the right operand is a reference: it is a call then.
+
+fn F(x: i32, y: &i32) {
+    x += y;
+}
+
+fn Main() {}

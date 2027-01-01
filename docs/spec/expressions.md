@@ -71,8 +71,9 @@ Part of [SPEC.md](../SPEC.md).
     coerced to (`x == return true` for `x: i32`, a struct with one `Add` block, but not
     `1 == return true`, whose `{integer}` has one per integer type, nor `1i32 + return`,
     as `i32` has `Add<i32>` and `Add<&i32>`, nor `s == return true` for `s: &str`, as `&A`
-    has two for `==`): E0306. Compound assignment rejects it, as does unary `-` (E0307);
-    unary `!` and `&& ||` accept it. A `!` left operand compares only with another `!`. A
+    has two for `==`): E0306. So does a compound assignment (`v += return` with one
+    `AddAssign` block for `v`'s type, but not `x += return` for an `i32`). Unary `-`
+    rejects it (E0307); unary `!` and `&& ||` accept it. A `!` left operand compares only with another `!`. A
     referent is not coerced: `&n == &return` is E0306. A diverging variable (`let y =
     return;`) that nothing decides before the end is judged as `!` (a literal decides it:
     `let mut y = return; y = 5; y + 1` adds integers), and so is an open variable a later
@@ -136,8 +137,17 @@ Part of [SPEC.md](../SPEC.md).
 
 - Assignment `p = e` and compound assignment `p op= e` require `p` to be a place: a local
   (not a constant), a field of a place, or a dereference (E0310). Their value is `()`.
-  Compound assignment works on primitive values only, with an operand of the same type (any
-  integer for a shift); `a += b` on other types waits for `AddAssign` (#117).
+- `p += e` and the other compound assignments (`-= *= /= %= &= |= ^= <<= >>=`) are calls of
+  `AddAssign::add_assign(&mut p, e)` and the methods of the other traits (decision 137). For
+  two primitives of one type (two integers for a shift) it is the operator itself, and for a
+  primitive with a reference to one (`n += &2`); two primitives of different types are E0300,
+  a type without an implementation is E0306 (rustc's E0368 and E0277). The right operand's
+  type follows from the implementations as for a binary operator.
+  - For two primitives `e` is evaluated before `p`. Anything else is a call, `n += &e`
+    included: `p` is evaluated first, its index is checked and it is borrowed in two phases,
+    so that `e` may read it (`v += v.X`) but not write, move or mutably borrow it.
+  - As a borrow, a call needs `p` to be mutable (E0402, E0404) and initialised (E0405), and
+    no other loan of it alive.
 - Destructuring assignment (#50, decision 70): when the left side of `=` is a tuple, `()`,
   a struct literal, a variant call `E::V(..)` or `_` (through parentheses), it is read as
   a pattern and the assignment means what rustc desugars it to, `{ let (x, y) = e; a = x;

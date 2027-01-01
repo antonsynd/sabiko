@@ -129,6 +129,32 @@ input_file: crates/sabiko_codegen/tests/fixtures/operator_traits.sabi
     ret
   }
 
+  .method public hidebysig static void '<D as core::AddAssign<i32>>::add_assign'(valuetype 'D'& 'self', int32 'o') cil managed
+  {
+    .maxstack 4
+  BB0:
+    ldarg.0
+    ldarg.0
+    ldfld int32 'D'::'X'
+    conv.i8
+    ldarg.1
+    conv.i8
+    add
+    dup
+    dup
+    conv.i4
+    conv.i8
+    beq L1
+    ldstr "operator_traits.sabi:27:9"
+    call void [Sabiko.Runtime]Sabiko.Runtime.Checks::AddOverflow(string)
+    ldnull
+    throw
+  L1:
+    conv.i4
+    stfld int32 'D'::'X'
+    ret
+  }
+
   .method public hidebysig static int32 'Values'(valuetype 'D' 'a', valuetype 'D' 'b') cil managed
   {
     .maxstack 2
@@ -165,7 +191,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/operator_traits.sabi
     conv.i4
     conv.i8
     beq L1
-    ldstr "operator_traits.sabi:30:5"
+    ldstr "operator_traits.sabi:36:5"
     call void [Sabiko.Runtime]Sabiko.Runtime.Checks::MultiplyOverflow(string)
     ldnull
     throw
@@ -182,7 +208,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/operator_traits.sabi
     conv.i4
     conv.i8
     beq L2
-    ldstr "operator_traits.sabi:30:13"
+    ldstr "operator_traits.sabi:36:13"
     call void [Sabiko.Runtime]Sabiko.Runtime.Checks::NegateOverflow(string)
     ldnull
     throw
@@ -199,12 +225,70 @@ input_file: crates/sabiko_codegen/tests/fixtures/operator_traits.sabi
     conv.i4
     conv.i8
     beq L3
-    ldstr "operator_traits.sabi:30:5"
+    ldstr "operator_traits.sabi:36:5"
     call void [Sabiko.Runtime]Sabiko.Runtime.Checks::AddOverflow(string)
     ldnull
     throw
   L3:
     conv.i4
+    ret
+  }
+
+  .method public hidebysig static void 'Assign'(valuetype 'D'& 'd', valuetype [System.Runtime]System.Span`1<int32> 'xs', native uint 'i') cil managed
+  {
+    .maxstack 4
+    .locals init (
+      [0] native uint '_8',
+      [1] int32& '_9'
+    )
+  BB0:
+    ldarg.0
+    ldarg.0
+    ldfld int32 'D'::'X'
+    call void 'OperatorTraits'::'<D as core::AddAssign<i32>>::add_assign'(valuetype 'D'&, int32)
+  BB1:
+    ldarg.2
+    stloc.0
+    ldloc.0
+    ldarga.s 1
+    call instance int32 valuetype [System.Runtime]System.Span`1<int32>::get_Length()
+    conv.i
+    blt.un L1
+    ldarga.s 1
+    call instance int32 valuetype [System.Runtime]System.Span`1<int32>::get_Length()
+    conv.u
+    ldloc.0
+    ldstr "operator_traits.sabi:45:5"
+    call void [Sabiko.Runtime]Sabiko.Runtime.Checks::IndexOutOfBounds(native uint, native uint, string)
+    ldnull
+    throw
+  L1:
+    ldarga.s 1
+    ldloc.0
+    conv.i4
+    call instance !0& valuetype [System.Runtime]System.Span`1<int32>::get_Item(int32)
+    stloc.1
+    ldloc.1
+    ldloc.1
+    ldind.i4
+    conv.i8
+    ldarg.0
+    ldfld int32 'D'::'X'
+    conv.i8
+    sub
+    dup
+    dup
+    conv.i4
+    conv.i8
+    beq L2
+    ldstr "operator_traits.sabi:45:5"
+    call void [Sabiko.Runtime]Sabiko.Runtime.Checks::SubtractOverflow(string)
+    ldnull
+    throw
+  L2:
+    conv.i4
+    stind.i4
+  BB2:
     ret
   }
 
@@ -214,7 +298,10 @@ input_file: crates/sabiko_codegen/tests/fixtures/operator_traits.sabi
     .locals init (
       [0] int32 '_1',
       [1] uint8 '_2',
-      [2] uint8 '_4'
+      [2] uint8 '_4',
+      [3] int32 '_5',
+      [4] int32& '_6',
+      [5] int32 '_7'
     )
   BB0:
     ldc.i4.1
@@ -229,6 +316,15 @@ input_file: crates/sabiko_codegen/tests/fixtures/operator_traits.sabi
     call uint8 'OperatorTraits'::'Generic<&u8, i32>'(uint8&, int32)
     stloc.1
   BB2:
+    ldc.i4.4
+    stloc.s 5
+    ldloca.s 5
+    stloc.s 4
+    ldc.i4.2
+    ldloc.s 4
+    call int32 'OperatorTraits'::'GenericAssign<i32, &i32>'(int32, int32&)
+    stloc.3
+  BB3:
     ret
   }
 
@@ -242,7 +338,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/operator_traits.sabi
     dup
     ldc.i8 32
     blt.un L1
-    ldstr "operator_traits.sabi:34:5"
+    ldstr "operator_traits.sabi:40:5"
     call void [Sabiko.Runtime]Sabiko.Runtime.Checks::ShiftLeftOverflow(string)
     ldnull
     throw
@@ -270,13 +366,53 @@ input_file: crates/sabiko_codegen/tests/fixtures/operator_traits.sabi
     dup
     ldc.i4.8
     blt.un L1
-    ldstr "operator_traits.sabi:34:5"
+    ldstr "operator_traits.sabi:40:5"
     call void [Sabiko.Runtime]Sabiko.Runtime.Checks::ShiftLeftOverflow(string)
     ldnull
     throw
   L1:
     shl
     conv.u1
+    ret
+  }
+
+  .method public hidebysig static int32 'GenericAssign<i32, &i32>'(int32 't', [in] int32& 'by') cil managed
+  {
+    .param [2]
+    .custom instance void [System.Runtime]System.Runtime.CompilerServices.IsReadOnlyAttribute::.ctor() = ( 01 00 00 00 )
+    .maxstack 4
+    .locals init (
+      [0] int32& '_4',
+      [1] int32& '_5'
+    )
+  BB0:
+    ldarga.s 0
+    stloc.0
+    ldarg.1
+    stloc.1
+  BB1:
+    ldloc.0
+    ldloc.0
+    ldind.i4
+    conv.i8
+    ldloc.1
+    ldind.i4
+    conv.i8
+    mul
+    dup
+    dup
+    conv.i4
+    conv.i8
+    beq L1
+    ldstr "operator_traits.sabi:49:5"
+    call void [Sabiko.Runtime]Sabiko.Runtime.Checks::MultiplyOverflow(string)
+    ldnull
+    throw
+  L1:
+    conv.i4
+    stind.i4
+  BB2:
+    ldarg.0
     ret
   }
 

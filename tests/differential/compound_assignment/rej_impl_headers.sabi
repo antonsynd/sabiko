@@ -1,0 +1,29 @@
+// The method borrows the left operand and returns nothing, and there is no `Output`.
+//@ rustc: E0046 E0053 E0437
+//@ sabiko: E0216 E0217 E0321
+struct A;
+
+impl AddAssign for A {
+    fn add_assign(&mut self, o: A) -> A {
+        o
+    }
+}
+
+struct B;
+
+impl AddAssign for B {
+    fn add_assign(self, o: B) {}
+}
+
+struct C;
+
+impl AddAssign for C {
+    type Output = C;
+    fn add_assign(&mut self, o: C) {}
+}
+
+struct E;
+
+impl AddAssign for E {}
+
+fn Main() {}

@@ -26,9 +26,9 @@ fn Main(p: P, q: P, s: &str, b: bool) {
     let w = 'a' - 'b'; //~ ERROR E0306 binary operation `-` cannot be applied to type `char`
     let x = () / (); //~ ERROR E0306 binary operation `/` cannot be applied to type `()`
     let mut y = 1;
-    y += true; //~ ERROR E0300 mismatched types
+    y += true; //~ ERROR E0306 cannot add-assign `bool` to `{integer}`
     let mut z = true;
-    z -= z; //~ ERROR E0306 binary operation `-` cannot be applied to type `bool`
+    z -= z; //~ ERROR E0306 binary assignment operation `-=` cannot be applied to type `bool`
     let fine = -1i8 + !2i8 + (b as i8) * 3 % 4 & 5 | 6 ^ 7 << 1u8 >> 2;
     let alsoFine = b & !b | b ^ b && 'a' < 'b' || 1.5 >= 2.5 && 'a' == 'a';
 }
