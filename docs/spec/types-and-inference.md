@@ -124,9 +124,8 @@ Part of [SPEC.md](../SPEC.md).
   &[&[i32]] = &[&[1, 2], &[3]];`, rustc's rvalue hint; #94), also as the value of a block,
   `if` or `match` (`&{ [x, &[1]] }`), but not a repeat expression or a `loop`'s value, as in
   rustc. Arrays of `Copy` elements are `Copy`. Arrays are not printable, have no arithmetic
-  and cast only to their own type; comparing arrays or slices with an operator (`==`, `<`,
-  ...) is valid Rust but E0107 (#117), while the comparison traits' methods work
-  (`a.eq(&b)`; section 3, decision 126). A struct containing itself through an array is
+  and cast only to their own type; they compare element by element (section 3, decision
+  126). A struct containing itself through an array is
   E0206.
 
 ### Strings and range slicing
@@ -141,10 +140,10 @@ Part of [SPEC.md](../SPEC.md).
   place is unsized: it may be borrowed (`&s[1..]`, `&mut a[..2]`), indexed
   (`a[1..][0] = 5`), measured (`s[2..].len()`) or mentioned by a pattern that binds
   nothing by value (`let _ = s[1..];`, `match t[..j] { _ => .. }`, whose bounds are still
-  checked), and is E0208 anywhere else (a binding by value, an argument, an operand). `== != < <= > >=` compare two `&str` (references of the same depth
-  otherwise compare their referents, so `&&str` operands compare the strings, decision
-  63); comparing `str` places (`*s == *t`) is
-  E0208. Equality is by code unit, and so is the order, which is Rust's order (by Unicode
+  checked), compared (`*s == *t`, `s[..2] < t[..2]`), and is E0208 anywhere else (a binding
+  by value, an argument, another operator's operand). `== != < <= > >=` compare two
+  `&str`, or references to them of the same depth, by the strings (decision
+  135). Equality is by code unit, and so is the order, which is Rust's order (by Unicode
   scalar value) except between a character above U+FFFF and one from U+E000 to U+FFFF.
   A string literal pattern matches a `&str` exactly (it does not look through another
   reference, E0300 against `&&str`, as in rustc) and never makes a match exhaustive: the
@@ -163,7 +162,5 @@ Part of [SPEC.md](../SPEC.md).
   auto-dereferencing through references; an index that is out of range, not plain decimal
   (`t.01`, `t.0x1`) or used on a non-tuple is E0301 ("no field `2` on type `(i32, bool)`").
   Tuples are not printable, have no arithmetic and cast only to their own type (E0300,
-  E0306/E0307, E0308). Comparing tuples with an operator (`==`, `<`, ... also through
-  references) is valid Rust but not yet supported (E0107, #117); the comparison traits'
-  methods work (`t.eq(&u)`, `t.cmp(&u)`; decision 131). `()` compares. A `const` may be a
+  E0306/E0307, E0308). They compare element by element (decision 131), as does `()`. A `const` may be a
   tuple (#50).

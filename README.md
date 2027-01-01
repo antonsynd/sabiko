@@ -34,7 +34,7 @@ and `&str` become spans.
 ## Status
 
 Phases 0–5 of the [plan](docs/PLAN.md) are done. **Phase 6, traits and generics, is in
-progress**: what is left of it is operators on user types and `for` loops.
+progress**: what is left of it is arithmetic on user types and `for` loops.
 
 Supported today:
 - Primitive types, tuples, structs, enums, arrays, slices and `&str`.
@@ -44,8 +44,8 @@ Supported today:
   any type including primitives.
 - `Option`, `Result` and `?` (converting errors through `From`), from a `core` prelude
   written in Sabiko (`library/core/`), with slice methods such as `.get(i)`.
-- `#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]`. Derived comparisons are called
-  as methods for now (`a.eq(&b)`, `a.cmp(&b)`).
+- `#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]`, and `==`, `<` and the other
+  comparisons through those traits.
 - `match` with exhaustiveness checking, slice patterns, `if let`, `let`-`else`, let chains
   and `if let` guards.
 - Drops at scope end and on unwinding.
@@ -54,9 +54,9 @@ Supported today:
 - A borrow checker built on Polonius, using facts derived from MIR.
 
 Still to come:
-- Phase 6: operators on user types, `==` and `<` on structs, enums, tuples and arrays
-  included ([#117](https://github.com/antonsynd/sabiko/issues/117)); `for` loops and range
-  values ([#45](https://github.com/antonsynd/sabiko/issues/45)).
+- Phase 6: arithmetic operators on user types
+  ([#117](https://github.com/antonsynd/sabiko/issues/117)); `for` loops and range values
+  ([#45](https://github.com/antonsynd/sabiko/issues/45)).
 - Phase 7: `Box`, `Gc`, `Cell`, `String` and `dyn Trait`.
 - Phase 8: C# interop in both directions. C# can already use a compiled library's
   functions, structs, enums and arrays; importing .NET APIs has not started.

@@ -519,6 +519,14 @@ impl FnCx<'_, '_> {
                 }
                 self.expr(x, Mode::Read, s);
             }
+            // A comparison that calls a method borrows its operands for the call, which is
+            // an effect where the types may have a method of their own (one that prints).
+            ExprKind::Binary(_, a, b) if self.types.comparison_calls.contains_key(&e.id) => {
+                s.effect |= self.types.generic_args[&e.id].iter().any(calls_own_method);
+                s.touch(Alias::Read);
+                self.expr(a, Mode::BorrowShared, s);
+                self.expr(b, Mode::BorrowShared, s);
+            }
             ExprKind::Binary(op, a, b) => {
                 if may_panic(*op) {
                     s.effect = true;
@@ -677,6 +685,12 @@ fn may_panic(op: BinOp) -> bool {
     )
 }
 
+/// Whether comparing two values of type `ty` may call a method the program wrote: a
+/// struct, an enum or a type parameter is one of its parts.
+fn calls_own_method(ty: &Ty) -> bool {
+    matches!(ty, Ty::Adt(..) | Ty::Param(_)) || ty.parts().iter().any(calls_own_method)
+}
+
 enum Child<'e> {
     Expr(&'e Expr),
     Block(&'e Block),
@@ -828,6 +842,14 @@ mod tests {
         // `let z = t.A` / `PrintLine(x)` swap (`x` is never borrowed). `s.Bump()` /
         // `let y = t.Get()` are two calls as well.
         assert_eq!(pairs(src), vec![6, 19]);
+    }
+
+    #[test]
+    fn comparisons_of_the_programs_types_are_effects() {
+        let src = "#[derive(PartialEq)]\nstruct S {\n    A: i32,\n}\n\nfn Main() {\n    let s = S { A: 1i32 };\n    let t = S { A: 2i32 };\n    let n = 3i32;\n    let b = s == t;\n    let c = (1i32, 2i32) == (3i32, 4i32);\n    PrintLine(n);\n    let d = &s == &t;\n}\n";
+        // The comparison of tuples prints nothing: it swaps with its neighbours. `&s == &t`
+        // may print, so it stays after `PrintLine(n)`.
+        assert_eq!(pairs(src), vec![7, 8, 9, 10]);
     }
 
     #[test]

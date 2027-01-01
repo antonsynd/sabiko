@@ -182,51 +182,54 @@ input_file: crates/sabiko_codegen/tests/fixtures/slicing.sabi
       [5] valuetype [System.Runtime]System.Span`1<int32> '_12',
       [6] native uint '_13',
       [7] valuetype [System.Runtime]System.ReadOnlySpan`1<char> 's',
-      [8] valuetype [System.Runtime]System.ReadOnlySpan`1<char> '_21',
-      [9] bool 'before',
-      [10] valuetype [System.Runtime]System.ReadOnlySpan`1<char> '_31',
-      [11] valuetype '[i32; 4]' '$tmp0',
-      [12] valuetype [System.Runtime]System.Span`1<int32> '$tmp1',
-      [13] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '$tmp2',
-      [14] native uint '$tmp3',
-      [15] valuetype [System.Runtime]System.ReadOnlySpan`1<char> '$tmp4'
+      [8] valuetype [System.Runtime]System.ReadOnlySpan`1<char> '_19',
+      [9] valuetype [System.Runtime]System.ReadOnlySpan`1<char> '_21',
+      [10] valuetype [System.Runtime]System.ReadOnlySpan`1<char>& '_22',
+      [11] valuetype [System.Runtime]System.ReadOnlySpan`1<char> '_23',
+      [12] bool 'before',
+      [13] valuetype [System.Runtime]System.ReadOnlySpan`1<char> '_34',
+      [14] valuetype '[i32; 4]' '$tmp0',
+      [15] valuetype [System.Runtime]System.Span`1<int32> '$tmp1',
+      [16] valuetype [System.Runtime]System.ReadOnlySpan`1<int32> '$tmp2',
+      [17] native uint '$tmp3',
+      [18] valuetype [System.Runtime]System.ReadOnlySpan`1<char> '$tmp4'
     )
   BB0:
-    ldloca.s 11
+    ldloca.s 14
     ldflda int32 '[i32; 4]'::'Element'
     ldc.i4.4
     call valuetype [System.Runtime]System.Span`1<!!0> [System.Runtime]System.Runtime.InteropServices.MemoryMarshal::CreateSpan<int32>(!!0&, int32)
-    stloc.s 12
-    ldloca.s 12
+    stloc.s 15
+    ldloca.s 15
     ldc.i4.0
     call instance !0& valuetype [System.Runtime]System.Span`1<int32>::get_Item(int32)
     ldc.i4.1
     stind.i4
-    ldloca.s 12
+    ldloca.s 15
     ldc.i4.1
     call instance !0& valuetype [System.Runtime]System.Span`1<int32>::get_Item(int32)
     ldc.i4.2
     stind.i4
-    ldloca.s 12
+    ldloca.s 15
     ldc.i4.2
     call instance !0& valuetype [System.Runtime]System.Span`1<int32>::get_Item(int32)
     ldc.i4.3
     stind.i4
-    ldloca.s 12
+    ldloca.s 15
     ldc.i4.3
     call instance !0& valuetype [System.Runtime]System.Span`1<int32>::get_Item(int32)
     ldc.i4.4
     stind.i4
-    ldloc.s 11
+    ldloc.s 14
     stloc.0
     ldloca.s 0
     ldflda int32 '[i32; 4]'::'Element'
     ldc.i4.4
     call valuetype [System.Runtime]System.ReadOnlySpan`1<!!0> [System.Runtime]System.Runtime.InteropServices.MemoryMarshal::CreateReadOnlySpan<int32>(!!0&, int32)
-    stloc.s 13
+    stloc.s 16
     ldc.i4.3
     conv.u
-    ldloca.s 13
+    ldloca.s 16
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     bgt.un L1
@@ -237,7 +240,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/slicing.sabi
     ldc.i4.3
     conv.u
     ldc.i4.0
-    ldloca.s 13
+    ldloca.s 16
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<int32>::get_Length()
     conv.u
     ldstr "slicing.sabi:23:14"
@@ -245,7 +248,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/slicing.sabi
     ldnull
     throw
   L2:
-    ldloca.s 13
+    ldloca.s 16
     ldc.i4.0
     conv.u
     conv.i4
@@ -264,7 +267,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/slicing.sabi
     stloc.3
     ldc.i4.2
     conv.u
-    ldloca.s 14
+    ldloca.s 17
     call bool [Sabiko.Runtime]Sabiko.Runtime.Arithmetic::SubOverflows(native uint, native uint, native uint&)
     brfalse L3
     ldstr "slicing.sabi:24:20"
@@ -272,23 +275,23 @@ input_file: crates/sabiko_codegen/tests/fixtures/slicing.sabi
     ldnull
     throw
   L3:
-    ldloc.s 14
+    ldloc.s 17
     stloc.s 4
     ldloc.3
-    stloc.s 12
+    stloc.s 15
     ldloc.s 4
-    ldloca.s 12
+    ldloca.s 15
     call instance int32 valuetype [System.Runtime]System.Span`1<int32>::get_Length()
     conv.u
     bgt.un L4
     br L5
   L4:
     ldloc.s 4
-    ldloca.s 12
+    ldloca.s 15
     call instance int32 valuetype [System.Runtime]System.Span`1<int32>::get_Length()
     conv.u
     ldc.i4.0
-    ldloca.s 12
+    ldloca.s 15
     call instance int32 valuetype [System.Runtime]System.Span`1<int32>::get_Length()
     conv.u
     ldstr "slicing.sabi:24:19"
@@ -296,10 +299,10 @@ input_file: crates/sabiko_codegen/tests/fixtures/slicing.sabi
     ldnull
     throw
   L5:
-    ldloca.s 12
+    ldloca.s 15
     ldloc.s 4
     conv.i4
-    ldloca.s 12
+    ldloca.s 15
     call instance int32 valuetype [System.Runtime]System.Span`1<int32>::get_Length()
     conv.u
     ldloc.s 4
@@ -342,24 +345,33 @@ input_file: crates/sabiko_codegen/tests/fixtures/slicing.sabi
     call valuetype [System.Runtime]System.ReadOnlySpan`1<char> [System.Runtime]System.String::op_Implicit(string)
     stloc.s 7
     ldloc.s 7
+    stloc.s 9
+    ldloc.s 9
     stloc.s 8
-    ldloc.s 8
+    ldloca.s 8
+    stloc.s 10
     ldloc.s 7
     call valuetype [System.Runtime]System.ReadOnlySpan`1<char> 'Slicing'::'Tail'(valuetype [System.Runtime]System.ReadOnlySpan`1<char>)
+    stloc.s 11
   BB2:
+    ldloc.s 10
+    ldobj valuetype [System.Runtime]System.ReadOnlySpan`1<char>
+    ldloc.s 11
     call bool [Sabiko.Runtime]Sabiko.Runtime.Str::Equal(valuetype [System.Runtime]System.ReadOnlySpan`1<char>, valuetype [System.Runtime]System.ReadOnlySpan`1<char>)
+  BB3:
     ldloc.s 7
     ldstr "help"
     call valuetype [System.Runtime]System.ReadOnlySpan`1<char> [System.Runtime]System.String::op_Implicit(string)
     call int32 [Sabiko.Runtime]Sabiko.Runtime.Str::Compare(valuetype [System.Runtime]System.ReadOnlySpan`1<char>, valuetype [System.Runtime]System.ReadOnlySpan`1<char>)
     ldc.i4.0
     clt
-    stloc.s 9
+    stloc.s 12
+  BB4:
     ldloc.s 7
-    stloc.s 15
+    stloc.s 18
     ldc.i4.0
     conv.u
-    ldloca.s 15
+    ldloca.s 18
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<char>::get_Length()
     conv.u
     bge.un L7
@@ -370,7 +382,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/slicing.sabi
     ldc.i4.0
     conv.u
     ldc.i4.1
-    ldloca.s 15
+    ldloca.s 18
     call instance int32 valuetype [System.Runtime]System.ReadOnlySpan`1<char>::get_Length()
     conv.u
     ldstr "slicing.sabi:30:22"
@@ -378,7 +390,7 @@ input_file: crates/sabiko_codegen/tests/fixtures/slicing.sabi
     ldnull
     throw
   L8:
-    ldloca.s 15
+    ldloca.s 18
     ldc.i4.0
     conv.u
     conv.i4
@@ -389,17 +401,17 @@ input_file: crates/sabiko_codegen/tests/fixtures/slicing.sabi
     add
     conv.i4
     call instance valuetype [System.Runtime]System.ReadOnlySpan`1<!0> valuetype [System.Runtime]System.ReadOnlySpan`1<char>::Slice(int32, int32)
-    stloc.s 10
-    ldloc.s 10
+    stloc.s 13
+    ldloc.s 13
     call int32 'Slicing'::'Kind'(valuetype [System.Runtime]System.ReadOnlySpan`1<char>)
-  BB3:
-    call void [Sabiko.Runtime]Sabiko.Runtime.Console::PrintLine(int32)
-  BB4:
-    call void [Sabiko.Runtime]Sabiko.Runtime.Console::PrintLine(bool)
   BB5:
-    ldloc.s 9
-    call void [Sabiko.Runtime]Sabiko.Runtime.Console::PrintLine(bool)
+    call void [Sabiko.Runtime]Sabiko.Runtime.Console::PrintLine(int32)
   BB6:
+    call void [Sabiko.Runtime]Sabiko.Runtime.Console::PrintLine(bool)
+  BB7:
+    ldloc.s 12
+    call void [Sabiko.Runtime]Sabiko.Runtime.Console::PrintLine(bool)
+  BB8:
     ret
   }
 

@@ -1,0 +1,16 @@
+// An operator moves neither operand and ends its borrows with the call (#117).
+#[derive(PartialEq, PartialOrd)]
+struct S {
+    V: i32,
+}
+
+fn Main() {
+    let mut s = S { V: 1 };
+    let mut t = S { V: 2 };
+    let same = s == t;
+    s.V = 3;
+    let m = &mut t;
+    let less = *m < s;
+    m.V = 4;
+    let u = (s, t);
+}

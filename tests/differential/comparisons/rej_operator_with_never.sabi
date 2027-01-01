@@ -1,0 +1,20 @@
+// A `!` where several implementations could apply, or none (#117).
+//@ rustc: E0277 E0308
+//@ sabiko: E0300 E0306
+fn Several(s: &str) -> bool {
+    s == return true
+}
+
+fn Literal() -> bool {
+    1 == return true
+}
+
+fn Array(a: [i32; 2]) -> bool {
+    a == return true
+}
+
+fn Referent(n: &i32) -> bool {
+    n < &return true
+}
+
+fn Main() {}

@@ -1,0 +1,48 @@
+// Operators on type parameters use their bounds, at every type (#117).
+#[derive(Copy, Clone, PartialEq, PartialOrd)]
+struct Wrap<T> {
+    Value: T,
+}
+
+fn Same<T: PartialEq>(a: &T, b: &T) -> bool {
+    a == b && *a == *b && !(a != b)
+}
+
+fn Largest<T: PartialOrd + Copy>(a: &[T]) -> T {
+    let mut best = a[0];
+    let mut i = 1;
+    while i < a.len() {
+        if a[i] > best {
+            best = a[i];
+        }
+        i += 1;
+    }
+    best
+}
+
+fn Mixed<T: PartialEq<U>, U>(t: T, u: U) -> bool {
+    t == u
+}
+
+fn InWrap<T: PartialOrd>(a: Wrap<T>, b: Wrap<T>) -> bool {
+    a < b
+}
+
+fn Unsized<T: PartialEq>(a: &[T], b: &[T; 2]) -> bool {
+    a == b && *a == b[..]
+}
+
+fn Main() {
+    PrintLine(Same(&1, &1));
+    PrintLine(Same(&(0.0 / 0.0), &1.0));
+    PrintLine(Same(&"a", &"a"));
+    PrintLine(Same(&(1, 'c'), &(1, 'd')));
+    PrintLine(Same(&[Wrap { Value: 1 }], &[Wrap { Value: 1 }]));
+    PrintLine(Largest(&[3, 9, 4]));
+    PrintLine(Largest(&['a', 'z', 'b']));
+    PrintLine(Largest(&[Wrap { Value: 1 }, Wrap { Value: 7 }]).Value);
+    PrintLine(Mixed(1u8, 1u8));
+    PrintLine(Mixed([1, 2], &[1, 2][..]));
+    PrintLine(InWrap(Wrap { Value: "a" }, Wrap { Value: "b" }));
+    PrintLine(Unsized(&[1, 2], &[1, 2]));
+}

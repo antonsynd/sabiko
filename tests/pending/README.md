@@ -26,9 +26,6 @@ output).
 
 | file | gap | Sabiko today |
 | --- | --- | --- |
-| `tuples/known_gap/equality.sabi` | tuple `==`, `!=`, `<`, ..., until the operators use the comparison traits (#117) | E0107 |
-| `enums/known_gap/enum_equality.sabi` | `==` on enums (#117) | E0306 |
-| `arrays/known_gap/array_equality.sabi` | `==`, `!=`, `<` on arrays and slices, array against slice (#117, #45) | E0107 |
 | `arrays/known_gap/for_loops.sabi` | `for x in a`, `in &a`, `in s`, `in 0..a.len()` (#45) | E0107 |
 | `arrays/known_gap/slice_methods.sabi` | `.contains`, `.split_at_mut` (#45) | E0319 |
 | `refs/known_gap/static_promotion_through_mut_ref.sabi` | `*m = &7;` in `fn F(m: &mut &i32)`: rustc promotes `&7` to `&'static i32` (#106) | E0413 |

@@ -1,0 +1,54 @@
+// No implementation for the operands' types (#117).
+//@ rustc: E0277 E0308 E0369
+//@ sabiko: E0300 E0306
+struct P {
+    X: i32,
+}
+
+#[derive(PartialEq)]
+struct Eq2 {
+    X: i32,
+}
+
+#[derive(PartialEq, PartialOrd)]
+struct Of<T> {
+    X: T,
+}
+
+fn Missing(p: P, q: P) -> bool {
+    p == q
+}
+
+fn Behind(p: &P, q: &P) -> bool {
+    p != q
+}
+
+fn Unordered(p: Eq2, q: Eq2) -> bool {
+    p < q
+}
+
+fn OfMissing(p: Of<P>, q: Of<P>) -> bool {
+    p == q
+}
+
+fn InTuple(p: P, q: P) -> bool {
+    (1, p) == (1, q)
+}
+
+fn Unbounded<T>(a: T, b: T) -> bool {
+    a == b
+}
+
+fn OnlyEqual<T: PartialEq>(a: T, b: T) -> bool {
+    a < b
+}
+
+fn Depth(a: Eq2, b: &Eq2) -> bool {
+    a == b
+}
+
+fn Lengths(a: [i32; 2], b: [i32; 3]) -> bool {
+    a == b
+}
+
+fn Main() {}

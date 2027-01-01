@@ -143,6 +143,6 @@ four to five times as fast to check when many references are live. Tests: 50 pro
 annotated `let y: &T = v` with `v` mutably borrowed is E0411 where rustc reports E0502
 (E0408; #347); a `loop` that nothing jumps back to (#348); a function that only leaves by
 unwinding (#349); a reborrow through a `&mut` that a dropped value holds (#350); a `&mut`
-operand of an ordering operator (#351); and a borrowed temporary in a struct literal (`D { V:
+operand of an ordering operator (#351, fixed with decision 135); and a borrowed temporary in a struct literal (`D { V:
 &N { .. } }`, #300) or of a constant (`D { V: &1 }`, #106) lives only to the end of the
 statement, so the drop of the `D` is now E0413.

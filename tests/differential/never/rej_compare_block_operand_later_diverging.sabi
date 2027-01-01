@@ -1,7 +1,7 @@
 // A block or an `if` as the right operand of a literal's comparison: the left type does
 // not reach the branches, so `x` stays open and then diverges (#183).
 //@ rustc: E0308
-//@ sabiko: E0300
+//@ sabiko: E0306
 fn Mk<T>() -> T {
     Panic("x")
 }

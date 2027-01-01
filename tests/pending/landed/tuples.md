@@ -17,4 +17,4 @@ The staged programs were checked with rustc 1.99.1 (58cf8f9c3 2026-10-13), the v
 
 | file | gap | rustc |
 | --- | --- | --- |
-| `equality.sabi` | tuple `==`, `!=`, `<`, ... (also of `()` against `()` inside tuples): E0107 until the operators use the comparison traits (#117; the methods run, decision 131) | runs, exit 0 |
+| `equality.sabi` | landed with the comparison operators (#117, decision 135) as `tests/differential/run/tuples/equality.sabi` | runs, exit 0 |

@@ -91,12 +91,14 @@
     │                   ┬  
     │                   ╰── expected `bool`, found `{integer}`
 ────╯
-[E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/never_index_and_comparison.sabi:86:18 ]
+[E0306] Error: can't compare `i32` with `!`
+    ╭─[ tests/ui/typeck/never_index_and_comparison.sabi:86:13 ]
     │
- 86 │     let b = 1 == x; //~ ERROR E0300 mismatched types
-    │                  ┬  
-    │                  ╰── expected `i32`, found `!`
+ 86 │     let b = 1 == x; //~ ERROR E0306 can't compare `i32` with `!`
+    │             ───┬──  
+    │                ╰──── no implementation for `i32 == !`
+    │ 
+    │ Note: `!` does not coerce to the other operand's type here: the operator needs an implementation for `!` itself
 ────╯
 [E0306] Error: can't compare `f64` with `!`
     ╭─[ tests/ui/typeck/never_index_and_comparison.sabi:91:5 ]
@@ -155,7 +157,9 @@
      │             ──────┬──────  
      │                   ╰──────── no implementation for `u8 == !`
      │ 
-     │ Note: `&a == &b` compares the referents with `PartialEq`, whose parameter is the right one itself: `!` does not coerce there
+     │ Note 1: `!` does not coerce to the other operand's type here: the operator needs an implementation for `!` itself
+     │ 
+     │ Note 2: required for `&u8` to implement `PartialEq<&!>`
 ─────╯
 [E0306] Error: can't compare `{integer}` with `!`
      ╭─[ tests/ui/typeck/never_index_and_comparison.sabi:141:13 ]
@@ -164,7 +168,9 @@
      │             ──────┬─────  
      │                   ╰─────── no implementation for `{integer} < !`
      │ 
-     │ Note: `&a == &b` compares the referents with `PartialEq`, whose parameter is the right one itself: `!` does not coerce there
+     │ Note 1: `!` does not coerce to the other operand's type here: the operator needs an implementation for `!` itself
+     │ 
+     │ Note 2: required for `&{integer}` to implement `PartialOrd<&!>`
 ─────╯
 [E0300] Error: mismatched types
      ╭─[ tests/ui/typeck/never_index_and_comparison.sabi:142:19 ]
@@ -203,7 +209,9 @@
      │             ──────┬──────  
      │                   ╰──────── no implementation for `&u8 == !`
      │ 
-     │ Note: `&a == &b` compares the referents with `PartialEq`, whose parameter is the right one itself: `!` does not coerce there
+     │ Note 1: `!` does not coerce to the other operand's type here: the operator needs an implementation for `!` itself
+     │ 
+     │ Note 2: required for `&&u8` to implement `PartialEq<&!>`
 ─────╯
 [E0313] Error: type annotations needed
      ╭─[ tests/ui/typeck/never_index_and_comparison.sabi:182:9 ]
@@ -233,5 +241,7 @@
      │             ──────┬──────  
      │                   ╰──────── no implementation for `&NotComparable == !`
      │ 
-     │ Note: `&a == &b` compares the referents with `PartialEq`, whose parameter is the right one itself: `!` does not coerce there
+     │ Note 1: `!` does not coerce to the other operand's type here: the operator needs an implementation for `!` itself
+     │ 
+     │ Note 2: required for `&&NotComparable` to implement `PartialEq<&!>`
 ─────╯

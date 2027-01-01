@@ -22,7 +22,7 @@ and 2000 seeds at each of the bases 1200000, 4400000 and 8800000 agree with rust
 (verdicts, output, panics, determinism, reorderings). A `tuples` benchmark (pairs by value,
 `System.ValueTuple` in the C#) runs at 0.99–1.00x C# in process and 1.03–1.05x per launch,
 allocating nothing; the other benchmarks did not move beyond noise. Gaps: comparing tuples (`==`, `<`, ...) is
-E0107 (the comparison traits are Phase 6; `tests/pending/tuples/known_gap/equality.sabi`);
+E0107 (the comparison traits are Phase 6; `tests/differential/run/tuples/equality.sabi` since);
 destructuring assignment (`(a, b) = (b, a)`) was E0107 too (since #50, decision 70); `&&T` and `&()`, also as tuple elements,
 stay E0500 until `Ref<T>` (`known_gap/refs_through_double_ref.sabi`; since lowered, #11); the two-phase
 reborrow `Use(m, m.0)` waits for #15; a tuple holding a reference cannot be a struct field

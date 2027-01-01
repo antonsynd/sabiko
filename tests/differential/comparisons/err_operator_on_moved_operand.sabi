@@ -1,0 +1,11 @@
+// Comparing uses both operands (#117).
+#[derive(PartialEq, PartialOrd)]
+struct S {
+    V: i32,
+}
+
+fn Main() {
+    let s = S { V: 1 };
+    let t = s;
+    let same = t == s;
+}

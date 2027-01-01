@@ -24,7 +24,7 @@ by #9. `unconditional_panic.sabi` has since landed (#44, decision 73), and
 | --- | --- | --- |
 | `range_indexing.sabi` | landed with #10 (decision 62): `tests/differential/run/arrays/range_indexing.sabi` | exit 0 |
 | `slice_patterns.sabi` | landed with #45 (decision 123): `tests/differential/run/arrays/slice_patterns.sabi` | exit 0 |
-| `array_equality.sabi` | `==`, `!=`, `<` on arrays and slices, array against slice: E0107 until the Phase 6 comparison traits (#45) | exit 0 |
+| `array_equality.sabi` | landed with the comparison operators (#117, decision 135) as `tests/differential/run/arrays/equality.sabi` | exit 0 |
 | `const_array_items.sabi` | landed with #45 (decision 124): `tests/differential/run/arrays/const_array_items.sabi` | exit 0 |
 | `for_loops.sabi` | `for x in a`, `in &a`, `in s`, `in 0..a.len()`: no `for` until iterators (E0107) (#45) | exit 0 |
 | `arrays_of_references.sabi` | landed with #43 (decision 77): `tests/differential/run/arrays/arrays_of_references.sabi` | exit 0 |

@@ -1529,7 +1529,6 @@ fn compare(op: BinOp, lhs: &ConstValue, rhs: &ConstValue) -> Option<bool> {
         (ConstValue::Uint(a), ConstValue::Uint(b)) => a.cmp(b),
         (ConstValue::Bool(a), ConstValue::Bool(b)) => a.cmp(b),
         (ConstValue::Char(a), ConstValue::Char(b)) => a.cmp(b),
-        (ConstValue::Unit, ConstValue::Unit) => Ordering::Equal,
         (ConstValue::Float(a), ConstValue::Float(b)) => match a.partial_cmp(b) {
             Some(o) => o,
             // NaN: only `!=` holds.

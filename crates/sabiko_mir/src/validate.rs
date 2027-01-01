@@ -589,9 +589,8 @@ impl Validator<'_> {
                 let lhs = self.operand_ty(bb, lhs);
                 let rhs = self.operand_ty(bb, rhs);
                 if op.is_comparison() {
-                    // A comparison of references compares the referents: MIR building
-                    // dereferences the operands, so a reference here would compare
-                    // addresses.
+                    // A comparison of references is a call, which compares the referents:
+                    // a reference here would compare addresses.
                     // A `&str` is the one reference compared as itself (#10): `str` is unsized.
                     let is_ref = |t: &Option<Ty>| matches!(t, Some(Ty::Ref(_, inner)) if **inner != Ty::Prim(PrimTy::Str));
                     let diverges = |t: &Option<Ty>| matches!(t, Some(Ty::Never | Ty::Error));

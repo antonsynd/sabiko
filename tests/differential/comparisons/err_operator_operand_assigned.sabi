@@ -1,0 +1,10 @@
+// An operator borrows its left operand while the right one runs (#117).
+#[derive(PartialEq, PartialOrd)]
+struct S {
+    V: i32,
+}
+
+fn Main() {
+    let mut s = S { V: 1 };
+    let same = s == { s = S { V: 2 }; S { V: 2 } };
+}

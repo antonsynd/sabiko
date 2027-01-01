@@ -1,0 +1,30 @@
+// `!` compares with `!` only, which decides an operand still open (#117).
+fn Mk<T>() -> T {
+    Panic("mk")
+}
+
+fn Values() -> bool {
+    (return true) < Mk()
+}
+
+fn Equal() -> bool {
+    (return true) == Mk()
+}
+
+fn References() -> bool {
+    (&return true) < &Mk()
+}
+
+fn EqualReferences() -> bool {
+    (&return true) == &Mk()
+}
+
+fn Nested() -> bool {
+    (&&return true) < &&Mk()
+}
+
+fn Tuples() -> bool {
+    (&(return true), 1) == (&Mk(), 1)
+}
+
+fn Main() {}

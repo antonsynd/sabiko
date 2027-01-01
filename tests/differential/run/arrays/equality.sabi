@@ -1,6 +1,4 @@
-// KNOWN GAP (Phase 6): `==`, `!=`, `<` on arrays and slices (`PartialEq`/`PartialOrd`
-// for `[T; N]` and `[T]`, also between an array and a slice), like tuples and structs
-// today (E0107 until the comparison traits). Elements compare as usual.
+// `==`, `!=` and `<` on arrays and slices, also between an array and a slice (#117, #45).
 fn Main() {
     let a = [1, 2, 3];
     let b = [1, 2, 4];

@@ -12,30 +12,26 @@
     │             ───┬──  
     │                ╰──── no implementation for `&{integer} != {integer}`
 ────╯
+[E0306] Error: can't compare `{integer}` with `&{integer}`
+    ╭─[ tests/ui/typeck/ref_comparison.sabi:14:13 ]
+    │
+ 14 │     let e = a == &a; //~ ERROR E0306 can't compare `{integer}` with `&{integer}`
+    │             ───┬───  
+    │                ╰───── no implementation for `{integer} == &{integer}`
+────╯
 [E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/ref_comparison.sabi:14:18 ]
+    ╭─[ tests/ui/typeck/ref_comparison.sabi:15:22 ]
     │
- 14 │     let e = a == &a; //~ ERROR E0300 mismatched types
-    │                  ─┬  
-    │                   ╰── expected `{integer}`, found `&{integer}`
+ 15 │     let f = &mut b < &a; //~ ERROR E0300 mismatched types
+    │                      ─┬  
+    │                       ╰── expected `&mut _`, found `&{integer}`
 ────╯
-[E0306] Error: can't compare `&mut {integer}` with `&{integer}`
-    ╭─[ tests/ui/typeck/ref_comparison.sabi:15:13 ]
+[E0300] Error: mismatched types
+    ╭─[ tests/ui/typeck/ref_comparison.sabi:16:19 ]
     │
- 15 │     let f = &mut b < &a; //~ ERROR E0306 can't compare `&mut {integer}` with `&{integer}`
-    │             ─────┬─────  
-    │                  ╰─────── no implementation for `&mut {integer} < &{integer}`
-    │ 
-    │ Note: `<`, `<=`, `>` and `>=` need references of the same mutability, except that an outermost `&mut` on the right weakens to `&`
-────╯
-[E0306] Error: can't compare `&&{integer}` with `&&mut {integer}`
-    ╭─[ tests/ui/typeck/ref_comparison.sabi:16:13 ]
-    │
- 16 │     let g = &&a < &&mut b; //~ ERROR E0306 can't compare `&&{integer}` with `&&mut {integer}`
-    │             ──────┬──────  
-    │                   ╰──────── no implementation for `&&{integer} < &&mut {integer}`
-    │ 
-    │ Note: `<`, `<=`, `>` and `>=` need references of the same mutability, except that an outermost `&mut` on the right weakens to `&`
+ 16 │     let g = &&a < &&mut b; //~ ERROR E0300 mismatched types
+    │                   ───┬───  
+    │                      ╰───── expected `&&_`, found `&&mut {integer}`
 ────╯
 [E0300] Error: mismatched types
     ╭─[ tests/ui/typeck/ref_comparison.sabi:17:19 ]
@@ -51,38 +47,52 @@
     │             ───┬──  
     │                ╰──── no implementation for `&P == &P`
 ────╯
-[E0306] Error: can't compare `&str` with `&&str`
+[E0306] Error: can't compare `str` with `&str`
     ╭─[ tests/ui/typeck/ref_comparison.sabi:21:13 ]
     │
- 21 │     let k = s == &s; //~ ERROR E0306 can't compare `&str` with `&&str`
+ 21 │     let k = s == &s; //~ ERROR E0306 can't compare `str` with `&str`
     │             ───┬───  
-    │                ╰───── no implementation for `&str == &&str`
+    │                ╰───── no implementation for `str == &str`
+    │ 
+    │ Note: required for `&str` to implement `PartialEq<&&str>`
 ────╯
-[E0306] Error: can't compare `&&{integer}` with `&{integer}`
+[E0306] Error: can't compare `&{integer}` with `{integer}`
     ╭─[ tests/ui/typeck/ref_comparison.sabi:22:13 ]
     │
- 22 │     let l = &&a == &a; //~ ERROR E0306 can't compare `&&{integer}` with `&{integer}`
+ 22 │     let l = &&a == &a; //~ ERROR E0306 can't compare `&{integer}` with `{integer}`
     │             ────┬────  
-    │                 ╰────── no implementation for `&&{integer} == &{integer}`
+    │                 ╰────── no implementation for `&{integer} == {integer}`
+    │ 
+    │ Note: required for `&&{integer}` to implement `PartialEq<&_>`
 ────╯
-[E0306] Error: binary operation `==` cannot be applied to type `P`
+[E0306] Error: can't compare `P` with `P`
     ╭─[ tests/ui/typeck/ref_comparison.sabi:29:16 ]
     │
- 29 │     let same = x == x; //~ ERROR E0306 binary operation `==` cannot be applied to type `P`
+ 29 │     let same = x == x; //~ ERROR E0306 can't compare `P` with `P`
     │                ───┬──  
     │                   ╰──── no implementation for `P == P`
+    │ 
+    │ Note: derive it with `#[derive(PartialEq)]`, or write `impl PartialEq for P`
 ────╯
-[E0306] Error: binary operation `!=` cannot be applied to type `&P`
+[E0306] Error: can't compare `P` with `P`
     ╭─[ tests/ui/typeck/ref_comparison.sabi:32:20 ]
     │
- 32 │     let alsoSame = r != r; //~ ERROR E0306 binary operation `!=` cannot be applied to type `&P`
+ 32 │     let alsoSame = r != r; //~ ERROR E0306 can't compare `P` with `P`
     │                    ───┬──  
-    │                       ╰──── no implementation for `&P != &P`
+    │                       ╰──── no implementation for `P != P`
+    │ 
+    │ Note 1: derive it with `#[derive(PartialEq)]`, or write `impl PartialEq for P`
+    │ 
+    │ Note 2: required for `&P` to implement `PartialEq`
 ────╯
-[E0306] Error: binary operation `==` cannot be applied to type `&P`
+[E0306] Error: can't compare `P` with `P`
     ╭─[ tests/ui/typeck/ref_comparison.sabi:42:20 ]
     │
- 42 │     let badLater = &v == &v; //~ ERROR E0306 binary operation `==` cannot be applied to type `&P`
+ 42 │     let badLater = &v == &v; //~ ERROR E0306 can't compare `P` with `P`
     │                    ────┬───  
-    │                        ╰───── no implementation for `&P == &P`
+    │                        ╰───── no implementation for `P == P`
+    │ 
+    │ Note 1: derive it with `#[derive(PartialEq)]`, or write `impl PartialEq for P`
+    │ 
+    │ Note 2: required for `&P` to implement `PartialEq`
 ────╯

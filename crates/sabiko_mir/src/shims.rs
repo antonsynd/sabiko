@@ -672,7 +672,7 @@ impl Builder<'_> {
                     self.compare_by(self.method(), field, Local::RETURN);
                     self.go_on_if_some_equal(Local::RETURN, ret);
                 }
-                Comparison::Order(_) if is_scalar(&field.ty) => {
+                Comparison::Order(_) if field.ty.is_scalar() => {
                     // Two that differ, or are unordered, decide by the operator itself.
                     let equal = self.temp(Ty::BOOL);
                     let [a, b] = field.places.clone().map(Operand::Copy);
@@ -716,7 +716,7 @@ impl Builder<'_> {
     fn compare_by(&mut self, method: DefId, field: &FieldPair, into: Local) {
         let name = &self.shims.resolve.def(method).name;
         if let (true, Some(op)) = (
-            is_scalar(&field.ty),
+            field.ty.is_scalar(),
             crate::comparison_calls::operator(name),
         ) {
             let [a, b] = field.places.clone().map(Operand::Copy);
@@ -870,11 +870,6 @@ impl Builder<'_> {
         let some = self.some(Operand::Copy(Place::local(ordering)));
         self.answer(some, ret);
     }
-}
-
-/// Whether two values of type `ty` compare by the MIR operators.
-fn is_scalar(ty: &Ty) -> bool {
-    matches!(ty, Ty::Prim(p) if *p != PrimTy::Str)
 }
 
 fn bool_constant(value: bool, span: Span) -> Operand {

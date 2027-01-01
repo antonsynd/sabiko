@@ -21,7 +21,7 @@
 //!   is evaluated); the zero and overflow checks of `/` and `%`; with overflow checks,
 //!   those of `+`, `-`, `*`, `<<`, `>>`, unary `-` and a cast of a variant whose
 //!   discriminant derives from an explicit one; and the calls rustc makes for `.len()`,
-//!   string and reference comparisons and range slicing;
+//!   range slicing and a string pattern's comparison;
 //! - a local borrowed (unless rustc promotes the borrow to a static, see `promotable`),
 //!   dropped after drop elaboration (if only while unwinding) or larger than 1024 bytes
 //!   holds no value. A borrow counts only in a block rustc's MIR has: an arm an earlier
@@ -36,8 +36,8 @@
 //! rustc's match lowering is a decision tree that tests each place once; Sabiko's tests
 //! candidate after candidate (decisions 57 and 72). So the walk carries facts along its
 //! edges (`Allowed`): what each `switchInt` edge says about the local switched on, and
-//! about `x` when the switch is on `b = x op k` (`k` may be a string constant compared by
-//! `==`/`!=`, a string-literal pattern: #109). A later candidate's repeated test that
+//! about `x` when the switch is on `b = x op k` (`k` may be a string, of a literal
+//! pattern: #109). A later candidate's repeated test that
 //! the facts decide takes only the edge rustc's tree would, so an arm that only a failed
 //! guard reaches in rustc is dead here too. Neither of two ways of treating a block
 //! reached again (visit it again whenever the new way in knows less, or only to take an
@@ -478,7 +478,7 @@ impl<'a> Lints<'a> {
                         // rustc removes fake borrows before this lint, and promotes a
                         // shared borrow of a constant temporary to a static.
                         let promoted = *kind == BorrowKind::Shared && self.promotable(borrowed);
-                        if kind.fake().is_none() && !promoted {
+                        if !kind.is_fake() && !promoted {
                             forbid(&mut modes, borrowed);
                         }
                     }
@@ -745,7 +745,7 @@ impl<'a> Lints<'a> {
         let known = match test {
             Some(Rvalue::BinaryOp(op, l, Operand::Constant(c))) => {
                 let x = l.place().filter(|p| p.projection.is_empty())?.local;
-                let set = Allowed::compared(*op, self.test_key(*op, &c.value)?)?;
+                let set = Allowed::compared(*op, self.test_key(&c.value)?)?;
                 let x = facts.get(&x)?;
                 if x.subset_of(&set) {
                     1
@@ -958,7 +958,7 @@ impl<'a> Lints<'a> {
                         .filter(|p| p.projection.is_empty())
                         .map(|p| p.local);
                     if let (Some(x), Some(k), true) =
-                        (x, self.test_key(*op, &c.value), op.is_comparison())
+                        (x, self.test_key(&c.value), op.is_comparison())
                     {
                         self.tests.insert(place.local, (x, *op, k));
                     }
@@ -1228,7 +1228,7 @@ impl<'a> Lints<'a> {
     fn binary(&mut self, op: BinOp, l: &Operand, r: &Operand, span: Span) -> Option<Value> {
         let lty = l.ty(self.body);
         let Some(prim) = lty.as_prim().filter(|p| *p != PrimTy::Str) else {
-            // A comparison of references or strings: a call in rustc.
+            // A string pattern's comparison: a call in rustc.
             self.end_block();
             return None;
         };
@@ -1354,7 +1354,7 @@ impl<'a> Lints<'a> {
         let Operand::Constant(c) = r else {
             return None;
         };
-        let set = Allowed::compared(op, self.test_key(op, &c.value)?)?;
+        let set = Allowed::compared(op, self.test_key(&c.value)?)?;
         let known = self.facts.get(&x)?;
         let holds = if known.subset_of(&set) {
             true
@@ -1367,17 +1367,13 @@ impl<'a> Lints<'a> {
     }
 
     /// The key of `k` in a test `x op k` that facts may decide: [`key`]'s, or for a string
-    /// constant compared by `==` or `!=` (a string-literal pattern), one of its own in
-    /// this walk, so that a place known to equal `"a"` is known to differ from `"b"`, as
-    /// in rustc's decision tree, which never tests `"b"` where `s == "a"` (#109). An
-    /// ordering of strings gives no facts: the keys do not keep it.
-    fn test_key(&self, op: BinOp, k: &ConstValue) -> Option<i128> {
+    /// (a literal pattern, only tested for equality) one of its own in this walk, so that a
+    /// place known to equal `"a"` is known to differ from `"b"`, as in rustc's decision
+    /// tree, which never tests `"b"` where `s == "a"` (#109).
+    fn test_key(&self, k: &ConstValue) -> Option<i128> {
         let ConstValue::Str(s) = k else {
             return key(k);
         };
-        if !matches!(op, BinOp::Eq | BinOp::Ne) {
-            return None;
-        }
         let mut strings = self.strings.borrow_mut();
         let next = i128::try_from(strings.len()).ok()?;
         Some(*strings.entry(s.clone()).or_insert(next))

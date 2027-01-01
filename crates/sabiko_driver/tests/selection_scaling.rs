@@ -80,6 +80,24 @@ fn literal_conversions_through_a_path() {
     );
 }
 
+/// Each comparison operator is an obligation (decision 135): of a type of the program, of
+/// references to literals, waiting for their fallback, and of an operand nothing decides
+/// before the end.
+#[test]
+fn comparison_operators() {
+    let items = "#[derive(Copy, Clone, PartialEq, PartialOrd)]
+struct P<T> { X: T, Y: (i32, [u8; 4]) }
+fn Mk<T>() -> T { loop {} }
+";
+    for line in [
+        "let p = P { X: 1, Y: (2, [3; 4]) }; if p == p && p < p { s = s + 1; }",
+        "let n = 1; if &n == &1 && [n] <= [2] { s = s + 1; }",
+        "let mut o = Mk(); if o == s && Some(o) != None { s = s + 1; } o = 1i64;",
+    ] {
+        check(items, line, 1000);
+    }
+}
+
 /// `Clone` and `Copy` on a struct with one `impl` block, its argument a literal's or an
 /// unknown variable: selection unifies the block's header without confirming it.
 #[test]

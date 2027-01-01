@@ -1,6 +1,6 @@
 // The left operand of a comparison of references stays borrowed itself while the right
-// operand runs, as rustc's `PartialEq::eq(&r, ..)` borrows it (decision 63). Each
-// conflict is reported once, also when the reborrow of `*r` conflicts as well.
+// operand runs, as rustc's `PartialEq::eq(&r, ..)` borrows it (decision 135). Each
+// conflict is reported once.
 fn Shared() {
     let x = 1;
     let y = 2;

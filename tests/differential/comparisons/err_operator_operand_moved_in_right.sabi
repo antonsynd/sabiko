@@ -1,0 +1,14 @@
+// The left operand may not be moved while it is borrowed (#117).
+#[derive(PartialEq, PartialOrd)]
+struct S {
+    V: i32,
+}
+
+fn Take(s: S) -> S {
+    s
+}
+
+fn Main() {
+    let s = S { V: 1 };
+    let same = s == Take(s);
+}

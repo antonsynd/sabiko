@@ -70,7 +70,7 @@ fn DivergingVariable() -> i32 {
 fn DivergingCompared() -> bool {
     let y = return true;
     let x = 1;
-    x == y //~ ERROR E0300 mismatched types
+    x == y //~ ERROR E0306 can't compare `i32` with `!`
 }
 
 // `-` has no impl for `!`; on a diverging variable rustc needs its type at once.

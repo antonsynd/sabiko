@@ -196,12 +196,14 @@
     │ 
     │ Note: `!` does not coerce to the other operand's type here: the operator needs an implementation for `!` itself
 ────╯
-[E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/never_operands.sabi:73:10 ]
+[E0306] Error: can't compare `i32` with `!`
+    ╭─[ tests/ui/typeck/never_operands.sabi:73:5 ]
     │
- 73 │     x == y //~ ERROR E0300 mismatched types
-    │          ┬  
-    │          ╰── expected `i32`, found `!`
+ 73 │     x == y //~ ERROR E0306 can't compare `i32` with `!`
+    │     ───┬──  
+    │        ╰──── no implementation for `i32 == !`
+    │ 
+    │ Note: `!` does not coerce to the other operand's type here: the operator needs an implementation for `!` itself
 ────╯
 [E0307] Error: cannot apply unary operator `-` to type `!`
     ╭─[ tests/ui/typeck/never_operands.sabi:78:6 ]

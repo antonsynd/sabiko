@@ -578,7 +578,7 @@ fn stackable_locals(body: &Body) -> Vec<bool> {
             let StatementKind::Assign(place, rvalue) = &stmt.kind else {
                 continue;
             };
-            if let Rvalue::Ref(sabiko_mir::BorrowKind::Fake(_), _) = rvalue {
+            if let Rvalue::Ref(sabiko_mir::BorrowKind::Fake, _) = rvalue {
                 // Emits nothing.
                 continue;
             }
@@ -735,7 +735,7 @@ fn wrapped_locals(body: &Body) -> Vec<bool> {
     for data in &body.blocks {
         for stmt in &data.statements {
             if let StatementKind::Assign(_, Rvalue::Ref(kind, place)) = &stmt.kind {
-                if !matches!(kind, sabiko_mir::BorrowKind::Fake(_))
+                if !matches!(kind, sabiko_mir::BorrowKind::Fake)
                     && place.is_local()
                     && Cx::is_byref(&body.local_decl(place.local).ty)
                 {
@@ -789,13 +789,13 @@ impl FnCx<'_, '_> {
         // A local nothing writes needs no slot: nothing reads it either (the borrow checker
         // rejects a read of an uninitialised place), so it is one whose assignments are all
         // unreachable and removed (`let a = return 1;`), or the temporary of a fake borrow
-        // (of a guard's scrutinee, or the shallow one of a compared reference, a `&&T`),
-        // which emits nothing: it only exists for the borrow checker.
+        // (of a guard's scrutinee), which emits nothing: it only exists for the borrow
+        // checker.
         let mut written = vec![false; body.locals.len()];
         for data in &body.blocks {
             for stmt in &data.statements {
                 if let StatementKind::Assign(place, rvalue) = &stmt.kind {
-                    if !matches!(rvalue, Rvalue::Ref(sabiko_mir::BorrowKind::Fake(_), _)) {
+                    if !matches!(rvalue, Rvalue::Ref(sabiko_mir::BorrowKind::Fake, _)) {
                         written[place.local.index()] = true;
                     }
                 }
@@ -1536,7 +1536,7 @@ impl FnCx<'_, '_> {
             match rvalue {
                 Rvalue::Use(Operand::Copy(src) | Operand::Move(src)) => self.load(src, span),
                 Rvalue::Ref(kind, src)
-                    if src.has_index() && !matches!(kind, sabiko_mir::BorrowKind::Fake(_)) =>
+                    if src.has_index() && !matches!(kind, sabiko_mir::BorrowKind::Fake) =>
                 {
                     self.addr(src, span);
                     self.op("pop", 1, 0);
@@ -1557,7 +1557,7 @@ impl FnCx<'_, '_> {
             self.variant_aggregate(place, *def, *variant, args, operands, span);
             return;
         }
-        if let Rvalue::Ref(sabiko_mir::BorrowKind::Fake(_), _) = rvalue {
+        if let Rvalue::Ref(sabiko_mir::BorrowKind::Fake, _) = rvalue {
             // A fake borrow only exists for the borrow checker.
             return;
         }
@@ -3209,10 +3209,9 @@ impl FnCx<'_, '_> {
     fn binary(&mut self, op: BinOp, lhs: &Operand, rhs: &Operand, span: Span) {
         let lty = lhs.ty(self.body);
         let rty = rhs.ty(self.body);
-        // The operands of a comparison have the same type up to the mutability of a
-        // reference (`check_binary`, `check_ref_comparison`), and `is_unit_like` and
-        // `is_str_ref` accept both mutabilities, so the left one's type decides; only a
-        // comparison takes `()` or `&str` operands.
+        // The operands of a comparison are two scalars, two `()` or two `&str`, as the
+        // patterns and the `comparison_calls` pass leave them, so the left one's type
+        // decides; only a comparison takes `()` or `&str` operands.
         if op.is_comparison() && types::is_unit_like(&lty) {
             // `()` has one value: `==`, `<=`, `>=` hold, `!=`, `<`, `>` do not. Reading a
             // `()` operand has no effect, so neither is read.

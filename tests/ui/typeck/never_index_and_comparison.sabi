@@ -83,7 +83,7 @@ fn IndexTainted(a: [i32; 2]) {
 // rustc's E0308: the literal's default `i32` has one impl, wanting `x` to be an `i32`.
 fn LiteralWithLaterDiverging() {
     let mut x = Mk();
-    let b = 1 == x; //~ ERROR E0300 mismatched types
+    let b = 1 == x; //~ ERROR E0306 can't compare `i32` with `!`
     x = return;
 }
 

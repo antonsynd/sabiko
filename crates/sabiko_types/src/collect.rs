@@ -460,6 +460,8 @@ pub struct ItemTypes {
     impl_index: HashMap<DefId, usize>,
     /// The indices in `impls` of each trait's blocks, in source order.
     trait_impls: HashMap<DefId, Vec<usize>>,
+    /// The traits with an `impl` block for a scalar ([`Self::has_scalar_impl`]).
+    scalar_impls: HashSet<DefId>,
     /// The language traits (decision 86).
     lang: HashMap<LangItem, DefId>,
     /// The traits with impls that are rules of the solver.
@@ -590,6 +592,13 @@ impl ItemTypes {
             .map_or(&[][..], Vec::as_slice)
             .iter()
             .map(|&i| &self.impls[i])
+    }
+
+    /// Whether an `impl` block of the trait `tr` is for a scalar (`impl PartialEq<K> for
+    /// i32`), which then has more than its built-in impl.
+    #[must_use]
+    pub fn has_scalar_impl(&self, tr: DefId) -> bool {
+        self.scalar_impls.contains(&tr)
     }
 
     /// The trait `impl` block `def`, if it was collected (its trait resolved and its
@@ -2068,6 +2077,9 @@ fn collect_impls(
     for (i, imp) in items.impls.iter().enumerate() {
         items.impl_index.insert(imp.def, i);
         items.trait_impls.entry(imp.trait_).or_default().push(i);
+        if imp.self_ty.is_scalar() {
+            items.scalar_impls.insert(imp.trait_);
+        }
     }
 }
 

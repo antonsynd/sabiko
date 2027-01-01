@@ -1,0 +1,10 @@
+// The left operand is borrowed, not copied: not even a field of it may be written (#117).
+#[derive(PartialEq, PartialOrd)]
+struct S {
+    V: i32,
+}
+
+fn Main() {
+    let mut s = S { V: 1 };
+    let less = s < { s.V = 2; S { V: 2 } };
+}

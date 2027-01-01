@@ -70,8 +70,7 @@ Methods, with Rust's names and panic messages (a panic reports the caller's loca
   `unwrap_err(self)` ("called `Result::unwrap_err()` on an `Ok` value: {t:?}") and
   `expect_err(self, msg)` where `T: Debug`.
 - Both derive `Copy`, `Clone` and the four comparison traits, so `Option<i32>` copies,
-  `Option<Token>` moves, and `Some(1).lt(&None)` is `false` (the operators do not use the
-  traits yet).
+  `Option<Token>` moves, and `Some(1) < None` is `false`.
   `Debug` is implemented only for the integer types, `bool` and `()`, whose `{:?}` output is
   what `Print` writes; `unwrap` on a `Result<T, f64>`, `Result<T, &i32>` or a struct error
   is E0341 with a note (rustc accepts the first two; the others need `#[derive(Debug)]`,
@@ -194,8 +193,8 @@ impl that could convert it, as rustc's selection does: `Err(5)?` in a function r
   there are several (`s.eq(Mk())` for a `str`), as in rustc. A program implements the traits for its own types, or for others
   with one of its own as `Rhs` (`impl PartialEq<Meters> for f64`). Not yet:
   `Ord::max`, `min` and `clamp` (they need `where
-  Self: Sized`), `Ordering`'s own methods, `impl PartialEq<str> for S` (E0107), and the
-  operators, which do not use the traits: `a == b` on a program's type stays E0306.
+  Self: Sized`), `Ordering`'s own methods, and `impl PartialEq<str> for S` (E0107). The
+  comparison operators call the traits' methods ([Operators](expressions.md#operators)).
 - `#[derive(PartialEq, Eq, PartialOrd, Ord)]` (decision 131) implements each trait for the
   type with itself, where its type parameters implement it. `eq` compares the fields
   written as a scalar type (`i32`, `f64`, `bool`, `char`, `()`; not `usize` or

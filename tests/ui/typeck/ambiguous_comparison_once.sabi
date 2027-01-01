@@ -1,0 +1,15 @@
+// A comparison whose operands both leave a type open is one ambiguity, as a call of its
+// method is (#117); rustc reports one E0282 in each.
+fn Operator() {
+    let _ = None == None; //~ ERROR E0313 type annotations needed
+}
+
+fn Empty() {
+    let _ = [] == []; //~ ERROR E0313 type annotations needed
+}
+
+fn Method() {
+    let _ = None.eq(&None); //~ ERROR E0313 type annotations needed
+}
+
+fn Main() {}

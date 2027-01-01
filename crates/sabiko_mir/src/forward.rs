@@ -165,9 +165,8 @@ fn mentions(body: &Body) -> Vec<Mentions> {
                     let entry = &mut m[p.local.index()];
                     entry.other += 1;
                     // A fake borrow creates no reference (code generation emits nothing
-                    // for it), so the place stays unborrowed: a compared reference `r`
-                    // is forwarded as if the comparison had not borrowed it.
-                    if kind.fake().is_none() && !p.projection.contains(&PlaceElem::Deref) {
+                    // for it), so the place stays unborrowed.
+                    if !kind.is_fake() && !p.projection.contains(&PlaceElem::Deref) {
                         entry.borrowed = true;
                     }
                 }
