@@ -5963,17 +5963,17 @@ impl<'a> FnCtxt<'a> {
         }
         let base = steps.last().expect("one step").clone();
         // The methods of that name: of any trait for a type parameter's bounds, of the
-        // traits in scope otherwise.
-        let bound_methods: Vec<DefId> = self
-            .resolve
-            .trait_items_named(&name.name)
-            .into_iter()
-            .filter(|&m| {
-                // A trait's constant of that name is no method (#205).
+        // traits in scope otherwise. A trait's constant of that name is no method (#205),
+        // but counts for which traits are in scope, as for `Type::name`.
+        let named = self.resolve.trait_items_named(&name.name);
+        let methods = |mut members: Vec<DefId>| {
+            members.retain(|&m| {
                 self.resolve.def(m).kind == DefKind::Fn && self.items.fn_sig(m).self_kind.is_some()
-            })
-            .collect();
-        let trait_methods = self.resolve.in_scope(&bound_methods, self.in_prelude);
+            });
+            members
+        };
+        let trait_methods = methods(self.resolve.in_scope(&named, self.in_prelude));
+        let bound_methods = methods(named);
         match base {
             Ty::Error => return None,
             Ty::Infer(v) if self.infer.kind(v) == VarKind::General => {
