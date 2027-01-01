@@ -429,10 +429,11 @@ struct PendingCast {
 /// general variable, `!`, or a diverging variable. rustc indexes an array or a slice by
 /// itself only with a `usize` or an `{integer}` index (`try_index_step`); any other index
 /// goes through `[T]: Index<I>`, coerced to a fresh `I`, with the element as its `Output`.
-/// Nothing unifies the index with `usize` here, then: it is judged once a later use
-/// decides it (`v = 0usize;`), after the fallback when it is still `!` or diverging then
-/// (rustc's E0277, `!: SliceIndex<[T]>` having no impl), and as an ambiguity when nothing decides it (rustc's E0283). The element is `out` until
-/// then, so a use that needs its type (`a[v].F`) is E0313 (rustc's E0282; #183).
+/// Nothing unifies the index with `usize` here, then: it is judged once a later use decides
+/// it (`v = 0usize;`), after the fallback when it is still `!` or diverging then (rustc's
+/// E0277, `!: SliceIndex<[T]>` having no impl), and as an ambiguity when nothing decides it
+/// (rustc's E0283). The element is `out` until then, so a use that needs its type
+/// (`a[v].F`) is E0313 (rustc's E0282; #183).
 struct DeferredIndex {
     elem: Ty,
     index: Ty,
