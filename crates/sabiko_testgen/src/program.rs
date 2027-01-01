@@ -360,8 +360,11 @@ fn GenOr<T>(o: GenOpt<T>, d: T) -> T { match o { GenOpt::Yes(v) => v, GenOpt::No
 /// `impl` blocks for each other, which do not compare field by field; and `GenIt` (#117, decision 125) has
 /// an associated type, `T` for `GenOnce<T>`, so that `(GenOnce { V: e }).Take()`,
 /// `GenTaken(GenOnce { V: e })` and `GenTaken(GenVia { I: GenOnce { V: e } })` are `e`,
-/// with its loans if it is a reference. One line each, at column 0, so no statement is
-/// ever inserted into them.
+/// with its loans if it is a reference; and `GenNum<T>` has operators (#117, decision
+/// 136): `GenNum { V: e } - f` and `1i32 << GenNum { V: e }` are `e`, `GenNum { V: e } + f`
+/// is `f` and `-GenNum { V: e }` is `e`, with its loans. `GenBits(a, b)` and `GenNot(a)` are
+/// the operators of a type parameter. One line each, at column 0, so no statement is ever
+/// inserted into them.
 pub const TRAIT_HELPERS: &str = "trait GenKeep { fn Keep(self) -> Self; fn KeepRef(&self) -> &Self { self } }\n\
 impl<T> GenKeep for T { fn Keep(self) -> Self { self } }\n\
 fn GenKept<T: GenKeep>(x: T) -> T { x.Keep() }\n\
@@ -391,7 +394,15 @@ struct GenOnce<T> { V: T }\n\
 struct GenVia<I> { I: I }\n\
 impl<T> GenIt for GenOnce<T> { type Item = T; fn Take(self) -> T { self.V } }\n\
 impl<I: GenIt> GenIt for GenVia<I> { type Item = I::Item; fn Take(self) -> Self::Item { let v: I::Item = self.I.Take(); v } }\n\
-fn GenTaken<I: GenIt>(i: I) -> I::Item { i.Take() }\n";
+fn GenTaken<I: GenIt>(i: I) -> I::Item { i.Take() }\n\
+struct GenNum<T> { V: T }\n\
+impl<T> Add<T> for GenNum<T> { type Output = T; fn add(self, o: T) -> T { PrintLine(\"add\"); o } }\n\
+impl<T> Sub<T> for GenNum<T> { type Output = T; fn sub(self, o: T) -> T { PrintLine(\"sub\"); self.V } }\n\
+impl<T> Shl<GenNum<T>> for i32 { type Output = T; fn shl(self, o: GenNum<T>) -> T { o.V } }\n\
+impl<T> Neg for GenNum<T> { type Output = T; fn neg(self) -> T { self.V } }\n\
+impl<T> Not for GenNum<T> { type Output = GenNum<T>; fn not(self) -> GenNum<T> { self } }\n\
+fn GenBits<T: BitXor>(a: T, b: T) -> T::Output { a ^ b }\n\
+fn GenNot<T: Not>(a: T) -> T::Output { !a }\n";
 
 /// Generic functions using `?` (decision 93) that the bodies of a program with
 /// [`Program::prelude`] wrap expressions in, each transparent to the scope model (see

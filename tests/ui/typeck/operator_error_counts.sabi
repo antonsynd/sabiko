@@ -1,0 +1,62 @@
+// An operator that is rejected is one report, as in rustc: its result is an error type, so
+// no use of it is reported (#236), and an operand that gives the result a type other than
+// the expected one is not reported beside it (#243, #253).
+enum W {
+    A,
+    B,
+}
+
+fn Called() {
+    (1 + true)(); //~ ERROR E0306 cannot add `bool` to `{integer}`
+}
+
+fn MethodOf() -> bool {
+    (W::A == W::B).Foo() //~ ERROR E0306 binary operation `==` cannot be applied to type `W`
+}
+
+fn FieldOf() {
+    (W::A + 1).X; //~ ERROR E0306 binary operation `+` cannot be applied to type `W`
+}
+
+fn Annotated() {
+    let x: W = 1 + true; //~ ERROR E0306 cannot add `bool` to `{integer}`
+}
+
+fn Left(k: u8, c: bool) {
+    let a: bool = k + 2; //~ ERROR E0300 mismatched types
+    let b: bool = { 1u8 } + 2; //~ ERROR E0300 mismatched types
+    let d: bool = if c { 1u8 } else { 2u8 } * 2; //~ ERROR E0300 mismatched types
+}
+
+fn Unary(n: i32, b: bool) {
+    let y: bool = -n; //~ ERROR E0300 mismatched types
+    let z: i32 = !b; //~ ERROR E0300 mismatched types
+}
+
+fn Open<T>() -> T {
+    Panic("")
+}
+
+struct Two<T> {
+    X: T,
+}
+
+trait Tr {
+    fn Go(self);
+}
+
+impl Tr for Two<i32> {
+    fn Go(self) {}
+}
+
+impl Tr for Two<u8> {
+    fn Go(self) {}
+}
+
+// A method called by its path is its trait's obligation too, one report.
+fn CalledByPath() {
+    Neg::neg(&Open()); //~ ERROR E0313 type annotations needed
+    Tr::Go(Two { X: Open() }); //~ ERROR E0313 type annotations needed
+}
+
+fn Main() {}

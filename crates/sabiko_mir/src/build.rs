@@ -1579,6 +1579,9 @@ impl<'a> Builder<'a> {
                 let c = self.negated_literal(expr).expect("checked above");
                 self.assign(dest.clone(), Rvalue::Use(Operand::Constant(c)), span);
             }
+            ExprKind::Unary(_, operand) if self.types.operator_calls.contains_key(&expr.id) => {
+                self.lower_operator_call(dest, expr, &[operand], span);
+            }
             ExprKind::Unary(op, operand) => {
                 let operand = self.as_operand(operand);
                 self.assign(dest.clone(), Rvalue::UnaryOp(*op, operand), span);
@@ -1586,16 +1589,13 @@ impl<'a> Builder<'a> {
             ExprKind::Binary(op @ (BinOp::And | BinOp::Or), lhs, rhs) => {
                 self.lower_logical(dest, *op, lhs, rhs, span);
             }
+            ExprKind::Binary(_, lhs, rhs) if self.types.operator_calls.contains_key(&expr.id) => {
+                self.lower_operator_call(dest, expr, &[lhs, rhs], span);
+            }
             ExprKind::Binary(op, lhs, rhs) => {
-                if let Some(&method) = self.types.comparison_calls.get(&expr.id) {
-                    self.in_operand_scope(Some(expr), span, |this| {
-                        this.lower_comparison_call(dest, expr, method, (lhs, rhs), span);
-                    });
-                } else {
-                    let lhs = self.as_operand(lhs);
-                    let rhs = self.as_operand(rhs);
-                    self.assign(dest.clone(), Rvalue::BinaryOp(*op, lhs, rhs), span);
-                }
+                let lhs = self.as_operand(lhs);
+                let rhs = self.as_operand(rhs);
+                self.assign(dest.clone(), Rvalue::BinaryOp(*op, lhs, rhs), span);
             }
             ExprKind::Assign(..) | ExprKind::AssignOp(..) => {
                 self.lower_assign(expr);
@@ -2336,37 +2336,47 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// `lhs op rhs` where the comparison calls `method`, `PartialEq::eq` or another: each
-    /// operand is borrowed where it is, the left one before the right one is evaluated, and
-    /// the call reads both (decision 135).
-    fn lower_comparison_call(
-        &mut self,
-        dest: &Place,
-        expr: &Expr,
-        method: DefId,
-        (lhs, rhs): (&Expr, &Expr),
-        span: Span,
-    ) {
+    /// The operator `expr` on `operands` where it calls a method of its trait: a comparison
+    /// borrows each operand where it is, the left one before the right one is evaluated, and
+    /// the call reads both (decision 135); any other operator takes their values (decision
+    /// 136).
+    fn lower_operator_call(&mut self, dest: &Place, expr: &Expr, operands: &[&Expr], span: Span) {
+        let method = self.types.operator_calls[&expr.id];
         let generic_args = self.types.generic_args[&expr.id].clone();
-        let args = [(lhs, &generic_args[0]), (rhs, &generic_args[1])].map(|(operand, ty)| {
-            let place = if self.ty(operand).is_never() && !ty.is_never() {
-                // `s == return`: never written, as any value a `!` is coerced to.
-                let temp = Place::local(self.new_temp(ty.clone(), operand.span));
-                self.expr_into_dest(&temp, operand);
-                temp
-            } else if self.is_adjusted(operand) {
-                // A `&mut` where the impl takes a `&` is reborrowed first.
-                match self.coerced_operand(operand, false) {
-                    Operand::Copy(place) | Operand::Move(place) => place,
-                    Operand::Constant(_) => unreachable!("a reborrow is a place"),
+        let borrows = matches!(&expr.kind, ExprKind::Binary(op, ..) if op.is_comparison());
+        self.in_operand_scope(Some(expr), span, |this| {
+            let args = operands.iter().zip(&generic_args);
+            let args = args.map(|(operand, ty)| {
+                if borrows {
+                    this.compared_operand(operand, ty)
+                } else {
+                    this.as_operand(operand)
                 }
-            } else {
-                self.as_place_mut(operand, Mutability::Not)
-            };
-            let temp = self.borrow_place(place, BorrowKind::Shared, operand.span);
-            self.place_operand(temp)
+            });
+            let args = args.collect();
+            this.call_into(dest, expr, method, generic_args, args, span);
         });
-        self.call_into(dest, expr, method, generic_args, args.into(), span);
+    }
+
+    /// A shared borrow of the operand `operand` of a comparison whose trait is asked for the
+    /// type `ty`.
+    fn compared_operand(&mut self, operand: &Expr, ty: &Ty) -> Operand {
+        let place = if self.ty(operand).is_never() && !ty.is_never() {
+            // `s == return`: never written, as any value a `!` is coerced to.
+            let temp = Place::local(self.new_temp(ty.clone(), operand.span));
+            self.expr_into_dest(&temp, operand);
+            temp
+        } else if self.is_adjusted(operand) {
+            // A `&mut` where the impl takes a `&` is reborrowed first.
+            match self.coerced_operand(operand, false) {
+                Operand::Copy(place) | Operand::Move(place) => place,
+                Operand::Constant(_) => unreachable!("a reborrow is a place"),
+            }
+        } else {
+            self.as_place_mut(operand, Mutability::Not)
+        };
+        let temp = self.borrow_place(place, BorrowKind::Shared, operand.span);
+        self.place_operand(temp)
     }
 
     /// `p = e` and `p op= e`. The right-hand side is evaluated first, then the place, as

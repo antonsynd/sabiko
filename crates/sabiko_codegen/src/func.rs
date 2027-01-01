@@ -3210,7 +3210,7 @@ impl FnCx<'_, '_> {
         let lty = lhs.ty(self.body);
         let rty = rhs.ty(self.body);
         // The operands of a comparison are two scalars, two `()` or two `&str`, as the
-        // patterns and the `comparison_calls` pass leave them, so the left one's type
+        // patterns and the `operator_calls` pass leave them, so the left one's type
         // decides; only a comparison takes `()` or `&str` operands.
         if op.is_comparison() && types::is_unit_like(&lty) {
             // `()` has one value: `==`, `<=`, `>=` hold, `!=`, `<`, `>` do not. Reading a

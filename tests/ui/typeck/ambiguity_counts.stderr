@@ -77,7 +77,7 @@
      │
  113 │     let b = S + w; //~ ERROR E0306 binary operation `+` cannot be applied to type `S`
      │             ──┬──  
-     │               ╰──── no implementation for `S + S`
+     │               ╰──── no implementation for `S + _`
 ─────╯
 [E0313] Error: type annotations needed
      ╭─[ tests/ui/typeck/ambiguity_counts.sabi:117:7 ]

@@ -1,7 +1,7 @@
-[E0300] Error: mismatched types
+[E0300] Error: type mismatch resolving `<i64 as Add<i64>>::Output == i32`
    ╭─[ tests/ui/typeck/never_operand_result_used_first.sabi:7:13 ]
    │
- 7 │     let r = y + 1; //~ ERROR E0300 mismatched types
+ 7 │     let r = y + 1; //~ ERROR E0300 type mismatch resolving `<i64 as Add<i64>>::Output == i32`
    │             ──┬──  
    │               ╰──── expected `i32`, found `i64`
 ───╯

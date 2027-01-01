@@ -1,0 +1,18 @@
+[E0319] Error: no method named `add` found for type `i32`
+    ╭─[ tests/ui/typeck/own_members_named_as_operators.sabi:19:10 ]
+    │
+ 19 │     1i32.add(2); //~ ERROR E0319 no method
+    │          ─┬─  
+    │           ╰─── method not found
+    │ 
+    │ Note: methods come from inherent `impl` blocks of structs and enums, from the prelude's `impl` blocks of built-in types, and from traits
+────╯
+[E0319] Error: no method named `sub` found for type `i32`
+    ╭─[ tests/ui/typeck/own_members_named_as_operators.sabi:20:10 ]
+    │
+ 20 │     1i32.sub(2); //~ ERROR E0319 no method
+    │          ─┬─  
+    │           ╰─── method not found
+    │ 
+    │ Note: methods come from inherent `impl` blocks of structs and enums, from the prelude's `impl` blocks of built-in types, and from traits
+────╯

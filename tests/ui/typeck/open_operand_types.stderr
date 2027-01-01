@@ -125,7 +125,7 @@
      │
  120 │     let x = &s + w; //~ ERROR E0306 binary operation `+` cannot be applied to type `&S`
      │             ───┬──  
-     │                ╰──── no implementation for `&S + &S`
+     │                ╰──── no implementation for `&S + _`
 ─────╯
 [E0306] Error: binary operation `+` cannot be applied to type `S`
      ╭─[ tests/ui/typeck/open_operand_types.sabi:126:5 ]

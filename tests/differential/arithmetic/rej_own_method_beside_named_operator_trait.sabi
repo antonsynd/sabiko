@@ -1,0 +1,26 @@
+// A program that names `Add` has it in scope, where its methods compete with those of the
+// program's own trait (`tests/run-pass/basics/own_methods_named_as_operators.sabi`).
+//@ rustc: E0034
+//@ sabiko: E0342
+trait Money {
+    fn add(self, other: Self) -> Self;
+}
+
+impl Money for i32 {
+    fn add(self, other: i32) -> i32 {
+        self - other
+    }
+}
+
+struct S;
+
+impl Add for S {
+    type Output = S;
+    fn add(self, other: S) -> S {
+        other
+    }
+}
+
+fn Main() {
+    1i32.add(2);
+}

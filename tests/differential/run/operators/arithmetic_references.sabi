@@ -1,0 +1,58 @@
+// A reference to a primitive is an operand as its value is (#117).
+struct Point {
+    X: i32,
+    Y: f64,
+}
+
+fn Sum(s: &[i32]) -> i32 {
+    let mut total = 0;
+    for_each(s, &mut total);
+    total
+}
+
+fn for_each(s: &[i32], total: &mut i32) {
+    let mut i = 0;
+    while i < s.len() {
+        *total = &*total + &s[i];
+        i += 1;
+    }
+}
+
+fn Mixed(a: i32, b: &i32) -> i32 {
+    (a + b) * (b - a) + b * b
+}
+
+fn Decided(x: i64) -> i64 {
+    x
+}
+
+fn Main() {
+    PrintLine(Mixed(2, &5));
+    PrintLine(Sum(&[1, 2, 3]));
+    let p = Point { X: 7, Y: 2.5 };
+    let r = &p;
+    PrintLine(&r.X % 4);
+    PrintLine(&r.Y * &p.Y);
+    PrintLine(-&r.X);
+    PrintLine(!&true);
+    PrintLine(!&0u8);
+    PrintLine(&true & false | &true ^ &true);
+    PrintLine(&1u8 << &7i64);
+    PrintLine(&(0 - 16) >> 2);
+    let wide: i128 = 170141183460469231731687303715884105727;
+    PrintLine(&wide / &3);
+    PrintLine(-&wide);
+    let t = (1, 2.5f32);
+    PrintLine(&t.0 - t.0);
+    PrintLine(t.1 - &t.1);
+    // Both the literal and the result are `i64`s.
+    let a = &1;
+    let b = a + 40;
+    PrintLine(Decided(b));
+    PrintLine((&3i32 + &1).pow(2));
+    let n = 7;
+    PrintLine(2 * { &n });
+    PrintLine(3.add(4));
+    PrintLine((&5i32).sub(&6));
+    PrintLine(Neg::neg(5i8));
+}

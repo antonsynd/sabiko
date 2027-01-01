@@ -182,9 +182,14 @@ class CorpusTest(unittest.TestCase):
 
     def test_rustc_prelude_matches_the_differential_harness(self):
         source = (rb.REPO_ROOT / "crates/sabikoc/tests/differential_run.rs").read_text()
-        match = re.search(r'const RUSTC_PRELUDE: &str = "(.*?)";\n', source, re.S)
+        match = re.search(r"const RUSTC_PRELUDE: &str = concat!\((.*?)\n\);\n", source, re.S)
         self.assertIsNotNone(match)
-        self.assertEqual(match.group(1).replace('\\"', '"'), rb.RUSTC_PRELUDE)
+        include = 'include_str!("../../../tests/differential/sabiko_std.rs")'
+        self.assertIn(include, match.group(1))
+        text = match.group(1).replace(include, '"' + rb.SABIKO_STD.read_text() + '"')
+        strings = re.findall(r'"((?:[^"\\]|\\.)*)"', text, re.S)
+        prelude = "".join(strings).replace('\\"', '"').replace("\\n", "\n")
+        self.assertEqual(prelude, rb.RUSTC_PRELUDE)
 
 
 def synthetic_results() -> dict:

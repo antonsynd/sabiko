@@ -31,10 +31,18 @@ Part of [SPEC.md](../SPEC.md).
 ## Operators
 
 - Operators, by operand type:
-  - `+ - * / %`: both operands the same integer or float type; result that type.
-  - `& | ^`: both operands the same integer type, or both `bool`.
-  - `<< >>`: left operand an integer type, right operand any integer type; result the
-    left type.
+  - `+ - * / %`, `& | ^`, `<< >>` and the unary `-` and `!` are calls of the methods of
+    `Add`, `Sub`, `Mul`, `Div`, `Rem`, `BitAnd`, `BitOr`, `BitXor`, `Shl`, `Shr`, `Neg`
+    and `Not`, as in Rust (#117, decision 136); [section 1](names-and-prelude.md) has the
+    traits. The operands are values, evaluated left to right and moved into the call, and
+    the result has the implementation's `Output`. A program implements them for its own
+    types (`impl Add for V`, `impl Mul<V> for f64`), and a type parameter has the operators
+    of its bounds (`t + u` is a `T::Output` for `T: Add`).
+  - The language implements `+ - * / %` for two operands of the same integer or float type,
+    `& | ^` for two of the same integer type or two `bool`s, `<< >>` for a left operand of
+    any integer type and a right one of any, each giving the left type, `-` for the signed
+    integers and the floats, and `!` for the integers, `bool` and `!`. Each operand may also
+    be one shared reference to such a value (`a + &b`, `-&x`), not `&&T` or `&mut T`.
   - `== != < <= > >=`: calls of `PartialEq::eq` and `ne` and `PartialOrd::lt`, `le`, `gt`
     and `ge`, as in Rust (#117, decision 135); result `bool`. The left operand's type must
     implement the trait for the right operand's: `L: PartialEq<R>` or `L: PartialOrd<R>`,
@@ -56,30 +64,32 @@ Part of [SPEC.md](../SPEC.md).
     has several, the operand decides the implementation. Two scalars, or two references to
     scalars, must have the same type in any case (E0300).
   - `&& ||`: `bool` operands, `bool` result.
-  - Unary `-`: signed integer or float. Unary `!`: integer or `bool`.
   - An operand of type `!` does not coerce to the other operand's type (#87, decision 75),
     as rustc types the right operand against a variable that only the operator trait's
-    impl for the left type decides. Arithmetic, bitwise, shift and compound assignment
-    operators reject it (`1 + return 2`, `x += loop {}`: E0306), as does unary `-`
-    (E0307); unary `!` and `&& ||` accept it. A comparison accepts a `!` right operand
-    when the left operand's type is known and has one implementation, whose type the operand
-    is coerced to (`x == return true` for `x: i32`, a struct with a derive or a `T:
-    PartialEq`, but not `1 == return true`, whose `{integer}` has one per integer type, nor
-    `s == return true` for `s: &str`, as `&A` has two for `==`): E0306. A `!` left operand
-    compares only with another `!`. A referent is not coerced: `&n == &return` is E0306. A
-    diverging variable (`let y = return;`) that nothing has decided when an arithmetic
-    operator is checked is judged as `!` if nothing decides it later either (a literal does:
+    impl for the left type decides. A binary operator accepts a `!` right operand when the
+    left operand's type is known and has one implementation, whose type the operand is
+    coerced to (`x == return true` for `x: i32`, a struct with one `Add` block, but not
+    `1 == return true`, whose `{integer}` has one per integer type, nor `1i32 + return`,
+    as `i32` has `Add<i32>` and `Add<&i32>`, nor `s == return true` for `s: &str`, as `&A`
+    has two for `==`): E0306. Compound assignment rejects it, as does unary `-` (E0307);
+    unary `!` and `&& ||` accept it. A `!` left operand compares only with another `!`. A
+    referent is not coerced: `&n == &return` is E0306. A diverging variable (`let y =
+    return;`) that nothing decides before the end is judged as `!` (a literal decides it:
     `let mut y = return; y = 5; y + 1` adds integers), and so is an open variable a later
     diverging assignment makes diverging (`let y = x + 1; x = return;` is E0306, rustc's
     E0277); a unary operator on one is E0313, as rustc needs its type at once.
-  - An operand whose type is open leaves the operation to a use that decides it (`1 == x; x
-    = 5i64;` compares `i64`s), or else to the literal's default (`1 == Mk()` compares
-    `i32`s); one nothing decides is E0313 (E0283). An arithmetic operator's operands are
-    checked on their own and then coerced, so its expected type reaches no block's tail,
-    branch or `break` value inside them (`1 + { x }` and `1 + loop { break x; }` leave `x`
-    open). `-e` and `!e` pass their expectation into `e` (`let y: i32 = -{ Mk() };`).
-  Violations are E0306 (binary) or E0307 (unary); an operand of the wrong type for an
-  operator whose other operand fixed the type is E0300.
+  - An operand whose type is open leaves the implementation to a use that decides it (`1 ==
+    x; x = 5i64;` compares `i64`s), or else to the literal's default (`1 == Mk()` compares
+    `i32`s); one nothing decides is E0313 (E0283). The result is not known before the
+    implementation is: `let h = w >> 3; h + 1;` is E0306 where a later statement decides
+    `w` (rustc's E0277), and a result does not decide an operand (`v = 1u8 + v` leaves `v`
+    open, E0313). Only for two primitives, or references to them, are the operands' types and
+    the result's unified at once, shifts aside (`1 + k` is a `u8` for `k: u8`). The type
+    expected of a binary operator reaches neither operand; `-e` and `!e` pass theirs into a
+    block or a branch of `e` (`let y: i32 = -{ Mk() };`).
+  Violations are E0306 (binary) or E0307 (unary), one report for each operator, whose result
+  then has an error type; a right operand that does not fit the left type's only
+  implementation is E0300.
 
 ## Casts
 
@@ -126,7 +136,8 @@ Part of [SPEC.md](../SPEC.md).
 
 - Assignment `p = e` and compound assignment `p op= e` require `p` to be a place: a local
   (not a constant), a field of a place, or a dereference (E0310). Their value is `()`.
-  Compound assignment follows the operator rules above.
+  Compound assignment works on primitive values only, with an operand of the same type (any
+  integer for a shift); `a += b` on other types waits for `AddAssign` (#117).
 - Destructuring assignment (#50, decision 70): when the left side of `=` is a tuple, `()`,
   a struct literal, a variant call `E::V(..)` or `_` (through parentheses), it is read as
   a pattern and the assignment means what rustc desugars it to, `{ let (x, y) = e; a = x;
@@ -154,8 +165,8 @@ Part of [SPEC.md](../SPEC.md).
 
 ## Constants
 
-- A `const` initialiser is evaluated at compile time. Allowed: literals, arithmetic,
-  comparisons of scalars, logical operators, casts, references to other constants, tuples of these
+- A `const` initialiser is evaluated at compile time. Allowed: literals, arithmetic and
+  comparisons of scalars (`1 + &1` is a function call, E0315, as rustc's E0658), logical operators, casts, references to other constants, tuples of these
   and tuple fields of constants (`const Q: (i32, bool) = (P.1 * 2, true);`, #50), and
   arrays (#45, decision 124): literals, repeats, `T[i]` and `T.len()` of an array. An index
   out of range is E0316 (rustc's E0080), also in an array length; every element is

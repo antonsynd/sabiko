@@ -1,0 +1,35 @@
+// What a shift of a literal should give does not decide the literal, whose default picks the
+// impl (#160).
+//@ rustc: E0271
+//@ sabiko: E0300
+trait Tr<T> {
+    fn Mk(&self) -> T;
+}
+
+struct S;
+
+impl Tr<i32> for S {
+    fn Mk(&self) -> i32 {
+        1
+    }
+}
+
+impl Tr<i64> for S {
+    fn Mk(&self) -> i64 {
+        2
+    }
+}
+
+fn Signed() {
+    let w = S.Mk();
+    let f: i64 = 1 << w;
+    let z: i64 = w;
+}
+
+fn Unsigned() {
+    let w = S.Mk();
+    let f: u8 = 200 << w;
+    let z: i64 = w;
+}
+
+fn Main() {}

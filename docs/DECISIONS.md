@@ -148,6 +148,7 @@ the last one passes about 40 KB.
 | 133 | 2026-12-25 | [A `let` uses its variable](decisions/131-140.md#133-a-let-uses-its-variable) |
 | 134 | 2026-12-31 | [A drop uses what its `Drop` code may read](decisions/131-140.md#134-a-drop-uses-what-its-drop-code-may-read) |
 | 135 | 2026-12-31 | [Comparison operators call the comparison traits](decisions/131-140.md#135-comparison-operators-call-the-comparison-traits) |
+| 136 | 2027-01-01 | [Arithmetic operators call the operator traits](decisions/131-140.md#136-arithmetic-operators-call-the-operator-traits) |
 
 ## Open
 

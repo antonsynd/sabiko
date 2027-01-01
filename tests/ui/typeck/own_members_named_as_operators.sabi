@@ -1,0 +1,22 @@
+// A program's own trait with a member named as an operator's method, and which names no
+// trait of `std::ops`, imports none in Rust: `1i32.add(2)` is no method there either
+// (rustc's E0599), also where its own member is not a method.
+trait Mine {
+    const add: i32;
+    fn sub(x: i32) -> i32;
+}
+
+impl Mine for i32 {
+    const add: i32 = 1;
+    fn sub(x: i32) -> i32 {
+        x
+    }
+}
+
+fn Main() {
+    let a: i32 = i32::add;
+    let b: i32 = i32::sub(1);
+    1i32.add(2); //~ ERROR E0319 no method
+    1i32.sub(2); //~ ERROR E0319 no method
+    1i32.mul(2);
+}

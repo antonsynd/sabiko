@@ -1,0 +1,6 @@
+// An operator on references overflows as on their values, which no lint sees (#117).
+fn Main() {
+    let most = 2147483647;
+    PrintLine(&most - 1);
+    PrintLine(&most + &1);
+}

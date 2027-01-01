@@ -26,7 +26,7 @@ use sabiko_span::fx::{HashMap, HashSet};
 
 use crate::collect::{heads_are_knowable, Head, ImplDef, ItemTypes};
 use crate::infer::{InferCtxt, VarKind};
-use crate::traits::{BuiltinImpl, Goal, Predicate, Solution, Stuck, DEPTH_LIMIT};
+use crate::traits::{BuiltinImpl, Goal, Predicate, Solution, Stuck, Vars, DEPTH_LIMIT};
 use crate::ty::{Mutability, Ty, TyVid};
 use links::{Origin, ERASED};
 
@@ -172,9 +172,19 @@ impl Bindings {
     }
 }
 
-/// In the types handed to [`ItemTypes::builtin_candidate`], a part stands as a type
+/// In the types handed to [`ItemTypes::builtin_impl`], a part stands as a type
 /// parameter of this number plus its own ([`Terms::view`]).
 const PART: u32 = 1 << 31;
+
+impl Vars for Terms {
+    fn kind(&mut self, v: TyVid) -> VarKind {
+        self.kinds[v.0 as usize]
+    }
+
+    fn fresh(&mut self) -> Ty {
+        Ty::Infer(TyVid(self.new_var(VarKind::General)))
+    }
+}
 
 impl Terms {
     fn add(&mut self, term: Term) -> TermId {
@@ -648,6 +658,8 @@ struct Candidate {
     nested: Vec<TraitRef>,
     /// What the parameters of a block stand for.
     params: Vec<TermId>,
+    /// The `Output` of an operator's built-in impl.
+    output: Option<TermId>,
     bindings: Bindings,
 }
 
@@ -657,6 +669,8 @@ enum Choice {
     /// Its candidate of this index ([`Evaluator::assemble`]), a bound in scope.
     Bound(usize),
     Block(usize),
+    /// Its built-in impl, an operator's.
+    Builtin,
     /// Its variables decide.
     Open,
     Nothing,
@@ -1287,6 +1301,12 @@ impl<'a> Evaluator<'a> {
                 let args = self.terms.resolve_ref(&r, bindings).tys;
                 self.terms.add(Term::Assoc(item, args))
             }
+            Choice::Builtin => {
+                let only = self.builtin_candidate(&r).expect("the same types");
+                bindings.extend(only.bindings);
+                // Only an operator's trait has an associated type.
+                only.output.expect("its `Output`")
+            }
             Choice::Block(i) => {
                 let only = self.nth_block(i, &r).expect("the same types");
                 bindings.extend(only.bindings);
@@ -1341,7 +1361,8 @@ impl<'a> Evaluator<'a> {
             [(at, only)] => match only.source {
                 Source::Bound => Choice::Bound(*at),
                 Source::Block(i) => Choice::Block(i),
-                Source::Builtin | Source::Several | Source::Never => Choice::Open,
+                Source::Builtin => Choice::Builtin,
+                Source::Several | Source::Never => Choice::Open,
             },
             _ => Choice::Open,
         };
@@ -1643,53 +1664,54 @@ impl<'a> Evaluator<'a> {
     /// The built-in or derived impl that could prove `r`, or what says that nothing may
     /// ([`Source::Never`]).
     fn builtin_candidate(&mut self, r: &TraitRef) -> Option<Candidate> {
-        self.items.builtin_trait(r.trait_)?;
+        let operator = self.items.op_trait(r.trait_).is_some();
+        if !operator {
+            self.items.builtin_trait(r.trait_)?;
+        }
         // The rules look at a type and at its parts; where only one of two is a reference, at
-        // what it is to. A view has no origins, so what a rule passes on is left a part.
+        // what it is to, and so do the operators' at any. A view has no origins, so what a
+        // rule passes on is left a part.
         let is_ref = |t: TermId| matches!(self.terms.get(t), Term::Ref(..));
         let refs = r.tys.iter().filter(|&&t| is_ref(t)).count();
         let views: Vec<Ty> = r
             .tys
             .iter()
-            .map(|&t| self.terms.view(t, 1 + usize::from(refs == 1 && is_ref(t))))
+            .map(|&t| {
+                let deeper = is_ref(t) && (operator || refs == 1);
+                self.terms.view(t, 1 + usize::from(deeper))
+            })
             .collect();
         let (ty, args) = views.split_first()?;
-        let kind = self.terms.var_kind(r.tys[0]);
-        let terms = &mut self.terms;
         let builtin = self
             .items
-            .builtin_candidate(ty, r.trait_, args, kind, &mut || {
-                Ty::Infer(TyVid(terms.new_var(VarKind::General)))
-            })?;
-        let mut bindings = Bindings::default();
-        let (source, nested) = match builtin {
-            BuiltinImpl::Never => (Source::Never, Vec::new()),
-            BuiltinImpl::When { ty, args, nested } => {
+            .builtin_impl(ty, r.trait_, args, &mut self.terms)?;
+        let mut candidate = Candidate::new(Source::Builtin);
+        let nested = match builtin {
+            BuiltinImpl::Never => {
+                candidate.source = Source::Never;
+                Vec::new()
+            }
+            BuiltinImpl::When {
+                ty,
+                args,
+                nested,
+                output,
+            } => {
                 for (own, &t) in std::iter::once(&ty).chain(&args).zip(&r.tys) {
                     let own = self.terms.term_of_view(own);
-                    if !self.terms.unify(own, t, &mut bindings) {
+                    if !self.terms.unify(own, t, &mut candidate.bindings) {
                         return None;
                     }
                 }
-                (Source::Builtin, nested)
+                candidate.output = output.map(|t| self.terms.term_of_view(&t));
+                nested
             }
             BuiltinImpl::Several { nested } => {
-                let fits = match kind {
-                    // Two literals compare when one primitive can be both; nothing else
-                    // compares with a literal.
-                    Some(_) => {
-                        self.terms
-                            .unify_all(&r.tys[..1], &r.tys[1..], &mut Bindings::default())
-                    }
-                    None => r.tys.get(1).is_some_and(|&rhs| self.terms.is_open(rhs)),
-                };
-                if !fits {
-                    return None;
-                }
-                (Source::Several, nested)
+                candidate.source = Source::Several;
+                nested
             }
         };
-        let nested = nested
+        candidate.nested = nested
             .iter()
             .map(|goal| {
                 let tys = std::iter::once(&goal.ty).chain(&goal.args);
@@ -1697,14 +1719,10 @@ impl<'a> Evaluator<'a> {
                     trait_: goal.trait_,
                     tys: tys.map(|t| self.terms.term_of_view(t)).collect(),
                 };
-                self.terms.resolve_ref(&nested, &bindings)
+                self.terms.resolve_ref(&nested, &candidate.bindings)
             })
             .collect();
-        Some(Candidate {
-            nested,
-            bindings,
-            ..Candidate::new(source)
-        })
+        Some(candidate)
     }
 
     /// The `i`th block of the trait of `r` as a candidate for it.
@@ -1778,6 +1796,7 @@ impl Candidate {
             source,
             nested: Vec::new(),
             params: Vec::new(),
+            output: None,
             bindings: Bindings::default(),
         }
     }

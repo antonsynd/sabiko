@@ -33,6 +33,7 @@ Directories group the rules:
 
 | Directory | What it pins |
 | --- | --- |
+| `arithmetic/` | The arithmetic operators as calls of `Add`, `Neg` and the others (decision 136): moves and loans of the operands, missing impls, undecided operands |
 | `assoc_types/` | Associated types (#117, decision 125): what a path names, which type a block or a bound makes of it, the chains that never end, the loans that pass through one |
 | `branches/` | The type of an `if`, a `match`, an array's elements and a `loop`'s `break` values: least upper bounds and coercions (decision 128) |
 | `builtins/` | `Print`, `PrintLine` and `Panic` |
@@ -65,14 +66,14 @@ The harness prepends this prelude, which defines Sabiko's builtin functions for 
 fn Print<T: std::fmt::Display>(x: T) { print!("{x}") }
 fn PrintLine<T: std::fmt::Display>(x: T) { println!("{x}") }
 fn Panic(msg: &str) -> ! { panic!("{msg}") }
-mod SabikoStd { pub use std::cmp::Ordering; } use SabikoStd::*;
+mod SabikoStd { pub use std::cmp::Ordering; /* std::ops::{Add, ..} */ } use SabikoStd::*;
 ```
 
 The last line imports the items Sabiko's `core` marks `#[std_path]` (decision 126), which
 are outside Rust's prelude, through a glob, so that a program's own item hides one in both
-compilers. A new `#[std_path]` item goes there and into the preludes of
-`crates/sabikoc/tests/{differential_run,interop,common/mod}.rs`. The harness then runs `rustc --edition 2024 --crate-type lib --emit=metadata
--A warnings` in a scratch directory under the system temp dir, which it removes
+compilers. It is the file `sabiko_std.rs`, which every rustc prelude of the repo includes: a
+new `#[std_path]` item goes there. The harness then runs `rustc --edition 2024 --crate-type
+lib --emit=metadata -A warnings` in a scratch directory under the system temp dir, which it removes
 afterwards. It uses `$RUSTC` if set, else `rustc` on `PATH`; when neither runs, the test
 prints a notice and is skipped.
 
@@ -135,7 +136,7 @@ fn Print<T: std::fmt::Display>(x: T) { print!("{x}") }
 fn PrintLine<T: std::fmt::Display>(x: T) { println!("{x}") }
 #[track_caller]
 fn Panic(msg: &str) -> ! { panic!("{msg}") }
-mod SabikoStd { pub use std::cmp::Ordering; } use SabikoStd::*;
+mod SabikoStd { pub use std::cmp::Ordering; /* std::ops::{Add, ..} */ } use SabikoStd::*;
 fn main() { Main() }
 ```
 

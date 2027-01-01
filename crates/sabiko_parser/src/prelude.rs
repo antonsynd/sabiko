@@ -48,6 +48,10 @@ pub const CORE: &[(&str, &str)] = &[
         "library/core/cmp.sabi",
         include_str!("../../../library/core/cmp.sabi"),
     ),
+    (
+        "library/core/ops.sabi",
+        include_str!("../../../library/core/ops.sabi"),
+    ),
 ];
 
 /// Parses the prelude's files into `source_map`, appends their items to `file` (the

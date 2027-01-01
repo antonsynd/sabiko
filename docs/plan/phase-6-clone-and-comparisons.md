@@ -1,4 +1,4 @@
-# Phase 6: `Clone`, the comparison traits and derives
+# Phase 6: `Clone`, the comparison traits, derives and operators
 
 Part of [PLAN.md](../PLAN.md).
 
@@ -113,5 +113,35 @@ two about `!`: a `return` where an unsized value is expected (`*s < return`, or 
 turns out to be a `str`) was accepted and is E0208, and `!` compared with an operand still open
 (`(return) == Mk()`) was E0313 and is accepted.
 
-Not done: arithmetic operators through `Add` and the like, and the `op=` traits (#117). A
-comparison other than of two scalars is not allowed in a constant (E0315), as in rustc.
+Not done: arithmetic operators through `Add` and the like (since done, decision 136), and the
+`op=` traits (#117). A comparison other than of two scalars is not allowed in a constant
+(E0315), as in rustc.
+
+## Arithmetic operators through the traits (#117, decision 136)
+
+Status (2027-01-01): `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `<<`, `>>` and the unary `-` and `!`
+work on every type with an impl of `Add`, `Neg` and the other traits of `std::ops`, which the
+prelude now has (`library/core/ops.sabi`): on the program's types, in generic code (`T: Add`
+gives `t + u` as a `T::Output`), with a right operand of another type, and on references to
+primitives (`a + &b`, `-&x`). Type checking is one function for the comparisons and these, as
+in rustc, and the "open operations" remain only for compound assignment.
+
+Closes #160 (the result of a shift was known too early), #207 (`v = 1u8 + v` decided `v`), #236
+and #243 (several reports for one rejected operator), and the unary half of #253, except for
+a block operand (`-{ n }`).
+
+Checked against rustc with a table of 177 small programs; what differs is a feature not
+supported yet (a reference in an impl's header), the block operand of #242 and #253, and
+programs where rustc reports two errors for one mistake. A fuzzer with one random operator
+expression per function, on types with and without impls, found six differences in its first
+13,500 functions, all one bug: a branch of an `if` under a unary operator was checked
+against the type of an unannotated `let`. It found none in the next 22,500. Generated programs
+use the operators of a type of their own, of a type parameter and on references; they found
+that `*(1 << x)` did not wait for the operator's type.
+
+Tests: `tests/differential/arithmetic/`, `tests/differential/run/operators/`, the UI tests
+`typeck/operator_traits`, `operator_error_counts` and `const_operator_calls`, and the MIR and
+IL fixtures `operator_traits`. Compiling an empty program takes about 1 ms longer in a debug
+build of the compiler, for the twelve traits.
+
+Not done: the `*Assign` traits (#117).

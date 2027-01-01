@@ -15,12 +15,12 @@ fn Main(p: P, q: P, s: &str, b: bool) {
     let j = s + s; //~ ERROR E0306 binary operation `+` cannot be applied to type `&str`
     let k = b && 2; //~ ERROR E0300 mismatched types
     let l = 1 || b; //~ ERROR E0300 mismatched types
-    let m = 1.5 % true; //~ ERROR E0300 mismatched types
+    let m = 1.5 % true; //~ ERROR E0306 cannot calculate the remainder of `{float}` divided by `bool`
     let n = p + q; //~ ERROR E0306 binary operation `+` cannot be applied to type `P`
     let o = b * b; //~ ERROR E0306 binary operation `*` cannot be applied to type `bool`
     let r = 1.0 & 2.0; //~ ERROR E0306 binary operation `&` cannot be applied to type `{float}`
     let t = b << 1; //~ ERROR E0306 binary operation `<<` cannot be applied to type `bool`
-    let u = 1 << 2.0; //~ ERROR E0306 binary operation `<<` cannot be applied to type `{float}`
+    let u = 1 << 2.0; //~ ERROR E0306 no implementation for `{integer} << {float}`
     let ff = 1.5f64 >> 1; //~ ERROR E0306 binary operation `>>` cannot be applied to type `f64`
     let v = s + s; //~ ERROR E0306 binary operation `+` cannot be applied to type `&str`
     let w = 'a' - 'b'; //~ ERROR E0306 binary operation `-` cannot be applied to type `char`

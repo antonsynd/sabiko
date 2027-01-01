@@ -1,0 +1,23 @@
+// An item of the program called `Add` hides the prelude's trait, and `+` keeps calling that
+// one (#117).
+struct Add {
+    X: i32,
+}
+
+trait Mul {
+    fn mul(&self) -> i32;
+}
+
+impl Mul for bool {
+    fn mul(&self) -> i32 {
+        7
+    }
+}
+
+fn Main() {
+    let a = Add { X: 1 };
+    PrintLine(a.X + 2);
+    PrintLine(&a.X + &a.X);
+    PrintLine(3 * a.X);
+    PrintLine(true.mul());
+}

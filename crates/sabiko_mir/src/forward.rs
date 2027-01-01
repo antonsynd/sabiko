@@ -33,7 +33,7 @@
 //!
 //! A shared reference that is only read through once, `.. copy (*t).F ..`, is forwarded
 //! alike: what a comparison of two references leaves once its call is lowered
-//! ([`crate::comparison_calls`]). After `t = copy r` the read becomes `copy (*r).F`, under
+//! ([`crate::operator_calls`]). After `t = copy r` the read becomes `copy (*r).F`, under
 //! the conditions above. After `t = &p` it becomes `copy p.F`; there `p`'s local may be
 //! borrowed, as the borrow checker let nothing write `p` while `t` is live, but `q` may be
 //! assigned while `*q` is borrowed, so the conditions on the statements in between stay. A

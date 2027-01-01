@@ -325,7 +325,10 @@ therefore stay borrowed while the right one runs (`r == { r = &y; r }` and `r ==
 }` are E0410, rustc's E0506), and a `&mut` is not moved. Monomorphisation turns the methods
 of the language's types into the operator, a shim or a function of the prelude (decision
 126), and copy forwarding reads the operands directly, so `&i32 == &i32` is two `ldind.i4`
-and a `ceq`. Casts: integer
+and a `ceq`. An arithmetic operator on anything but two primitive values is a call too,
+`Add::add(a, b)` on the values, each moved or copied into its argument (decision 136), and
+monomorphisation turns the language's implementations into the operator on the values, read
+through a reference where the operand is one. A panic is located at the operator. Casts: integer
 to integer `conv.*` chosen by the target, with sign extension decided by the source
 (`conv.i8` from signed, `conv.u8` from unsigned sources); integer to float `conv.r4`/`conv.r8`
 preceded by `conv.r.un` for unsigned sources; float to `i32`/`i64`/`isize` and their

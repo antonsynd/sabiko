@@ -1,0 +1,37 @@
+// The methods of a program's own traits whose names are those of the operators' traits. A
+// Rust program has `std::ops::Add` in scope only if it imports it, so one that names no such
+// trait calls its own, also where the operator's takes `self` and its own `&self`. Not a
+// differential test, as that harness imports them all.
+trait Money {
+    fn add(self, other: Self) -> Self;
+    fn sub(&self, other: i32) -> i32;
+}
+
+impl Money for i32 {
+    fn add(self, other: i32) -> i32 {
+        self * 100 + other
+    }
+    fn sub(&self, other: i32) -> i32 {
+        *self * 1000 + other
+    }
+}
+
+trait Flip {
+    fn neg(&self) -> Self;
+}
+
+impl Flip for i32 {
+    fn neg(&self) -> i32 {
+        7
+    }
+}
+
+fn Main() {
+    PrintLine(1i32.add(2));
+    PrintLine(1i32.sub(2));
+    PrintLine(i32::add(1, 2));
+    PrintLine(5i32.neg());
+    // The operators are not theirs.
+    PrintLine(1i32 + 2);
+    PrintLine(-5i32);
+}

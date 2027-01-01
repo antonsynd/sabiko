@@ -1,0 +1,40 @@
+// The arithmetic operators as calls of their traits' methods: of the program's types, of
+// references to primitives, and of a type parameter (#117).
+struct D {
+    X: i32,
+}
+
+impl Drop for D {
+    fn drop(&mut self) {}
+}
+
+impl Add for D {
+    type Output = D;
+    fn add(self, o: D) -> D {
+        D { X: self.X + o.X }
+    }
+}
+
+impl Neg for D {
+    type Output = i32;
+    fn neg(self) -> i32 {
+        -self.X
+    }
+}
+
+fn Values(a: D, b: D) -> i32 {
+    -(a + b)
+}
+
+fn References(a: &i32, b: &i32) -> i32 {
+    a * 2 + -b
+}
+
+fn Generic<T: Shl<U>, U: Copy>(t: T, by: U) -> T::Output {
+    t << by
+}
+
+fn Main() {
+    Generic(1, 3i64);
+    Generic(&1u8, 3);
+}

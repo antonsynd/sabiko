@@ -1,0 +1,24 @@
+// An operator moves its operands (#117).
+struct V {
+    X: i32,
+}
+
+impl Add for V {
+    type Output = V;
+    fn add(self, o: V) -> V {
+        V { X: self.X + o.X }
+    }
+}
+
+impl Neg for V {
+    type Output = V;
+    fn neg(self) -> V {
+        V { X: -self.X }
+    }
+}
+
+fn Main() {
+    let a = V { X: 1 };
+    let b = a + V { X: 2 };
+    PrintLine(a.X);
+}

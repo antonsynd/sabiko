@@ -18,14 +18,15 @@ a Borrow-Checked CIL Language* and *Designing Ferrite*).
 | 5 | Milestones: the table below |
 | 6 | [Decisions by the owner and open questions](plan/open-questions.md) |
 
-## Where the project stands (2026-12-31)
+## Where the project stands (2027-01-01)
 
 Phases 0 to 5 are complete. Phase 6 (tracking issue #118) is in progress: generic
 functions and types, traits with associated constants and types, the `core` prelude, `?`,
-`Clone`, and the comparison traits with their derives and operators have landed. Left in it:
+`Clone`, the comparison traits with their derives, and operators on user types have landed.
+Left in it:
 
-- Operators on user types (#117): the operator traits (`Add`, `Neg`, `AddAssign`, ...) and
-  arithmetic on references. `==`, `<` and the other comparisons go through their traits.
+- Compound assignment on user types (#117): the `*Assign` traits. All other operators go
+  through their traits.
 - `for` loops and range values, `contains` and `split_at_mut` (#45).
 - The interop test in which C# consumes generic instances (`Pair<i32, bool>`,
   `Option<i32>`).
@@ -58,7 +59,7 @@ end-to-end "fn main, i32, structs, references" compiler; everything after widens
 | | | [Generics, traits and associated types](plan/phase-6-generics-and-traits.md) |
 | | | [The `core` prelude](plan/phase-6-core-prelude.md) |
 | | | [Generic traits, `From`/`Into` and trait selection](plan/phase-6-trait-selection.md) |
-| | | [`Clone`, the comparison traits and derives](plan/phase-6-clone-and-comparisons.md) |
+| | | [`Clone`, the comparison traits, derives and operators](plan/phase-6-clone-and-comparisons.md) |
 | | | [`!`, exhaustiveness, matched places and array patterns](plan/phase-6-never-and-matches.md) |
 | | | [Reborrows, loans and coercions](plan/phase-6-reborrows-loans-coercions.md) |
 | | | [Correctness fixes and limits](plan/phase-6-robustness.md) |

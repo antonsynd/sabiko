@@ -21,10 +21,10 @@
     │ 
     │ Note: only primitive types can be cast with `as`
 ────╯
-[E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/array_operators.sabi:11:20 ]
+[E0306] Error: cannot add `[i32; 2]` to `i32`
+    ╭─[ tests/ui/typeck/array_operators.sabi:11:13 ]
     │
- 11 │     let f = a[0] + b; //~ ERROR E0300 mismatched types
-    │                    ┬  
-    │                    ╰── expected `i32`, found `[i32; 2]`
+ 11 │     let f = a[0] + b; //~ ERROR E0306 cannot add `[i32; 2]` to `i32`
+    │             ────┬───  
+    │                 ╰───── no implementation for `i32 + [i32; 2]`
 ────╯

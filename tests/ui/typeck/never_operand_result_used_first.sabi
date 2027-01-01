@@ -4,7 +4,7 @@
 // Sabiko). It was accepted and built ill-typed MIR (fuzz, nightly run 23).
 fn Re() -> i32 {
     let y = return 2;
-    let r = y + 1; //~ ERROR E0300 mismatched types
+    let r = y + 1; //~ ERROR E0300 type mismatch resolving `<i64 as Add<i64>>::Output == i32`
     let z: i64 = y;
     r
 }

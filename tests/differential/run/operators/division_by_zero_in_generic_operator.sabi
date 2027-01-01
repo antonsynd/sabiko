@@ -1,0 +1,10 @@
+// A division by zero of a type parameter's operator (#117).
+fn Half<T: Div<U>, U>(t: T, by: U) -> T::Output {
+    t / by
+}
+
+fn Main() {
+    PrintLine(Half(7, 2));
+    PrintLine(Half(7.0, 0.0) > 1.0);
+    PrintLine(Half(&7, 0));
+}

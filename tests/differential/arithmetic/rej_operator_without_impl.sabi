@@ -1,0 +1,71 @@
+// Operands no impl is for (#117).
+//@ rustc: E0277 E0308 E0369 E0600
+//@ sabiko: E0300 E0306 E0307
+struct S {
+    V: i32,
+}
+
+struct N {
+    V: i32,
+}
+
+impl Add<i32> for N {
+    type Output = i32;
+    fn add(self, o: i32) -> i32 {
+        self.V + o
+    }
+}
+
+fn None_(s: S) {
+    let a = s + 1;
+}
+
+fn Unary(s: S) {
+    let a = -s;
+}
+
+fn OtherOperand(n: N) -> i32 {
+    n + 1u8
+}
+
+fn Swapped(n: N) -> i32 {
+    1 + n
+}
+
+fn ByReference(n: &N) -> i32 {
+    n + 1
+}
+
+fn TwoReferences(a: i32, b: &&i32) -> i32 {
+    a + b
+}
+
+fn MutableReference(a: i32, b: &mut i32) -> i32 {
+    a + b
+}
+
+fn Unsigned(a: &u8) {
+    let b = -a;
+}
+
+fn Bools(a: bool) {
+    let b = a + a;
+}
+
+fn Floats(a: f64) {
+    let b = &a | a;
+}
+
+fn Strings(a: &str) {
+    let b = a + a;
+}
+
+fn Literals() {
+    let b = 1 << 1.0;
+}
+
+fn Parameter<T>(t: T) {
+    let b = -t;
+}
+
+fn Main() {}

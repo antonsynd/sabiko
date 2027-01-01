@@ -277,15 +277,17 @@ pub const CONST_LINTS: [&str; 2] = ["arithmetic_overflow", "unconditional_panic"
 /// by zero into a compile error (both compilers panic at run time instead, which is what
 /// the comparison wants to see). See [`prelude_parts`] for how it is combined with the
 /// program.
-pub const RUSTC_GENERATED_PRELUDE: &str = "#![allow(nonstandard_style, unused, dead_code, \
+pub const RUSTC_GENERATED_PRELUDE: &str = concat!(
+    "#![allow(nonstandard_style, unused, dead_code, \
                                             arithmetic_overflow, unconditional_panic)]
 fn Print<T: std::fmt::Display>(x: T) { print!(\"{x}\") }
 fn PrintLine<T: std::fmt::Display>(x: T) { println!(\"{x}\") }
 #[track_caller]
 fn Panic(msg: &str) -> ! { panic!(\"{msg}\") }
-mod SabikoStd { pub use std::cmp::Ordering; } use SabikoStd::*;
-fn main() { Main() }
-";
+",
+    include_str!("../../../../tests/differential/sabiko_std.rs"),
+    "fn main() { Main() }\n",
+);
 
 /// Splits a rustc prelude into the lints its `#![allow(...)]` lines name and its items.
 /// The harness passes the lints to rustc as `-A` flags and writes the items after the

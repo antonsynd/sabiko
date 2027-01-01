@@ -71,7 +71,7 @@ impl Comparison {
             "ne" => Self::Equality { ne: true },
             "partial_cmp" => Self::PartialCmp,
             "cmp" => Self::Cmp,
-            _ => Self::Order(crate::comparison_calls::operator(method)?),
+            _ => Self::Order(crate::operator_calls::operator(method)?),
         })
     }
 }
@@ -715,10 +715,7 @@ impl Builder<'_> {
     /// the call would be one.
     fn compare_by(&mut self, method: DefId, field: &FieldPair, into: Local) {
         let name = &self.shims.resolve.def(method).name;
-        if let (true, Some(op)) = (
-            field.ty.is_scalar(),
-            crate::comparison_calls::operator(name),
-        ) {
+        if let (true, Some(op)) = (field.ty.is_scalar(), crate::operator_calls::operator(name)) {
             let [a, b] = field.places.clone().map(Operand::Copy);
             self.assign(into, Rvalue::BinaryOp(op, a, b));
             return;

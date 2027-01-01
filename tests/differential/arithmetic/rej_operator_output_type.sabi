@@ -1,0 +1,35 @@
+// An operator's type is its impl's `Output` (#117).
+//@ rustc: E0308
+//@ sabiko: E0300
+struct W {
+    V: i32,
+}
+
+impl Add for W {
+    type Output = i32;
+    fn add(self, o: W) -> i32 {
+        self.V + o.V
+    }
+}
+
+fn Whole(a: W, b: W) -> W {
+    a + b
+}
+
+fn Generic<T: Add>(a: T, b: T) -> T {
+    a + b
+}
+
+fn Literal(a: u8) -> i64 {
+    a + 1
+}
+
+fn Reference(a: &u8) -> &u8 {
+    a + 1
+}
+
+fn OfParameter<T: Mul>(t: T) {
+    let b = t * 1;
+}
+
+fn Main() {}

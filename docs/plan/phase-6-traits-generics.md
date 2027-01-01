@@ -22,8 +22,8 @@ Tracking issue #118. Order (decision 82 for the design):
 5. Operator traits, comparisons and derives (#117): `Add`, `Sub`, ..., their `*Assign`
    forms, `PartialEq`/`Eq`/`PartialOrd`/`Ord` on user types and in generic code,
    arithmetic on references, `#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]`.
-   `Clone` done (decision 122), the comparison traits and their derives in method form
-   (decisions 126 and 131).
+   `Clone` done (decision 122), the comparison traits, their derives and operators
+   (decisions 126, 131 and 135), and the arithmetic operators (decision 136).
 
 Moved out: `dyn Trait` goes to Phase 7, with `Gc`; the C# test that implements a Sabiko
 trait goes to Phase 8, which may add opt-in reified exports (decision 82).

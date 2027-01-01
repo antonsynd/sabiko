@@ -1,0 +1,14 @@
+// The result of an operator on references to primitives borrows nothing (#117).
+fn Same<T: Add<U>, U>(t: T, u: U) -> T::Output {
+    t + u
+}
+
+fn Main() {
+    let mut a = 1;
+    let b = &a + &a;
+    a = 2;
+    let c = a + { a = 3; a };
+    let d = -&a;
+    a = 4;
+    PrintLine(b + c + d);
+}

@@ -109,12 +109,12 @@
     │     ─────┬────  
     │          ╰────── cannot assign to this expression
 ────╯
-[E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/error_propagation.sabi:48:10 ]
+[E0306] Error: cannot add `bool` to `{integer}`
+    ╭─[ tests/ui/typeck/error_propagation.sabi:48:6 ]
     │
  48 │     (1 + true) = 5; //~ ERROR E0310 invalid left-hand side of assignment
-    │          ──┬─  
-    │            ╰─── expected `{integer}`, found `bool`
+    │      ────┬───  
+    │          ╰───── no implementation for `{integer} + bool`
 ────╯
 [E0313] Error: type annotations needed
     ╭─[ tests/ui/typeck/error_propagation.sabi:53:9 ]

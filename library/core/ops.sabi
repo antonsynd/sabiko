@@ -1,0 +1,120 @@
+//! The traits of the operators, Rust's `core::ops` (#117, decision 136): `a + b` is
+//! `Add::add(a, b)`, and so for the others. The compound assignments (`a += b`) have traits
+//! of their own in Rust, which are not here yet: they are for the language's types only.
+//!
+//! They are `std::ops::Add` and so on there, outside the prelude; as for `Ordering`,
+//! `#[std_path]` makes the names visible everywhere until Sabiko has `use` for a program
+//! (Phase 9). An item of the program with one of the names hides it.
+//!
+//! The primitives have no `impl` blocks here: their implementations, for the values and for
+//! one reference on either side (`1 + &2`), are rules of the trait solver
+//! (`ItemTypes::builtin_impl`), and monomorphisation lowers a call of their methods to the
+//! operator (`sabiko_mir::operator_calls`).
+
+/// The addition `+`.
+#[std_path]
+pub trait Add<Rhs = Self> {
+    /// The type of the sum.
+    type Output;
+    /// `self + rhs`.
+    fn add(self, rhs: Rhs) -> Self::Output;
+}
+
+/// The subtraction `-`.
+#[std_path]
+pub trait Sub<Rhs = Self> {
+    /// The type of the difference.
+    type Output;
+    /// `self - rhs`.
+    fn sub(self, rhs: Rhs) -> Self::Output;
+}
+
+/// The multiplication `*`.
+#[std_path]
+pub trait Mul<Rhs = Self> {
+    /// The type of the product.
+    type Output;
+    /// `self * rhs`.
+    fn mul(self, rhs: Rhs) -> Self::Output;
+}
+
+/// The division `/`.
+#[std_path]
+pub trait Div<Rhs = Self> {
+    /// The type of the quotient.
+    type Output;
+    /// `self / rhs`.
+    fn div(self, rhs: Rhs) -> Self::Output;
+}
+
+/// The remainder `%`.
+#[std_path]
+pub trait Rem<Rhs = Self> {
+    /// The type of the remainder.
+    type Output;
+    /// `self % rhs`.
+    fn rem(self, rhs: Rhs) -> Self::Output;
+}
+
+/// The bitwise (for `bool` logical) and, `&`.
+#[std_path]
+pub trait BitAnd<Rhs = Self> {
+    /// The type of the result.
+    type Output;
+    /// `self & rhs`.
+    fn bitand(self, rhs: Rhs) -> Self::Output;
+}
+
+/// The bitwise (for `bool` logical) or, `|`.
+#[std_path]
+pub trait BitOr<Rhs = Self> {
+    /// The type of the result.
+    type Output;
+    /// `self | rhs`.
+    fn bitor(self, rhs: Rhs) -> Self::Output;
+}
+
+/// The bitwise (for `bool` logical) exclusive or, `^`.
+#[std_path]
+pub trait BitXor<Rhs = Self> {
+    /// The type of the result.
+    type Output;
+    /// `self ^ rhs`.
+    fn bitxor(self, rhs: Rhs) -> Self::Output;
+}
+
+/// The left shift `<<`, whose operands may have different types.
+#[std_path]
+pub trait Shl<Rhs = Self> {
+    /// The type of the result.
+    type Output;
+    /// `self << rhs`.
+    fn shl(self, rhs: Rhs) -> Self::Output;
+}
+
+/// The right shift `>>`, whose operands may have different types.
+#[std_path]
+pub trait Shr<Rhs = Self> {
+    /// The type of the result.
+    type Output;
+    /// `self >> rhs`.
+    fn shr(self, rhs: Rhs) -> Self::Output;
+}
+
+/// The negation, unary `-`.
+#[std_path]
+pub trait Neg {
+    /// The type of the result.
+    type Output;
+    /// `-self`.
+    fn neg(self) -> Self::Output;
+}
+
+/// The bitwise (for `bool` logical) not, `!`.
+#[std_path]
+pub trait Not {
+    /// The type of the result.
+    type Output;
+    /// `!self`.
+    fn not(self) -> Self::Output;
+}

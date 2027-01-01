@@ -1,0 +1,11 @@
+// ... and wraps in a release build (#117).
+//@ release
+fn Twice<T: Add + Copy>(t: T) -> T::Output {
+    t + t
+}
+
+fn Main() {
+    PrintLine(Twice(200u8));
+    let least = -128i8;
+    PrintLine(-&least);
+}

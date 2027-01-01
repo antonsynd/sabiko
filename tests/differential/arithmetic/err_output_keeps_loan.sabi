@@ -1,0 +1,18 @@
+// The result of an operator holds what its `Output` holds (#117).
+struct W<T> {
+    V: T,
+}
+
+impl<T> Neg for W<T> {
+    type Output = T;
+    fn neg(self) -> T {
+        self.V
+    }
+}
+
+fn Main() {
+    let mut a = 1;
+    let r = -W { V: &a };
+    a = 2;
+    PrintLine(*r);
+}
