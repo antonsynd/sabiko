@@ -116,6 +116,28 @@ yet supported by codegen), E06xx rustc's constant-propagation lints on MIR (E060
   the matching `docs/spec/` file with the language. A known gap is a GitHub issue.
 - Toolchain is pinned in `rust-toolchain.toml`; match the version in CI.
 
+## Pull requests and reviews
+
+Every change lands on `mainline` through a pull request, never by a direct push. Before it merges, every pull request, however small, has had:
+
+1. `/simplify` on its diff
+2. `/code-review` on its diff
+3. a read-only review of its diff by GPT-Sol through the Codex CLI: `codex exec -s read-only` with the newest `*-sol` model. It never holds a pull request up: if Codex is out of usage, not installed or not logged in, record that and go on.
+
+Settle the findings, then record the reviews in the message of the last commit, with the other trailers and one line each. If there is nothing left to commit, use `git commit --allow-empty`.
+
+```
+Review-Simplify: done; 2 applied, 1 declined
+Review-Code: done; 3 found, 3 fixed
+Review-Codex: done; gpt-6.2-sol; no findings
+```
+
+- Without Codex, the last line is `Review-Codex: unavailable; out of usage` (or whatever the reason is).
+- Write `done` only for a review that ran on this change. A later commit that changes a file makes the lines stale; a clean merge of `mainline` does not. The squash message has to keep them: copy them into it.
+- **Only the owner can skip a requirement**, each time in their own words. Never skip one on your own judgement; ask. Record it as `Review-Skip: simplify, codex-review; owner: "typo, just merge it"`. The names are `simplify`, `code-review`, `codex-review` and `pr` (a direct push to `mainline`). Like the other lines, it covers the change up to its commit, and only this pull request.
+- `.claude/hooks/review_gate.py` holds this, as a Claude Code hook and in `.github/workflows/review-gate.yml`. The hook refuses changes to `mainline` outside a pull request and merges without the lines, and has the owner confirm each skip when it is pushed. It reads commands as they are written, so push and merge in plain commands. Don't work around it. The file is the same in all of the owner's repositories.
+- What was skipped: `git log --grep='^Review-Skip:' --format='%h %s%n%(trailers:key=Review-Skip)'`
+
 ## Working through issues
 
 - The default branch is `mainline`. One PR per issue or coherent part, squash-merged with a
@@ -127,8 +149,8 @@ yet supported by codegen), E06xx rustc's constant-propagation lints on MIR (E060
 - A bug outside the PR's scope gets an issue with a minimal reproducer and rustc's verdict,
   and a `TODO(#N)` where the generator must avoid it. It is fixed in its own PR unless the
   current one cannot land without it.
-- Before merging, have the PR reviewed by a fresh agent that did not write it (`/code-review
-  high <PR>`), and ask it to compare small programs against rustc as well as read the diff.
+- The `/code-review` of a PR is done by a fresh agent that did not write it (`/code-review
+  high <PR>`); ask it to compare small programs against rustc as well as read the diff.
   Review the fix round again when it changes a design (it has introduced crashes before).
   Then merge on green CI: Linux, macOS, Windows and the .NET 11 job.
 - rustc is the oracle at every step: build a table of rustc's verdicts for the construct
