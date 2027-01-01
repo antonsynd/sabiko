@@ -150,7 +150,7 @@ nightly measures the crate.
 
 Update (2027-01-01), the `sabiko_borrowck` survivors of nightly run 77, which judged the crate
 at 93.0% against 93 (45 missed of 647), 14 of them new with decision 134's drop liveness.
-Tests kill 28 (six new differential programs, two UI programs, additions to existing ones, and
-unit tests for MIR that MIR building does not make), 15 went with code that did nothing or
-only saved a little time, and 2 are equivalent and excluded. None showed a difference from
-rustc. The list is in the [January log](../testing/mutation-log-2027-01.md).
+Tests kill 29 (seven new differential programs, two UI programs, additions to existing ones,
+and unit tests for MIR that MIR building does not make), 13 went with code that did nothing or
+only saved a little time, and 3 are equivalent and excluded. No program showed the compiler
+itself to differ from rustc. The list is in the [January log](../testing/mutation-log-2027-01.md).

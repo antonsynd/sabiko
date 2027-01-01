@@ -88,9 +88,14 @@ impl Analysis for MaybeHoldsValue {
 
     fn apply_terminator(&self, state: &mut BitSet, terminator: &Terminator, _: Location) {
         for_each_terminator_operand(terminator, |op| Self::move_out(state, op));
-        // A dropped local ends at the `StorageDead` after the drop.
-        if let TerminatorKind::Call { destination, .. } = &terminator.kind {
-            Self::write(state, destination);
+        match &terminator.kind {
+            TerminatorKind::Call { destination, .. } => Self::write(state, destination),
+            // Its `StorageDead` may come later: the element of `[e; 0]` is dropped at once,
+            // and ends with the statement.
+            TerminatorKind::Drop { place, .. } if place.is_local() => {
+                state.remove(place.local.index());
+            }
+            _ => {}
         }
     }
 }

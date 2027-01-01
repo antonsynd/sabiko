@@ -556,12 +556,13 @@ impl Projector<'_> {
         for part in ty.parts() {
             self.within(part, at, depth, out)?;
         }
-        match ty {
-            Ty::Assoc(p) if !out.contains_key(ty) => {
+        if let Ty::Assoc(p) = ty {
+            // Followed once: a type that names it twice at every level would take time that
+            // doubles with each.
+            if !out.contains_key(ty) {
                 let region = self.one(ty, p.0, &p.1, at, depth, out)?;
                 out.insert(ty.clone(), region);
             }
-            _ => {}
         }
         Ok(())
     }

@@ -12,7 +12,7 @@ new with decision 134. A compiler was built with each, and the programs that tel
 the real one were searched for by hand and with generated programs; rustc 1.99 gave every
 program's verdict.
 
-- Killed by differential tests (12):
+- Killed by differential tests (13):
   - `are_disjoint_elements` (7): which element of a slice a pattern means when one pattern
     counts from the front and the other from the back. New programs, each with two nested
     patterns, borrow the last element twice (`slice_patterns/err_loan_last_and_first`,
@@ -21,8 +21,12 @@ program's verdict.
     meet. Six of the mutants accept what rustc rejects.
   - `drops_of_block`'s loop heads (2, the test for a panic edge at one): a value stored
     through a `&mut` before `loop {}` (`drop_liveness/err_stored_then_empty_loop`).
-  - `MaybeHoldsValue::apply_terminator` (2): that a call's destination holds a value. The
-    mutants did not drop `let d = Wrap(&x);` at all (`err_call_result_dropped`).
+  - `MaybeHoldsValue::apply_terminator` (3): that a call's destination holds a value, where
+    the mutants did not drop `let d = Wrap(&x);` at all (`err_call_result_dropped`), and that
+    a dropped local holds none. The latter matters only between a drop and a later
+    `StorageDead`, as for the element of `[e; 0]` (`ok_empty_repeat_dropped_at_once`). The arm
+    was first taken out as redundant, since 18,000 generated functions without such an array
+    showed no difference; the review of the change found the false E0410.
   - `link_pattern`'s arm for arrays: an associated type given by a block for `[T; 1]`
     (`assoc_types/err_item_of_an_array`; the mutant: E0900).
 - Killed by UI tests (10), since the verdict stays:
@@ -35,7 +39,7 @@ program's verdict.
   drop or a call's destination (3) and the move paths of a call's destination and a dropped
   place (2), on hand-built bodies, since MIR building makes none of these; and
   `bound_region_links` with fewer generic arguments than parameters.
-- Gone with code that did nothing, or only cost or saved a little time (15):
+- Gone with code that did nothing, or only cost or saved a little time (13):
   - `relate_ascribed` walked back from every use of a local to add the relation of an
     annotated `let _` at each point where the local is live. Polonius carries a relation
     on from where the local gets its value, so it is added there alone. 6800 generated
@@ -43,8 +47,6 @@ program's verdict.
     relation out changes 43 of the first 3200.
   - `cleanup` asked whether a loan is behind a shared reference: a drop reaches no loan
     behind any reference, which `places_conflict` says already.
-  - `apply_terminator`'s arm for a drop (2): `drops_of_block` ends the value itself, and the
-    `StorageDead` after the drop does for the rest of the body.
   - `short_types`' second early return, `parts`' arm for references and associated types,
     `Projector::within`'s test for an associated type, and `OriginClasses::is_empty`.
   - `same_shape`, which compared two region types case by case (3): they are now compared
@@ -54,9 +56,10 @@ program's verdict.
     reference in its header is now refused like one that writes it in the associated type.
     A program cannot have either before lifetimes (E0107; Phase 9), and the prelude's blocks
     that write one give no associated type.
-- Equivalent, excluded in `.cargo/mutants.toml` (2):
+- Equivalent, excluded in `.cargo/mutants.toml` (3):
   - `drop_variable`'s `+` as `*`: the numbers stay distinct but for local 0's, which then is
     that of the return place itself, whose origins are live everywhere anyway.
+  - `apply_terminator`'s guard on a drop as `true`: MIR building drops whole locals only.
   - `Projector::one`'s `+ 1` as `* 1`: the type checker has the same recursion limit and
     reports the type (E0275) first.
 
