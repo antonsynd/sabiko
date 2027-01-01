@@ -894,6 +894,16 @@ impl SliceBounds {
 }
 
 impl Rvalue {
+    /// The value `()`.
+    #[must_use]
+    pub fn unit(span: Span) -> Self {
+        Self::Use(Operand::Constant(Constant {
+            ty: Ty::Unit,
+            value: ConstValue::Unit,
+            span,
+        }))
+    }
+
     /// The operands of the rvalue, in evaluation order; a `Ref`, `Discriminant` or `Len`
     /// names a place instead and has none.
     #[must_use]

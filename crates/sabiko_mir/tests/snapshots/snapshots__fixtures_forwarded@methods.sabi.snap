@@ -1,6 +1,6 @@
 ---
 source: crates/sabiko_mir/tests/snapshots.rs
-expression: "sabiko_mir::pretty::print_bodies(&bodies, &resolve, &typeck)"
+expression: "sabiko_mir::pretty::print_user_bodies(&bodies, &resolve, &typeck)"
 input_file: crates/sabiko_mir/tests/fixtures/methods.sabi
 ---
 fn P::New(_1: i32) -> P {
@@ -99,7 +99,7 @@ fn Use(_1: &mut P, _2: i32) {
     bb0: {
         StorageLive(_3);
         StorageLive(_4);
-        _4 = &two_phase mut (*_1);
+        _4 = &mut (*_1);
         StorageLive(_5);
         StorageLive(_6);
         StorageLive(_7);
@@ -160,7 +160,7 @@ fn Main() {
     bb1: {
         StorageLive(_2);
         StorageLive(_3);
-        _3 = &two_phase mut _1;
+        _3 = &mut _1;
         StorageLive(_4);
         StorageLive(_5);
         _5 = &_1;
@@ -180,7 +180,7 @@ fn Main() {
         _6 = &mut _1;
         StorageLive(_7);
         StorageLive(_8);
-        _8 = &two_phase mut (*_6);
+        _8 = &mut (*_6);
         _7 = P::Add(move _8, copy (*_6).X) -> bb4;
     }
 
@@ -189,7 +189,7 @@ fn Main() {
         StorageDead(_7);
         StorageLive(_10);
         StorageLive(_11);
-        _11 = &two_phase mut (*_6);
+        _11 = &mut (*_6);
         _10 = Use(move _11, copy (*_6).X) -> bb5;
     }
 
@@ -205,7 +205,7 @@ fn Main() {
     bb6: {
         StorageLive(_15);
         StorageLive(_16);
-        _16 = &two_phase mut _1;
+        _16 = &mut _1;
         _15 = P::XMut(move _16) -> bb7;
     }
 

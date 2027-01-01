@@ -1125,14 +1125,6 @@ impl<'a> Builder<'a> {
         self.types.coercion(expr).is_some() && !self.coercing.contains(&strip_parens(expr).id)
     }
 
-    fn unit_rvalue(span: Span) -> Rvalue {
-        Rvalue::Use(Operand::Constant(Constant {
-            ty: Ty::Unit,
-            value: ConstValue::Unit,
-            span,
-        }))
-    }
-
     fn bool_constant(value: bool, span: Span) -> Operand {
         Operand::Constant(Constant {
             ty: Ty::BOOL,
@@ -1601,11 +1593,11 @@ impl<'a> Builder<'a> {
             }
             ExprKind::Assign(..) | ExprKind::AssignOp(..) => {
                 self.lower_assign(expr);
-                self.assign(dest.clone(), Self::unit_rvalue(span), span);
+                self.assign(dest.clone(), Rvalue::unit(span), span);
             }
             ExprKind::DestructuringAssign(pat, rhs) => {
                 self.lower_destructuring_assign(pat, rhs, span);
-                self.assign(dest.clone(), Self::unit_rvalue(span), span);
+                self.assign(dest.clone(), Rvalue::unit(span), span);
             }
             ExprKind::Underscore => unreachable!("the parser rejects `_` outside an assignee"),
             ExprKind::Call { callee, args } => {
@@ -1681,7 +1673,7 @@ impl<'a> Builder<'a> {
             }
             ExprKind::While { cond, body } => {
                 self.lower_while(cond, body, span);
-                self.assign(dest.clone(), Self::unit_rvalue(span), span);
+                self.assign(dest.clone(), Rvalue::unit(span), span);
             }
             ExprKind::Loop { body } => self.lower_loop(Some(dest.clone()), body, span),
             ExprKind::Break(value) => self.lower_break(value.as_deref(), span),
@@ -2391,8 +2383,8 @@ impl<'a> Builder<'a> {
         self.place_operand(temp)
     }
 
-    /// `p = e` and `p op= e` on two scalars. The right-hand side is evaluated first, then the place, as
-    /// in rustc.
+    /// `p = e` and `p op= e` on two scalars. The right-hand side is evaluated first, then the
+    /// place, as in rustc.
     fn lower_assign(&mut self, expr: &Expr) {
         let span = self.span_of(expr);
         match &expr.kind {
@@ -2630,7 +2622,7 @@ impl<'a> Builder<'a> {
             }
             (Some(els), None) => self.in_temp_scope(els.span, |this| this.lower_expr_discard(els)),
             (None, Some(dest)) => {
-                self.assign(dest.place.clone(), Self::unit_rvalue(span), span);
+                self.assign(dest.place.clone(), Rvalue::unit(span), span);
             }
             (None, None) => {}
         }
@@ -2699,7 +2691,7 @@ impl<'a> Builder<'a> {
             (Some(value), None) => self.lower_expr_discard(value),
             (None, Some(dest)) => {
                 if dest.ty(&self.body).is_unit() {
-                    self.assign(dest, Self::unit_rvalue(span), span);
+                    self.assign(dest, Rvalue::unit(span), span);
                 }
             }
             (None, None) => {}
@@ -2832,7 +2824,7 @@ impl<'a> Builder<'a> {
         let ret = Place::local(Local::RETURN);
         match value {
             Some(value) => self.expr_into_dest(&ret, value),
-            None => self.assign(ret, Self::unit_rvalue(span), span),
+            None => self.assign(ret, Rvalue::unit(span), span),
         }
         let target = self.return_block();
         self.exit_to(0, target, span);
@@ -2854,7 +2846,7 @@ impl<'a> Builder<'a> {
             }
             None => {
                 if dest.ty(&self.body).is_unit() {
-                    self.assign(dest.clone(), Self::unit_rvalue(block.span), block.span);
+                    self.assign(dest.clone(), Rvalue::unit(block.span), block.span);
                 }
             }
         }

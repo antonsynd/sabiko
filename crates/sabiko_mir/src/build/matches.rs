@@ -1649,7 +1649,7 @@ impl Builder<'_> {
             }
             (Some(els), None) => self.in_temp_scope(els.span, |this| this.lower_expr_discard(els)),
             (None, Some(dest)) => {
-                self.assign(dest.place.clone(), Self::unit_rvalue(span), span);
+                self.assign(dest.place.clone(), Rvalue::unit(span), span);
             }
             (None, None) => {}
         }
@@ -1758,7 +1758,7 @@ impl Builder<'_> {
             }
             (Some(els), None) => self.in_temp_scope(els.span, |this| this.lower_expr_discard(els)),
             (None, Some(dest)) => {
-                self.assign(dest.place.clone(), Self::unit_rvalue(span), span);
+                self.assign(dest.place.clone(), Rvalue::unit(span), span);
             }
             (None, None) => {}
         }

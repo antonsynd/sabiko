@@ -345,24 +345,34 @@ impl std::fmt::Display for Operator {
 pub struct OpTrait(Operator);
 
 impl OpTrait {
-    /// The binary operators with a trait of their own, and one of their assignment.
-    const BINARY: [BinOp; 10] = [
-        BinOp::Add,
-        BinOp::Sub,
-        BinOp::Mul,
-        BinOp::Div,
-        BinOp::Rem,
-        BinOp::BitAnd,
-        BinOp::BitOr,
-        BinOp::BitXor,
-        BinOp::Shl,
-        BinOp::Shr,
+    /// The binary operators with a trait of their own and one of their assignment, each
+    /// trait's name followed by its method's.
+    const BINARY: [(BinOp, [&str; 4]); 10] = [
+        (BinOp::Add, ["Add", "add", "AddAssign", "add_assign"]),
+        (BinOp::Sub, ["Sub", "sub", "SubAssign", "sub_assign"]),
+        (BinOp::Mul, ["Mul", "mul", "MulAssign", "mul_assign"]),
+        (BinOp::Div, ["Div", "div", "DivAssign", "div_assign"]),
+        (BinOp::Rem, ["Rem", "rem", "RemAssign", "rem_assign"]),
+        (
+            BinOp::BitAnd,
+            ["BitAnd", "bitand", "BitAndAssign", "bitand_assign"],
+        ),
+        (
+            BinOp::BitOr,
+            ["BitOr", "bitor", "BitOrAssign", "bitor_assign"],
+        ),
+        (
+            BinOp::BitXor,
+            ["BitXor", "bitxor", "BitXorAssign", "bitxor_assign"],
+        ),
+        (BinOp::Shl, ["Shl", "shl", "ShlAssign", "shl_assign"]),
+        (BinOp::Shr, ["Shr", "shr", "ShrAssign", "shr_assign"]),
     ];
 
     /// Every one of them.
     pub fn all() -> impl Iterator<Item = Self> {
         (Self::BINARY.into_iter())
-            .flat_map(|op| [Operator::Binary(op), Operator::Assign(op)])
+            .flat_map(|(op, _)| [Operator::Binary(op), Operator::Assign(op)])
             .chain([UnOp::Neg, UnOp::Not].map(Operator::Unary))
             .map(Self)
     }
@@ -371,7 +381,7 @@ impl OpTrait {
     #[must_use]
     pub fn of(operator: Operator) -> Option<Self> {
         let has_trait = match operator {
-            Operator::Binary(op) | Operator::Assign(op) => Self::BINARY.contains(&op),
+            Operator::Binary(op) | Operator::Assign(op) => Self::row(op).is_some(),
             Operator::Unary(_) => true,
         };
         has_trait.then_some(Self(operator))
@@ -383,44 +393,36 @@ impl OpTrait {
         Self(Operator::Unary(op))
     }
 
+    fn row(op: BinOp) -> Option<[&'static str; 4]> {
+        (Self::BINARY.iter()).find_map(|&(of, names)| (of == op).then_some(names))
+    }
+
     /// The trait's name, and its method's.
-    const fn names(self) -> (&'static str, &'static str) {
-        macro_rules! names {
-            ($name:literal, $method:literal) => {
-                match self.0 {
-                    Operator::Assign(_) => (concat!($name, "Assign"), concat!($method, "_assign")),
-                    _ => ($name, $method),
-                }
-            };
-        }
+    fn names(self) -> (&'static str, &'static str) {
+        let row = |op| Self::row(op).expect("an operator with a trait");
         match self.0 {
-            Operator::Unary(UnOp::Neg) => names!("Neg", "neg"),
-            Operator::Unary(UnOp::Not) => names!("Not", "not"),
-            Operator::Binary(op) | Operator::Assign(op) => match op {
-                BinOp::Add => names!("Add", "add"),
-                BinOp::Sub => names!("Sub", "sub"),
-                BinOp::Mul => names!("Mul", "mul"),
-                BinOp::Div => names!("Div", "div"),
-                BinOp::Rem => names!("Rem", "rem"),
-                BinOp::BitAnd => names!("BitAnd", "bitand"),
-                BinOp::BitOr => names!("BitOr", "bitor"),
-                BinOp::BitXor => names!("BitXor", "bitxor"),
-                BinOp::Shl => names!("Shl", "shl"),
-                BinOp::Shr => names!("Shr", "shr"),
-                _ => unreachable!(),
-            },
+            Operator::Unary(UnOp::Neg) => ("Neg", "neg"),
+            Operator::Unary(UnOp::Not) => ("Not", "not"),
+            Operator::Binary(op) => {
+                let [name, method, ..] = row(op);
+                (name, method)
+            }
+            Operator::Assign(op) => {
+                let [.., name, method] = row(op);
+                (name, method)
+            }
         }
     }
 
     /// The trait's name.
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         self.names().0
     }
 
     /// The name of its method.
     #[must_use]
-    pub const fn method(self) -> &'static str {
+    pub fn method(self) -> &'static str {
         self.names().1
     }
 
@@ -434,6 +436,13 @@ impl OpTrait {
     #[must_use]
     pub fn is_shift(self) -> bool {
         matches!(self.0, Operator::Binary(op) | Operator::Assign(op) if op.is_shift())
+    }
+
+    /// Whether the primitives' impls are for a shared reference on the left too: not those
+    /// of an assignment, which writes there.
+    #[must_use]
+    pub fn takes_left_by_ref(self) -> bool {
+        !matches!(self.0, Operator::Assign(_))
     }
 
     /// Whether the primitive `p` implements the trait.

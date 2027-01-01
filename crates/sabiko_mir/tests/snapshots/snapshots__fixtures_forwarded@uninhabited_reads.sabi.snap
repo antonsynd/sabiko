@@ -252,7 +252,7 @@ fn Fill<!>(_1: &mut S<!>, _2: Option<!>) -> i32 {
     bb1: {
         StorageLive(_5);
         StorageLive(_6);
-        _6 = &two_phase mut (*_1);
+        _6 = &mut (*_1);
         _5 = S::Push::<!>(move _6, copy _3) -> bb7;
     }
 
@@ -315,7 +315,7 @@ fn Outer<!>(_1: &mut S<!>, _2: Option<(i32, !)>) -> i32 {
 
     bb1: {
         StorageLive(_6);
-        _6 = &two_phase mut (*_1);
+        _6 = &mut (*_1);
         _0 = Push1::<!>(move _6, copy _4) -> bb7;
     }
 
@@ -391,7 +391,7 @@ fn Push1<!>(_1: &mut S<!>, _2: &(i32, !)) -> i32 {
     bb0: {
         StorageLive(_3);
         StorageLive(_4);
-        _4 = &two_phase mut (*_1);
+        _4 = &mut (*_1);
         _3 = S::Push::<!>(move _4, copy (*_2).1) -> bb1;
     }
 

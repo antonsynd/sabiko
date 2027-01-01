@@ -102,12 +102,8 @@ pub fn cut_uninhabited_reads(body: &mut Body) {
         return;
     }
     simplify_body(body);
-    end_two_phase_borrows(body);
-}
-
-/// Makes each two-phase borrow whose call is gone an ordinary mutable one: the call that
-/// takes it activates it.
-pub(crate) fn end_two_phase_borrows(body: &mut Body) {
+    // A two-phase borrow is activated by the call that takes it; with the call gone, it is
+    // an ordinary mutable borrow nothing uses.
     let mut call_args = vec![false; body.locals.len()];
     for data in &body.blocks {
         if let TerminatorKind::Call { args, .. } = &data.terminator().kind {

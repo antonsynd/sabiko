@@ -16,8 +16,8 @@ use sabiko_types::{Mutability, Ty, TypeckResults};
 
 use crate::mono::place_ty;
 use crate::{
-    BinOp, BorrowKind, ConstValue, Constant, LocalDecl, LocalKind, Operand, Place, PlaceElem,
-    Rvalue, Statement, StatementKind, Terminator, TerminatorKind,
+    BinOp, BorrowKind, LocalDecl, LocalKind, Operand, Place, PlaceElem, Rvalue, Statement,
+    StatementKind, Terminator, TerminatorKind,
 };
 
 /// The operator the method `name` of a comparison trait is for two primitives; `None` for
@@ -230,11 +230,7 @@ impl Block<'_> {
                 let result = Rvalue::BinaryOp(op, value(l), value(r));
                 let assigned = self.place(l).deref();
                 self.assign(assigned, result);
-                Rvalue::Use(Operand::Constant(Constant {
-                    ty: Ty::Unit,
-                    value: ConstValue::Unit,
-                    span: self.span,
-                }))
+                Rvalue::unit(self.span)
             }
             ([operand], Operator::Unary(op)) => Rvalue::UnaryOp(op, value(operand)),
             _ => unreachable!("{op:?} of {} operands", args.len()),

@@ -430,9 +430,8 @@ struct PendingCast {
 /// itself only with a `usize` or an `{integer}` index (`try_index_step`); any other index
 /// goes through `[T]: Index<I>`, coerced to a fresh `I`, with the element as its `Output`.
 /// Nothing unifies the index with `usize` here, then: it is judged once a later use
-/// decides it (`v = 0usize;`), with the operations on `!` when it is still `!` or
-/// diverging at the fallback (rustc's E0277, `!: SliceIndex<[T]>` having no impl), and
-/// as an ambiguity when nothing decides it (rustc's E0283). The element is `out` until
+/// decides it (`v = 0usize;`), after the fallback when it is still `!` or diverging then
+/// (rustc's E0277, `!: SliceIndex<[T]>` having no impl), and as an ambiguity when nothing decides it (rustc's E0283). The element is `out` until
 /// then, so a use that needs its type (`a[v].F`) is E0313 (rustc's E0282; #183).
 struct DeferredIndex {
     elem: Ty,
@@ -2273,13 +2272,6 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
-    /// The open indexes nothing decided, as ambiguities, their results made error types once
-    /// all are recorded.
-    fn collect_open_obligations(&mut self) {
-        self.collect_open_indexes();
-        self.bind_ambiguous_results();
-    }
-
     /// Makes the [`Self::ambiguous_results`] error types, once every ambiguity of the open
     /// indexes, or of the operators, is recorded, so that one fed by another's result is not
     /// reported again (`let x = 1u8 + w; let y = 1u8 + x;` is one report, at `w`). Only a
@@ -2346,10 +2338,10 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
-    /// Judges the indexes [`Self::collect_open_indexes`] left: an index still `!` or diverging is `!`, which no `SliceIndex`
-    /// impl takes (rustc's E0277). rustc coerces the index to a fresh variable, which the
-    /// fallback makes an error type in a body tainted by errors (`tainted`): nothing is
-    /// reported there.
+    /// Judges the indexes [`Self::collect_open_indexes`] left: an index still `!` or
+    /// diverging is `!`, which no `SliceIndex` impl takes (rustc's E0277). rustc coerces the
+    /// index to a fresh variable, which the fallback makes an error type in a body tainted by
+    /// errors (`tainted`): nothing is reported there.
     fn check_never_indexes(&mut self, tainted: bool) {
         for n in std::mem::take(&mut self.open_indexes).into_iter().flatten() {
             self.infer.bind_error(&n.out);
@@ -4092,7 +4084,7 @@ impl<'a> FnCtxt<'a> {
         let op_trait = OpTrait::of(operator);
         let (item, method) = match op_trait {
             Some(op) => (CoreItem::Operator(op), op.method()),
-            None => (comparison_trait(op), comparison_method(op)),
+            None => comparison_method(op),
         };
         let trait_ = self.core_trait(item);
         let compares = op_trait.is_none();
@@ -4124,9 +4116,8 @@ impl<'a> FnCtxt<'a> {
         // The impls of a primitive or of a reference to one, each for both as the right
         // operand, leave that open: nothing is selected before it, nor at all for two
         // primitives, so that the operators of most programs never reach the solver.
-        // An assignment has none for a reference on the left.
         let builtin_left = op_trait
-            .filter(|_| only_builtin && !(assigns && matches!(l, Ty::Ref(..))))
+            .filter(|op| only_builtin && (op.takes_left_by_ref() || !matches!(l, Ty::Ref(..))))
             .and_then(|op| Some((op, self.operand_prim(&l)?)));
         let waits = builtin_left.is_some();
         // No impl for the left type, whatever the right one: rustc's E0369, reported once
@@ -4152,10 +4143,10 @@ impl<'a> FnCtxt<'a> {
         }
         let (left, right) = (self.referent(&l), self.referent(&r));
         // The machine's operator's type.
-        let own = match operator {
-            Operator::Assign(_) => Ty::Unit,
-            _ if compares => Ty::BOOL,
-            _ => left.clone(),
+        let own = match op_trait {
+            _ if assigns => Ty::Unit,
+            None => Ty::BOOL,
+            Some(_) => left.clone(),
         };
         if lacking {
             if self.shallow(&found) == Ty::Error {
@@ -4293,7 +4284,6 @@ impl<'a> FnCtxt<'a> {
         let s = self.ty_str(lhs);
         let rhs = self.infer.resolve(rhs);
         let rhs = self.ty_str(&rhs);
-        let sym = operator.to_string();
         let operation = match operator {
             Operator::Assign(_) => "binary assignment operation",
             _ => "binary operation",
@@ -4301,9 +4291,12 @@ impl<'a> FnCtxt<'a> {
         self.error(
             Diagnostic::error(
                 ErrorCode::INVALID_BINARY_OP,
-                format!("{operation} `{sym}` cannot be applied to type `{s}`"),
+                format!("{operation} `{operator}` cannot be applied to type `{s}`"),
             )
-            .with_label(span, format!("no implementation for `{s} {sym} {rhs}`")),
+            .with_label(
+                span,
+                format!("no implementation for `{s} {operator} {rhs}`"),
+            ),
         );
     }
 
@@ -7435,13 +7428,16 @@ impl<'a> FnCtxt<'a> {
         // body before the fallback.
         let mut reported_impls = self.uses_reported_impls(&self.obligations);
         self.check_decided_obligations();
-        // The operations on `!` are rustc's obligations, reported after its fallback: they
-        // do not taint it.
+        // The indexes by `!` are rustc's obligations, reported after its fallback: they do
+        // not taint it.
         let tainted = self.fall_back();
         // What the fallback decides may select more (`W<i32>: Tr<_>`, #206), before
         // anything still open is an ambiguity.
         self.select_where_possible();
-        self.collect_open_obligations();
+        // The open indexes nothing decided are ambiguities; their results become error types
+        // once all are recorded.
+        self.collect_open_indexes();
+        self.bind_ambiguous_results();
         self.check_never_indexes(tainted);
         self.check_pending_prints();
         // The types still unknown, reported together as rustc reports its ambiguities,
@@ -7852,23 +7848,15 @@ fn no_operator_impl(span: Span, operator: Operator, l: &str, r: &str) -> Diagnos
     Diagnostic::error(ErrorCode::INVALID_BINARY_OP, message).with_label(span, label)
 }
 
-/// The trait whose method a comparison operator calls.
-fn comparison_trait(op: BinOp) -> CoreItem {
+/// The trait of a comparison operator, and the name of the method it calls.
+fn comparison_method(op: BinOp) -> (CoreItem, &'static str) {
     match op {
-        BinOp::Eq | BinOp::Ne => CoreItem::PartialEq,
-        _ => CoreItem::PartialOrd,
-    }
-}
-
-/// The method of `PartialEq` or `PartialOrd` that a comparison operator calls.
-fn comparison_method(op: BinOp) -> &'static str {
-    match op {
-        BinOp::Eq => "eq",
-        BinOp::Ne => "ne",
-        BinOp::Lt => "lt",
-        BinOp::Le => "le",
-        BinOp::Gt => "gt",
-        BinOp::Ge => "ge",
+        BinOp::Eq => (CoreItem::PartialEq, "eq"),
+        BinOp::Ne => (CoreItem::PartialEq, "ne"),
+        BinOp::Lt => (CoreItem::PartialOrd, "lt"),
+        BinOp::Le => (CoreItem::PartialOrd, "le"),
+        BinOp::Gt => (CoreItem::PartialOrd, "gt"),
+        BinOp::Ge => (CoreItem::PartialOrd, "ge"),
         _ => unreachable!("not a comparison"),
     }
 }

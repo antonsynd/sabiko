@@ -171,7 +171,7 @@ fn Assign(_1: &mut D, _2: &mut [i32], _3: usize) {
     bb0: {
         StorageLive(_4);
         StorageLive(_5);
-        _5 = &two_phase mut (*_1);
+        _5 = &mut (*_1);
         _4 = <D as AddAssign<i32>>::add_assign(move _5, copy (*_1).X) -> bb1;
     }
 

@@ -466,7 +466,7 @@ fn operator_impl(op: OpTrait, ty: &Ty, args: &[Ty], vars: &mut dyn Vars) -> Opti
         return Some(when(Ty::Never, Vec::new(), Ty::Never));
     }
     let mut left = OperandTy::new(ty, vars)?;
-    if assigns {
+    if !op.takes_left_by_ref() {
         match left.by_ref {
             Some(true) => return None,
             _ => left.by_ref = Some(false),
