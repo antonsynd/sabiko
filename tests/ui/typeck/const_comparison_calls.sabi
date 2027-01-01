@@ -1,10 +1,29 @@
 // Only scalars compare in a constant: any other comparison calls a method (#117). rustc's
-// E0015 for a type of the program, "not yet stable as a const trait" for these.
+// E0015 for a type of the program, "not yet stable as a const trait" for these. So does one
+// that is never evaluated.
 const A: bool = () == (); //~ ERROR E0315 function calls cannot be used in constants yet
 const B: bool = (1, 2) == (1, 2); //~ ERROR E0315 function calls cannot be used in constants yet
 const C: bool = "a" == "a"; //~ ERROR E0315 function calls cannot be used in constants yet
 const D: bool = [1] < [2]; //~ ERROR E0315 function calls cannot be used in constants yet
 const E: bool = 1 == 1 && 'a' < 'b' && 1.5 >= 1.0 && true != false;
+const F: bool = false && (1, 2) == (1, 2); //~ ERROR E0315 function calls cannot be used in constants yet
+const G: [i32; (true || () == ()) as usize] = [1]; //~ ERROR E0315 function calls cannot be used in constants yet
+
+enum H {
+    A = (true || [1] == [1]) as isize, //~ ERROR E0315 function calls cannot be used in constants yet
+}
+
+trait T {
+    const I: bool = (1, 2) < (1, 3); //~ ERROR E0315 function calls cannot be used in constants yet
+}
+
+struct W<X> {
+    V: X,
+}
+
+impl<X> W<X> {
+    const J: bool = "a" < "b"; //~ ERROR E0315 function calls cannot be used in constants yet
+}
 
 fn Main() {
     PrintLine(E);

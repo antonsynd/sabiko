@@ -1,0 +1,32 @@
+// A comparison decides the literals of its right operand at any depth before the next
+// expression, where a method call needs their type (#117).
+fn ThroughReferences(s: &&u8) -> i32 {
+    let k = 3;
+    if s == &&k {
+        return 1;
+    }
+    if k.pow(2) == 9 { 2 } else { 3 }
+}
+
+fn InSlice(s: &[u8]) -> bool {
+    let k = 3;
+    s == [k] && k.pow(2) == 9
+}
+
+fn InArrays(s: &[u8; 1]) -> bool {
+    let a = 3;
+    let b = 4;
+    s == &[a] && [a] < [b] && b.pow(2) == 16
+}
+
+fn InTuples(x: u8) -> bool {
+    let b = 4;
+    &(x, 1) == &(b, 1) && b.pow(2) == 16
+}
+
+fn Main() {
+    PrintLine(ThroughReferences(&&4));
+    PrintLine(InSlice(&[3]));
+    PrintLine(InArrays(&[3]));
+    PrintLine(InTuples(4));
+}

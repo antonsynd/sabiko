@@ -1138,10 +1138,6 @@ impl<'a, 'b, 'c> Evaluator<'a, 'b, 'c> {
                     _ => Err(failed(expr.span, "invalid operand for unary operator")),
                 }
             }
-            // `PartialEq::eq` of another type than a scalar, which is no `const fn`.
-            ExprKind::Binary(..) if body.comparison_calls.contains_key(&expr.id) => {
-                Err(non_const(expr.span, "function calls"))
-            }
             ExprKind::Binary(op, lhs, rhs) => {
                 let l = self.eval(lhs, body)?;
                 // `&&` / `||` short-circuit.

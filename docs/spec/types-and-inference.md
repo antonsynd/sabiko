@@ -140,10 +140,10 @@ Part of [SPEC.md](../SPEC.md).
   place is unsized: it may be borrowed (`&s[1..]`, `&mut a[..2]`), indexed
   (`a[1..][0] = 5`), measured (`s[2..].len()`) or mentioned by a pattern that binds
   nothing by value (`let _ = s[1..];`, `match t[..j] { _ => .. }`, whose bounds are still
-  checked), and is E0208 anywhere else (a binding by value, an argument, an operand). `== != < <= > >=` compare two `&str` (references of the same depth
-  otherwise compare their referents, so `&&str` operands compare the strings, decision
-  63); comparing `str` places (`*s == *t`) is
-  E0208. Equality is by code unit, and so is the order, which is Rust's order (by Unicode
+  checked), compared (`*s == *t`, `s[..2] < t[..2]`), and is E0208 anywhere else (a binding
+  by value, an argument, another operator's operand). `== != < <= > >=` compare two
+  `&str`, or references to them of the same depth, by the strings (decision
+  135). Equality is by code unit, and so is the order, which is Rust's order (by Unicode
   scalar value) except between a character above U+FFFF and one from U+E000 to U+FFFF.
   A string literal pattern matches a `&str` exactly (it does not look through another
   reference, E0300 against `&&str`, as in rustc) and never makes a match exhaustive: the

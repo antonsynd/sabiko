@@ -4245,6 +4245,9 @@ impl<'a> FnCtxt<'a> {
             self.confirmed.retain(|ob| ob.root != root);
             self.mismatch(rhs.span, &l, &r);
         }
+        // `s == &&k` for a `&&u8`: the nested obligation decides `k`, before a later
+        // method call on it.
+        self.select_for(&r);
         let method = self
             .resolve
             .trait_item(trait_, comparison_method(op))
@@ -6873,8 +6876,11 @@ impl<'a> FnCtxt<'a> {
                 }
                 let conflicting = trait_params
                     .is_some_and(|(tr, n)| self.involves_reported_impl(&args[0], tr, &args[1..n]));
-                let known_self = trait_params
-                    .is_some_and(|(_, n)| (1..n).contains(&i) && !self.is_open(&args[0]));
+                // With a `Self` known in part (`None == None`), an obligation left is
+                // that of a part, whose own is unknown.
+                let known_self = trait_params.is_some_and(|(_, n)| {
+                    (1..n).contains(&i) && !self.infer.resolve_with_defaults(&args[0]).has_infer()
+                });
                 let report = (!conflicting).then(|| {
                     let param = self.resolve.generics(def)[i];
                     let param_name = self.resolve.def(param).name.clone();
@@ -7754,6 +7760,14 @@ impl<'a> FnCtxt<'a> {
             }
             local_types.insert(id, t);
         }
+        let comparisons = match self.fn_span {
+            Some(_) => Vec::new(),
+            None => self
+                .comparison_calls
+                .keys()
+                .map(|&id| (self.generic_args[&id].2, id))
+                .collect(),
+        };
         let mut generic_args = self.resolve_generic_args();
         let try_conversions = self.check_pending_tries();
         let mut pat_types = HashMap::default();
@@ -7777,6 +7791,7 @@ impl<'a> FnCtxt<'a> {
             }
             !operator
         });
+        self.check_const_comparisons(comparisons);
 
         let lits = std::mem::take(&mut self.int_lits);
         for lit in lits {
@@ -7822,6 +7837,26 @@ impl<'a> FnCtxt<'a> {
             try_exprs: self.try_exprs,
             try_conversions,
             has_errors,
+        }
+    }
+
+    /// Reports those of the constant's `comparisons` that are calls of `PartialEq` or
+    /// `PartialOrd`, which are no `const fn`s (rustc's E0658), evaluated or not
+    /// (`false && (1, 2) == (1, 2)`). Nothing in a body with errors, as in rustc.
+    fn check_const_comparisons(&mut self, mut comparisons: Vec<(Span, NodeId)>) {
+        if self.sink.error_count() > self.errors_before {
+            return;
+        }
+        comparisons.retain(|(_, id)| self.comparison_calls.contains_key(id));
+        comparisons.sort_by_key(|(span, _)| (span.start, span.end));
+        for (span, _) in comparisons {
+            self.error(
+                Diagnostic::error(
+                    ErrorCode::NON_CONSTANT_EXPRESSION,
+                    "function calls cannot be used in constants yet",
+                )
+                .with_label(span, "in this constant"),
+            );
         }
     }
 
