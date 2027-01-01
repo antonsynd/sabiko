@@ -1,0 +1,24 @@
+// The result of an operator does not decide its own operand (#207).
+//@ rustc: E0284
+//@ sabiko: E0313
+fn Mk<T>() -> T {
+    Panic("x")
+}
+
+fn Typed() {
+    let mut v = Mk();
+    v = 1u8 + v;
+}
+
+fn Literal() {
+    let mut v = Mk();
+    v = 1 + v;
+}
+
+fn UsedAgain() {
+    let mut w = Mk();
+    w = 1u8 + w;
+    let y = 1u8 + w;
+}
+
+fn Main() {}

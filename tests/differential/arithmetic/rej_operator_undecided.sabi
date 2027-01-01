@@ -1,0 +1,49 @@
+// An operand nothing decides, or an impl (#117).
+//@ rustc: E0282 E0284
+//@ sabiko: E0313
+struct R;
+
+impl Add<R> for R {
+    type Output = i32;
+    fn add(self, o: R) -> i32 {
+        1
+    }
+}
+
+impl Add<i32> for R {
+    type Output = R;
+    fn add(self, o: i32) -> R {
+        R
+    }
+}
+
+fn Mk<T>() -> T {
+    Panic("x")
+}
+
+fn OfImpls() {
+    let y = R + Mk();
+}
+
+fn Left() {
+    let y = Mk() + R;
+}
+
+fn Unary() {
+    let y: i32 = -&Mk();
+}
+
+fn OfPrimitives() {
+    let y = 1i32 * Mk();
+}
+
+fn Cycle() {
+    let mut v = Mk();
+    v = 1u8 + v;
+}
+
+fn Dereferenced() {
+    let y = -Mk();
+}
+
+fn Main() {}

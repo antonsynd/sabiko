@@ -1,0 +1,19 @@
+// A block that is the operand of a unary operator is checked against the result's type, as
+// rustc's is (#117).
+//@ rustc: E0308
+//@ sabiko: E0300
+struct P {
+    X: i32,
+}
+
+impl Not for P {
+    type Output = bool;
+    fn not(self) -> bool {
+        self.X == 1
+    }
+}
+
+fn Main() {
+    let p = P { X: 1 };
+    let v = !{ p };
+}

@@ -1,0 +1,49 @@
+[E0315] Error: function calls cannot be used in constants yet
+   ╭─[ tests/ui/typeck/const_operator_calls.sabi:3:16 ]
+   │
+ 3 │ const A: i32 = 1 + &1; //~ ERROR E0315 function calls cannot be used in constants yet
+   │                ───┬──  
+   │                   ╰──── in this constant
+───╯
+[E0315] Error: function calls cannot be used in constants yet
+   ╭─[ tests/ui/typeck/const_operator_calls.sabi:4:16 ]
+   │
+ 4 │ const B: i32 = -&1; //~ ERROR E0315 function calls cannot be used in constants yet
+   │                ─┬─  
+   │                 ╰─── in this constant
+───╯
+[E0315] Error: function calls cannot be used in constants yet
+   ╭─[ tests/ui/typeck/const_operator_calls.sabi:5:15 ]
+   │
+ 5 │ const C: u8 = &1 << 2; //~ ERROR E0315 function calls cannot be used in constants yet
+   │               ───┬───  
+   │                  ╰───── in this constant
+───╯
+[E0315] Error: function calls cannot be used in constants yet
+   ╭─[ tests/ui/typeck/const_operator_calls.sabi:6:17 ]
+   │
+ 6 │ const D: bool = !&true; //~ ERROR E0315 function calls cannot be used in constants yet
+   │                 ───┬──  
+   │                    ╰──── in this constant
+───╯
+[E0315] Error: function calls cannot be used in constants yet
+   ╭─[ tests/ui/typeck/const_operator_calls.sabi:8:16 ]
+   │
+ 8 │ const F: [i32; 1 * &1] = [1]; //~ ERROR E0315 function calls cannot be used in constants yet
+   │                ───┬──  
+   │                   ╰──── in this constant
+───╯
+[E0315] Error: function calls cannot be used in constants yet
+    ╭─[ tests/ui/typeck/const_operator_calls.sabi:23:10 ]
+    │
+ 23 │     A = (true | &false) as isize, //~ ERROR E0315 function calls cannot be used in constants yet
+    │          ──────┬──────  
+    │                ╰──────── in this constant
+────╯
+[E0315] Error: function calls cannot be used in constants yet
+    ╭─[ tests/ui/typeck/const_operator_calls.sabi:26:16 ]
+    │
+ 26 │ const I: i32 = -V { X: 1 }; //~ ERROR E0315 function calls cannot be used in constants yet
+    │                ─────┬─────  
+    │                     ╰─────── in this constant
+────╯

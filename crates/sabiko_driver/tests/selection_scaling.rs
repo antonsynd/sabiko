@@ -98,6 +98,25 @@ fn Mk<T>() -> T { loop {} }
     }
 }
 
+/// So is each arithmetic operator, with its `Output` (decision 136): of a type of the
+/// program, of references to literals, and of an operand nothing decides before the end.
+#[test]
+fn arithmetic_operators() {
+    let items = "#[derive(Copy, Clone)]
+struct P<T> { X: T }
+impl<T: Add> Add for P<T> { type Output = P<T::Output>; fn add(self, o: P<T>) -> P<T::Output> { P { X: self.X + o.X } } }
+impl<T> Mul<i64> for P<T> { type Output = i64; fn mul(self, o: i64) -> i64 { o } }
+fn Mk<T>() -> T { loop {} }
+";
+    for line in [
+        "let p = P { X: 1 }; s = s + (p + p + p) * s;",
+        "let n = 1; let m = &n * &2 + 3; s = s + &((-&m - &1) as i64);",
+        "let mut o = Mk(); s = s + o; let q = 1 + o; o = 1i64;",
+    ] {
+        check(items, line, 1000);
+    }
+}
+
 /// `Clone` and `Copy` on a struct with one `impl` block, its argument a literal's or an
 /// unknown variable: selection unifies the block's header without confirming it.
 #[test]

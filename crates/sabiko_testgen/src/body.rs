@@ -1077,6 +1077,15 @@ impl<'a> BodyGen<'a> {
             }
         }
         let e = self.val_expr(ty, depth);
+        if self.rng.chance(15) {
+            // The program's own operators (decision 136), which move both operands.
+            let f = self.val_expr(ty, depth);
+            let op = if self.rng.chance(50) { "+" } else { "-" };
+            let mut roots = e.roots;
+            roots.extend(f.roots);
+            let text = format!("(GenNum {{ V: {} }} {op} {})", e.text, f.text);
+            return Expr { text, roots };
+        }
         // A `Copy` value also through a `T: Copy` bound, and any value through a `T:
         // Clone` one or `.clone()` (decision 86).
         let text = match self.rng.weighted(&[40, 30, 30, 30, 30]) {
@@ -1096,9 +1105,13 @@ impl<'a> BodyGen<'a> {
         }
     }
 
-    /// The value `e` as the associated type of a type made of it (#117, decision 125).
+    /// The value `e` as the associated type of a type made of it (#117, decision 125), an
+    /// operator's `Output` among them (decision 136).
     fn taken(&mut self, e: &str) -> String {
-        match self.rng.weighted(&[1, 1, 1]) {
+        match self.rng.weighted(&[2, 2, 2, 1, 1, 1]) {
+            3 => format!("(-GenNum {{ V: {e} }})"),
+            4 => format!("(-!GenNum {{ V: {e} }})"),
+            5 => format!("(1i32 << GenNum {{ V: {e} }})"),
             0 => format!("(GenOnce {{ V: {e} }}).Take()"),
             1 => format!("GenTaken(GenOnce {{ V: {e} }})"),
             _ => format!("GenTaken(GenVia {{ I: GenOnce {{ V: {e} }} }})"),
@@ -1276,7 +1289,26 @@ impl<'a> BodyGen<'a> {
         } else {
             self.prim_expr(p, sub)
         };
-        Expr::value(format!("({} {op} {})", lhs.text, rhs.text))
+        if self.prog.traits && p.is_int() && self.rng.chance(8) {
+            // The operators of a type parameter (decision 136).
+            return Expr::value(if self.rng.chance(50) {
+                format!("GenBits({}, {})", lhs.text, rhs.text)
+            } else {
+                format!("GenNot({})", lhs.text)
+            });
+        }
+        let (a, b) = (self.operand(lhs.text), self.operand(rhs.text));
+        Expr::value(format!("({a} {op} {b})"))
+    }
+
+    /// The operand `text` of an arithmetic operator: now and then a reference to its value
+    /// (decision 136), in a temporary, so nothing of the program stays borrowed.
+    fn operand(&mut self, text: String) -> String {
+        if self.prog.traits && self.rng.chance(12) {
+            format!("&{{ {text} }}")
+        } else {
+            text
+        }
     }
 
     fn shift(&mut self, i: IntTy, depth: u32) -> Expr {
@@ -1290,7 +1322,8 @@ impl<'a> BodyGen<'a> {
         } else {
             self.prim_expr(Prim::Int(amount_ty), d)
         };
-        Expr::value(format!("({} {op} {})", a.text, b.text))
+        let (a, b) = (self.operand(a.text), self.operand(b.text));
+        Expr::value(format!("({a} {op} {b})"))
     }
 
     fn compare(&mut self, depth: u32) -> Expr {

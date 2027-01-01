@@ -1,0 +1,57 @@
+// The arithmetic operators call the methods of their traits (#117): what is reported where no
+// impl fits.
+struct N {
+    V: i32,
+}
+
+impl Add<i32> for N {
+    type Output = i32;
+    fn add(self, o: i32) -> i32 {
+        self.V + o
+    }
+}
+
+impl Mul<N> for f64 {
+    type Output = f64;
+    fn mul(self, o: N) -> f64 {
+        self
+    }
+}
+
+fn LeftHasNone(n: N) {
+    let a = n - 1; //~ ERROR E0306 binary operation `-` cannot be applied to type `N`
+    let b = !n; //~ ERROR E0307 cannot apply unary operator `!` to type `N`
+}
+
+fn OneOther(n: N) {
+    let a = n + 1.5; //~ ERROR E0300 mismatched types
+}
+
+fn RightFitsNone(n: N) {
+    let a = 2 * n; //~ ERROR E0306 cannot multiply `{integer}` by `N`
+}
+
+fn References(n: &N, r: &mut i32) {
+    let a = n + 1; //~ ERROR E0306 binary operation `+` cannot be applied to type `&N`
+    let b = 1 - r; //~ ERROR E0306 cannot subtract `&mut i32` from `i32`
+    let c = 1 / &&2; //~ ERROR E0306 cannot divide `{integer}` by `&&{integer}`
+}
+
+fn Parameter<T: Add<Output>, Output>(t: T, u: T) {
+    let a = t + u; //~ ERROR E0300 mismatched types
+}
+
+fn Result(n: N) -> bool {
+    n + 1 //~ ERROR E0300 mismatched types
+}
+
+fn Named() {
+    let a = 1i32.add(true); //~ ERROR E0341 the trait bound `i32: Add<bool>` is not satisfied
+}
+
+fn Undecided<T>() -> T {
+    let a = 1u8 + Undecided(); //~ ERROR E0313 type annotations needed
+    Panic("x")
+}
+
+fn Main() {}

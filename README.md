@@ -44,8 +44,9 @@ Supported today:
   any type including primitives.
 - `Option`, `Result` and `?` (converting errors through `From`), from a `core` prelude
   written in Sabiko (`library/core/`), with slice methods such as `.get(i)`.
-- `#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]`, and `==`, `<` and the other
-  comparisons through those traits.
+- `#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]`, and operators on user types:
+  `==`, `<` and the other comparisons through those traits, `+`, `-`, `<<`, `!` and the rest
+  through `Add`, `Sub`, `Shl`, `Not` and theirs.
 - `match` with exhaustiveness checking, slice patterns, `if let`, `let`-`else`, let chains
   and `if let` guards.
 - Drops at scope end and on unwinding.
@@ -54,7 +55,7 @@ Supported today:
 - A borrow checker built on Polonius, using facts derived from MIR.
 
 Still to come:
-- Phase 6: arithmetic operators on user types
+- Phase 6: compound assignment (`+=`) on user types
   ([#117](https://github.com/antonsynd/sabiko/issues/117)); `for` loops and range values
   ([#45](https://github.com/antonsynd/sabiko/issues/45)).
 - Phase 7: `Box`, `Gc`, `Cell`, `String` and `dyn Trait`.

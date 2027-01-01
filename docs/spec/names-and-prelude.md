@@ -211,6 +211,14 @@ impl that could convert it, as rustc's selection does: `Err(5)?` in a function r
   the types the derive does not cover, and E0215 (E0119) otherwise. A panic in a field's
   `#[track_caller]` method is located at the trait's name in the derive; in the `eq` of an
   enum or of a tuple, at a place in the prelude, as in rustc.
-- `Ordering` is `std::cmp::Ordering` in Rust, outside its prelude. Until a program can
-  write `use` (Phase 9) its name is visible as if imported with a glob: a program's own
-  item of the name hides it.
+- The operators' traits (#117, decision 136): `Add`, `Sub`, `Mul`, `Div`, `Rem`, `BitAnd`,
+  `BitOr`, `BitXor`, `Shl` and `Shr`, each `trait Add<Rhs = Self> { type Output; fn add(self,
+  rhs: Rhs) -> Self::Output; }` with the method named as in Rust, and `Neg` and `Not`
+  without `Rhs`. The [operators](expressions.md#operators) call them, whatever hides their
+  names. The language implements them for the primitive types and for one shared reference
+  to one on either side, so their methods can be called (`1.add(2)`) and bounds hold (`G(&1)`
+  for `T: Neg`). An implementation for a reference, or with one as `Rhs`, is E0107 (Phase
+  9). The `*Assign` traits are not there yet.
+- `Ordering` and the operators' traits are in `std::cmp` and `std::ops` in Rust, outside its
+  prelude. Until a program can write `use` (Phase 9) their names are visible as if imported
+  with a glob: a program's own item of the name hides it.

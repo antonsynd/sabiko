@@ -1,0 +1,70 @@
+// The operands are values, evaluated left to right and moved into the operator's method
+// (#117).
+struct Noisy {
+    V: i32,
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        Print("drop ");
+        PrintLine(self.V);
+    }
+}
+
+impl Add for Noisy {
+    type Output = Noisy;
+    fn add(self, o: Noisy) -> Noisy {
+        PrintLine("add");
+        Noisy { V: self.V + o.V }
+    }
+}
+
+impl Sub<i32> for Noisy {
+    type Output = i32;
+    fn sub(self, o: i32) -> i32 {
+        PrintLine("sub");
+        self.V - o
+    }
+}
+
+impl Neg for Noisy {
+    type Output = Noisy;
+    fn neg(self) -> Noisy {
+        PrintLine("neg");
+        Noisy { V: -self.V }
+    }
+}
+
+fn Mk(v: i32) -> Noisy {
+    Print("make ");
+    PrintLine(v);
+    Noisy { V: v }
+}
+
+fn Early(n: Noisy) -> i32 {
+    let kept = Mk(20);
+    let sum = n + { return 1; };
+    2
+}
+
+fn Main() {
+    PrintLine((Mk(1) + Mk(2) + Mk(4)).V);
+    PrintLine(Mk(8) - { PrintLine("right"); 3 });
+    let a = Mk(16);
+    let b = -a;
+    PrintLine(b.V);
+    PrintLine(Early(b));
+    let mut c = Mk(32);
+    // The left operand was moved out before the right one puts another back.
+    let d = c + { c = Mk(64); Mk(65) };
+    PrintLine(c.V);
+    PrintLine(d.V);
+    loop {
+        let e = Mk(128) + { break; };
+    }
+    let mut i = 1;
+    // A place read by value is copied before the right operand changes it.
+    PrintLine(i + { i = 10; i });
+    PrintLine(&{ i } * { i = 3; i });
+    PrintLine("end");
+}

@@ -1,0 +1,161 @@
+// The arithmetic operators are calls of the methods of `Add`, `Mul` and the others on the
+// program's types, and the right operand's type picks the impl (#117).
+#[derive(Copy, Clone)]
+struct V {
+    X: i32,
+}
+
+impl Add for V {
+    type Output = V;
+    fn add(self, o: V) -> V {
+        V { X: self.X + o.X }
+    }
+}
+
+impl Mul<i32> for V {
+    type Output = V;
+    fn mul(self, o: i32) -> V {
+        V { X: self.X * o }
+    }
+}
+
+impl Mul<V> for i32 {
+    type Output = V;
+    fn mul(self, o: V) -> V {
+        V { X: self * o.X }
+    }
+}
+
+impl Sub<V> for V {
+    type Output = i64;
+    fn sub(self, o: V) -> i64 {
+        (self.X - o.X) as i64
+    }
+}
+
+impl Sub<u8> for V {
+    type Output = bool;
+    fn sub(self, o: u8) -> bool {
+        self.X > o as i32
+    }
+}
+
+impl Neg for V {
+    type Output = V;
+    fn neg(self) -> V {
+        V { X: -self.X }
+    }
+}
+
+impl Not for V {
+    type Output = bool;
+    fn not(self) -> bool {
+        self.X == 0
+    }
+}
+
+struct Bits {
+    B: u8,
+}
+
+impl BitAnd<u8> for Bits {
+    type Output = u8;
+    fn bitand(self, o: u8) -> u8 {
+        self.B & o
+    }
+}
+
+impl BitOr for Bits {
+    type Output = Bits;
+    fn bitor(self, o: Bits) -> Bits {
+        Bits { B: self.B | o.B }
+    }
+}
+
+impl BitXor<bool> for Bits {
+    type Output = u8;
+    fn bitxor(self, o: bool) -> u8 {
+        if o { !self.B } else { self.B }
+    }
+}
+
+impl Shl<usize> for Bits {
+    type Output = u8;
+    fn shl(self, o: usize) -> u8 {
+        self.B << o
+    }
+}
+
+impl Shr<Bits> for u32 {
+    type Output = u32;
+    fn shr(self, o: Bits) -> u32 {
+        self >> o.B
+    }
+}
+
+impl Div<char> for Bits {
+    type Output = char;
+    fn div(self, o: char) -> char {
+        o
+    }
+}
+
+impl Rem for Bits {
+    type Output = (u8, u8);
+    fn rem(self, o: Bits) -> (u8, u8) {
+        (self.B % o.B, self.B / o.B)
+    }
+}
+
+struct Meters;
+
+impl Mul<Meters> for i64 {
+    type Output = i64;
+    fn mul(self, o: Meters) -> i64 {
+        self
+    }
+}
+
+enum Sign {
+    Plus,
+    Minus,
+}
+
+impl Mul for Sign {
+    type Output = Sign;
+    fn mul(self, o: Sign) -> Sign {
+        match (self, o) {
+            (Sign::Plus, Sign::Plus) | (Sign::Minus, Sign::Minus) => Sign::Plus,
+            _ => Sign::Minus,
+        }
+    }
+}
+
+fn Main() {
+    let v = V { X: 2 };
+    PrintLine((v + v).X);
+    PrintLine((v * 3).X);
+    PrintLine((3 * v + v * 2).X);
+    PrintLine(v - V { X: 7 });
+    PrintLine(v - 1);
+    PrintLine((-v).X);
+    PrintLine((-(-v + v)).X);
+    PrintLine(!v);
+    PrintLine(!(v + -v));
+    PrintLine(Bits { B: 12 } & 6);
+    PrintLine((Bits { B: 12 } | Bits { B: 3 }).B);
+    PrintLine(Bits { B: 12 } ^ true);
+    PrintLine(Bits { B: 1 } << 4);
+    PrintLine(64 >> Bits { B: 3 });
+    PrintLine(Bits { B: 1 } / 'x');
+    let (rest, whole) = Bits { B: 17 } % Bits { B: 5 };
+    PrintLine(rest);
+    PrintLine(whole);
+    // The one impl decides the literal: an `i64`.
+    let long = 2 * Meters;
+    PrintLine(long + 3_000_000_000);
+    match Sign::Minus * Sign::Minus * Sign::Minus {
+        Sign::Plus => PrintLine("plus"),
+        Sign::Minus => PrintLine("minus"),
+    }
+}

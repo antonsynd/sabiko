@@ -94,7 +94,7 @@ side tables; builtins `Print`/`PrintLine`/`Panic` appended after user items) →
 build, validate, simplify, pretty) → `sabiko_borrowck` (mutability, init, moves, Polonius
 loans) → `sabiko_codegen` (textual IL) → `sabiko_driver` (pipeline, `Options`) → `sabikoc`
 (CLI, drives `ilasm`). `library/core/*.sabi` is the prelude (`Option`, `Result`, slice
-methods, integer `pow`, `From`/`Into`, the comparison traits), written in Sabiko, compiled
+methods, integer `pow`, `From`/`Into`, the comparison and operator traits), written in Sabiko, compiled
 into `sabikoc` and appended to every program (decision 90); it resolves in its own namespace
 and its bodies are borrow-checked once, by a `sabiko_driver` test, not per compilation.
 Harnesses reach the front end through `sabiko_driver::parse_and_resolve`. Diagnostics and

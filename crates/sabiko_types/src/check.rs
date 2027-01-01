@@ -1858,7 +1858,7 @@ impl<'a> FnCtxt<'a> {
             }
             ExprKind::Deref(inner) => {
                 let inner_ty = self.check_expr(inner, None);
-                match self.shallow(&inner_ty) {
+                match self.structurally_resolve(&inner_ty, inner.span) {
                     Ty::Ref(_, t) => {
                         // A slice place is fine where it is borrowed, indexed or measured.
                         let place_ok = unsized_place

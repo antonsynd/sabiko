@@ -1,0 +1,9 @@
+// The operator of a type parameter overflows as that of the type it stands for (#117).
+fn Twice<T: Add + Copy>(t: T) -> T::Output {
+    t + t
+}
+
+fn Main() {
+    PrintLine(Twice(100u8));
+    PrintLine(Twice(200u8));
+}

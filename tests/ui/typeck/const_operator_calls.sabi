@@ -1,0 +1,30 @@
+// Only operators on two primitive values are computed in a constant: any other calls a
+// method (#117), as in rustc (E0015, or E0658 for the impls on references).
+const A: i32 = 1 + &1; //~ ERROR E0315 function calls cannot be used in constants yet
+const B: i32 = -&1; //~ ERROR E0315 function calls cannot be used in constants yet
+const C: u8 = &1 << 2; //~ ERROR E0315 function calls cannot be used in constants yet
+const D: bool = !&true; //~ ERROR E0315 function calls cannot be used in constants yet
+const E: i32 = -(1 + 2) * 3 - !4 % 5 << 1;
+const F: [i32; 1 * &1] = [1]; //~ ERROR E0315 function calls cannot be used in constants yet
+
+#[derive(Copy, Clone)]
+struct V {
+    X: i32,
+}
+
+impl Neg for V {
+    type Output = i32;
+    fn neg(self) -> i32 {
+        -self.X
+    }
+}
+
+enum H {
+    A = (true | &false) as isize, //~ ERROR E0315 function calls cannot be used in constants yet
+}
+
+const I: i32 = -V { X: 1 }; //~ ERROR E0315 function calls cannot be used in constants yet
+
+fn Main() {
+    PrintLine(E);
+}

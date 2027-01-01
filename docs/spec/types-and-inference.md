@@ -27,7 +27,7 @@ Part of [SPEC.md](../SPEC.md).
 - Type parameters (#114, decision 82): inside a generic function, `T` is a type of its
   own, equal only to itself. Without bounds a `T` value can only be moved, borrowed,
   stored, returned and matched by a binding or `_`: it is not `Copy` (using it twice is a
-  move error), not printable (E0300) and takes no operator (E0306), and it is assumed to
+  move error), not printable (E0300) and takes no operator (E0306, or E0307), and it is assumed to
   have drop glue. Each use of a generic function gets an inference variable per parameter
   (or the turbofish's types, `_` a variable); one inference leaves unknown is E0313 at
   the use ("cannot infer type of the type parameter `T` declared on the function `F`"),

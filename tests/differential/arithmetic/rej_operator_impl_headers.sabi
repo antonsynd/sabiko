@@ -1,0 +1,26 @@
+// The impls of an operator's trait are checked as those of any other (#117).
+//@ rustc: E0046 E0053 E0117
+//@ sabiko: E0214 E0216 E0321
+struct S;
+
+impl Add<i32> for i32 {
+    type Output = i32;
+    fn add(self, o: i32) -> i32 {
+        0
+    }
+}
+
+impl Sub for S {
+    fn sub(self, o: S) -> S {
+        S
+    }
+}
+
+impl Mul for S {
+    type Output = S;
+    fn mul(&self, o: S) -> S {
+        S
+    }
+}
+
+fn Main() {}

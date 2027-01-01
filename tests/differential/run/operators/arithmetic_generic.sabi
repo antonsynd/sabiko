@@ -1,0 +1,84 @@
+// The operators of a type parameter are those of the type it stands for, and `Output` is
+// what they give (#117).
+#[derive(Copy, Clone)]
+struct V {
+    X: i32,
+}
+
+impl Add for V {
+    type Output = i64;
+    fn add(self, o: V) -> i64 {
+        (self.X * 10 + o.X) as i64
+    }
+}
+
+impl Mul<V> for u8 {
+    type Output = V;
+    fn mul(self, o: V) -> V {
+        V { X: self as i32 * o.X }
+    }
+}
+
+struct Pair<T> {
+    A: T,
+    B: T,
+}
+
+impl<T: Add> Add for Pair<T> {
+    type Output = Pair<T::Output>;
+    fn add(self, o: Pair<T>) -> Pair<T::Output> {
+        Pair { A: self.A + o.A, B: self.B + o.B }
+    }
+}
+
+impl<T: Neg> Neg for Pair<T> {
+    type Output = (T::Output, T::Output);
+    fn neg(self) -> (T::Output, T::Output) {
+        (-self.A, -self.B)
+    }
+}
+
+fn Plus<T: Add<U>, U>(t: T, u: U) -> T::Output {
+    t + u
+}
+
+fn Scale<T: Mul<V>>(t: T, v: V) -> T::Output {
+    t * v
+}
+
+fn Negate<T: Neg>(t: T) -> T::Output {
+    -t
+}
+
+trait Shape {
+    fn Twice(self) -> i32;
+}
+
+impl<T: Shl<i32>> Shape for (T,) where T: Copy {
+    fn Twice(self) -> i32 {
+        let once = self.0 << 1;
+        let again = self.0 << 2;
+        2
+    }
+}
+
+fn Main() {
+    PrintLine(Plus(1, 2));
+    PrintLine(Plus(&1.5, 2.0));
+    PrintLine(Plus(&1u8, &2));
+    PrintLine(Plus(V { X: 1 }, V { X: 2 }));
+    PrintLine(Scale(3, V { X: 5 }).X);
+    PrintLine(Negate(5));
+    PrintLine(Negate(&2.5));
+    PrintLine((7,).Twice());
+    let sum = Pair { A: V { X: 1 }, B: V { X: 2 } } + Pair { A: V { X: 3 }, B: V { X: 4 } };
+    PrintLine(sum.A);
+    PrintLine(sum.B);
+    let nested = Pair { A: Pair { A: 1, B: 2 }, B: Pair { A: 3, B: 4 } }
+        + Pair { A: Pair { A: 10, B: 20 }, B: Pair { A: 30, B: 40 } };
+    PrintLine(nested.A.B);
+    PrintLine(nested.B.A);
+    let (a, b) = -Pair { A: 1.5, B: -2.5 };
+    PrintLine(a);
+    PrintLine(b);
+}

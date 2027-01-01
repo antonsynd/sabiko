@@ -1,0 +1,5 @@
+// A reference on the left is borrowed while the right operand is evaluated (#117).
+fn Main() {
+    let mut a = 1;
+    let b = &a + { a = 2; a };
+}

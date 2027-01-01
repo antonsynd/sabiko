@@ -1,0 +1,26 @@
+// An operator reads its operands (#117).
+#[derive(Copy, Clone)]
+struct V {
+    X: i32,
+}
+
+impl Add for V {
+    type Output = V;
+    fn add(self, o: V) -> V {
+        V { X: self.X + o.X }
+    }
+}
+
+impl Neg for V {
+    type Output = V;
+    fn neg(self) -> V {
+        V { X: -self.X }
+    }
+}
+
+fn Main() {
+    let mut a = V { X: 1 };
+    let r = &mut a;
+    let b = a + a;
+    r.X = 1;
+}

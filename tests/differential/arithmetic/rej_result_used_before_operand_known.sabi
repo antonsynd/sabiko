@@ -1,0 +1,42 @@
+// The result of an operator is its impl's `Output`, unknown until an operand decides the
+// impl, so a use of it before that is an error (#160).
+//@ rustc: E0277
+//@ sabiko: E0306
+trait Tr<T> {
+    fn Mk(&self) -> T;
+}
+
+struct S;
+
+impl Tr<i32> for S {
+    fn Mk(&self) -> i32 {
+        1
+    }
+}
+
+impl Tr<i64> for S {
+    fn Mk(&self) -> i64 {
+        2
+    }
+}
+
+fn Added() {
+    let w = S.Mk();
+    let h = w >> 3;
+    let k = h + 1;
+    let z: i64 = w;
+}
+
+fn Divided() {
+    let w = S.Mk();
+    let h = (w >> 3) / 2;
+    let z: i64 = w;
+}
+
+fn Compared() {
+    let w = S.Mk();
+    let h = (w >> 3) == 2;
+    let z: i64 = w;
+}
+
+fn Main() {}
