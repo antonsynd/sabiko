@@ -284,16 +284,25 @@ fn comparison_impl(
         })
     };
     let open = matches!(rhs, Ty::Infer(_));
+    // Two literals compare when one primitive can be both; of the types several impls are
+    // for, nothing else compares with a literal.
+    let fits = match rhs {
+        Ty::Infer(r) => match (ty, vars.kind(*r)) {
+            (_, VarKind::General) => true,
+            (Ty::Infer(l), r) => [VarKind::General, r].contains(&vars.kind(*l)),
+            _ => false,
+        },
+        _ => true,
+    };
+    let several = |nested: Vec<Goal>| fits.then_some(BuiltinImpl::Several { nested });
     match ty {
         // A literal's type: the primitive it is compared with.
         Ty::Infer(_) => match rhs {
             Ty::Prim(_) => when(rhs, rhs, Vec::new()),
-            Ty::Infer(_) => Some(BuiltinImpl::Several { nested: Vec::new() }),
+            Ty::Infer(_) => several(Vec::new()),
             _ => None,
         },
-        Ty::Prim(PrimTy::Str) if open && !ordered => {
-            Some(BuiltinImpl::Several { nested: Vec::new() })
-        }
+        Ty::Prim(PrimTy::Str) if open && !ordered => several(Vec::new()),
         Ty::Prim(_) | Ty::Unit | Ty::Never | Ty::Error => when(ty, ty, Vec::new()),
         Ty::Tuple(elems) if elems.len() > MAX_COMPARED_TUPLE => None,
         Ty::Adt(..) if !derived => None,
@@ -311,7 +320,7 @@ fn comparison_impl(
                 if ordered {
                     when(ty, &Ty::Ref(*m, Box::new(referent)), nested)
                 } else {
-                    Some(BuiltinImpl::Several { nested })
+                    several(nested)
                 }
             }
             Ty::Ref(n, referent) if !ordered || m == n => {
@@ -329,9 +338,7 @@ fn comparison_impl(
             _ => None,
         },
         Ty::Array(elem, _) | Ty::Slice(elem) => match (ty, rhs) {
-            (_, Ty::Infer(_)) => Some(BuiltinImpl::Several {
-                nested: vec![goal(elem, vars.fresh())],
-            }),
+            (_, Ty::Infer(_)) => several(vec![goal(elem, vars.fresh())]),
             (Ty::Array(_, n), Ty::Array(_, m)) if n != m => None,
             (_, Ty::Array(rhs_elem, _) | Ty::Slice(rhs_elem)) => {
                 when(ty, rhs, vec![goal(elem, (**rhs_elem).clone())])
@@ -407,28 +414,27 @@ enum PrimOr {
 impl OperandTy {
     /// `None` for a type no primitive's impl is for.
     fn new(ty: &Ty, vars: &mut dyn Vars) -> Option<Self> {
-        let (by_ref, inner) = match ty {
-            Ty::Ref(Mutability::Not, inner) => (Some(true), &**inner),
-            _ => (Some(false), ty),
+        let inner = match ty {
+            Ty::Ref(Mutability::Not, inner) => &**inner,
+            _ => ty,
         };
         let prim = match inner {
             Ty::Prim(p) => PrimOr::Prim(*p),
             Ty::Infer(v) => PrimOr::Var(vars.kind(*v)),
             _ => return None,
         };
-        let open = matches!((ty, &prim), (Ty::Infer(_), PrimOr::Var(VarKind::General)));
-        Some(Self {
-            by_ref: by_ref.filter(|_| !open),
-            prim,
-        })
+        let by_ref = match (ty, &prim) {
+            (Ty::Ref(..), _) => Some(true),
+            (_, PrimOr::Var(VarKind::General)) => None,
+            _ => Some(false),
+        };
+        Some(Self { by_ref, prim })
     }
 
     fn may_be(&self, p: PrimTy) -> bool {
         match self.prim {
             PrimOr::Prim(own) => own == p,
-            PrimOr::Var(VarKind::General) => true,
-            PrimOr::Var(VarKind::Int) => p.is_integer(),
-            PrimOr::Var(VarKind::Float) => p.is_float(),
+            PrimOr::Var(kind) => InferCtxt::prim_fits(kind, p),
         }
     }
 
@@ -2089,11 +2095,12 @@ impl<T: Tr + Copy> Clone for W<T> { fn clone(&self) -> W<T> { loop {} } }
         let mut checked = 0;
         for (row, inputs) in rows.iter().zip(sigs) {
             checked += 1;
-            let open = |t: &Ty| match t {
-                Ty::Ref(_, t) => replace(t, &hole, &Ty::Infer(TyVid(0))),
+            // A literal's variable on the left and a general one on the right.
+            let open = |t: &Ty, v: u32| match t {
+                Ty::Ref(_, t) => replace(t, &hole, &Ty::Infer(TyVid(v))),
                 other => panic!("{other:?}"),
             };
-            let (ty, rhs) = (open(&inputs[0]), open(&inputs[1]));
+            let (ty, rhs) = (open(&inputs[0], 0), open(&inputs[1], 2));
             for (item, expected) in [(CoreItem::PartialEq, row.2), (CoreItem::PartialOrd, row.3)] {
                 let tr = resolve.core_item(item).unwrap();
                 let args = std::slice::from_ref(&rhs);
@@ -2120,6 +2127,19 @@ impl<T: Tr + Copy> Clone for W<T> { fn clone(&self) -> W<T> { loop {} } }
             }
         }
         assert_eq!(checked, rows.len());
+        // Against a literal's variable: another literal's that may be the same primitive.
+        let eq = resolve.core_item(CoreItem::PartialEq).unwrap();
+        let [int, float] = [0, 1].map(|v| Ty::Infer(TyVid(v)));
+        let str_ = Ty::Prim(PrimTy::Str);
+        for (ty, several) in [
+            (&int, false),
+            (&float, true),
+            (&str_, false),
+            (&Ty::shared_ref(Ty::BOOL), false),
+        ] {
+            let found = items.builtin_impl(ty, eq, std::slice::from_ref(&float), &mut Literals);
+            assert_eq!(found.is_some(), several, "{ty:?}");
+        }
     }
 
     /// `ty` with every `from` in it replaced by `to`.

@@ -9,7 +9,7 @@
 //! private function of `library/core/cmp.sabi`. A derive is a rule of the solver too, whose
 //! methods are shims or the trait's provided ones.
 
-use sabiko_resolve::{CoreItem, DefId, OpTrait, PrimTy, ResolveResults};
+use sabiko_resolve::{CoreItem, DefId, OpTrait, Operator, PrimTy, ResolveResults};
 use sabiko_span::Span;
 use sabiko_types::traits::BuiltinTrait;
 use sabiko_types::{Mutability, Ty, TypeckResults};
@@ -225,9 +225,9 @@ impl Block<'_> {
             }
             arg => arg.clone(),
         };
-        match (args, op.binary(), op.unary()) {
-            ([l, r], Some(op), _) => Rvalue::BinaryOp(op, value(l), value(r)),
-            ([operand], _, Some(op)) => Rvalue::UnaryOp(op, value(operand)),
+        match (args, op.operator()) {
+            ([l, r], Operator::Binary(op)) => Rvalue::BinaryOp(op, value(l), value(r)),
+            ([operand], Operator::Unary(op)) => Rvalue::UnaryOp(op, value(operand)),
             _ => unreachable!("{op:?} of {} operands", args.len()),
         }
     }

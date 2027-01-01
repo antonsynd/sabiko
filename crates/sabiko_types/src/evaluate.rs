@@ -1707,19 +1707,6 @@ impl<'a> Evaluator<'a> {
                 nested
             }
             BuiltinImpl::Several { nested } => {
-                let fits = match self.terms.var_kind(r.tys[0]) {
-                    _ if operator => true,
-                    // Two literals compare when one primitive can be both; nothing else
-                    // compares with a literal.
-                    Some(_) => {
-                        self.terms
-                            .unify_all(&r.tys[..1], &r.tys[1..], &mut Bindings::default())
-                    }
-                    None => r.tys.get(1).is_some_and(|&rhs| self.terms.is_open(rhs)),
-                };
-                if !fits {
-                    return None;
-                }
                 candidate.source = Source::Several;
                 nested
             }
@@ -1796,7 +1783,6 @@ impl<'a> Evaluator<'a> {
         Some(Candidate {
             nested,
             params: header.params.into_iter().flatten().collect(),
-            output: None,
             bindings: header.bindings,
             ..Candidate::new(Source::Block(i))
         })

@@ -72,13 +72,13 @@ PERCENTILE_METHOD = "linear interpolation between closest ranks (Hyndman-Fan typ
 
 # Prepended to every bench.sabi before rustc sees it; the same as RUSTC_PRELUDE in
 # crates/sabikoc/tests/differential_run.rs.
+SABIKO_STD = REPO_ROOT / "tests/differential/sabiko_std.rs"
 RUSTC_PRELUDE = """#![allow(nonstandard_style, unused, dead_code)]
 fn Print<T: std::fmt::Display>(x: T) { print!("{x}") }
 fn PrintLine<T: std::fmt::Display>(x: T) { println!("{x}") }
 #[track_caller]
 fn Panic(msg: &str) -> ! { panic!("{msg}") }
-mod SabikoStd { pub use std::cmp::Ordering; } use SabikoStd::*;
-fn main() { Main() }
+""" + SABIKO_STD.read_text() + """fn main() { Main() }
 """
 
 

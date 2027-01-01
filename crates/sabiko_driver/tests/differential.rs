@@ -25,11 +25,13 @@ use sabiko_driver::{compile_str, Options};
 /// a glob import, which the program's own items hide, as they do in Sabiko. A corpus program
 /// may not define its own `Print`/`PrintLine`/`Panic`: Sabiko would shadow the builtin
 /// silently while rustc reports a duplicate definition.
-const RUSTC_PRELUDE: &str = "#![allow(nonstandard_style, unused, dead_code)]\n\
+const RUSTC_PRELUDE: &str = concat!(
+    "#![allow(nonstandard_style, unused, dead_code)]\n\
     fn Print<T: std::fmt::Display>(x: T) { print!(\"{x}\") }\n\
     fn PrintLine<T: std::fmt::Display>(x: T) { println!(\"{x}\") }\n\
-    fn Panic(msg: &str) -> ! { panic!(\"{msg}\") }\n\
-    mod SabikoStd { pub use std::cmp::Ordering; pub use std::ops::{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Rem, Shl, Shr, Sub}; } use SabikoStd::*;\n";
+    fn Panic(msg: &str) -> ! { panic!(\"{msg}\") }\n",
+    include_str!("../../../tests/differential/sabiko_std.rs"),
+);
 
 /// rustc error codes that belong to borrow checking (moves, loans, mutability,
 /// initialisation, lifetimes and elision). Anything else means the program is not the

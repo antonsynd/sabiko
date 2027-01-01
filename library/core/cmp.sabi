@@ -8,7 +8,7 @@
 //! The language's own types have no `impl` blocks here: the implementations of the
 //! primitives, references, arrays, slices and tuples are rules of the trait solver
 //! (`ItemTypes::builtin_impl`), and monomorphisation lowers their methods
-//! (`sabiko_mir::comparison_calls`): `==` and the other comparisons of two primitives to the
+//! (`sabiko_mir::operator_calls`): `==` and the other comparisons of two primitives to the
 //! operator, the rest to the private functions at the end of this file.
 //!
 //! `Ord::max`, `min` and `clamp` take `self` by value, which a provided method may only

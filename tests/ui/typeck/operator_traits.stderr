@@ -75,7 +75,7 @@
     │
  53 │     let a = 1u8 + Undecided(); //~ ERROR E0313 type annotations needed
     │             ────────┬────────  
-    │                     ╰────────── cannot infer type
+    │                     ╰────────── cannot infer type for type parameter `Rhs` declared on the trait `Add`
     │ 
-    │ Note: cannot satisfy `u8: Add<_>`
+    │ Note: several `impl` blocks of the trait could apply: give the type an annotation
 ────╯

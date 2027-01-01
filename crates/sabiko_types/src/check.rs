@@ -133,6 +133,13 @@ enum Cause {
 /// until the body is done), the function, and the span of the use.
 type GenericUse = (Vec<Ty>, DefId, Span);
 
+/// An impl selected for a trait reference ([`FnCtxt::impl_header`]).
+type ImplHeader = (Vec<Ty>, Vec<Goal>, Option<Ty>);
+
+/// The types of a trait reference and what one of its associated types stands for
+/// ([`FnCtxt::project`]).
+type Projected = (Vec<Ty>, Ty);
+
 /// In a trait's provided method, where `Self` may be unsized: a use of generic parameters
 /// (a call, a variant's constructor or path, a struct literal) that `check_self_sized`
 /// judges, since each parameter is `Sized` (rustc's implicit bound).
@@ -545,6 +552,8 @@ pub(crate) struct FnCtxt<'a> {
     /// return; PrintLine(v);`, or one a later use decides), checked once it is known, or
     /// reported in `finish` (rustc's `T: Display` obligation of the call).
     pending_prints: Vec<(Builtin, Span, Ty)>,
+    /// How far [`Self::check_known_prints`] has read the inference table's change log.
+    print_cursor: usize,
     never_operands: Vec<DeferredOperation>,
     /// Operations with an operand of a type still unknown where they were checked (see
     /// [`DeferredOperation`]).
@@ -561,7 +570,7 @@ pub(crate) struct FnCtxt<'a> {
     index_cursor: usize,
     /// See [`BodyTypes::operator_calls`]; those on two scalars are removed in `finish`.
     operator_calls: HashMap<NodeId, DefId>,
-    /// The results of the open operations and indexes found ambiguous in `finish`, each
+    /// The results of the open indexes and operators found ambiguous in `finish`, each
     /// with the types its ambiguity names: a result is the same problem as its ambiguity,
     /// so it becomes an error type, and a local or an operation holding it is reported no
     /// further ([`FnCtxt::bind_ambiguous_results`]).
@@ -627,7 +636,7 @@ pub(crate) struct FnCtxt<'a> {
     /// What stands for each associated type normalised at a span, by its arguments as they
     /// were then (rustc's projection cache): a block with `type X = (T::X, T::X)` asks for
     /// that of the innermost type once, not once per path to it.
-    projected: HashMap<(DefId, Vec<Ty>, Span), Ty>,
+    projected: HashMap<(DefId, Span), Vec<Projected>>,
     /// The bounds reported as not satisfied, by span.
     unsatisfied: HashMap<Span, Vec<Goal>>,
     /// The roots of the obligations that failed or were left open.
@@ -714,6 +723,7 @@ impl<'a> FnCtxt<'a> {
             pending_negs: Vec::new(),
             diverging_vars: HashSet::default(),
             pending_prints: Vec::new(),
+            print_cursor: 0,
             never_operands: Vec::new(),
             open_operations: Vec::new(),
             open_indexes: Vec::new(),
@@ -1375,16 +1385,7 @@ impl<'a> FnCtxt<'a> {
     /// reaches the coercion sites inside it (a block's tail) but which its own value is
     /// not coerced to: the caller merges that. Parentheses are transparent.
     fn check_site(&mut self, expr: &Expr, hint: &Ty) -> Ty {
-        let ty = match &expr.kind {
-            ExprKind::Paren(inner) => {
-                self.consts.nest(1);
-                let ty = self.check_site(inner, hint);
-                self.consts.unnest(1);
-                ty
-            }
-            _ => self.check_expr_kind(expr, Some(hint)),
-        };
-        self.record(expr, ty)
+        self.check_operand(expr, Some(hint))
     }
 
     /// rustc's `adjust_for_branches`: the expectation the branches of an `if` or the arms
@@ -1568,7 +1569,7 @@ impl<'a> FnCtxt<'a> {
         match (formal, hint) {
             (Some(formal), Some(hint)) => {
                 let outer = self.deferred_mismatch.replace((strip_parens(arg).id, None));
-                self.check_expr_selecting(arg, hint);
+                self.check_expr_selecting(arg, hint, true);
                 let own =
                     std::mem::replace(&mut self.deferred_mismatch, outer).and_then(|(_, m)| m);
                 let unified = self.infer.unify(formal, hint).is_ok();
@@ -1578,7 +1579,7 @@ impl<'a> FnCtxt<'a> {
                 own
             }
             (Some(formal), None) => {
-                self.check_expr_selecting(arg, formal);
+                self.check_expr_selecting(arg, formal, true);
                 None
             }
             (None, _) => {
@@ -1598,15 +1599,18 @@ impl<'a> FnCtxt<'a> {
     /// `Two::Two(&t, t)` it fixes the parameter to `i32` first. Selection points inside the
     /// argument come first as usual: an `if` or a `match` selects before its branches
     /// ([`Self::expectation_for_branches`]), a call at its own arguments (decision 105).
-    fn check_expr_selecting(&mut self, expr: &Expr, target: &Ty) -> Ty {
+    ///
+    /// With `selects` false no obligation mentions `target`, and only the type of `expr`
+    /// can wait for a selection.
+    fn check_expr_selecting(&mut self, expr: &Expr, target: &Ty, selects: bool) -> Ty {
         if let ExprKind::Paren(inner) = &expr.kind {
             self.consts.nest(1);
-            let ty = self.check_expr_selecting(inner, target);
+            let ty = self.check_expr_selecting(inner, target, selects);
             self.consts.unnest(1);
             return self.record(expr, ty);
         }
         let ty = self.check_expr_kind(expr, Some(target));
-        self.select_for(target);
+        self.select_for(if selects { target } else { &ty });
         self.coerce_to_expected(expr, &ty, Some(target));
         self.record(expr, ty)
     }
@@ -1626,7 +1630,7 @@ impl<'a> FnCtxt<'a> {
 
     /// Coerces the value of `expr`, of type `ty`, to `expected` as a whole and records how,
     /// also for an expression whose inside did not see `expected`: an `if` whose
-    /// expectation was a variable, or an operand of a binary operator
+    /// expectation was a variable, or the right operand of a compound assignment
     /// ([`Self::check_assigned_operand`]), which is not looked through (no `autoderef`).
     fn coerce_expr(&mut self, expr: &Expr, ty: &Ty, expected: &Ty, autoderef: bool) {
         self.judge_before_coercing(ty);
@@ -1656,7 +1660,7 @@ impl<'a> FnCtxt<'a> {
             let ty = self.check_operand(inner, expected);
             self.consts.unnest(1);
             ty
-        } else if let (ExprKind::If { .. }, Some(_)) = (&expr.kind, expected) {
+        } else if matches!(expr.kind, ExprKind::If { .. }) {
             // `check_if` coerces to an expectation it drops for the branches.
             let expected = self.expectation_for_branches(expected);
             self.check_expr_kind(expr, expected.as_ref())
@@ -1752,8 +1756,7 @@ impl<'a> FnCtxt<'a> {
                 let lhs_ty = self.check_place(lhs);
                 let lhs_never = self.is_never_like(&lhs_ty);
                 let lhs_open = self.is_open(&lhs_ty);
-                let rhs_expected = if matches!(op, BinOp::Shl | BinOp::Shr) || lhs_never || lhs_open
-                {
+                let rhs_expected = if op.is_shift() || lhs_never || lhs_open {
                     None
                 } else {
                     Some(&lhs_ty)
@@ -1775,7 +1778,7 @@ impl<'a> FnCtxt<'a> {
                     let tys = (lhs_ty, rhs_ty);
                     let n = DeferredOperation::new(*op, tys, expr.span, rhs.span);
                     self.never_operands.push(n);
-                } else if matches!(op, BinOp::Shl | BinOp::Shr) {
+                } else if op.is_shift() {
                     self.check_shift_operands(*op, &lhs_ty, &rhs_ty, expr.span);
                 } else {
                     self.check_arith_operands(*op, &lhs_ty, expr.span);
@@ -2352,8 +2355,8 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
-    /// The open operations and indexes nothing decided, as ambiguities, their results
-    /// made error types once all are recorded.
+    /// The open operations and indexes nothing decided, as ambiguities, the results of the
+    /// indexes made error types once all are recorded.
     fn collect_open_obligations(&mut self) {
         self.collect_open_operations();
         self.collect_open_indexes();
@@ -2361,7 +2364,7 @@ impl<'a> FnCtxt<'a> {
     }
 
     /// Makes the [`Self::ambiguous_results`] error types, once every ambiguity of the open
-    /// operations and indexes is recorded, so that one fed by another's result is not
+    /// indexes, or of the operators, is recorded, so that one fed by another's result is not
     /// reported again (`let x = 1u8 + w; let y = 1u8 + x;` is one report, at `w`). Only a
     /// result that reaches back to its own ambiguity's types, through the results of
     /// others, stays open for its report (`v = a[v];`, `v = v + 1;`, `let x = a[v]; v =
@@ -4163,7 +4166,8 @@ impl<'a> FnCtxt<'a> {
     /// compares an `i32` with something else, and `1 + n` is an `i32`.
     fn check_binary(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr, expr: &Expr) -> Ty {
         let span = expr.span;
-        let (item, method) = match OpTrait::of_binary(op) {
+        let operator = OpTrait::of_binary(op);
+        let (item, method) = match operator {
             Some(item) => (CoreItem::Operator(item), item.method()),
             None => match op {
                 BinOp::And | BinOp::Or => {
@@ -4176,7 +4180,7 @@ impl<'a> FnCtxt<'a> {
             },
         };
         let trait_ = self.core_trait(item);
-        let compares = op.is_comparison();
+        let compares = operator.is_none();
         self.unsized_place = compares;
         let l = self.check_expr(lhs, None);
         let mut l = self.shallow(&l);
@@ -4184,8 +4188,8 @@ impl<'a> FnCtxt<'a> {
             self.check_expr(rhs, None);
             return Ty::Error;
         }
-        let only_builtin = self.is_scalar(&l) && !self.items.has_scalar_impl(trait_);
-        if only_builtin && compares && l.is_scalar() {
+        let only_builtin = !self.items.has_scalar_impl(trait_);
+        if compares && only_builtin && l.is_scalar() {
             // Its one impl is for its own type.
             self.check_expr(rhs, Some(&l));
             return Ty::BOOL;
@@ -4197,36 +4201,40 @@ impl<'a> FnCtxt<'a> {
             l = var;
         }
         let r = self.infer.new_var(VarKind::General);
-        let tys = vec![l.clone(), r.clone()];
-        let goal = self.resolve_goal(&l, trait_, std::slice::from_ref(&r));
+        // The impls of a primitive or of a reference to one, each for both as the right
+        // operand, leave that open: nothing is selected before it, nor at all for two
+        // primitives, so that the operators of most programs never reach the solver.
+        let builtin_left = operator
+            .filter(|_| only_builtin)
+            .and_then(|op| Some((op, self.operand_prim(&l)?)));
+        let waits = builtin_left.is_some();
         // No impl for the left type, whatever the right one: rustc's E0369, reported once
         // the right operand is checked, and not as an obligation.
-        let lacking = match OpTrait::of_binary(op) {
-            Some(op) if only_builtin => !op.applies_to(self.default_prim(&l)),
-            _ => matches!(self.judge(&goal, 0), Solution::No | Solution::Overflow),
+        let lacking = if let Some((op, prim)) = builtin_left {
+            !op.applies_to(prim)
+        } else {
+            let goal = self.resolve_goal(&l, trait_, std::slice::from_ref(&r));
+            matches!(self.judge(&goal, 0), Solution::No | Solution::Overflow)
         };
-        // The impls of a primitive, for its own type and a reference to it, leave the right
-        // operand open: nothing is selected before it, nor at all for two primitives.
-        let waits = only_builtin && !compares;
         let roots = self.next_seq;
         let mut out = None;
         if !lacking && !waits {
-            let tys = tys.clone();
+            let tys = vec![l.clone(), r.clone()];
             out = Some(self.require_operator(expr, trait_, method, tys, Cause::Binary(op)));
         }
         let roots = roots..self.next_seq;
         self.unsized_place = compares;
-        let found = self.check_expr_selecting(rhs, &r);
+        let selects = !waits || self.has_infer_vars(&l);
+        let found = self.check_expr_selecting(rhs, &r, selects);
         if compares && !is_place_expr(self.resolve, rhs) {
             self.must_be_sized.push((rhs.span, r.clone()));
         }
+        let (left, right) = (self.referent(&l), self.referent(&r));
+        // The machine's operator's type.
+        let own = if compares { Ty::BOOL } else { left.clone() };
         if lacking {
             if self.shallow(&found) == Ty::Error {
-                return if compares {
-                    Ty::BOOL
-                } else {
-                    self.referent(&l)
-                };
+                return own;
             }
             let reported = self.incomplete_bounds
                 || [&l, &found]
@@ -4238,34 +4246,28 @@ impl<'a> FnCtxt<'a> {
             self.infer.bind_error(&r);
             return Ty::Error;
         }
-        let (left, right) = (self.referent(&l), self.referent(&r));
-        let result = if right == Ty::Error || self.is_builtin_operator(op, &left, &right) {
-            if !matches!(op, BinOp::Shl | BinOp::Shr)
-                && self.infer.unify_or_rollback(&left, &right).is_err()
-            {
-                // rustc reports the obligation too (`&n == &1u8`: E0277 and E0308).
-                self.obligations.retain(|ob| !roots.contains(&ob.root));
-                self.confirmed.retain(|ob| !roots.contains(&ob.root));
-                self.mismatch(rhs.span, &l, &r);
-                return if compares { Ty::BOOL } else { left };
-            }
-            Some(if compares { Ty::BOOL } else { left })
-        } else {
-            None
-        };
-        if waits && self.is_scalar(&l) && (right == Ty::Error || self.is_scalar(&r)) {
-            if let Some(result) = result {
-                return result;
-            }
+        let builtin = right == Ty::Error || self.is_builtin_operator(op, &left, &right);
+        if builtin && !op.is_shift() && self.infer.unify_or_rollback(&left, &right).is_err() {
+            // rustc reports the obligation too (`&n == &1u8`: E0277 and E0308).
+            self.obligations.retain(|ob| !roots.contains(&ob.root));
+            self.confirmed.retain(|ob| !roots.contains(&ob.root));
+            self.mismatch(rhs.span, &l, &r);
+            return own;
+        }
+        let scalars = self.is_scalar(&l) && self.is_scalar(&r);
+        if waits && builtin && (scalars || right == Ty::Error) {
+            return own;
         }
         let out = match out {
             Some(out) => out,
-            None => self.require_operator(expr, trait_, method, tys, Cause::Binary(op)),
+            None => {
+                self.require_operator(expr, trait_, method, vec![l, r.clone()], Cause::Binary(op))
+            }
         };
-        if let Some(result) = result {
+        if builtin {
             // A variable, or the same type.
-            let _ = self.infer.unify_or_rollback(&out, &result);
-            return result;
+            let _ = self.infer.unify_or_rollback(&out, &own);
+            return own;
         }
         // `s == &&k` for a `&&u8`: the nested obligation decides `k`, before a later
         // method call on it.
@@ -4279,27 +4281,35 @@ impl<'a> FnCtxt<'a> {
         if op.is_comparison() {
             return self.is_scalar(left) && self.is_scalar(right);
         }
-        let mut is = |kind: VarKind, prims: fn(PrimTy) -> bool| {
+        let mut is = |kind: VarKind| {
             [left, right].into_iter().all(|ty| match self.shallow(ty) {
                 Ty::Infer(v) => self.infer.kind(v) == kind,
-                Ty::Prim(p) => prims(p),
+                Ty::Prim(p) => InferCtxt::prim_fits(kind, p),
                 _ => false,
             })
         };
-        let integers = is(VarKind::Int, PrimTy::is_integer);
+        let integers = is(VarKind::Int);
         match op {
-            BinOp::Shl | BinOp::Shr => integers,
+            _ if op.is_shift() => integers,
             BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor => {
                 integers || [left, right].into_iter().all(Ty::is_bool)
             }
-            _ => integers || is(VarKind::Float, PrimTy::is_float),
+            _ => integers || is(VarKind::Float),
         }
     }
 
-    /// The primitive `ty`, or the one the literal's variable `ty` falls back to.
-    fn default_prim(&mut self, ty: &Ty) -> PrimTy {
-        match self.infer.resolve_with_defaults(ty) {
-            Ty::Prim(p) => p,
+    /// The scalar that `ty` is or is a shared reference to, or the one its literal's
+    /// variable falls back to.
+    fn operand_prim(&mut self, ty: &Ty) -> Option<PrimTy> {
+        let base = match ty {
+            Ty::Ref(Mutability::Not, inner) => &**inner,
+            ty => ty,
+        };
+        if !self.is_scalar(base) {
+            return None;
+        }
+        match self.infer.resolve_with_defaults(base) {
+            Ty::Prim(p) => Some(p),
             other => unreachable!("{other:?} is no scalar"),
         }
     }
@@ -4324,7 +4334,7 @@ impl<'a> FnCtxt<'a> {
 
     /// Whether the place type `lhs` has no impl of any compound assignment's trait,
     /// whatever the right operand: a struct, an enum, a type
-    /// parameter, `()`, a tuple or an array, or a reference to one (`&s + w`).
+    /// parameter, `()`, a tuple or an array, or a reference to one (`r += w`).
     /// TODO(#117): with user impls of those traits a struct, an enum or a bounded type
     /// parameter may have one; this becomes selecting `L: AddAssign<_>`.
     fn lacks_arith_impls(&mut self, lhs: &Ty) -> bool {
@@ -4383,6 +4393,11 @@ impl<'a> FnCtxt<'a> {
     /// Checks the `Print`/`PrintLine` arguments recorded while their type was open whose
     /// type is known now.
     fn check_known_prints(&mut self) {
+        let changes = self.infer.changes_len();
+        if std::mem::replace(&mut self.print_cursor, changes) == changes {
+            // Nothing was decided since; one recorded since was open then.
+            return;
+        }
         for (builtin, span, ty) in std::mem::take(&mut self.pending_prints) {
             let t = self.infer.resolve(&ty);
             if self.printability_known(&t) {
@@ -4399,7 +4414,7 @@ impl<'a> FnCtxt<'a> {
     fn collect_open_operations(&mut self) {
         for n in std::mem::take(&mut self.open_operations) {
             if self.is_never_like(&n.lhs) || self.is_never_like(&n.rhs) {
-                // An operand coerced from `!` later (`let y = x + 1; x = return;`) falls
+                // An operand coerced from `!` later (`n += x; x = return;`) falls
                 // back to `!`: the operation is one on `!` (rustc's E0277), not ambiguous.
                 self.never_operands.push(n);
                 continue;
@@ -4452,23 +4467,14 @@ impl<'a> FnCtxt<'a> {
             let (Some(l), Some(r)) = (side(l_never, &n.lhs), side(r_never, &n.rhs)) else {
                 continue;
             };
-            let sym = format!("{}=", n.op.as_str());
-            self.error(
-                Diagnostic::error(
-                    ErrorCode::INVALID_BINARY_OP,
-                    operator_message(n.op, true, &l, &r),
-                )
-                .with_label(n.span, format!("no implementation for `{l} {sym} {r}`"))
-                .with_note(NEVER_OPERAND_NOTE),
-            );
+            self.error(no_operator_impl(n.span, n.op, true, &l, &r).with_note(NEVER_OPERAND_NOTE));
         }
     }
 
     /// A recorded operation whose operands were decided after all (`let y = return; x += y;
     /// let _: i32 = y;`): checked as an ordinary one now.
     fn check_decided_operation(&mut self, n: &DeferredOperation) {
-        let shift = matches!(n.op, BinOp::Shl | BinOp::Shr);
-        if shift {
+        if n.op.is_shift() {
             self.check_shift_operands(n.op, &n.lhs, &n.rhs, n.span);
         } else {
             self.coerce(n.rhs_span, &n.rhs, &n.lhs);
@@ -4519,10 +4525,7 @@ impl<'a> FnCtxt<'a> {
                 self.infer.kind(*v) != VarKind::Float
             }
             (Ty::Error | Ty::Never | Ty::Infer(_), _) => true,
-            (Ty::Prim(p), BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor) => {
-                p.is_integer() || *p == PrimTy::Bool
-            }
-            (Ty::Prim(p), _) => p.is_numeric(),
+            (Ty::Prim(p), _) => OpTrait::of_binary(op).is_some_and(|op| op.applies_to(*p)),
             _ => false,
         };
         if !ok {
@@ -5113,7 +5116,7 @@ impl<'a> FnCtxt<'a> {
                 self.report_failed(ob, &goal, failed);
                 return None;
             }
-            if let Some((header, nested)) = self.impl_header(&goal, selected) {
+            if let Some((header, nested, _)) = self.impl_header(&goal, selected) {
                 let unified = header
                     .iter()
                     .zip(std::iter::once(ty).chain(args))
@@ -5205,25 +5208,15 @@ impl<'a> FnCtxt<'a> {
                 return ty;
             }
         }
-        let key = (item, args, span);
-        if let Some(out) = self.projected.get(&key) {
-            return self.infer.resolve(&out.clone());
-        }
-        let args = &key.1;
-        // The same one again, waiting already.
-        for i in 0..self.obligations.len() {
-            let ob = &self.obligations[i];
-            let (Some((other, out)), true) = (&ob.projection, ob.span == span) else {
-                continue;
-            };
-            if *other != item {
-                continue;
-            }
-            let (ob, out) = (ob.clone(), out.clone());
-            let goal = self.resolved_goal(&ob);
-            if goal.ty == args[0] && goal.args == args[1..] {
-                return out;
-            }
+        // The same one again, whose types may have been decided since.
+        let infer = &mut self.infer;
+        let known = self.projected.entry((item, span)).or_default();
+        if let Some((_, out)) = known.iter().find(|(own, _)| {
+            own.iter()
+                .zip(&args)
+                .all(|(own, t)| infer.resolve(own) == *t)
+        }) {
+            return infer.resolve(out);
         }
         let out = if open {
             self.infer.new_var(VarKind::General)
@@ -5234,7 +5227,7 @@ impl<'a> FnCtxt<'a> {
         ob.depth = depth;
         ob.projection = Some((item, out.clone()));
         self.push_obligation(ob);
-        self.projected.insert(key, out.clone());
+        (self.projected.entry((item, span)).or_default()).push((args, out.clone()));
         // rustc projects at once where one candidate is left.
         let index = self.obligations.len() - 1;
         let seq = self.obligations[index].seq;
@@ -5326,19 +5319,11 @@ impl<'a> FnCtxt<'a> {
     /// The `Output` of `goal`, the trait reference of an operator with a built-in impl, once
     /// that is unified with the impl's types.
     fn project_builtin(&mut self, goal: &Goal) -> Option<Ty> {
-        let Goal { ty, trait_, args } = goal;
-        let items = self.items;
-        let builtin = items.builtin_impl(ty, *trait_, args, &mut self.infer)?;
-        let BuiltinImpl::When {
-            ty: own,
-            args: own_args,
-            output,
-            ..
-        } = builtin
-        else {
-            return None;
-        };
-        for (own, t) in std::iter::once((&own, ty)).chain(own_args.iter().zip(args)) {
+        let (header, _, output) = self.impl_header(goal, Selected::Builtin)?;
+        for (own, t) in header
+            .iter()
+            .zip(std::iter::once(&goal.ty).chain(&goal.args))
+        {
             self.infer.unify(own, t).ok()?;
         }
         output
@@ -5389,8 +5374,9 @@ impl<'a> FnCtxt<'a> {
     }
 
     /// The impl `selected` for `goal` (resolved, with inference variables), as its header
-    /// (the type, then the trait's arguments) and its bounds.
-    fn impl_header(&mut self, goal: &Goal, selected: Selected) -> Option<(Vec<Ty>, Vec<Goal>)> {
+    /// (the type, then the trait's arguments), its bounds, and the `Output` of an operator's
+    /// built-in one.
+    fn impl_header(&mut self, goal: &Goal, selected: Selected) -> Option<ImplHeader> {
         let items = self.items;
         let Goal { ty, trait_, args } = goal;
         let only = match selected {
@@ -5398,8 +5384,11 @@ impl<'a> FnCtxt<'a> {
             Selected::Builtin => {
                 return match items.builtin_impl(ty, *trait_, args, &mut self.infer)? {
                     BuiltinImpl::When {
-                        ty, args, nested, ..
-                    } => Some((std::iter::once(ty).chain(args).collect(), nested)),
+                        ty,
+                        args,
+                        nested,
+                        output,
+                    } => Some((std::iter::once(ty).chain(args).collect(), nested, output)),
                     BuiltinImpl::Never | BuiltinImpl::Several { .. } => None,
                 };
             }
@@ -5407,7 +5396,7 @@ impl<'a> FnCtxt<'a> {
         };
         let (imp, params) = self.block_at(goal, only)?;
         let header = imp.header().map(|pat| pat.subst(&imp.generics, &params));
-        Some((header.collect(), imp.goals(&params)))
+        Some((header.collect(), imp.goals(&params), None))
     }
 
     /// Replaces the obligation at `index`, confirmed with an impl, by the impl's bounds
@@ -6838,25 +6827,27 @@ impl<'a> FnCtxt<'a> {
     fn collect_unknown_generic_args(&mut self) {
         let mut uses: Vec<GenericUse> = self.generic_args.values().cloned().collect();
         uses.sort_by_key(|(_, _, span)| (span.start, span.end));
-        let operators: HashSet<DefId> = self.operator_calls.values().copied().collect();
+        let pending: HashSet<(Span, DefId)> =
+            (self.obligations.iter().map(|ob| (ob.span, ob.trait_))).collect();
         for (args, def, span) in uses {
-            // An operator's own obligation still pending is the ambiguity (`-&Mk()`).
-            if operators.contains(&def)
-                && (self.obligations.iter())
-                    .any(|ob| ob.span == span && Some(ob.trait_) == self.resolve.def(def).parent)
-            {
-                continue;
-            }
             let trait_params = self.items.trait_of_member(def).map(|tr| {
                 let n = 1 + self.items.trait_param_count(tr);
                 (tr, n.min(args.len()))
+            });
+            // With a `Self` known in part, the trait's own obligation still pending is the
+            // ambiguity (`-&Mk()`).
+            let waiting = trait_params.is_some_and(|(tr, _)| {
+                let self_ty = self.infer.resolve_with_defaults(&args[0]);
+                pending.contains(&(span, tr))
+                    && self_ty.has_infer()
+                    && !matches!(self_ty, Ty::Infer(_))
             });
             // The trait's parameters of a known `Self` are one obligation (`S: Tr2<_,
             // _>`), reported once.
             let mut trait_obligation: Option<Ambiguity> = None;
             for (i, arg) in args.iter().enumerate() {
                 let t = self.infer.resolve_with_defaults(arg);
-                if !t.has_infer() {
+                if !t.has_infer() || waiting && trait_params.is_some_and(|(_, n)| i < n) {
                     continue;
                 }
                 if let Some(a) = trait_obligation.as_mut() {
@@ -7279,14 +7270,7 @@ impl<'a> FnCtxt<'a> {
         let mut d = match (ob.cause, args.first()) {
             (Cause::Binary(op), Some(rhs)) if self.is_trait_of(*trait_, op) => {
                 let rhs = self.ty_str(rhs);
-                Diagnostic::error(
-                    ErrorCode::INVALID_BINARY_OP,
-                    operator_message(op, false, &shown, &rhs),
-                )
-                .with_label(
-                    ob.span,
-                    format!("no implementation for `{shown} {} {rhs}`", op.as_str()),
-                )
+                no_operator_impl(ob.span, op, false, &shown, &rhs)
             }
             _ => unsatisfied_error(ob.span, &shown, &trait_name),
         };
@@ -7688,10 +7672,10 @@ impl<'a> FnCtxt<'a> {
         }
     }
 
-    /// The operations recorded for an operand of type `!` ([`Self::never_operand`]) that a
-    /// later use decided to be something else (`let y = return; let r = y + 1; let _: i32 =
-    /// y;`) are open operations like any other, so that their results take part in the
-    /// selection.
+    /// The operations recorded for an operand of type `!` that a later use decided to be
+    /// something else (`let y = return; x += y; let _: i32 = y;`) are open operations like
+    /// any other, judged before the fallback: the right operand's coercion may still decide
+    /// a literal.
     fn reopen_decided_operands(&mut self) {
         for n in std::mem::take(&mut self.never_operands) {
             if self.is_never_like(&n.lhs) || self.is_never_like(&n.rhs) {
@@ -8127,9 +8111,10 @@ const NEVER_OPERAND_NOTE: &str = "`!` does not coerce to the other operand's typ
      operator needs an implementation for `!` itself";
 
 /// That no impl makes `l op r` an operation (`assigns`: `l op= r`), as rustc words it.
-fn operator_message(op: BinOp, assigns: bool, l: &str, r: &str) -> String {
+fn no_operator_impl(span: Span, op: BinOp, assigns: bool, l: &str, r: &str) -> Diagnostic {
     let (assign, eq) = if assigns { ("-assign", "=") } else { ("", "") };
-    match op {
+    let label = format!("no implementation for `{l} {}{eq} {r}`", op.as_str());
+    let message = match op {
         BinOp::Add => format!("cannot add{assign} `{r}` to `{l}`"),
         BinOp::Sub => format!("cannot subtract{assign} `{r}` from `{l}`"),
         BinOp::Mul => format!("cannot multiply{assign} `{l}` by `{r}`"),
@@ -8139,8 +8124,9 @@ fn operator_message(op: BinOp, assigns: bool, l: &str, r: &str) -> String {
         }
         BinOp::Rem => format!("cannot calculate the remainder of `{l}` divided by `{r}`"),
         _ if op.is_comparison() => format!("can't compare `{l}` with `{r}`"),
-        _ => format!("no implementation for `{l} {}{eq} {r}`", op.as_str()),
-    }
+        _ => label.clone(),
+    };
+    Diagnostic::error(ErrorCode::INVALID_BINARY_OP, message).with_label(span, label)
 }
 
 /// The method of `PartialEq` or `PartialOrd` that a comparison operator calls.

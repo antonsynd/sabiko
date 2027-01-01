@@ -885,6 +885,12 @@ impl BinOp {
         )
     }
 
+    /// Whether it is `<<` or `>>`, whose operands may be of two types.
+    #[must_use]
+    pub fn is_shift(self) -> bool {
+        matches!(self, Self::Shl | Self::Shr)
+    }
+
     /// Binding power, higher binds tighter. Mirrors Rust's precedence table.
     #[must_use]
     pub fn precedence(self) -> u8 {

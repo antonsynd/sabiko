@@ -24,14 +24,16 @@ use common::Toolchain;
 /// The builtins and an entry point calling `Main`, for `rustc`: the lints become `-A`
 /// flags and the items are appended to the program (`common::prelude_parts`). `Panic` is
 /// `#[track_caller]`, so its panics report the call site, as Sabiko's do.
-const RUSTC_PRELUDE: &str = "#![allow(nonstandard_style, unused, dead_code)]
+const RUSTC_PRELUDE: &str = concat!(
+    "#![allow(nonstandard_style, unused, dead_code)]
 fn Print<T: std::fmt::Display>(x: T) { print!(\"{x}\") }
 fn PrintLine<T: std::fmt::Display>(x: T) { println!(\"{x}\") }
 #[track_caller]
 fn Panic(msg: &str) -> ! { panic!(\"{msg}\") }
-mod SabikoStd { pub use std::cmp::Ordering; pub use std::ops::{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Rem, Shl, Shr, Sub}; } use SabikoStd::*;
-fn main() { Main() }
-";
+",
+    include_str!("../../../tests/differential/sabiko_std.rs"),
+    "fn main() { Main() }\n",
+);
 
 /// Whether the program asks for a release build (`//@ release`); any other `//@` directive
 /// is an error.

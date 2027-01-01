@@ -317,6 +317,13 @@ pub enum CoreItem {
     Operator(OpTrait),
 }
 
+/// An operator with a trait of its own ([`OpTrait`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operator {
+    Binary(BinOp),
+    Unary(UnOp),
+}
+
 /// The trait of an arithmetic, bitwise, shift or unary operator, `library/core/ops.sabi`
 /// (decision 136). Its name there is the variant's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -351,10 +358,28 @@ impl OpTrait {
         Self::Not,
     ];
 
+    /// The trait's name, its method's, and the operator.
+    const fn row(self) -> (&'static str, &'static str, Operator) {
+        match self {
+            Self::Add => ("Add", "add", Operator::Binary(BinOp::Add)),
+            Self::Sub => ("Sub", "sub", Operator::Binary(BinOp::Sub)),
+            Self::Mul => ("Mul", "mul", Operator::Binary(BinOp::Mul)),
+            Self::Div => ("Div", "div", Operator::Binary(BinOp::Div)),
+            Self::Rem => ("Rem", "rem", Operator::Binary(BinOp::Rem)),
+            Self::BitAnd => ("BitAnd", "bitand", Operator::Binary(BinOp::BitAnd)),
+            Self::BitOr => ("BitOr", "bitor", Operator::Binary(BinOp::BitOr)),
+            Self::BitXor => ("BitXor", "bitxor", Operator::Binary(BinOp::BitXor)),
+            Self::Shl => ("Shl", "shl", Operator::Binary(BinOp::Shl)),
+            Self::Shr => ("Shr", "shr", Operator::Binary(BinOp::Shr)),
+            Self::Neg => ("Neg", "neg", Operator::Unary(UnOp::Neg)),
+            Self::Not => ("Not", "not", Operator::Unary(UnOp::Not)),
+        }
+    }
+
     /// The trait of `a op b`; `None` for a comparison, `&&` and `||`.
     #[must_use]
     pub fn of_binary(op: BinOp) -> Option<Self> {
-        Self::ALL.into_iter().find(|tr| tr.binary() == Some(op))
+        (Self::ALL.into_iter()).find(|tr| tr.operator() == Operator::Binary(op))
     }
 
     /// The trait of `op a`.
@@ -366,70 +391,22 @@ impl OpTrait {
         }
     }
 
-    /// The binary operator it is the trait of.
-    #[must_use]
-    pub fn binary(self) -> Option<BinOp> {
-        Some(match self {
-            Self::Add => BinOp::Add,
-            Self::Sub => BinOp::Sub,
-            Self::Mul => BinOp::Mul,
-            Self::Div => BinOp::Div,
-            Self::Rem => BinOp::Rem,
-            Self::BitAnd => BinOp::BitAnd,
-            Self::BitOr => BinOp::BitOr,
-            Self::BitXor => BinOp::BitXor,
-            Self::Shl => BinOp::Shl,
-            Self::Shr => BinOp::Shr,
-            Self::Neg | Self::Not => return None,
-        })
-    }
-
-    /// The unary operator it is the trait of.
-    #[must_use]
-    pub fn unary(self) -> Option<UnOp> {
-        match self {
-            Self::Neg => Some(UnOp::Neg),
-            Self::Not => Some(UnOp::Not),
-            _ => None,
-        }
-    }
-
     /// The trait's name.
     #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Add => "Add",
-            Self::Sub => "Sub",
-            Self::Mul => "Mul",
-            Self::Div => "Div",
-            Self::Rem => "Rem",
-            Self::BitAnd => "BitAnd",
-            Self::BitOr => "BitOr",
-            Self::BitXor => "BitXor",
-            Self::Shl => "Shl",
-            Self::Shr => "Shr",
-            Self::Neg => "Neg",
-            Self::Not => "Not",
-        }
+    pub const fn name(self) -> &'static str {
+        self.row().0
     }
 
     /// The name of its method.
     #[must_use]
-    pub fn method(self) -> &'static str {
-        match self {
-            Self::Add => "add",
-            Self::Sub => "sub",
-            Self::Mul => "mul",
-            Self::Div => "div",
-            Self::Rem => "rem",
-            Self::BitAnd => "bitand",
-            Self::BitOr => "bitor",
-            Self::BitXor => "bitxor",
-            Self::Shl => "shl",
-            Self::Shr => "shr",
-            Self::Neg => "neg",
-            Self::Not => "not",
-        }
+    pub const fn method(self) -> &'static str {
+        self.row().1
+    }
+
+    /// The operator it is the trait of.
+    #[must_use]
+    pub const fn operator(self) -> Operator {
+        self.row().2
     }
 
     /// Whether it is `Shl` or `Shr`, whose operands may be of two types.

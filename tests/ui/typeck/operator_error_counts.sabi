@@ -33,4 +33,30 @@ fn Unary(n: i32, b: bool) {
     let z: i32 = !b; //~ ERROR E0300 mismatched types
 }
 
+fn Open<T>() -> T {
+    Panic("")
+}
+
+struct Two<T> {
+    X: T,
+}
+
+trait Tr {
+    fn Go(self);
+}
+
+impl Tr for Two<i32> {
+    fn Go(self) {}
+}
+
+impl Tr for Two<u8> {
+    fn Go(self) {}
+}
+
+// A method called by its path is its trait's obligation too, one report.
+fn CalledByPath() {
+    Neg::neg(&Open()); //~ ERROR E0313 type annotations needed
+    Tr::Go(Two { X: Open() }); //~ ERROR E0313 type annotations needed
+}
+
 fn Main() {}

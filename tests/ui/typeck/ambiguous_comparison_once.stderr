@@ -21,7 +21,7 @@
     │
  12 │     let _ = None.eq(&None); //~ ERROR E0313 type annotations needed
     │                  ─┬  
-    │                   ╰── cannot infer type for type parameter `Self` declared on the trait `PartialEq`
+    │                   ╰── cannot infer type
     │ 
-    │ Note: several `impl` blocks of the trait could apply: give the type an annotation
+    │ Note: cannot satisfy `_: PartialEq<_>`
 ────╯
