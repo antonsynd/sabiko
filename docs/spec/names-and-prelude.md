@@ -221,4 +221,7 @@ impl that could convert it, as rustc's selection does: `Err(5)?` in a function r
   9). The `*Assign` traits are not there yet.
 - `Ordering` and the operators' traits are in `std::cmp` and `std::ops` in Rust, outside its
   prelude. Until a program can write `use` (Phase 9) their names are visible as if imported
-  with a glob: a program's own item of the name hides it.
+  with a glob: a program's own item of the name hides it. The methods of such a trait step
+  back for those of the program's own traits with the same name (`1i32.add(2)` for a `trait
+  Money { fn add(..); }`) unless the program names the trait somewhere, which in Rust would
+  need the import.

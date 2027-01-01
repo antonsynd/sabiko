@@ -1,0 +1,17 @@
+// The right operand of a compound assignment is checked against a variable of its own, which
+// the block under the `!` decides, as one under any other operand of a call does (#117).
+//@ rustc: E0277 E0308
+//@ sabiko: E0300
+struct S;
+
+impl Not for S {
+    type Output = i32;
+    fn not(self) -> i32 {
+        1
+    }
+}
+
+fn Main() {
+    let mut n = 1i32;
+    n += !{ S };
+}

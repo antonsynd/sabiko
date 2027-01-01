@@ -755,6 +755,9 @@ pub struct ResolveResults {
     /// by an item of the user's: the user's file cannot name them, and such a trait
     /// (`Debug`) is not in scope there.
     prelude_private: sabiko_span::fx::HashSet<DefId>,
+    /// The prelude's `#[std_path]` items the user's file names nowhere: a Rust program need
+    /// not import such a trait ([`Self::in_scope`]).
+    unnamed_std_paths: sabiko_span::fx::HashSet<DefId>,
     /// The prelude's types the user's file has an `impl` block for that the orphan rule
     /// rejects (E0211, E0214). The block is not used, so a call of its method or a bound
     /// it would have met fails; the type checker does not report those again.
@@ -1012,12 +1015,23 @@ impl ResolveResults {
     /// method call and of `Type::Name`.
     #[must_use]
     pub fn trait_items_in_scope(&self, name: &str, in_prelude: bool) -> Vec<DefId> {
-        let mut out = self.trait_items_named(name);
-        out.retain(|&m| {
-            let tr = self.def(m).parent.expect("a trait member");
-            self.trait_in_scope(tr, in_prelude)
-        });
-        out
+        self.in_scope(&self.trait_items_named(name), in_prelude)
+    }
+
+    /// Those of `members`, trait members of one name, whose traits are in scope. Beside a
+    /// member of a trait of the program's, one of a `#[std_path]` trait (`Add`) is only
+    /// where the program names that trait: else it is a Rust program that imports only its
+    /// own, for which `1i32.add(2)` is its own trait's.
+    #[must_use]
+    pub fn in_scope(&self, members: &[DefId], in_prelude: bool) -> Vec<DefId> {
+        let trait_of = |m: DefId| self.def(m).parent.expect("a trait member");
+        let own = !in_prelude && members.iter().any(|&m| !self.is_prelude(trait_of(m)));
+        let in_scope = |tr| {
+            self.trait_in_scope(tr, in_prelude) && !(own && self.unnamed_std_paths.contains(&tr))
+        };
+        (members.iter().copied())
+            .filter(|&m| in_scope(trait_of(m)))
+            .collect()
     }
 
     /// Whether `def` is a method a trait declares without a body.
@@ -1931,6 +1945,15 @@ impl Resolver<'_> {
             if self.items.type_or_value(&name) != Some(def) {
                 self.results.prelude_private.insert(def);
             }
+            self.results.unnamed_std_paths.insert(def);
+        }
+    }
+
+    /// Notes that the code being resolved names the trait `tr`
+    /// ([`ResolveResults::in_scope`]).
+    fn names_trait(&mut self, tr: DefId) {
+        if !self.in_prelude {
+            self.results.unnamed_std_paths.remove(&tr);
         }
     }
 
@@ -4162,6 +4185,7 @@ impl Resolver<'_> {
                 continue;
             }
             if let (Some(DefKind::Trait), Some(d)) = (kind, def) {
+                self.names_trait(d);
                 self.check_trait_args(seg, written, d, in_type && index == last);
                 continue;
             }

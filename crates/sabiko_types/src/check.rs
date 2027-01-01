@@ -1677,8 +1677,15 @@ impl<'a> FnCtxt<'a> {
     /// where it would decide a variable the impl leaves open (`n += { x }; x = return;` is
     /// rustc's E0277, #183). Also says whether its type is `!` or a diverging variable.
     fn check_assigned_operand(&mut self, expr: &Expr, wanted: Option<&Ty>) -> (Ty, bool) {
-        let ty = self.check_operand(expr, None);
+        let var = self.infer.new_var(VarKind::General);
+        let ty = self.check_operand(expr, Some(&var));
         let never = self.is_never_like(&ty);
+        if !never && self.infer.unify_or_rollback(&var, &ty).is_err() {
+            // `n += !{ s }` for an `impl Not for S` with another `Output`: the block
+            // decided the variable.
+            self.mismatch(expr.span, &var, &ty);
+            return (Ty::Error, false);
+        }
         if let (Some(wanted), false) = (wanted, never || self.is_open(&ty)) {
             self.coerce_expr(expr, &ty, wanted, false);
         }
@@ -4751,11 +4758,8 @@ impl<'a> FnCtxt<'a> {
         let named = self.resolve.trait_items_named(&name);
         let mut found = self.bound_candidates(&named, &self_ty);
         if found.is_empty() {
-            for m in named {
+            for m in self.resolve.in_scope(&named, self.in_prelude) {
                 let tr = self.resolve.def(m).parent.expect("a trait member");
-                if !self.resolve.trait_in_scope(tr, self.in_prelude) {
-                    continue;
-                }
                 let args = self.fresh_trait_args(tr);
                 if self.may_implement(&self_ty, tr, &args) {
                     let mut all = vec![self_ty.clone()];
@@ -5969,14 +5973,7 @@ impl<'a> FnCtxt<'a> {
                 self.resolve.def(m).kind == DefKind::Fn && self.items.fn_sig(m).self_kind.is_some()
             })
             .collect();
-        let trait_methods: Vec<DefId> = bound_methods
-            .iter()
-            .copied()
-            .filter(|&m| {
-                let tr = self.resolve.def(m).parent.expect("a trait member");
-                self.resolve.trait_in_scope(tr, self.in_prelude)
-            })
-            .collect();
+        let trait_methods = self.resolve.in_scope(&bound_methods, self.in_prelude);
         match base {
             Ty::Error => return None,
             Ty::Infer(v) if self.infer.kind(v) == VarKind::General => {
@@ -6315,11 +6312,12 @@ impl<'a> FnCtxt<'a> {
             self.error(d);
         }
         for arg in args {
-            let ty = self.check_expr(arg, None);
             // As at a call of rustc's `fn PrintLine<T: Display>(x: T)`: the argument's
-            // parameter is a variable, so the pending obligations are selected before the
+            // parameter is a variable, which a block inside it may decide (`!{ s }` for an
+            // `impl Not for S` with another `Output` is a mismatch), so the pending obligations are selected before the
             // argument is coerced to it (decision 105).
-            self.select_pending();
+            let param = self.infer.new_var(VarKind::General);
+            let ty = self.check_expr_selecting(arg, &param, true);
             let ty = self.infer.resolve(&ty);
             if !self.printability_known(&ty) {
                 // rustc's `T: Display` obligation of the call: decided by a later use, a

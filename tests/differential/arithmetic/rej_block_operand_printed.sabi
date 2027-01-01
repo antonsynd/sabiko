@@ -1,0 +1,16 @@
+// The argument of `PrintLine` is checked against its type parameter, which the block under
+// the `!` decides (#117).
+//@ rustc: E0277 E0308
+//@ sabiko: E0300
+struct S;
+
+impl Not for S {
+    type Output = i32;
+    fn not(self) -> i32 {
+        1
+    }
+}
+
+fn Main() {
+    PrintLine(!{ S });
+}
