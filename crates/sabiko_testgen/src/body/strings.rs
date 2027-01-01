@@ -227,8 +227,8 @@ impl BodyGen<'_> {
         Expr::value(format!("{}.len()", base.text))
     }
 
-    /// `(a op b)` between two `&str` operands, or the `str`s they refer to, the left one's loans held while the right
-    /// one is generated (both are alive until the comparison).
+    /// `(a op b)` between two `&str` operands, or the `str`s they refer to, the left one's
+    /// loans held while the right one is generated (both are alive until the comparison).
     pub(super) fn str_compare(&mut self, op: &str, depth: u32) -> Expr {
         if self.rng.chance(15) {
             // Between `&&str` operands (#11): `(ss == &s)`, `(&&*s < ss)`.

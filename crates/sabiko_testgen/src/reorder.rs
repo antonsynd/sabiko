@@ -688,12 +688,7 @@ fn may_panic(op: BinOp) -> bool {
 /// Whether comparing two values of type `ty` may call a method the program wrote: a
 /// struct, an enum or a type parameter is one of its parts.
 fn calls_own_method(ty: &Ty) -> bool {
-    match ty {
-        Ty::Adt(..) | Ty::Param(_) => true,
-        Ty::Ref(_, inner) | Ty::Array(inner, _) | Ty::Slice(inner) => calls_own_method(inner),
-        Ty::Tuple(elems) => elems.iter().any(calls_own_method),
-        _ => false,
-    }
+    matches!(ty, Ty::Adt(..) | Ty::Param(_)) || ty.parts().iter().any(calls_own_method)
 }
 
 enum Child<'e> {

@@ -160,17 +160,15 @@ impl Reporter<'_> {
     /// - an access is reported once per place and span, for the first loan it conflicts
     ///   with (rustc's `access_place_error_reported`, and its `Control::Break` after the
     ///   first conflicting borrow): an inclusive range's two comparisons; `&mut m` in a
-    ///   guard over `*m` with the fake borrows of `*m` and of `m`; `r == { let t = r; t }`
-    ///   with the reborrow `&*r` and the shallow borrow of `r` (the reborrow's, made
-    ///   first); `StorageDead(a)` ending two loans of `a` (`let a = 1; (&a, &a)`). The
+    ///   guard over `*m` with the fake borrows of `*m` and of `m`; `StorageDead(a)` ending two loans of `a` (`let a = 1; (&a, &a)`). The
     ///   end of a local's storage is keyed by the local alone: rustc gives every
     ///   `StorageDead` of a scope the scope's span, so those of an early `return` and of
     ///   the block's end are one access (`if c { return &a; } &a` is one error). A drop
     ///   keeps the `(place, span)` key: rustc reports the drops on the two paths
     ///   separately when the local has drop glue (E0515 and E0713 there, two E0414 here).
     ///   Accesses of distinct places at one point are distinct errors (decision 99): a
-    ///   call that activates two two-phase borrows, each conflicting with a guard's or a
-    ///   comparison's fake borrow;
+    ///   call that activates two two-phase borrows, each conflicting with a guard's fake
+    ///   borrow;
     /// - a loan outliving its local is reported once per loan, keyed by its root local
     ///   and its span in the same set (rustc's `report_borrowed_value_does_not_live_long_
     ///   enough`). A `return` ends the storage of the parameters (and of any local data

@@ -1,7 +1,6 @@
-// Comparisons between references compare the referents: each operand becomes a shared
-// reference temporary (a place is reborrowed, so `&mut` is not moved) and both are
-// dereferenced in the comparison, after both operands ran. A left place operand is also
-// shallowly fake-borrowed until then: rustc borrows the reference itself (decision 63).
+// A comparison of references calls `PartialEq::eq` or `PartialOrd::lt` on them (decision
+// 135): each operand is borrowed where it is, so a `&mut` is not moved and the left one
+// stays borrowed while the right one runs.
 fn Shared(a: &i32, b: &i32) -> bool {
     a < b
 }

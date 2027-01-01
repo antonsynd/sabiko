@@ -1032,14 +1032,24 @@ impl<'a> Builder<'a> {
         for _ in 0..reborrow.derefs {
             place = place.deref();
         }
-        let referent = Box::new(place.ty(&self.body));
-        let temp = self.new_temp(Ty::Ref(reborrow.mutability, referent), span);
         let kind = match reborrow.mutability {
             Mutability::Mut => BorrowKind::Mut { two_phase },
             Mutability::Not => BorrowKind::Shared,
         };
-        self.assign(Place::local(temp), Rvalue::Ref(kind, place), span);
-        self.place_operand(Place::local(temp))
+        let temp = self.borrow_place(place, kind, span);
+        self.place_operand(temp)
+    }
+
+    /// Borrows `place` into a temporary, which is returned.
+    fn borrow_place(&mut self, place: Place, kind: BorrowKind, span: Span) -> Place {
+        let mutability = match kind {
+            BorrowKind::Mut { .. } => Mutability::Mut,
+            BorrowKind::Shared | BorrowKind::Fake => Mutability::Not,
+        };
+        let ty = Ty::Ref(mutability, Box::new(place.ty(&self.body)));
+        let temp = Place::local(self.new_temp(ty, span));
+        self.assign(temp.clone(), Rvalue::Ref(kind, place), span);
+        temp
     }
 
     /// Applies the pointer coercion the type checker recorded for `expr` (unsizing)
@@ -1690,14 +1700,8 @@ impl<'a> Builder<'a> {
                 for _ in 0..self.types.len_calls[&expr.id] {
                     place = place.deref();
                 }
-                let ty = Ty::shared_ref(place.ty(&self.body));
-                let temp = self.new_temp(ty, receiver.span);
-                self.assign(
-                    Place::local(temp),
-                    Rvalue::Ref(BorrowKind::Shared, place),
-                    receiver.span,
-                );
-                let len = Rvalue::Len(Place::local(temp).deref());
+                let temp = self.borrow_place(place, BorrowKind::Shared, receiver.span);
+                let len = Rvalue::Len(temp.deref());
                 self.assign_unwinding(dest.clone(), len, span);
             }
             ExprKind::MethodCall { receiver, args, .. } => {
@@ -1787,8 +1791,6 @@ impl<'a> Builder<'a> {
                 for _ in 0..callee.autoderefs {
                     place = place.deref();
                 }
-                let ty = Ty::Ref(m, Box::new(place.ty(&self.body)));
-                let temp = self.new_temp(ty, receiver.span);
                 // A borrow unsized at once is used, so activated, right there: an
                 // ordinary one.
                 let kind = match m {
@@ -1797,9 +1799,9 @@ impl<'a> Builder<'a> {
                     },
                     Mutability::Not => BorrowKind::Shared,
                 };
-                self.assign(Place::local(temp), Rvalue::Ref(kind, place), receiver.span);
-                let borrowed = self.place_operand(Place::local(temp));
-                match self.body.local_decl(temp).ty.clone() {
+                let temp = self.borrow_place(place, kind, receiver.span);
+                let borrowed = self.place_operand(temp.clone());
+                match temp.ty(&self.body) {
                     // `a.get(i)` on an array: the borrow is unsized to the slice the
                     // method takes, as rustc's probe adjusts it.
                     Ty::Ref(m, inner) if callee.unsize => {
@@ -2361,14 +2363,8 @@ impl<'a> Builder<'a> {
             } else {
                 self.as_place_mut(operand, Mutability::Not)
             };
-            let ty = Ty::shared_ref(place.ty(&self.body));
-            let temp = self.new_temp(ty, operand.span);
-            self.assign(
-                Place::local(temp),
-                Rvalue::Ref(BorrowKind::Shared, place),
-                operand.span,
-            );
-            self.place_operand(Place::local(temp))
+            let temp = self.borrow_place(place, BorrowKind::Shared, operand.span);
+            self.place_operand(temp)
         });
         self.call_into(dest, expr, method, generic_args, args.into(), span);
     }
@@ -3068,12 +3064,6 @@ fn strip_parens(mut e: &Expr) -> &Expr {
         e = inner;
     }
     e
-}
-
-/// Whether rustc compiles a pattern's comparison of two values of type `ty` to a call of
-/// `PartialEq`, not to an operation of its MIR.
-fn is_compared_by_call(ty: &Ty) -> bool {
-    matches!(ty, Ty::Ref(..) | Ty::Unit)
 }
 
 /// Whether `rvalue` moves any of its operands.

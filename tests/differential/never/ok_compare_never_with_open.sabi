@@ -19,4 +19,12 @@ fn EqualReferences() -> bool {
     (&return true) == &Mk()
 }
 
+fn Nested() -> bool {
+    (&&return true) < &&Mk()
+}
+
+fn Tuples() -> bool {
+    (&(return true), 1) == (&Mk(), 1)
+}
+
 fn Main() {}

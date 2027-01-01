@@ -789,8 +789,8 @@ impl FnCx<'_, '_> {
         // A local nothing writes needs no slot: nothing reads it either (the borrow checker
         // rejects a read of an uninitialised place), so it is one whose assignments are all
         // unreachable and removed (`let a = return 1;`), or the temporary of a fake borrow
-        // (of a guard's scrutinee, or the shallow one of a compared reference, a `&&T`),
-        // which emits nothing: it only exists for the borrow checker.
+        // (of a guard's scrutinee), which emits nothing: it only exists for the borrow
+        // checker.
         let mut written = vec![false; body.locals.len()];
         for data in &body.blocks {
             for stmt in &data.statements {
@@ -3209,10 +3209,9 @@ impl FnCx<'_, '_> {
     fn binary(&mut self, op: BinOp, lhs: &Operand, rhs: &Operand, span: Span) {
         let lty = lhs.ty(self.body);
         let rty = rhs.ty(self.body);
-        // The operands of a comparison have the same type up to the mutability of a
-        // reference (`check_binary`, `check_ref_comparison`), and `is_unit_like` and
-        // `is_str_ref` accept both mutabilities, so the left one's type decides; only a
-        // comparison takes `()` or `&str` operands.
+        // The operands of a comparison are two scalars, two `()` or two `&str`, as the
+        // patterns and the `comparison_calls` pass leave them, so the left one's type
+        // decides; only a comparison takes `()` or `&str` operands.
         if op.is_comparison() && types::is_unit_like(&lty) {
             // `()` has one value: `==`, `<=`, `>=` hold, `!=`, `<`, `>` do not. Reading a
             // `()` operand has no effect, so neither is read.

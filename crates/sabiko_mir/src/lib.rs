@@ -233,7 +233,7 @@ pub struct Body {
     /// Assignments that cannot panic here but unwind in rustc's MIR, by span and
     /// destination: `p = e` to a place with drop glue, whose old value rustc drops (even
     /// where there is none), and what rustc compiles to a call, a `len()` and a pattern's
-    /// comparison with a string or `()`. For the borrow checker, as `ascribed`.
+    /// comparison with a string. For the borrow checker, as `ascribed`.
     pub unwinding: HashSet<(Span, Place)>,
     pub span: Span,
 }

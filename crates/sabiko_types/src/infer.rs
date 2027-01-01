@@ -292,7 +292,7 @@ impl InferCtxt {
 
     /// Decides the variables still unbound when a body is checked, all at once (rustc's
     /// `fallback_types`): a literal's becomes `i32` or `f64`, one of the `diverging` ones
-    /// `!` (edition 2024), which [`Self::unify`] never binds, and any other stays unbound. A
+    /// `!` (edition 2024), and any other stays unbound. A
     /// diverging variable unified with a literal's is that literal's now, and defaults as
     /// one (`let mut t = (return, 2); t.0 = 5;` makes `t.0` an `i32`, as in rustc). In a
     /// body `tainted` by errors a literal's stays open (rustc still names it `{integer}`
@@ -380,19 +380,12 @@ impl InferCtxt {
         }
     }
 
-    /// Makes the open variable `v` be `!`, which [`Self::unify`] never does: where the type
-    /// it stands for is `!` itself, not a value a `!` was coerced to.
-    pub fn bind_never(&mut self, v: TyVid) {
-        let root = self.root(v);
-        self.bind(root, Ty::Never);
-    }
-
     /// Makes `a` and `b` the same type, binding variables as needed. `Error` unifies with
     /// anything; a variable unified with it becomes `Error` (as rustc's `ty_error`), so a
     /// type that only an error determines is not reported again as unknown
-    /// (`fn F() -> Result<i32, Missing> { Ok(1) }`: one E0201, no E0313). `Never` does not
-    /// unify with other types here: coercion from `!` is handled by the caller, so that `!`
-    /// never leaks into a variable.
+    /// (`fn F() -> Result<i32, Missing> { Ok(1) }`: one E0201, no E0313). `!` is a
+    /// type like any other here (`!: PartialEq<_>` is for a `!`): where a value of type `!`
+    /// coerces, which leaves a variable open, the caller does not unify.
     pub fn unify(&mut self, a: &Ty, b: &Ty) -> Result<(), UnifyError> {
         let a = self.shallow_resolve(a);
         let b = self.shallow_resolve(b);
@@ -440,7 +433,6 @@ impl InferCtxt {
                 let kind = self.kind(*v);
                 let ok = match other {
                     Ty::Prim(p) => Self::prim_fits(kind, *p),
-                    Ty::Never => false,
                     _ => kind == VarKind::General && !self.occurs(*v, other),
                 };
                 if ok {
@@ -843,15 +835,16 @@ mod tests {
         assert_eq!(cx.resolve(&outer), bound);
     }
 
-    /// `!` coerces to anything but never unifies: a variable stays open, so a diverging
-    /// initialiser's type is decided by its uses, and only falls back to `!` without one.
+    /// `!` unifies as any type does, but for a literal's variable. That a diverging
+    /// initialiser leaves a variable open is the coercion's rule.
     #[test]
-    fn never_does_not_bind_a_variable() {
+    fn never_binds_a_general_variable_only() {
         let mut cx = InferCtxt::new();
-        let v = cx.new_var(VarKind::General);
-        assert!(cx.unify(&v, &Ty::Never).is_err());
-        assert!(cx.unify(&Ty::Never, &v).is_err());
-        assert!(matches!(cx.resolve(&v), Ty::Infer(_)));
+        let (v, int) = (cx.new_var(VarKind::General), cx.new_var(VarKind::Int));
+        assert!(cx.unify(&v, &Ty::Never).is_ok());
+        assert_eq!(cx.resolve(&v), Ty::Never);
+        assert!(cx.unify(&int, &Ty::Never).is_err());
+        assert!(cx.unify(&Ty::Never, &int).is_err());
     }
 
     /// A newer variable joins under an older one, whichever side it is on, and the log

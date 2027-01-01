@@ -153,6 +153,13 @@ impl Ty {
         self.as_prim().is_some_and(PrimTy::is_integer)
     }
 
+    /// Whether the type is a primitive but `str`: its comparisons with its own type are the
+    /// machine's.
+    #[must_use]
+    pub fn is_scalar(&self) -> bool {
+        self.as_prim().is_some_and(|p| p != PrimTy::Str)
+    }
+
     #[must_use]
     pub fn is_bool(&self) -> bool {
         matches!(self, Ty::Prim(PrimTy::Bool))

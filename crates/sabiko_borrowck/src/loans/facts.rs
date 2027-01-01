@@ -1046,9 +1046,9 @@ impl Generator<'_> {
         } else {
             AccessKind::SharedBorrow
         };
-        // Taking a fake borrow is no access of its own: in rustc it reads the place shallowly, which conflicts with no
-        // loan (not with shared ones, and a shallow fake borrow coexists with mutable ones),
-        // so `match p.A { _ if { r.A += 1; false } => .., 1 => .., _ => .. }` may write
+        // Taking a fake borrow is no access of its own: in rustc it reads the place
+        // shallowly, which conflicts with no loan (not with shared ones, and a shallow fake
+        // borrow coexists with mutable ones), so `match p.A { _ if { r.A += 1; false } => .., 1 => .., _ => .. }` may write
         // through a `r = &mut p` taken before the match; a test, a binding or a write in a
         // guard is what conflicts.
         if !self.loans[loan.index()].fake {
