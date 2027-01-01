@@ -1,0 +1,19 @@
+// An associated type that a lifetime of the signature asks something of is named as one, and
+// a type parameter as a parameter.
+trait Tr {
+    type I;
+}
+
+fn Shortest<T>(a: Option<&T>, t: T) -> &i32 {
+    loop {}
+}
+
+fn OfAssociatedType<T: Tr>(a: &mut &i32, b: T::I) {
+    *a = Shortest(Option::None, b); //~ ERROR E0415 the associated type `<T as Tr>::I` may not live long enough
+}
+
+fn OfParameter<T>(a: &mut &i32, b: T) {
+    *a = Shortest(Option::None, b); //~ ERROR E0415 the parameter type `T` may not live long enough
+}
+
+fn Main() {}

@@ -19,7 +19,7 @@ This page is the index; the details are under [`testing/`](testing/).
 | Property tests, and what they and the nightly runs found | [properties.md](testing/properties.md) |
 | Fuzzing: targets and setup | [fuzzing.md](testing/fuzzing.md) |
 | Mutation testing: setup, timeouts, shards, time budget | [mutation-testing.md](testing/mutation-testing.md) |
-| Mutation log: scores, killed survivors and equivalent mutants per run | [October](testing/mutation-log-2026-10.md), November [Phase 5](testing/mutation-log-2026-11-phase-5.md) and [Phase 6](testing/mutation-log-2026-11-phase-6.md), [December 2026](testing/mutation-log-2026-12.md) |
+| Mutation log: scores, killed survivors and equivalent mutants per run | [October](testing/mutation-log-2026-10.md), November [Phase 5](testing/mutation-log-2026-11-phase-5.md) and [Phase 6](testing/mutation-log-2026-11-phase-6.md), [December 2026](testing/mutation-log-2026-12.md), [January 2027](testing/mutation-log-2027-01.md) |
 | Interop tests: C# against a Sabiko library | [interop.md](testing/interop.md) |
 | Dependency checks, benchmarks, adding a test | below |
 

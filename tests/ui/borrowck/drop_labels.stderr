@@ -1,0 +1,76 @@
+[E0410] Error: cannot assign to `x` because it is borrowed
+    ╭─[ tests/ui/borrowck/drop_labels.sabi:26:5 ]
+    │
+ 25 │     let p = Pair { A: D { V: &x }, B: 1 };
+    │                              ─┬  
+    │                               ╰── `x` is borrowed here
+ 26 │     x = 2; //~ ERROR E0410 cannot assign to `x` because it is borrowed
+    │     ──┬──  
+    │       ╰──── assignment to borrowed `x` occurs here
+ 27 │ }
+    │ ┬  
+    │ ╰── borrow might be used here, when `p` is dropped and runs the destructor for type `Pair<D<&i32>>`
+────╯
+[E0410] Error: cannot assign to `x` because it is borrowed
+    ╭─[ tests/ui/borrowck/drop_labels.sabi:33:5 ]
+    │
+ 32 │     let d = D { V: &x };
+    │                    ─┬  
+    │                     ╰── `x` is borrowed here
+ 33 │     x = 2; //~ ERROR E0410 cannot assign to `x` because it is borrowed
+    │     ──┬──  
+    │       ╰──── assignment to borrowed `x` occurs here
+    │ 
+ 35 │     Use(&d);
+    │         ─┬  
+    │          ╰── borrow later used here
+────╯
+[E0410] Error: cannot assign to `x` because it is borrowed
+    ╭─[ tests/ui/borrowck/drop_labels.sabi:42:5 ]
+    │
+ 41 │     let mut d = D { V: &x };
+    │                        ─┬  
+    │                         ╰── `x` is borrowed here
+ 42 │     x = 2; //~ ERROR E0410 cannot assign to `x` because it is borrowed
+    │     ──┬──  
+    │       ╰──── assignment to borrowed `x` occurs here
+ 43 │     d.V = &x;
+    │     ────┬───  
+    │         ╰───── borrow later used here
+────╯
+[E0413] Error: `x` does not live long enough
+    ╭─[ tests/ui/borrowck/drop_labels.sabi:49:11 ]
+    │
+ 49 │     d.V = &x; //~ ERROR E0413 `x` does not live long enough
+    │           ─┬  
+    │            ╰── borrowed value does not live long enough
+ 50 │ }
+    │ ┬  
+    │ ╰── `x` dropped here while still borrowed
+    │ │  
+    │ ╰── borrow might be used here, when `d` is dropped and runs the `Drop` code for type `D<&i32>`
+────╯
+[E0406] Error: assign of moved value: `d`
+    ╭─[ tests/ui/borrowck/drop_labels.sabi:58:5 ]
+    │
+ 57 │     Take(d);
+    │          ┬  
+    │          ╰── value moved here
+ 58 │     d.V = &y; //~ ERROR E0406 assign of moved value: `d`
+    │     ────┬───  
+    │         ╰───── value assigned here after move
+    │ 
+    │ Note: move occurs because `d` has type `D<&i32>`, which does not implement the `Copy` trait
+────╯
+[E0406] Error: assign of moved value: `d`
+    ╭─[ tests/ui/borrowck/drop_labels.sabi:68:9 ]
+    │
+ 67 │         Take(d);
+    │              ┬  
+    │              ╰── value moved here
+ 68 │         d.V = &y; //~ ERROR E0406 assign of moved value: `d`
+    │         ────┬───  
+    │             ╰───── value assigned here after move
+    │ 
+    │ Note: move occurs because `d` has type `D<&i32>`, which does not implement the `Copy` trait
+────╯

@@ -90,6 +90,8 @@ impl Analysis for MaybeHoldsValue {
         for_each_terminator_operand(terminator, |op| Self::move_out(state, op));
         match &terminator.kind {
             TerminatorKind::Call { destination, .. } => Self::write(state, destination),
+            // Its `StorageDead` may come later: the element of `[e; 0]` is dropped at once,
+            // and ends with the statement.
             TerminatorKind::Drop { place, .. } if place.is_local() => {
                 state.remove(place.local.index());
             }
@@ -307,8 +309,8 @@ impl Generator<'_> {
         }
         let dropped = Place::local(data.local);
         for (index, loan) in self.loans.iter().enumerate() {
-            if loan.behind_shared_ref
-                || loan.fake
+            // A drop is shallow: it reaches no loan behind a reference.
+            if loan.fake
                 || !places_conflict(&dropped, AccessKind::Drop, &loan.place, loan.mutability)
             {
                 continue;

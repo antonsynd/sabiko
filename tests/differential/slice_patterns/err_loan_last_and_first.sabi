@@ -1,0 +1,8 @@
+// The last element of a slice may be its first.
+fn F(s: &mut [i32]) {
+    if let [.., ref mut a] = *s {
+        if let [ref mut b, ..] = *s {
+            *a = 1;
+        }
+    }
+}

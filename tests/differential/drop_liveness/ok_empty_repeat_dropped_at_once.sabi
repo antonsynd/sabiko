@@ -1,0 +1,37 @@
+// The element of an array of length 0 is dropped where the array is made, not once more at the
+// end of the statement.
+struct D<T> {
+    V: T,
+}
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+fn Wrap<T>(x: T) -> D<T> {
+    D { V: x }
+}
+
+fn Two(a: usize, b: &mut i32) {}
+
+fn InAnOperand() {
+    let mut x = 1;
+    let n = [Wrap(&x); 0].len() as i32 + {
+        x = 2;
+        x
+    };
+}
+
+fn InAnArgument() {
+    let mut x = 1;
+    Two([Wrap(&x); 0].len(), &mut x);
+}
+
+fn InATuple() {
+    let mut x = 1;
+    let d = Wrap(&x);
+    let t = ([d; 0], {
+        x = 2;
+        x
+    });
+}

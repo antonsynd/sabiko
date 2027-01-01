@@ -1,0 +1,26 @@
+// A block for an array type gives the element's type: the loan comes out of the array.
+trait Tr {
+    type I;
+
+    fn Get(self) -> Self::I;
+}
+
+impl<T> Tr for [T; 1] {
+    type I = T;
+
+    fn Get(self) -> T {
+        let [a] = self;
+        a
+    }
+}
+
+fn GetFrom<A: Tr>(a: A) -> A::I {
+    a.Get()
+}
+
+fn F() -> i32 {
+    let mut x = 1;
+    let r = GetFrom([&x]);
+    x = 2;
+    *r
+}

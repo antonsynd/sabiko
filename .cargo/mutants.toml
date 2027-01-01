@@ -132,4 +132,8 @@ exclude_re = [
     # point taken as the borrow's own, where no read happens.
     "sabiko_borrowck/src/loans/facts\\.rs:\\d+:46: replace \\+ with \\* in Generator<'_>::universal_regions$",
     "sabiko_borrowck/src/loans/facts\\.rs:\\d+:\\d+: replace \\+ with \\* in LoanData::is_reserved_at$",
+    # Nightly run 77, each argued in docs/testing/mutation-log-2027-01.md.
+    "sabiko_borrowck/src/loans/facts/drops\\.rs:\\d+:\\d+: replace \\+ with \\* in Generator<'_>::drop_variable$",
+    "sabiko_borrowck/src/loans/facts/drops\\.rs:\\d+:\\d+: replace match guard place\\.is_local\\(\\) with true in <impl Analysis for MaybeHoldsValue>::apply_terminator$",
+    "sabiko_borrowck/src/loans/regions\\.rs:\\d+:\\d+: replace \\+ with \\* in Projector<'_>::one$",
 ]

@@ -124,16 +124,9 @@ impl RegionTy {
 
     /// The region type of an instance of the struct or enum `def` whose arguments have the
     /// region types `args`: each field's, with the type's parameters replaced by them.
-    /// Without `with_fields`, its fields are left out.
-    fn adt(def: DefId, args: Vec<RegionTy>, items: &ItemTypes, with_fields: bool) -> Self {
+    fn adt(def: DefId, args: Vec<RegionTy>, items: &ItemTypes) -> Self {
         if args.iter().all(|a| *a == RegionTy::Other) {
             return RegionTy::Other;
-        }
-        if !with_fields {
-            return RegionTy::Adt {
-                args,
-                fields: Vec::new(),
-            };
         }
         let adt = items.adt(def);
         // A field's type names no associated type: a struct's parameters take no bounds.
@@ -142,7 +135,6 @@ impl RegionTy {
             args: &args,
             projected: Projected::default(),
             items,
-            with_fields,
         };
         let variants: Vec<&[sabiko_types::FieldDef]> = if adt.is_enum() {
             adt.variants().iter().map(|v| v.fields.as_slice()).collect()
@@ -160,11 +152,6 @@ impl RegionTy {
             })
             .collect();
         RegionTy::Adt { args, fields }
-    }
-
-    /// A reference of the origin `origin`, for relating the origin alone.
-    fn origin_only(origin: Origin) -> Self {
-        Self::Ref(Mutability::Not, origin, Box::new(Self::Other))
     }
 
     /// Every origin in the type, depth first, outermost first along each chain of
@@ -412,16 +399,12 @@ pub fn mut_referents<'t>(ty: &'t Ty, region: &'t RegionTy) -> Vec<(&'t Ty, &'t R
 /// with their region types. An element without references has no region type of its own, but
 /// may name a type parameter.
 fn parts<'t>(ty: &'t Ty, region: &'t RegionTy) -> impl Iterator<Item = (&'t Ty, &'t RegionTy)> {
-    let types = match ty {
-        Ty::Ref(..) | Ty::Assoc(_) => &[],
-        _ => ty.parts(),
-    };
     let regions: &[RegionTy] = match region {
         RegionTy::Tuple(elems) | RegionTy::Adt { args: elems, .. } => elems,
         RegionTy::Ref(..) | RegionTy::Other => &[],
     };
     let regions = regions.iter().chain(std::iter::repeat(&RegionTy::Other));
-    types.iter().zip(regions)
+    ty.parts().iter().zip(regions)
 }
 
 /// The origins of a function's own signature `sig`, whose type parameters (and associated
@@ -493,7 +476,6 @@ fn sig_regions(
         args: &args,
         projected,
         items,
-        with_fields: true,
     };
     let inputs: Vec<RegionTy> = sig
         .inputs
@@ -571,15 +553,16 @@ impl Projector<'_> {
         depth: usize,
         out: &mut Projected,
     ) -> Result<(), String> {
-        if !ty.has_assoc() || out.contains_key(ty) {
-            return Ok(());
-        }
         for part in ty.parts() {
             self.within(part, at, depth, out)?;
         }
         if let Ty::Assoc(p) = ty {
-            let region = self.one(ty, p.0, &p.1, at, depth, out)?;
-            out.insert(ty.clone(), region);
+            // Followed once: a type that names it twice at every level would take time that
+            // doubles with each.
+            if !out.contains_key(ty) {
+                let region = self.one(ty, p.0, &p.1, at, depth, out)?;
+                out.insert(ty.clone(), region);
+            }
         }
         Ok(())
     }
@@ -621,8 +604,10 @@ impl Projector<'_> {
         };
         let written = imp.assoc_ty(item);
         // A reference the block or the trait reference writes would need an origin of its
-        // own; neither can be written before lifetimes (Phase 9).
-        if written.has_ref() || args.iter().any(Ty::has_ref) {
+        // own; neither can be written before lifetimes (Phase 9), and the prelude's blocks
+        // that write one give no associated type.
+        let header = std::iter::once(&imp.self_ty).chain(&imp.trait_args);
+        if header.chain([written]).chain(args).any(Ty::has_ref) {
             return stuck("a reference is written in");
         }
         let params = Params {
@@ -630,7 +615,6 @@ impl Projector<'_> {
             args: at.regions,
             projected: inner.clone(),
             items,
-            with_fields: true,
         };
         let regions: Vec<RegionTy> = args.iter().map(|a| params.fresh(a, self.supply)).collect();
         let bound = block_regions(imp, &regions, self.links);
@@ -645,33 +629,17 @@ impl Projector<'_> {
             args: block.regions,
             projected,
             items,
-            with_fields: true,
         };
         let region = params.fresh(written, self.supply);
         // The type as the caller's locals hold it: a loan is related reference by
         // reference, so another shape would let one go.
-        let whole = Params {
-            with_fields: false,
-            ..Params::none(items)
-        };
-        if !same_shape(&region, &whole.fresh(&found, self.supply)) {
+        let whole = RegionTy::uniform(&found, Origin(0), items);
+        let mut shape = region.clone();
+        shape.map_origins(&mut |_| Origin(0));
+        if shape != whole {
             return stuck("another type was followed for");
         }
         Ok(region)
-    }
-}
-
-/// Whether two region types have their references at the same places.
-fn same_shape(a: &RegionTy, b: &RegionTy) -> bool {
-    let all = |a: &[RegionTy], b: &[RegionTy]| {
-        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_shape(a, b))
-    };
-    match (a, b) {
-        (RegionTy::Ref(m, _, a), RegionTy::Ref(n, _, b)) => m == n && same_shape(a, b),
-        (RegionTy::Tuple(a), RegionTy::Tuple(b))
-        | (RegionTy::Adt { args: a, .. }, RegionTy::Adt { args: b, .. }) => all(a, b),
-        (RegionTy::Other, RegionTy::Other) => true,
-        _ => false,
     }
 }
 
@@ -684,10 +652,9 @@ fn block_regions(
     links: &mut Vec<(RegionTy, RegionTy)>,
 ) -> Vec<RegionTy> {
     let mut bound: Vec<Option<RegionTy>> = vec![None; imp.generics.len()];
-    let mut header: Option<Origin> = None;
     let pats = std::iter::once(&imp.self_ty).chain(&imp.trait_args);
     for (pat, region) in pats.zip(regions) {
-        link_pattern(pat, region, &imp.generics, &mut bound, &mut header, links);
+        link_pattern(pat, region, &imp.generics, &mut bound, links);
     }
     bound
         .into_iter()
@@ -695,8 +662,8 @@ fn block_regions(
         .collect()
 }
 
-/// How deep the bounds of `impl` blocks are followed for [`bound_region_links`]: exactly
-/// as deep as the type checker proves them, so a proof is never cut short here.
+/// How deep an associated type is followed through `impl` blocks ([`Projector`]): exactly as
+/// deep as the type checker follows it, so none is cut short here.
 const LINK_DEPTH: usize = sabiko_types::traits::DEPTH_LIMIT;
 
 /// The origins a call must relate invariantly to prove the callee's bounds, as
@@ -758,9 +725,10 @@ pub fn bound_region_links(
 
 /// The origins that copying a value of type `ty` makes equal: proving `ty: Copy` relates
 /// them, as rustc does wherever its MIR has a `copy` (decision 127). An origin is named by
-/// its index in [`RegionTy::origins`], so that one answer serves every place of the type.
-/// `env` are the bounds in scope. The relations are those of [`bound_region_links`]; they
-/// form classes, and each origin but the first of its class is paired with that one.
+/// its index in [`RegionTy::origins`], which gives `count` of them, so that one answer
+/// serves every place of the type. `env` are the bounds in scope. The relations are those of
+/// [`bound_region_links`]; they form classes, and each origin but the first of its class is
+/// paired with that one.
 ///
 /// # Errors
 ///
@@ -769,20 +737,12 @@ pub fn bound_region_links(
 pub fn copy_region_links(
     items: &ItemTypes,
     ty: &Ty,
+    count: usize,
     env: &[Predicate],
 ) -> Result<Vec<(usize, usize)>, String> {
     let Some(copy) = items.lang_item(LangItem::Copy) else {
         return Ok(Vec::new());
     };
-    let mut supply = OriginSupply::default();
-    let params = Params {
-        with_fields: false,
-        ..Params::none(items)
-    };
-    // Origins are handed out in the order of `RegionTy::origins`, so an origin's number is
-    // its index there.
-    params.fresh(ty, &mut supply);
-    let count = supply.next;
     let origins: Vec<usize> = (0..count).collect();
     let mut classes = OriginClasses::default();
     for (a, b) in items.type_links(ty, copy, &origins, env)? {
@@ -825,22 +785,16 @@ impl OriginClasses {
         }
         Origin(i)
     }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.parent.is_empty()
-    }
 }
 
 /// Matches a block's header pattern `pat` against the region type of the call's type at
-/// its place: a parameter's second occurrence is related to its first, and a written
-/// reference's origin to the header's one origin.
+/// its place: a parameter's second occurrence is related to its first. The header writes no
+/// reference.
 fn link_pattern(
     pat: &Ty,
     region: &RegionTy,
     params: &[DefId],
     bound: &mut [Option<RegionTy>],
-    header: &mut Option<Origin>,
     out: &mut Vec<(RegionTy, RegionTy)>,
 ) {
     match (pat, region) {
@@ -852,26 +806,19 @@ fn link_pattern(
                 }
             }
         }
-        (Ty::Ref(_, inner), RegionTy::Ref(_, origin, rinner)) => {
-            match header {
-                Some(h) => out.push((RegionTy::origin_only(*h), RegionTy::origin_only(*origin))),
-                None => *header = Some(*origin),
-            }
-            link_pattern(inner, rinner, params, bound, header, out);
-        }
         (Ty::Tuple(elems), RegionTy::Tuple(relems)) => {
             for (e, r) in elems.iter().zip(relems) {
-                link_pattern(e, r, params, bound, header, out);
+                link_pattern(e, r, params, bound, out);
             }
         }
         (Ty::Array(elem, _) | Ty::Slice(elem), RegionTy::Tuple(relems)) => {
             if let Some(r) = relems.first() {
-                link_pattern(elem, r, params, bound, header, out);
+                link_pattern(elem, r, params, bound, out);
             }
         }
         (Ty::Adt(_, targs), RegionTy::Adt { args, .. }) => {
             for (t, r) in targs.iter().zip(args) {
-                link_pattern(t, r, params, bound, header, out);
+                link_pattern(t, r, params, bound, out);
             }
         }
         // A part without references (`RegionTy::Other`): the parameters in it hold none
@@ -918,9 +865,6 @@ struct Params<'a> {
     /// parameter there.
     projected: Projected,
     items: &'a ItemTypes,
-    /// Whether an instance's region type gets its fields'. A proof of a bound needs only
-    /// the arguments', and the fields' double the type at every level (#156).
-    with_fields: bool,
 }
 
 impl<'a> Params<'a> {
@@ -931,7 +875,6 @@ impl<'a> Params<'a> {
             args: &[],
             projected: Projected::default(),
             items,
-            with_fields: true,
         }
     }
 
@@ -982,7 +925,7 @@ impl<'a> Params<'a> {
             // `RegionTy::adt` is `Other` when no argument holds a reference.
             Ty::Adt(def, args) => {
                 let args = args.iter().map(|a| self.fresh(a, supply)).collect();
-                RegionTy::adt(*def, args, self.items, self.with_fields)
+                RegionTy::adt(*def, args, self.items)
             }
             _ => RegionTy::Other,
         }
@@ -1007,7 +950,7 @@ impl<'a> Params<'a> {
             // `RegionTy::adt` is `Other` when no argument holds a reference.
             Ty::Adt(def, args) => {
                 let args = args.iter().map(|a| self.uniform(a, origin)).collect();
-                RegionTy::adt(*def, args, self.items, self.with_fields)
+                RegionTy::adt(*def, args, self.items)
             }
             _ => RegionTy::Other,
         }

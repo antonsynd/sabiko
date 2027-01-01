@@ -19,6 +19,7 @@ use sabiko_mir::{
 };
 use sabiko_resolve::{DefId, DefKind, PrimTy, ResolveResults};
 use sabiko_span::{FileId, Span};
+use sabiko_types::traits::Predicate;
 use sabiko_types::TypeckResults;
 
 const SRC: &str = r"
@@ -1987,28 +1988,72 @@ fn two_phase_borrow_is_active_after_its_activation() {
     fx.assert_clean(&body);
 }
 
+/// Uses the reference in the local once more and goes from the first block to the second.
+type SecondUse = fn(&mut BodyBuilder, BasicBlock, Local, BasicBlock) -> Span;
+
 #[test]
 fn two_phase_borrow_without_a_single_use_is_an_ordinary_borrow() {
-    // A two-phase borrow used more than once (two writes through it) has no single use to
-    // activate it, so it is checked as a plain `&mut`: a later read of the place conflicts
-    // while the reference is live. (One used nowhere is never activated, #177:
+    // A two-phase borrow used more than once has no single use to activate it, so it is
+    // checked as a plain `&mut`: a later read of the place conflicts while the reference is
+    // live. Besides the write, the second use is another one, a mention of the reference or
+    // a drop of what it refers to. (One used nowhere is never activated, #177:
     // `two_phase_borrow_never_used_stays_reserved`.)
+    let second_uses: [SecondUse; 3] = [
+        |mir, bb, t, next| {
+            mir.assign(bb, deref(t).field(1, Ty::I32), use_int(2));
+            mir.goto(bb, next)
+        },
+        |mir, bb, t, next| {
+            mir.stmt(bb, mention(t));
+            mir.goto(bb, next)
+        },
+        |mir, bb, t, next| drop_to(mir, bb, deref(t), next),
+    ];
+    for (index, second_use) in second_uses.iter().enumerate() {
+        let fx = Fixture::new();
+        let mut mir = BodyBuilder::new(&fx);
+        let p = mir.user("p", fx.point_ty(), Mutability::Mut);
+        let t = mir.user("t", Ty::mut_ref(fx.point_ty()), Mutability::Not);
+        let n = mir.temp(Ty::I32);
+        let bb0 = mir.block();
+        let bb1 = mir.block();
+        mir.assign(bb0, local(p), point_aggregate(&fx));
+        mir.assign(bb0, local(t), two_phase(local(p)));
+        mir.assign(bb0, local(n), use_copy(x_of(p)));
+        mir.assign(bb0, deref(t).field(0, Ty::I32), use_int(1));
+        second_use(&mut mir, bb0, t, bb1);
+        mir.finish_unit(bb1);
+        let body = mir.finish();
+        assert_eq!(
+            fx.messages(&body),
+            ["E0411 cannot use `p.X` because it was mutably borrowed"],
+            "second use {index}"
+        );
+    }
+}
+
+#[test]
+fn two_phase_borrow_is_activated_by_a_call_that_writes_through_it() {
+    // `r = &p; t = &two_phase p; (*t).X = Main(); r.X`: the call's destination is the one use
+    // of `t`, so the borrow is activated there, while `r` is live.
     let fx = Fixture::new();
     let mut mir = BodyBuilder::new(&fx);
     let p = mir.user("p", fx.point_ty(), Mutability::Mut);
+    let r = mir.user("r", Ty::shared_ref(fx.point_ty()), Mutability::Not);
     let t = mir.user("t", Ty::mut_ref(fx.point_ty()), Mutability::Not);
     let n = mir.temp(Ty::I32);
     let bb0 = mir.block();
+    let bb1 = mir.block();
     mir.assign(bb0, local(p), point_aggregate(&fx));
+    mir.assign(bb0, local(r), shared(local(p)));
     mir.assign(bb0, local(t), two_phase(local(p)));
-    mir.assign(bb0, local(n), use_copy(x_of(p)));
-    mir.assign(bb0, deref(t).field(0, Ty::I32), use_int(1));
-    mir.assign(bb0, deref(t).field(1, Ty::I32), use_int(2));
-    mir.finish_unit(bb0);
+    mir.call(bb0, fx.main, Vec::new(), deref(t).field(0, Ty::I32), bb1);
+    mir.assign(bb1, local(n), use_copy(deref(r).field(0, Ty::I32)));
+    mir.finish_unit(bb1);
     let body = mir.finish();
     assert_eq!(
         fx.messages(&body),
-        ["E0411 cannot use `p.X` because it was mutably borrowed"]
+        ["E0408 cannot borrow `p` as mutable because it is also borrowed as immutable"]
     );
 }
 
@@ -2501,8 +2546,14 @@ impl CopyTypes {
         Ty::Adt(self.def(DefKind::Struct, name), args.into())
     }
 
+    fn links_under(&self, ty: &Ty, env: &[Predicate]) -> Result<Vec<(usize, usize)>, String> {
+        let items = &self.typeck.items;
+        let origins = RegionTy::fresh(ty, items, &mut OriginSupply::default()).origins();
+        copy_region_links(items, ty, origins.len(), env)
+    }
+
     fn links(&self, ty: &Ty) -> Result<Vec<(usize, usize)>, String> {
-        copy_region_links(&self.typeck.items, ty, &[])
+        self.links_under(ty, &[])
     }
 }
 
@@ -2569,7 +2620,7 @@ fn a_bound_in_scope_proves_copy_and_relates_nothing() {
         ),
         (tys.of("G", &[rel]), vec![(0, 1)]),
     ] {
-        assert_eq!(copy_region_links(items, &ty, env), Ok(links));
+        assert_eq!(tys.links_under(&ty, env), Ok(links));
     }
     let err = tys.links(&own).expect_err("no bound in scope");
     assert!(err.contains("no `impl` block proves"), "{err}");
@@ -2701,9 +2752,9 @@ type Links = Vec<(Origin, Origin)>;
 /// `impl<T> L0<T> for B<T>` and `impl<T, U: L{i-1}<T>> L{i}<T> for U` up to `n`: the
 /// bound is proved through `n + 1` blocks, the last of which names `T` twice. The program
 /// is only type-checked (rustc's E0275 from `n == DEPTH_LIMIT` on), so the borrow
-/// checker's own depth limit can be reached. The call passes `regions` region types for
-/// its two generic arguments.
-fn chain_links(n: usize, regions: usize) -> Result<Links, String> {
+/// checker's own depth limit can be reached. The call passes the first `args` of its two
+/// generic arguments, and the region types of the first `regions`.
+fn chain_links(n: usize, args: usize, regions: usize) -> Result<Links, String> {
     let mut src = String::from(
         "struct B<T> {\n    T: T,\n}\n\ntrait L0<T> {}\n\nimpl<T> L0<T> for B<T> {}\n",
     );
@@ -2728,12 +2779,12 @@ fn chain_links(n: usize, regions: usize) -> Result<Links, String> {
     let g = def(DefKind::Fn, "G");
     let b = def(DefKind::Struct, "B");
     let items = &typeck.items;
-    let args = [
+    let types = [
         Ty::Adt(b, Box::new([Ty::shared_ref(Ty::I32)])),
         Ty::shared_ref(Ty::I32),
     ];
     let mut supply = OriginSupply::default();
-    let generic_regions: Vec<RegionTy> = args
+    let generic_regions: Vec<RegionTy> = types
         .iter()
         .take(regions)
         .map(|t| RegionTy::fresh(t, items, &mut supply))
@@ -2742,7 +2793,7 @@ fn chain_links(n: usize, regions: usize) -> Result<Links, String> {
         items,
         &items.fn_sig(g).generics,
         items.param_env(g),
-        &args,
+        &types[..args],
         &generic_regions,
         &[],
     )
@@ -2753,21 +2804,23 @@ fn bound_links_follow_a_proof_up_to_the_recursion_limit() {
     let limit = sabiko_types::traits::DEPTH_LIMIT;
     // `L0`'s block names `T` in `B<T>` and in `L0<T>`: the two references are related,
     // however many blanket blocks lead to it.
-    let links = chain_links(limit - 1, 2).expect("a proof as deep as the type checker's");
+    let links = chain_links(limit - 1, 2, 2).expect("a proof as deep as the type checker's");
     assert_eq!(links.len(), 1, "{links:?}");
     // One block deeper is past the depth the type checker stops at (E0275): an internal
     // error, never a proof cut short that relates less.
-    let err = chain_links(limit, 2).expect_err("a proof past the recursion limit");
+    let err = chain_links(limit, 2, 2).expect_err("a proof past the recursion limit");
     assert!(err.contains("deeper than the recursion limit"), "{err}");
 }
 
 #[test]
 fn bound_links_reject_generic_arguments_without_their_region_types() {
-    // Two generic arguments with one region type, or none: an internal error (E0900 at
-    // the call), not a relation of whatever the arguments line up with.
-    for regions in [0, 1] {
-        let err = chain_links(1, regions).expect_err("mismatched generic arguments");
-        assert!(err.contains("generic arguments"), "{err}");
+    // Two generic arguments with one region type, or none, or one argument for two
+    // parameters: an internal error (E0900 at the call), not a relation of whatever the
+    // arguments line up with.
+    for (args, regions) in [(2, 0), (2, 1), (1, 1)] {
+        let err = chain_links(1, args, regions).expect_err("mismatched generic arguments");
+        let counts = format!("the call has {args} generic arguments ({regions} region types)");
+        assert!(err.starts_with(&counts), "{err}");
     }
 }
 
