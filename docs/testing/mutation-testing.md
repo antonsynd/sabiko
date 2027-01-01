@@ -19,9 +19,10 @@ edit or build in `crates/` while it runs, and run fuzzing from a separate `git w
 The thresholds are 93% for `sabiko_borrowck`, 95% for `sabiko_codegen` and 98% for
 `sabiko_types` (`minimum_score` in the script).
 
-State on 2026-12-31 (nightly run 76): `sabiko_borrowck` passes. All twelve `sabiko_types`
-shards and one of the four `sabiko_codegen` shards were cancelled at the 150-minute job
-limit, so both crates fail as incomplete and neither has a current score (#315).
+State on 2027-01-01 (nightly run 77): `sabiko_borrowck` is at 93.0%, its minimum, before the
+tests of the [January log](mutation-log-2027-01.md), which kill or settle all 45 survivors.
+`sabiko_types` and `sabiko_codegen` lost shards to the 150-minute job limit, as in run 76, so
+neither has a current score (#315).
 
 ## Timeouts and shards
 

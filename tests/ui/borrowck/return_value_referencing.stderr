@@ -100,3 +100,20 @@
     │         ─┬  
     │          ╰── returns a reference to data owned by the current function
 ────╯
+[E0414] Error: cannot return value referencing function parameter
+    ╭─[ tests/ui/borrowck/return_value_referencing.sabi:81:5 ]
+    │
+ 80 │ fn InAParameterPattern(x: &i32, (ref a, _): (i32, i32)) -> &i32 {
+    │                                  ──┬──  
+    │                                    ╰──── function parameter borrowed here
+ 81 │     a //~ ERROR E0414 cannot return value referencing function parameter
+    │     ┬  
+    │     ╰── returns a value referencing data owned by the current function
+────╯
+[E0414] Error: cannot return reference to temporary value
+    ╭─[ tests/ui/borrowck/return_value_referencing.sabi:85:5 ]
+    │
+ 85 │     &MakeP().X //~ ERROR E0414 cannot return reference to temporary value
+    │     ─────┬────  
+    │          ╰────── returns a reference to data owned by the current function
+────╯

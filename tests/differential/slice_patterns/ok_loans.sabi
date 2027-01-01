@@ -261,3 +261,21 @@ fn F30(s: &mut [i32]) {
         }
     }
 }
+
+fn F31(s: &mut [i32]) {
+    if let [.., ref mut a] = *s {
+        if let [_, ref mut b, _] = *s {
+            *a = 1;
+            *b = 2;
+        }
+    }
+}
+
+fn F32(s: &mut [i32]) {
+    if let [.., ref mut a] = *s {
+        if let [ref mut b, _, ..] = *s {
+            *a = 1;
+            *b = 2;
+        }
+    }
+}

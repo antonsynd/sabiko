@@ -394,6 +394,26 @@ fn move_paths_cover_the_mentioned_places() {
     assert_eq!(paths.len(), 4);
 }
 
+/// A call's destination and a dropped place have paths too, where they are parts of a local:
+/// `_0`, `l`, `l.A` and `l.B`. MIR building writes and drops whole locals there.
+#[test]
+fn move_paths_cover_call_destinations_and_dropped_places() {
+    let fx = Fixture::new();
+    let mut mir = BodyBuilder::new(&fx, Ty::Unit);
+    let l = mir.user("l", fx.line_ty(), Mutability::Mut);
+    let [bb0, bb1, bb2] = [mir.block(), mir.block(), mir.block()];
+    mir.call(bb0, fx.make_line, Vec::new(), line_field(&fx, l, 0), bb1);
+    mir.terminate(
+        bb1,
+        TerminatorKind::Drop {
+            place: line_field(&fx, l, 1),
+            target: bb2,
+        },
+    );
+    mir.ret(bb2);
+    assert_eq!(MovePaths::build(&mir.finish()).len(), 4);
+}
+
 #[test]
 fn straight_line_use_after_move() {
     // let p = Point {..}; let q = p; let r = p;

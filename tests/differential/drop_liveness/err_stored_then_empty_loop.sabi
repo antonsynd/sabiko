@@ -1,0 +1,14 @@
+// Even a loop that calls nothing may unwind, as in rustc: the value would be dropped there.
+struct D<T> {
+    V: T,
+}
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+fn F(r: &mut &D<i32>) {
+    let d = D { V: 1 };
+    *r = &d;
+    loop {}
+}

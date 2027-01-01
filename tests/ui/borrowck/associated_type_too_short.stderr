@@ -1,0 +1,18 @@
+[E0415] Error: the associated type `<T as Tr>::I` may not live long enough
+    ╭─[ tests/ui/borrowck/associated_type_too_short.sabi:12:10 ]
+    │
+ 12 │     *a = Shortest(Option::None, b); //~ ERROR E0415 the associated type `<T as Tr>::I` may not live long enough
+    │          ────────────┬────────────  
+    │                      ╰────────────── so that the type `<T as Tr>::I` will meet its required lifetime bounds
+    │ 
+    │ Note: a value of this type may hold references, and the signature does not say that they outlive the lifetime required here; explicit lifetimes are planned for Phase 9
+────╯
+[E0415] Error: the parameter type `T` may not live long enough
+    ╭─[ tests/ui/borrowck/associated_type_too_short.sabi:16:10 ]
+    │
+ 16 │     *a = Shortest(Option::None, b); //~ ERROR E0415 the parameter type `T` may not live long enough
+    │          ────────────┬────────────  
+    │                      ╰────────────── so that the type `T` will meet its required lifetime bounds
+    │ 
+    │ Note: a value of this type may hold references, and the signature does not say that they outlive the lifetime required here; explicit lifetimes are planned for Phase 9
+────╯

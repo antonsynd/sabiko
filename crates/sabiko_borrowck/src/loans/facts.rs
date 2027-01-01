@@ -511,53 +511,24 @@ impl Generator<'_> {
         self.relate_ascribed();
     }
 
-    /// Relates the origins of the places in [`Self::ascribed_places`] everywhere in the body,
-    /// as rustc does. Where the local is neither live nor defined, its origins hold no loan
-    /// and nothing flows through them, so the relation is left out there: 600 `let _: T = m;`
-    /// would each cost as much as the whole body. A parameter's origins are always live.
+    /// Relates the origins of the places in [`Self::ascribed_places`], which rustc does
+    /// everywhere in the body. Polonius carries a relation on from where it is added while
+    /// its origins are live, so it is enough to add it where the local gets its value: at
+    /// every point, each of 600 `let _: T = m;` would cost as much as the whole body. A
+    /// parameter has its value from the start, and its origins are live everywhere.
     fn relate_ascribed(&mut self) {
         let places = std::mem::take(&mut self.ascribed_places);
-        if places.values().all(HashSet::is_empty) {
-            return;
+        let mut relate = |local: Local, at: Point| {
+            let related = places.get(&local).into_iter().flatten();
+            let related = related.map(|&(a, b)| (a, b, at));
+            self.all.subset_base.extend(related);
+        };
+        for local in self.body.args() {
+            relate(local, self.table.mid(Location::new(BasicBlock::START, 0)));
         }
-        let mut before: HashMap<Point, Vec<Point>> = HashMap::default();
-        for &(from, to) in &self.all.cfg_edge {
-            before.entry(to).or_default().push(from);
-        }
-        let mut uses: HashMap<Local, Vec<Point>> = HashMap::default();
-        for (&point, locals) in self.uses_at.iter().chain(&self.drops_at) {
-            for &local in locals.iter().filter(|local| places.contains_key(local)) {
-                uses.entry(local).or_default().push(point);
-            }
-        }
-        let mut definitions: HashMap<Local, HashSet<Point>> = HashMap::default();
-        for &(Variable(index), point) in &self.all.var_defined_at {
+        for &(Variable(index), at) in &self.all.var_defined_at {
             let local = Local(u32::try_from(index).expect("fewer than 2^32 locals"));
-            if places.contains_key(&local) {
-                definitions.entry(local).or_default().insert(point);
-            }
-        }
-        for (local, related) in places {
-            let points: HashSet<Point> = if self.has_signature_origins(local) {
-                before.keys().copied().collect()
-            } else {
-                let mut points = definitions.remove(&local).unwrap_or_default();
-                let defined = points.clone();
-                let mut live = HashSet::default();
-                let mut stack = uses.remove(&local).unwrap_or_default();
-                while let Some(point) = stack.pop() {
-                    if live.insert(point) {
-                        let before = before.get(&point).into_iter().flatten();
-                        stack.extend(before.filter(|point| !defined.contains(point)));
-                    }
-                }
-                points.extend(live);
-                points
-            };
-            for mid in points.into_iter().filter(|&p| LocationTable::is_mid(p)) {
-                let related = related.iter().map(|&(a, b)| (a, b, mid));
-                self.all.subset_base.extend(related);
-            }
+            relate(local, at);
         }
     }
 
@@ -821,7 +792,8 @@ impl Generator<'_> {
             return Rc::clone(links);
         }
         let items = &self.typeck.items;
-        let links: Rc<[_]> = copy_region_links(items, &ty, items.param_env(self.body.def))
+        let count = region.origins().len();
+        let links: Rc<[_]> = copy_region_links(items, &ty, count, items.param_env(self.body.def))
             .unwrap_or_else(|why| {
                 self.unrelated_bounds.push((location.span(self.body), why));
                 Vec::new()
@@ -849,14 +821,10 @@ impl Generator<'_> {
             }
             let region = self.place_region_ty(place);
             let links = self.copy_links(place, &region, location);
-            if !links.is_empty() {
-                classes.unite_linked(&region.origins(), &links);
-            }
+            classes.unite_linked(&region.origins(), &links);
         }
-        if !classes.is_empty() {
-            for region in &mut self.locals {
-                region.map_origins(&mut |origin| classes.root(origin));
-            }
+        for region in &mut self.locals {
+            region.map_origins(&mut |origin| classes.root(origin));
         }
     }
 
@@ -1161,7 +1129,7 @@ impl Generator<'_> {
     /// to outlive all of the lifetimes: `T: 'a` and `T: 'b` do not give `T: 'r` for an `'r` that
     /// outlives both. An associated type outlives what all types in its trait reference do.
     fn short_types(&self, sig: &SigRegions, universal: &[UniversalOrigin]) -> Vec<(Location, Ty)> {
-        if self.opaque_outlives.is_empty() || universal.is_empty() {
+        if self.opaque_outlives.is_empty() {
             return Vec::new();
         }
         let fn_sig = self.typeck.items.fn_sig(self.body.def);

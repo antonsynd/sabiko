@@ -71,3 +71,16 @@ fn InABlock(x: &i32) -> &i32 {
         &a //~ ERROR E0414 cannot return reference to local variable `a`
     }
 }
+
+fn MakeP() -> P {
+    P { X: 1 }
+}
+
+// A binding inside a parameter's pattern is part of the parameter.
+fn InAParameterPattern(x: &i32, (ref a, _): (i32, i32)) -> &i32 {
+    a //~ ERROR E0414 cannot return value referencing function parameter
+}
+
+fn OfATemporary(x: &i32) -> &i32 {
+    &MakeP().X //~ ERROR E0414 cannot return reference to temporary value
+}

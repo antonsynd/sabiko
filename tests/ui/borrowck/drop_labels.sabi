@@ -1,0 +1,73 @@
+// The third label of a loan error: a later use where there is one, and otherwise the drop,
+// which "runs the `Drop` code" of a type with a `Drop` impl of its own and "the destructor"
+// of one that only has fields to drop.
+struct D<T> {
+    V: T,
+}
+
+impl<T> Drop for D<T> {
+    fn drop(&mut self) {}
+}
+
+struct Pair<T> {
+    A: T,
+    B: i32,
+}
+
+fn G() {}
+
+fn Use<T>(x: &T) {}
+
+fn Take<T>(x: T) {}
+
+fn DropOfAField() {
+    let mut x = 1;
+    let p = Pair { A: D { V: &x }, B: 1 };
+    x = 2; //~ ERROR E0410 cannot assign to `x` because it is borrowed
+}
+
+// The call may unwind and drop `d`, but the use comes later in the program.
+fn UsedAfterACallThatMayUnwind() {
+    let mut x = 1;
+    let d = D { V: &x };
+    x = 2; //~ ERROR E0410 cannot assign to `x` because it is borrowed
+    G();
+    Use(&d);
+}
+
+// Writing a field does not drop the value.
+fn FieldWritten() {
+    let mut x = 1;
+    let mut d = D { V: &x };
+    x = 2; //~ ERROR E0410 cannot assign to `x` because it is borrowed
+    d.V = &x;
+}
+
+// A parameter holds a value from the start.
+fn ParameterDropped(mut d: D<&i32>) {
+    let x = 1;
+    d.V = &x; //~ ERROR E0413 `x` does not live long enough
+}
+
+// A moved value is not dropped, so a write of its field is the only error.
+fn WrittenAfterMove() {
+    let x = 1;
+    let mut y = 1;
+    let mut d = D { V: &x };
+    Take(d);
+    d.V = &y; //~ ERROR E0406 assign of moved value: `d`
+    y = 2;
+}
+
+fn WrittenAfterMoveOnOnePath(c: bool) {
+    let x = 1;
+    let mut y = 1;
+    let mut d = D { V: &x };
+    if c {
+        Take(d);
+        d.V = &y; //~ ERROR E0406 assign of moved value: `d`
+    }
+    y = 2;
+}
+
+fn Main() {}
