@@ -514,7 +514,7 @@ fn resolve_trait_calls(
             data.statements.push(copy);
             term.kind = TerminatorKind::Goto { target };
         }
-        crate::comparison_calls::lower(term, &mut data.statements, locals, resolve, typeck);
+        crate::operator_calls::lower(term, &mut data.statements, locals, resolve, typeck);
     }
 }
 

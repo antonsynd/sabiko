@@ -18,14 +18,14 @@
 
 use std::sync::Arc;
 
-use sabiko_resolve::{DefId, LangItem, PrimTy, ResolveResults};
+use sabiko_resolve::{DefId, LangItem, OpTrait, PrimTy, ResolveResults};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
 use crate::collect::{ImplDef, ItemTypes, UNKNOWN_LEN};
 use crate::evaluate::Evaluator;
-use crate::infer::VarKind;
-use crate::ty::{Mutability, Ty};
+use crate::infer::{InferCtxt, VarKind};
+use crate::ty::{Mutability, Ty, TyVid};
 
 /// A bound `self_ty: trait_<args>`, with the trait's arguments lowered
 /// (`T: From<U>`; empty for a trait without parameters): written after the parameter, in
@@ -133,8 +133,8 @@ impl Goal {
     }
 }
 
-/// A trait whose impls for the types of the language are rules of the solver
-/// ([`ItemTypes::builtin_impl`]), not `impl` blocks.
+/// A trait that can be derived. Its impls for the types of the language are rules of the
+/// solver ([`ItemTypes::builtin_impl`]), not `impl` blocks, as those of an [`OpTrait`] are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BuiltinTrait {
     Copy,
@@ -175,9 +175,9 @@ impl BuiltinTrait {
     }
 }
 
-/// The impl of a [`BuiltinTrait`] that a type has without an `impl` block: rustc's
-/// built-in and `core`'s impls for the types of the language, and a struct's or enum's
-/// derive ([`ItemTypes::builtin_impl`]). It is a candidate like a block, and confirmed like
+/// The impl of a [`BuiltinTrait`] or an [`OpTrait`] that a type has without an `impl` block:
+/// rustc's built-in and `core`'s impls for the types of the language, and a struct's or
+/// enum's derive ([`ItemTypes::builtin_impl`]). It is a candidate like a block, and confirmed like
 /// one: the type and the trait's arguments become its own, and what it needs becomes new
 /// goals.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -191,6 +191,8 @@ pub enum BuiltinImpl {
         ty: Ty,
         args: Vec<Ty>,
         nested: Vec<Goal>,
+        /// The `Output` of an operator's trait.
+        output: Option<Ty>,
     },
     /// Several could apply, until the trait's arguments are known: `&i32: PartialEq<_>`
     /// may be for an `&i32` or an `&mut i32`. Each asks for the goals `nested`.
@@ -246,7 +248,7 @@ fn total_comparison_rule(ty: &Ty, derived: bool) -> Option<BuiltinRule> {
 const MAX_COMPARED_TUPLE: usize = 12;
 
 /// The built-in impls of the trait `tr`, `PartialEq` or (`ordered`) `PartialOrd`, that
-/// could prove `ty: tr<rhs>`: `core`'s for the types Sabiko has. `fresh` makes an
+/// could prove `ty: tr<rhs>`: `core`'s for the types Sabiko has. `vars` makes an
 /// inference variable for what neither type says yet.
 ///
 /// - A primitive, `()`, `!` or a tuple of up to 12 elements compares with its own type, and
@@ -266,7 +268,7 @@ fn comparison_impl(
     tr: DefId,
     ordered: bool,
     derived: bool,
-    fresh: &mut dyn FnMut() -> Ty,
+    vars: &mut dyn Vars,
 ) -> Option<BuiltinImpl> {
     let goal = |ty: &Ty, rhs: Ty| Goal {
         ty: ty.clone(),
@@ -278,6 +280,7 @@ fn comparison_impl(
             ty: ty.clone(),
             args: vec![rhs.clone()],
             nested,
+            output: None,
         })
     };
     let open = matches!(rhs, Ty::Infer(_));
@@ -303,7 +306,7 @@ fn comparison_impl(
         }
         Ty::Ref(m, inner) => match rhs {
             Ty::Infer(_) => {
-                let referent = fresh();
+                let referent = vars.fresh();
                 let nested = vec![goal(inner, referent.clone())];
                 if ordered {
                     when(ty, &Ty::Ref(*m, Box::new(referent)), nested)
@@ -315,7 +318,7 @@ fn comparison_impl(
                 when(ty, rhs, vec![goal(inner, (**referent).clone())])
             }
             Ty::Array(rhs_elem, _) if !ordered => {
-                let elem = slice_elem(inner, fresh)?;
+                let elem = slice_elem(inner, vars)?;
                 let nested = vec![goal(&elem, (**rhs_elem).clone())];
                 when(
                     &Ty::Ref(*m, Box::new(Ty::Slice(Box::new(elem)))),
@@ -327,14 +330,14 @@ fn comparison_impl(
         },
         Ty::Array(elem, _) | Ty::Slice(elem) => match (ty, rhs) {
             (_, Ty::Infer(_)) => Some(BuiltinImpl::Several {
-                nested: vec![goal(elem, fresh())],
+                nested: vec![goal(elem, vars.fresh())],
             }),
             (Ty::Array(_, n), Ty::Array(_, m)) if n != m => None,
             (_, Ty::Array(rhs_elem, _) | Ty::Slice(rhs_elem)) => {
                 when(ty, rhs, vec![goal(elem, (**rhs_elem).clone())])
             }
             (Ty::Array(..), Ty::Ref(m, inner)) => {
-                let rhs_elem = slice_elem(inner, fresh)?;
+                let rhs_elem = slice_elem(inner, vars)?;
                 let slice = Ty::Slice(Box::new(rhs_elem.clone()));
                 let rhs = Ty::Ref(*m, Box::new(slice));
                 when(ty, &rhs, vec![goal(elem, rhs_elem)])
@@ -346,12 +349,139 @@ fn comparison_impl(
 }
 
 /// The element type of `ty`, a slice or a type still unknown that can only be one.
-fn slice_elem(ty: &Ty, fresh: &mut dyn FnMut() -> Ty) -> Option<Ty> {
+fn slice_elem(ty: &Ty, vars: &mut dyn Vars) -> Option<Ty> {
     match ty {
         Ty::Slice(elem) => Some((**elem).clone()),
-        Ty::Infer(_) => Some(fresh()),
+        Ty::Infer(_) => Some(vars.fresh()),
         _ => None,
     }
+}
+
+/// The inference variables a built-in impl is asked for with.
+pub trait Vars {
+    /// What the variable `v` may be.
+    fn kind(&mut self, v: TyVid) -> VarKind;
+
+    /// A new variable, for a part of the impl that the types asked for do not decide.
+    fn fresh(&mut self) -> Ty;
+}
+
+impl Vars for InferCtxt {
+    fn kind(&mut self, v: TyVid) -> VarKind {
+        Self::kind(self, v)
+    }
+
+    fn fresh(&mut self) -> Ty {
+        self.new_var(VarKind::General)
+    }
+}
+
+/// Where the types are known: a part of the impl they leave open is an error type, so an
+/// impl that has one is never for them as they are.
+struct NoVars;
+
+impl Vars for NoVars {
+    fn kind(&mut self, _: TyVid) -> VarKind {
+        VarKind::General
+    }
+
+    fn fresh(&mut self) -> Ty {
+        Ty::Error
+    }
+}
+
+/// What the type of an operand says of the built-in impls of its operator, which are for a
+/// primitive or a shared reference to one.
+struct OperandTy {
+    /// Whether it is a reference, where that is known.
+    by_ref: Option<bool>,
+    prim: PrimOr,
+}
+
+/// A primitive, or the variable that may be one.
+enum PrimOr {
+    Prim(PrimTy),
+    Var(VarKind),
+}
+
+impl OperandTy {
+    /// `None` for a type no primitive's impl is for.
+    fn new(ty: &Ty, vars: &mut dyn Vars) -> Option<Self> {
+        let (by_ref, inner) = match ty {
+            Ty::Ref(Mutability::Not, inner) => (Some(true), &**inner),
+            _ => (Some(false), ty),
+        };
+        let prim = match inner {
+            Ty::Prim(p) => PrimOr::Prim(*p),
+            Ty::Infer(v) => PrimOr::Var(vars.kind(*v)),
+            _ => return None,
+        };
+        let open = matches!((ty, &prim), (Ty::Infer(_), PrimOr::Var(VarKind::General)));
+        Some(Self {
+            by_ref: by_ref.filter(|_| !open),
+            prim,
+        })
+    }
+
+    fn may_be(&self, p: PrimTy) -> bool {
+        match self.prim {
+            PrimOr::Prim(own) => own == p,
+            PrimOr::Var(VarKind::General) => true,
+            PrimOr::Var(VarKind::Int) => p.is_integer(),
+            PrimOr::Var(VarKind::Float) => p.is_float(),
+        }
+    }
+
+    /// The operand's type for the primitive `p`, where it is known whether it is a reference.
+    fn of(&self, p: PrimTy) -> Option<Ty> {
+        let ty = Ty::Prim(p);
+        self.by_ref
+            .map(|by_ref| if by_ref { Ty::shared_ref(ty) } else { ty })
+    }
+}
+
+/// The built-in impl of the operator's trait `op` that could prove `ty: op<args>`: `core`'s
+/// for the primitives, each for the values and for a shared reference in place of either
+/// (`&i32: Add<i32>`), which gives the primitive: the left one's for a shift, whose operands
+/// may be of two integer types, the same for all the others. And `!: Not`. With a variable
+/// that several primitives fit there are several (`{integer}: Add<{integer}>`, `i32:
+/// Add<_>`), as rustc counts them.
+fn operator_impl(op: OpTrait, ty: &Ty, args: &[Ty], vars: &mut dyn Vars) -> Option<BuiltinImpl> {
+    let when = |ty: Ty, args: Vec<Ty>, output: Ty| BuiltinImpl::When {
+        ty,
+        args,
+        nested: Vec::new(),
+        output: Some(output),
+    };
+    if op == OpTrait::Not && ty.is_never() {
+        return Some(when(Ty::Never, Vec::new(), Ty::Never));
+    }
+    let left = OperandTy::new(ty, vars)?;
+    let right = match args.first() {
+        Some(rhs) => Some(OperandTy::new(rhs, vars)?),
+        None => None,
+    };
+    // The one primitive that `fits`, if only one does; `None` where none does.
+    let only = |fits: &dyn Fn(PrimTy) -> bool| {
+        let mut all = (PrimTy::ALL.into_iter()).filter(|&p| op.applies_to(p) && fits(p));
+        let first = all.next()?;
+        Some(all.next().is_none().then_some(first))
+    };
+    let (l, r) = match &right {
+        Some(right) if op.is_shift() => (only(&|p| left.may_be(p))?, only(&|p| right.may_be(p))?),
+        _ => {
+            let both = only(&|p| left.may_be(p) && right.as_ref().is_none_or(|r| r.may_be(p)))?;
+            (both, both)
+        }
+    };
+    let decided = l.zip(r).and_then(|(l, r)| {
+        let args = match &right {
+            Some(right) => vec![right.of(r)?],
+            None => Vec::new(),
+        };
+        Some(when(left.of(l)?, args, Ty::Prim(l)))
+    });
+    Some(decided.unwrap_or(BuiltinImpl::Several { nested: Vec::new() }))
 }
 
 impl BuiltinImpl {
@@ -363,6 +493,7 @@ impl BuiltinImpl {
                 ty: self_ty,
                 args: own,
                 nested,
+                ..
             } if self_ty == *ty && own == args => Some(nested),
             _ => None,
         }
@@ -833,28 +964,40 @@ impl ItemTypes {
     /// at the trait's arguments `args` (see [`BuiltinImpl`]); `None` for a trait without
     /// such rules, and where only the `impl` blocks or the bounds could prove it (a
     /// struct's or enum's own `impl Copy`, `i32: PartialEq<S>`). `ty` and `args` may have
-    /// inference variables; a type that is one itself is a literal's. `fresh` makes a new
-    /// variable, for a part of the impl the types do not decide.
+    /// the inference variables `vars`; nothing is known of a `ty` that is a general one. For
+    /// a trait without arguments every type a literal may be has the same impl, which does
+    /// not decide it.
     #[must_use]
     pub fn builtin_impl(
         &self,
         ty: &Ty,
         tr: DefId,
         args: &[Ty],
-        fresh: &mut dyn FnMut() -> Ty,
+        vars: &mut dyn Vars,
     ) -> Option<BuiltinImpl> {
-        let rule = match self.builtin_trait(tr)? {
-            BuiltinTrait::Copy | BuiltinTrait::Clone => copy_clone_rule(ty, self.derived(ty, tr))?,
-            BuiltinTrait::Eq | BuiltinTrait::Ord => {
-                if matches!(ty, Ty::Infer(_)) {
-                    return Some(BuiltinImpl::Several { nested: Vec::new() });
-                }
-                total_comparison_rule(ty, self.derived(ty, tr))?
+        if let Some(op) = self.op_trait(tr) {
+            return operator_impl(op, ty, args, vars);
+        }
+        let builtin = self.builtin_trait(tr)?;
+        let default = match ty {
+            Ty::Infer(v) => match vars.kind(*v) {
+                VarKind::General => return None,
+                VarKind::Int => Ty::I32,
+                VarKind::Float => Ty::F64,
+            },
+            _ => ty.clone(),
+        };
+        let rule = match builtin {
+            BuiltinTrait::Copy | BuiltinTrait::Clone => {
+                copy_clone_rule(&default, self.derived(ty, tr))?
             }
-            own @ (BuiltinTrait::PartialEq | BuiltinTrait::PartialOrd) => {
-                let ordered = own == BuiltinTrait::PartialOrd;
+            BuiltinTrait::Eq | BuiltinTrait::Ord => {
+                total_comparison_rule(&default, self.derived(ty, tr))?
+            }
+            BuiltinTrait::PartialEq | BuiltinTrait::PartialOrd => {
+                let ordered = builtin == BuiltinTrait::PartialOrd;
                 let derived = self.derived(ty, tr);
-                return comparison_impl(ty, args.first()?, tr, ordered, derived, fresh);
+                return comparison_impl(ty, args.first()?, tr, ordered, derived, vars);
             }
         };
         let nested = match rule {
@@ -874,38 +1017,13 @@ impl ItemTypes {
             ty: ty.clone(),
             args: Vec::new(),
             nested,
+            output: None,
         })
     }
 
-    /// [`ItemTypes::builtin_impl`] where `ty` may be a literal's inference variable, of the
-    /// kind `literal`: for a trait without arguments every type it may be has the same, which
-    /// does not decide it.
-    pub(crate) fn builtin_candidate(
-        &self,
-        ty: &Ty,
-        tr: DefId,
-        args: &[Ty],
-        literal: Option<VarKind>,
-        fresh: &mut dyn FnMut() -> Ty,
-    ) -> Option<BuiltinImpl> {
-        let default = match literal {
-            Some(VarKind::General) => return None,
-            Some(VarKind::Int) if args.is_empty() => Ty::I32,
-            Some(VarKind::Float) if args.is_empty() => Ty::F64,
-            _ => return self.builtin_impl(ty, tr, args, fresh),
-        };
-        let mut builtin = self.builtin_impl(&default, tr, args, fresh)?;
-        if let BuiltinImpl::When { ty: self_ty, .. } = &mut builtin {
-            self_ty.clone_from(ty);
-        }
-        Some(builtin)
-    }
-
-    /// [`ItemTypes::builtin_impl`] where nothing can be inferred: a part of the impl that
-    /// `ty` and `args` leave open is an error type, so an impl that has one is never for
-    /// them as they are.
+    /// [`ItemTypes::builtin_impl`] where nothing can be inferred ([`NoVars`]).
     fn known_builtin_impl(&self, ty: &Ty, tr: DefId, args: &[Ty]) -> Option<BuiltinImpl> {
-        self.builtin_impl(ty, tr, args, &mut || Ty::Error)
+        self.builtin_impl(ty, tr, args, &mut NoVars)
     }
 
     /// What the built-in or derived impl for exactly `ty: tr<args>` asks for, if there is
@@ -1722,21 +1840,19 @@ impl<T: Tr + Copy> Clone for W<T> { fn clone(&self) -> W<T> { loop {} } }
         let items = &r.items;
         let clone = items.lang_item(LangItem::Clone).unwrap();
         let copy = items.lang_item(LangItem::Copy).unwrap();
-        let var = Ty::Infer(crate::ty::TyVid(0));
+        let var = Ty::Infer(TyVid(2));
         let goal = |ty: &Ty, trait_| Goal {
             ty: ty.clone(),
             trait_,
             args: Vec::new(),
         };
-        let builtin = |ty: &Ty, tr| {
-            let mut fresh = || unreachable!("a trait without arguments");
-            items.builtin_impl(ty, tr, &[], &mut fresh)
-        };
+        let builtin = |ty: &Ty, tr| items.builtin_impl(ty, tr, &[], &mut Literals);
         let when = |ty: &Ty, nested| {
             Some(BuiltinImpl::When {
                 ty: ty.clone(),
                 args: Vec::new(),
                 nested,
+                output: None,
             })
         };
         let pair = Ty::Tuple(vec![Ty::BOOL, var.clone()].into());
@@ -1838,6 +1954,118 @@ impl<T: Tr + Copy> Clone for W<T> { fn clone(&self) -> W<T> { loop {} } }
         ("i32", "S", "i32: i32", "i32: i32"),
     ];
 
+    /// The variables of these tests: 0 to 2 are an integer literal's, a float literal's and
+    /// a general one, and a new one is 3.
+    struct Literals;
+
+    impl Vars for Literals {
+        fn kind(&mut self, v: TyVid) -> VarKind {
+            match v.0 {
+                0 => VarKind::Int,
+                1 => VarKind::Float,
+                _ => VarKind::General,
+            }
+        }
+
+        fn fresh(&mut self) -> Ty {
+            Ty::Infer(TyVid(3))
+        }
+    }
+
+    /// The impls of the operators' traits for the primitives, as rustc 1.99.1 counts them:
+    /// `L op R` and the impl's types and output, `several` or `none`. `{i}` and `{f}` are
+    /// literals, `_` a type still open.
+    #[test]
+    fn builtin_operator_impls() {
+        let (items, resolve) = with_prelude("struct S;");
+        let prim = |name: &str| match name {
+            "{i}" => Ty::Infer(TyVid(0)),
+            "{f}" => Ty::Infer(TyVid(1)),
+            "_" => Ty::Infer(TyVid(2)),
+            "S" => adt(&resolve, "S"),
+            "!" => Ty::Never,
+            name => Ty::Prim(PrimTy::from_name(name).unwrap()),
+        };
+        let parse = |t: &str| match (t.strip_prefix("&mut-"), t.strip_prefix("&&")) {
+            (Some(t), _) => Ty::mut_ref(prim(t)),
+            (_, Some(t)) => Ty::shared_ref(Ty::shared_ref(prim(t))),
+            _ => t
+                .strip_prefix('&')
+                .map_or_else(|| prim(t), |t| Ty::shared_ref(prim(t))),
+        };
+        for row in [
+            "i32 Add i32 = i32 Add i32 -> i32",
+            "i32 Add {i} = i32 Add i32 -> i32",
+            "{i} Add i64 = i64 Add i64 -> i64",
+            "{i} Add &i64 = i64 Add &i64 -> i64",
+            "&_ Add i64 = &i64 Add i64 -> i64",
+            "i64 Add &_ = i64 Add &i64 -> i64",
+            "&{f} Mul &f32 = &f32 Mul &f32 -> f32",
+            "{i} Add {i} = several",
+            "{i} Add &{i} = several",
+            "i32 Add _ = several",
+            "f64 Rem _ = several",
+            "{f} Sub {f} = several",
+            "{i} Add {f} = none",
+            "i32 Add {f} = none",
+            "i32 Add u8 = none",
+            "i32 Add &&i32 = none",
+            "&&i32 Add i32 = none",
+            "i32 Add &mut-i32 = none",
+            "&mut-i32 Add i32 = none",
+            "i32 Add S = none",
+            "S Add _ = none",
+            "bool Add bool = none",
+            "char Add {i} = none",
+            "bool BitAnd &bool = bool BitAnd &bool -> bool",
+            "bool BitOr _ = several",
+            "{i} BitXor bool = none",
+            "f64 BitAnd _ = none",
+            "u8 Shl i64 = u8 Shl i64 -> u8",
+            "&u8 Shr &i64 = &u8 Shr &i64 -> u8",
+            "u8 Shl {i} = several",
+            "{i} Shl u8 = several",
+            "u8 Shl bool = none",
+            "{f} Shl i32 = none",
+            "i8 Neg = i8 Neg -> i8",
+            "&f32 Neg = &f32 Neg -> f32",
+            "u8 Neg = none",
+            "&{i} Neg = several",
+            "bool Neg = none",
+            "! Neg = none",
+            "&_ Not = several",
+            "&bool Not = &bool Not -> bool",
+            "{f} Not = none",
+            "! Not = ! Not -> !",
+        ] {
+            let (asked, expected) = row.split_once(" = ").unwrap();
+            let words: Vec<&str> = asked.split(' ').collect();
+            let op = *(OpTrait::ALL.iter())
+                .find(|op| op.name() == words[1])
+                .unwrap();
+            let tr = resolve.core_item(CoreItem::Operator(op)).unwrap();
+            let args: Vec<Ty> = words.iter().skip(2).map(|t| parse(t)).collect();
+            let found = items.builtin_impl(&parse(words[0]), tr, &args, &mut Literals);
+            let shown = match found {
+                None => "none".to_owned(),
+                Some(BuiltinImpl::Several { nested }) if nested.is_empty() => "several".to_owned(),
+                Some(BuiltinImpl::When {
+                    ty,
+                    args,
+                    nested,
+                    output: Some(output),
+                }) if nested.is_empty() => {
+                    let args: Vec<String> = args.iter().map(|a| a.display(&resolve)).collect();
+                    let (ty, output) = (ty.display(&resolve), output.display(&resolve));
+                    let asked = [&[ty, words[1].to_owned()][..], &args].concat();
+                    format!("{} -> {output}", asked.join(" "))
+                }
+                other => panic!("{row}: {other:?}"),
+            };
+            assert_eq!(shown, expected, "{row}");
+        }
+    }
+
     /// The built-in comparison impls, with `_` for what is not known yet, as rustc 1.99.1
     /// infers them: the one that could apply, with what it asks for, or that there are
     /// several.
@@ -1862,14 +2090,14 @@ impl<T: Tr + Copy> Clone for W<T> { fn clone(&self) -> W<T> { loop {} } }
         for (row, inputs) in rows.iter().zip(sigs) {
             checked += 1;
             let open = |t: &Ty| match t {
-                Ty::Ref(_, t) => replace(t, &hole, &Ty::Infer(crate::ty::TyVid(0))),
+                Ty::Ref(_, t) => replace(t, &hole, &Ty::Infer(TyVid(0))),
                 other => panic!("{other:?}"),
             };
             let (ty, rhs) = (open(&inputs[0]), open(&inputs[1]));
             for (item, expected) in [(CoreItem::PartialEq, row.2), (CoreItem::PartialOrd, row.3)] {
                 let tr = resolve.core_item(item).unwrap();
-                let mut fresh = || Ty::Infer(crate::ty::TyVid(1));
-                let found = items.builtin_impl(&ty, tr, std::slice::from_ref(&rhs), &mut fresh);
+                let args = std::slice::from_ref(&rhs);
+                let found = items.builtin_impl(&ty, tr, args, &mut Literals);
                 let pair = |ty: &Ty, args: &[Ty]| {
                     format!("{}: {}", ty.display(&resolve), args[0].display(&resolve))
                 };
@@ -1877,7 +2105,9 @@ impl<T: Tr + Copy> Clone for W<T> { fn clone(&self) -> W<T> { loop {} } }
                     None => ("none".to_owned(), Vec::new()),
                     Some(BuiltinImpl::Never) => ("never".to_owned(), Vec::new()),
                     Some(BuiltinImpl::Several { nested }) => ("several".to_owned(), nested),
-                    Some(BuiltinImpl::When { ty, args, nested }) => (pair(&ty, &args), nested),
+                    Some(BuiltinImpl::When {
+                        ty, args, nested, ..
+                    }) => (pair(&ty, &args), nested),
                 };
                 assert!(nested.iter().all(|g| g.trait_ == tr));
                 let nested: Vec<String> = nested.iter().map(|g| pair(&g.ty, &g.args)).collect();

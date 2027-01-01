@@ -1,13 +1,15 @@
-//! Lowering of calls of the comparison traits' methods whose implementation is built in
-//! (decision 126): the primitives, references, arrays and slices have theirs as rules of
-//! the trait solver (`ItemTypes::builtin_impl`), without an `impl` block to call.
-//! Monomorphisation, where every type is known, makes each such call what that block
-//! would do: the operator for two primitives, the referents' own comparison for two
+//! Lowering of calls of the operators' traits' methods whose implementation is built in
+//! (decisions 126, 136): the primitives have theirs as rules of the trait solver
+//! (`ItemTypes::builtin_impl`), without an `impl` block to call, and for the comparison
+//! traits so do references, arrays and slices. Monomorphisation, where every type is known,
+//! makes each such call what that block would do. `add` and the others of `core::ops` are
+//! the operator on the primitives, or on those the references point to. For a comparison it
+//! is the operator for two primitives, the referents' own comparison for two
 //! references, a shim for two tuples ([`crate::shims`]), and for the rest a call of a
 //! private function of `library/core/cmp.sabi`. A derive is a rule of the solver too, whose
 //! methods are shims or the trait's provided ones.
 
-use sabiko_resolve::{CoreItem, DefId, PrimTy, ResolveResults};
+use sabiko_resolve::{CoreItem, DefId, OpTrait, PrimTy, ResolveResults};
 use sabiko_span::Span;
 use sabiko_types::traits::BuiltinTrait;
 use sabiko_types::{Mutability, Ty, TypeckResults};
@@ -33,7 +35,7 @@ pub(crate) fn operator(name: &str) -> Option<BinOp> {
 }
 
 /// Lowers the terminator `term` of the block with the statements `statements` when it calls
-/// a method of a comparison trait whose implementation is built in. The trait's calls are
+/// a method of an operator's trait whose implementation is built in. The trait's calls are
 /// resolved already ([`sabiko_types::ItemTypes::resolve_trait_call`]) and the generic
 /// arguments are concrete.
 pub(crate) fn lower(
@@ -64,6 +66,20 @@ pub(crate) fn lower(
         locals,
         span,
     };
+    if let Some(op) = (resolve.def(*func).parent).and_then(|tr| items.op_trait(tr)) {
+        term.kind = match *target {
+            Some(target) if !generic_args[0].is_never() => {
+                // A panic is located at the operator, or the call, as rustc's
+                // `#[track_caller]` on these methods does.
+                let value = block.operator(op, args);
+                block.assign(destination.clone(), value);
+                TerminatorKind::Goto { target }
+            }
+            // `!: Not`, of which no value exists.
+            _ => TerminatorKind::Unreachable,
+        };
+        return;
+    }
     let [a, b] = args.as_slice() else {
         return;
     };
@@ -110,14 +126,7 @@ pub(crate) fn lower(
                 term.kind = TerminatorKind::Goto { target };
                 return;
             }
-            let float = matches!(generic_args[0], Ty::Prim(p) if p.is_float());
-            *func = core(match (name, str_) {
-                ("cmp", true) => CoreItem::StrCmp,
-                ("cmp", false) => CoreItem::PrimCmp,
-                (_, true) => CoreItem::StrPartialCmp,
-                (_, false) if float => CoreItem::FloatPartialCmp,
-                (_, false) => CoreItem::PrimPartialCmp,
-            });
+            *func = core(ordering_helper(name, &generic_args[0]));
             // The functions for `str` are not generic; the others are for one type.
             generic_args.truncate(usize::from(!str_));
             *args = values.map(|v| block.reference(v)).into();
@@ -148,16 +157,27 @@ pub(crate) fn lower(
     }
 }
 
-/// Whether `func` is a comparison trait's method that a built-in implementation provides
-/// at the generic arguments `args`.
+/// The prelude's function for `cmp` or `partial_cmp`, whichever `name` is, of two values of
+/// the primitive `ty`.
+fn ordering_helper(name: &str, ty: &Ty) -> CoreItem {
+    match (name, ty) {
+        ("cmp", Ty::Prim(PrimTy::Str)) => CoreItem::StrCmp,
+        ("cmp", _) => CoreItem::PrimCmp,
+        (_, Ty::Prim(PrimTy::Str)) => CoreItem::StrPartialCmp,
+        (_, Ty::Prim(p)) if p.is_float() => CoreItem::FloatPartialCmp,
+        _ => CoreItem::PrimPartialCmp,
+    }
+}
+
+/// Whether `func` is the method of an operator's trait that a built-in implementation
+/// provides at the generic arguments `args`.
 fn is_builtin(func: DefId, args: &[Ty], resolve: &ResolveResults, typeck: &TypeckResults) -> bool {
     let items = &typeck.items;
     let Some(tr) = resolve.def(func).parent else {
         return false;
     };
-    items
-        .builtin_trait(tr)
-        .is_some_and(BuiltinTrait::is_comparison)
+    let compares = (items.builtin_trait(tr)).is_some_and(BuiltinTrait::is_comparison);
+    (compares || items.op_trait(tr).is_some())
         && args
             .split_first()
             .is_some_and(|(ty, rest)| items.selects_builtin(ty, tr, rest))
@@ -192,6 +212,24 @@ impl Block<'_> {
         });
         self.assign(Place::local(local), rvalue);
         Place::local(local)
+    }
+
+    /// The operator of the trait `op` on the values of `args`, each a primitive or a
+    /// reference to one.
+    fn operator(&mut self, op: OpTrait, args: &[Operand]) -> Rvalue {
+        let value = |arg: &Operand| match arg {
+            Operand::Copy(place) | Operand::Move(place)
+                if matches!(place_ty(place, self.locals), Ty::Ref(..)) =>
+            {
+                Operand::Copy(place.clone().deref())
+            }
+            arg => arg.clone(),
+        };
+        match (args, op.binary(), op.unary()) {
+            ([l, r], Some(op), _) => Rvalue::BinaryOp(op, value(l), value(r)),
+            ([operand], _, Some(op)) => Rvalue::UnaryOp(op, value(operand)),
+            _ => unreachable!("{op:?} of {} operands", args.len()),
+        }
     }
 
     /// The place holding the value of `op`: a constant (`"a"`) gets a temporary.

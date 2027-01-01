@@ -75,12 +75,12 @@
     │             ┬  
     │             ╰── expected `bool`, found `{integer}`
 ────╯
-[E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/operators.sabi:18:19 ]
+[E0306] Error: cannot calculate the remainder of `{float}` divided by `bool`
+    ╭─[ tests/ui/typeck/operators.sabi:18:13 ]
     │
- 18 │     let m = 1.5 % true; //~ ERROR E0300 mismatched types
-    │                   ──┬─  
-    │                     ╰─── expected `{float}`, found `bool`
+ 18 │     let m = 1.5 % true; //~ ERROR E0306 cannot calculate the remainder of `{float}` divided by `bool`
+    │             ─────┬────  
+    │                  ╰────── no implementation for `{float} % bool`
 ────╯
 [E0306] Error: binary operation `+` cannot be applied to type `P`
     ╭─[ tests/ui/typeck/operators.sabi:19:13 ]
@@ -110,10 +110,10 @@
     │             ───┬──  
     │                ╰──── no implementation for `bool << {integer}`
 ────╯
-[E0306] Error: binary operation `<<` cannot be applied to type `{float}`
+[E0306] Error: no implementation for `{integer} << {float}`
     ╭─[ tests/ui/typeck/operators.sabi:23:13 ]
     │
- 23 │     let u = 1 << 2.0; //~ ERROR E0306 binary operation `<<` cannot be applied to type `{float}`
+ 23 │     let u = 1 << 2.0; //~ ERROR E0306 no implementation for `{integer} << {float}`
     │             ────┬───  
     │                 ╰───── no implementation for `{integer} << {float}`
 ────╯

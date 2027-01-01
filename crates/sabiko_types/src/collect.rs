@@ -3,7 +3,9 @@
 
 use sabiko_ast::{ItemKind, NodeId, SelfKind, SourceFile, StructKind, Type, TypeKind, VariantData};
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
-use sabiko_resolve::{Builtin, CoreItem, DefId, DefKind, LangItem, PrimTy, Res, ResolveResults};
+use sabiko_resolve::{
+    Builtin, CoreItem, DefId, DefKind, LangItem, OpTrait, PrimTy, Res, ResolveResults,
+};
 use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
@@ -464,8 +466,10 @@ pub struct ItemTypes {
     scalar_impls: HashSet<DefId>,
     /// The language traits (decision 86).
     lang: HashMap<LangItem, DefId>,
-    /// The traits with impls that are rules of the solver.
+    /// The traits with impls that are rules of the solver, but the operators'.
     builtin_traits: HashMap<DefId, BuiltinTrait>,
+    /// The operators' traits, whose impls for the primitives are rules of the solver too.
+    op_traits: HashMap<DefId, OpTrait>,
     /// The bounds that hold in each function's signature and body: its own, its block's,
     /// and for a trait's member `Self: Trait<P..>`. Absent when there are none.
     param_envs: HashMap<DefId, Vec<Predicate>>,
@@ -886,7 +890,13 @@ impl ItemTypes {
         self.lang.get(&item).copied()
     }
 
-    /// Which of the traits with built-in impls `def` is, if any.
+    /// Which operator's trait `def` is, if any.
+    #[must_use]
+    pub fn op_trait(&self, def: DefId) -> Option<OpTrait> {
+        self.op_traits.get(&def).copied()
+    }
+
+    /// Which of the traits that can be derived, with built-in impls, `def` is, if any.
     #[must_use]
     pub fn builtin_trait(&self, def: DefId) -> Option<BuiltinTrait> {
         self.builtin_traits.get(&def).copied()
@@ -1434,6 +1444,11 @@ pub(crate) fn collect(
     ] {
         if let Some(tr) = resolve.core_item(item) {
             items.builtin_traits.insert(tr, builtin);
+        }
+    }
+    for op in OpTrait::ALL {
+        if let Some(tr) = resolve.core_item(CoreItem::Operator(op)) {
+            items.op_traits.insert(tr, op);
         }
     }
     for item in LangItem::ALL {

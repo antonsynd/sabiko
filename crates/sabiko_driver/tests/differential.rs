@@ -29,7 +29,7 @@ const RUSTC_PRELUDE: &str = "#![allow(nonstandard_style, unused, dead_code)]\n\
     fn Print<T: std::fmt::Display>(x: T) { print!(\"{x}\") }\n\
     fn PrintLine<T: std::fmt::Display>(x: T) { println!(\"{x}\") }\n\
     fn Panic(msg: &str) -> ! { panic!(\"{msg}\") }\n\
-    mod SabikoStd { pub use std::cmp::Ordering; } use SabikoStd::*;\n";
+    mod SabikoStd { pub use std::cmp::Ordering; pub use std::ops::{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Rem, Shl, Shr, Sub}; } use SabikoStd::*;\n";
 
 /// rustc error codes that belong to borrow checking (moves, loans, mutability,
 /// initialisation, lifetimes and elision). Anything else means the program is not the

@@ -68,12 +68,12 @@
     │            ┬  
     │            ╰── expected `f64`, found `{integer}`
 ────╯
-[E0300] Error: mismatched types
-    ╭─[ tests/ui/typeck/mismatched_types.sabi:23:17 ]
+[E0306] Error: cannot add `{float}` to `i32`
+    ╭─[ tests/ui/typeck/mismatched_types.sabi:23:13 ]
     │
- 23 │     let q = a + 1.5; //~ ERROR E0300 mismatched types
-    │                 ─┬─  
-    │                  ╰─── expected `i32`, found `{float}`
+ 23 │     let q = a + 1.5; //~ ERROR E0306 cannot add `{float}` to `i32`
+    │             ───┬───  
+    │                ╰───── no implementation for `i32 + {float}`
 ────╯
 [E0300] Error: mismatched types
     ╭─[ tests/ui/typeck/mismatched_types.sabi:24:19 ]

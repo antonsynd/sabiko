@@ -3,18 +3,18 @@
    │
  4 │     let _ = None == None; //~ ERROR E0313 type annotations needed
    │             ──────┬─────  
-   │                   ╰─────── cannot infer type for type parameter `Self` declared on the trait `PartialEq`
+   │                   ╰─────── cannot infer type
    │ 
-   │ Note: several `impl` blocks of the trait could apply: give the type an annotation
+   │ Note: cannot satisfy `_: PartialEq<_>`
 ───╯
 [E0313] Error: type annotations needed
    ╭─[ tests/ui/typeck/ambiguous_comparison_once.sabi:8:13 ]
    │
  8 │     let _ = [] == []; //~ ERROR E0313 type annotations needed
    │             ────┬───  
-   │                 ╰───── cannot infer type for type parameter `Self` declared on the trait `PartialEq`
+   │                 ╰───── cannot infer type
    │ 
-   │ Note: several `impl` blocks of the trait could apply: give the type an annotation
+   │ Note: cannot satisfy `_: PartialEq<_>`
 ───╯
 [E0313] Error: type annotations needed
     ╭─[ tests/ui/typeck/ambiguous_comparison_once.sabi:12:18 ]

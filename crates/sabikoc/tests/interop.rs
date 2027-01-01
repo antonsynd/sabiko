@@ -33,7 +33,7 @@ fn Print<T: std::fmt::Display>(x: T) { print!(\"{x}\") }
 fn PrintLine<T: std::fmt::Display>(x: T) { println!(\"{x}\") }
 #[track_caller]
 fn Panic(msg: &str) -> ! { panic!(\"{msg}\") }
-mod SabikoStd { pub use std::cmp::Ordering; } use SabikoStd::*;
+mod SabikoStd { pub use std::cmp::Ordering; pub use std::ops::{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Rem, Shl, Shr, Sub}; } use SabikoStd::*;
 ";
 
 /// The Roslyn compiler `scripts/setup-dotnet.sh` (and `.ps1`) installs, run on `dotnet`.

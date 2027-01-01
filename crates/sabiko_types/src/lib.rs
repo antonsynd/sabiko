@@ -727,7 +727,7 @@ fn F() -> i32 {
             msgs,
             [
                 "E0300 mismatched types [expected `i32`, found `bool`]",
-                "E0300 mismatched types [expected `{integer}`, found `bool`]",
+                "E0306 cannot add `bool` to `{integer}` [no implementation for `{integer} + bool`]",
                 "E0300 `if` and `else` have incompatible types [expected `{integer}`, found `bool`]",
                 "E0304 this function takes 2 arguments but 1 argument was supplied [expected 2 arguments]",
                 "E0300 mismatched types [expected `bool`, found `{integer}`]",

@@ -29,8 +29,8 @@
 //! silently.
 
 use sabiko_ast::{
-    Block, Expr, ExprKind, FieldDef, FnDecl, ImplDecl, Item, ItemKind, NodeId, Pat, PatKind, Path,
-    SourceFile, Stmt, StmtKind, StructKind, Type, TypeKind, VariantData,
+    BinOp, Block, Expr, ExprKind, FieldDef, FnDecl, ImplDecl, Item, ItemKind, NodeId, Pat, PatKind,
+    Path, SourceFile, Stmt, StmtKind, StructKind, Type, TypeKind, UnOp, VariantData,
 };
 use sabiko_diagnostics::{Diagnostic, DiagnosticSink, ErrorCode};
 use sabiko_span::fx::{HashMap, HashSet};
@@ -276,8 +276,9 @@ impl LangItem {
 /// An item of the `core` prelude the compiler itself refers to (rustc's `#[lang]` items):
 /// `e?` matches on `Option` or `Result`, returns one, and converts the error with
 /// `From::from` (decisions 93, 95); the comparison traits have built-in implementations,
-/// whose methods monomorphisation lowers to calls of the functions (decision 126). Found by
-/// name among the prelude's items, so a user item of the same name is never one.
+/// whose methods monomorphisation lowers to calls of the functions (decision 126), and so do
+/// the operators' (decision 136). Found by name among the prelude's items, so a user item of
+/// the same name is never one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CoreItem {
     /// `enum Option<T> { None, Some(T) }`
@@ -312,10 +313,148 @@ pub enum CoreItem {
     SlicePartialCmp,
     /// `fn SliceCmp<T>(a: &[T], b: &[T]) -> Ordering`.
     SliceCmp,
+    /// The trait of an operator.
+    Operator(OpTrait),
+}
+
+/// The trait of an arithmetic, bitwise, shift or unary operator, `library/core/ops.sabi`
+/// (decision 136). Its name there is the variant's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum OpTrait {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    BitAnd,
+    BitOr,
+    BitXor,
+    Shl,
+    Shr,
+    Neg,
+    Not,
+}
+
+impl OpTrait {
+    pub const ALL: [OpTrait; 12] = [
+        Self::Add,
+        Self::Sub,
+        Self::Mul,
+        Self::Div,
+        Self::Rem,
+        Self::BitAnd,
+        Self::BitOr,
+        Self::BitXor,
+        Self::Shl,
+        Self::Shr,
+        Self::Neg,
+        Self::Not,
+    ];
+
+    /// The trait of `a op b`; `None` for a comparison, `&&` and `||`.
+    #[must_use]
+    pub fn of_binary(op: BinOp) -> Option<Self> {
+        Self::ALL.into_iter().find(|tr| tr.binary() == Some(op))
+    }
+
+    /// The trait of `op a`.
+    #[must_use]
+    pub fn of_unary(op: UnOp) -> Self {
+        match op {
+            UnOp::Neg => Self::Neg,
+            UnOp::Not => Self::Not,
+        }
+    }
+
+    /// The binary operator it is the trait of.
+    #[must_use]
+    pub fn binary(self) -> Option<BinOp> {
+        Some(match self {
+            Self::Add => BinOp::Add,
+            Self::Sub => BinOp::Sub,
+            Self::Mul => BinOp::Mul,
+            Self::Div => BinOp::Div,
+            Self::Rem => BinOp::Rem,
+            Self::BitAnd => BinOp::BitAnd,
+            Self::BitOr => BinOp::BitOr,
+            Self::BitXor => BinOp::BitXor,
+            Self::Shl => BinOp::Shl,
+            Self::Shr => BinOp::Shr,
+            Self::Neg | Self::Not => return None,
+        })
+    }
+
+    /// The unary operator it is the trait of.
+    #[must_use]
+    pub fn unary(self) -> Option<UnOp> {
+        match self {
+            Self::Neg => Some(UnOp::Neg),
+            Self::Not => Some(UnOp::Not),
+            _ => None,
+        }
+    }
+
+    /// The trait's name.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Add => "Add",
+            Self::Sub => "Sub",
+            Self::Mul => "Mul",
+            Self::Div => "Div",
+            Self::Rem => "Rem",
+            Self::BitAnd => "BitAnd",
+            Self::BitOr => "BitOr",
+            Self::BitXor => "BitXor",
+            Self::Shl => "Shl",
+            Self::Shr => "Shr",
+            Self::Neg => "Neg",
+            Self::Not => "Not",
+        }
+    }
+
+    /// The name of its method.
+    #[must_use]
+    pub fn method(self) -> &'static str {
+        match self {
+            Self::Add => "add",
+            Self::Sub => "sub",
+            Self::Mul => "mul",
+            Self::Div => "div",
+            Self::Rem => "rem",
+            Self::BitAnd => "bitand",
+            Self::BitOr => "bitor",
+            Self::BitXor => "bitxor",
+            Self::Shl => "shl",
+            Self::Shr => "shr",
+            Self::Neg => "neg",
+            Self::Not => "not",
+        }
+    }
+
+    /// Whether it is `Shl` or `Shr`, whose operands may be of two types.
+    #[must_use]
+    pub fn is_shift(self) -> bool {
+        matches!(self, Self::Shl | Self::Shr)
+    }
+
+    /// Whether the primitive `p` implements the trait.
+    #[must_use]
+    pub fn applies_to(self, p: PrimTy) -> bool {
+        match self {
+            Self::Add | Self::Sub | Self::Mul | Self::Div | Self::Rem => p.is_numeric(),
+            Self::BitAnd | Self::BitOr | Self::BitXor | Self::Not => {
+                p.is_integer() || p == PrimTy::Bool
+            }
+            Self::Shl | Self::Shr => p.is_integer(),
+            Self::Neg => p.is_signed_int() || p.is_float(),
+        }
+    }
 }
 
 impl CoreItem {
-    pub const ALL: [CoreItem; 16] = [
+    /// All of them but the operators' traits.
+    const OTHERS: [CoreItem; 16] = [
         Self::Option,
         Self::Result,
         Self::From,
@@ -333,6 +472,13 @@ impl CoreItem {
         Self::SlicePartialCmp,
         Self::SliceCmp,
     ];
+
+    /// The one named `name` in the prelude.
+    fn from_name(name: &str) -> Option<Self> {
+        let operators = OpTrait::ALL.into_iter().map(Self::Operator);
+        let mut all = Self::OTHERS.into_iter().chain(operators);
+        all.find(|item| item.name() == name)
+    }
 
     /// The item's name in the prelude.
     #[must_use]
@@ -354,6 +500,7 @@ impl CoreItem {
             Self::SliceEq => "SliceEq",
             Self::SlicePartialCmp => "SlicePartialCmp",
             Self::SliceCmp => "SliceCmp",
+            Self::Operator(op) => op.name(),
         }
     }
 
@@ -794,9 +941,9 @@ impl ResolveResults {
     /// Which of the prelude's items the compiler refers to `def` is, if any.
     #[must_use]
     pub fn core_item_of(&self, def: DefId) -> Option<CoreItem> {
-        CoreItem::ALL
-            .into_iter()
-            .find(|&item| self.core_items.get(&item) == Some(&def))
+        self.core_items
+            .iter()
+            .find_map(|(&item, &d)| (d == def).then_some(item))
     }
 
     /// The definition of a language trait (decision 86).
@@ -1653,7 +1800,7 @@ impl Resolver<'_> {
             self.results.item_defs.insert(item.id, id);
             let core = self
                 .in_prelude
-                .then(|| CoreItem::ALL.into_iter().find(|c| c.name() == name.name))
+                .then(|| CoreItem::from_name(&name.name))
                 .flatten();
             if let Some(core) = core {
                 self.results.core_items.insert(core, id);

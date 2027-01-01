@@ -1,7 +1,7 @@
 // The fallback makes both literals `i32` before it selects `W<i32>: Tr<u8>`: the `1` is no
 // `u8`, and neither is the diverging `x` (#206).
 //@ rustc: E0277 E0308
-//@ sabiko: E0300 E0306
+//@ sabiko: E0306
 struct W<T> { X: T }
 
 trait Tr<U> { fn Go(&self) -> U; }

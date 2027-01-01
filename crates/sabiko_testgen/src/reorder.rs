@@ -503,6 +503,13 @@ impl FnCx<'_, '_> {
         }
     }
 
+    /// Whether the operator `e` calls a method the program may have written, which may
+    /// print.
+    fn calls_operator(&self, e: &Expr) -> bool {
+        self.types.operator_calls.contains_key(&e.id)
+            && self.types.generic_args[&e.id].iter().any(calls_own_method)
+    }
+
     #[allow(clippy::too_many_lines)]
     fn expr(&self, e: &Expr, mode: Mode, s: &mut Summary) {
         match &e.kind {
@@ -514,23 +521,21 @@ impl FnCx<'_, '_> {
             }
             ExprKind::Paren(x) | ExprKind::Field(x, _) => self.expr(x, mode, s),
             ExprKind::Unary(op, x) => {
-                if *op == UnOp::Neg {
-                    s.effect = true;
-                }
+                s.effect |= *op == UnOp::Neg || self.calls_operator(e);
                 self.expr(x, Mode::Read, s);
             }
             // A comparison that calls a method borrows its operands for the call, which is
             // an effect where the types may have a method of their own (one that prints).
-            ExprKind::Binary(_, a, b) if self.types.comparison_calls.contains_key(&e.id) => {
-                s.effect |= self.types.generic_args[&e.id].iter().any(calls_own_method);
+            ExprKind::Binary(op, a, b)
+                if op.is_comparison() && self.types.operator_calls.contains_key(&e.id) =>
+            {
+                s.effect |= self.calls_operator(e);
                 s.touch(Alias::Read);
                 self.expr(a, Mode::BorrowShared, s);
                 self.expr(b, Mode::BorrowShared, s);
             }
             ExprKind::Binary(op, a, b) => {
-                if may_panic(*op) {
-                    s.effect = true;
-                }
+                s.effect |= may_panic(*op) || self.calls_operator(e);
                 self.expr(a, Mode::Read, s);
                 self.expr(b, Mode::Read, s);
             }
@@ -685,7 +690,7 @@ fn may_panic(op: BinOp) -> bool {
     )
 }
 
-/// Whether comparing two values of type `ty` may call a method the program wrote: a
+/// Whether an operator on a value of type `ty` may call a method the program wrote: a
 /// struct, an enum or a type parameter is one of its parts.
 fn calls_own_method(ty: &Ty) -> bool {
     matches!(ty, Ty::Adt(..) | Ty::Param(_)) || ty.parts().iter().any(calls_own_method)
