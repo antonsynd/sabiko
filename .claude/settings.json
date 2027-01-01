@@ -9,6 +9,18 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|mcp__github__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "i=$(cat); case \"$i\" in *push*|*merge*|*\"gh api\"*|*mcp__github__*) f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/review_gate.py\"; [ ! -f \"$f\" ] || printf %s \"$i\" | python3 -I \"$f\" hook;; esac",
+            "timeout": 60
+          }
+        ]
+      }
     ]
   }
 }
