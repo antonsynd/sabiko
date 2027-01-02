@@ -1,5 +1,7 @@
 //! Golden tests over `tests/ui/**/*.sabi`. See `tests/ui/README.md` for the conventions.
 
+mod common;
+
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -217,9 +219,9 @@ fn ui() {
         root.display()
     );
     let bless = std::env::var_os("BLESS").is_some();
-    let failures: Vec<String> = files
-        .iter()
-        .filter_map(|p| run_one(&root, p, bless))
+    let failures: Vec<String> = common::parallel_map(&files, |p| run_one(&root, p, bless))
+        .into_iter()
+        .flatten()
         .collect();
     assert!(
         failures.is_empty(),

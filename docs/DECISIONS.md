@@ -151,6 +151,7 @@ the last one passes about 40 KB.
 | 136 | 2027-01-01 | [Arithmetic operators call the operator traits](decisions/131-140.md#136-arithmetic-operators-call-the-operator-traits) |
 | 137 | 2027-01-01 | [Compound assignments call the `*Assign` traits](decisions/131-140.md#137-compound-assignments-call-the-assign-traits) |
 | 138 | 2027-01-02 | [A bound's associated types are goals of their own](decisions/131-140.md#138-a-bounds-associated-types-are-goals-of-their-own) |
+| 139 | 2027-01-02 | [Mutation testing runs through nextest, the strongest tests first](decisions/131-140.md#139-mutation-testing-runs-through-nextest-the-strongest-tests-first) |
 
 ## Open
 

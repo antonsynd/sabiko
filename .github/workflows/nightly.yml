@@ -191,8 +191,9 @@ jobs:
   # ran as eight shards from run 25 (2026-11-10), when its 1786 mutants took up to 2h18m
   # per shard of four and ran one into the 150-minute limit (#125), and as twelve since
   # 2026-11-25, when its 2577 mutants needed about 27 runner-hours and eight shards
-  # finished 68 to 72% of them (#165, decision 108); the other crates run as four. Keep
-  # `shards` here and in mutants-score in step.
+  # finished 68 to 72% of them (#165, decision 108); the other crates run as four. In run
+  # 78 (2027-01-02) 3707 mutants needed 45 runner-hours; decision 139 makes that about 12.
+  # Keep `shards` here and in mutants-score in step.
   mutants:
     name: mutation testing (${{ matrix.crate }}, shard ${{ matrix.shard }}/${{ matrix.crate == 'sabiko_types' && 12 || 4 }})
     runs-on: ubuntu-latest
@@ -225,6 +226,8 @@ jobs:
       # toolchain fails the baseline instead of silently lowering the codegen score.
       SABIKO_REQUIRE_DOTNET: 1
       SABIKO_REQUIRE_RUSTC: 1
+      # As scripts/mutants.sh sets it; here too, so that the cache below is of such builds.
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.99.1
@@ -241,6 +244,9 @@ jobs:
       # relies on cargo-mutants' exit codes, as 27.1.0 writes them.
       - name: Install cargo-mutants
         run: cargo install cargo-mutants --locked --version 27.1.0
+      # It runs the tests of each mutant (.config/nextest.toml).
+      - name: Install cargo-nextest
+        run: cargo install cargo-nextest --locked --version 0.9.155
       - name: Mutation testing (one shard; mutants-score judges the crate)
         run: scripts/mutants.sh --shard ${{ matrix.shard }}/${{ matrix.crate == 'sabiko_types' && 12 || 4 }} ${{ matrix.crate }}
       - name: Upload mutants.out

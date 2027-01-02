@@ -1,4 +1,8 @@
-//! Helpers shared by the `sabiko_driver` integration tests.
+//! Helpers shared by the corpus-wide integration tests of `sabiko_driver`, `sabiko_mir` and
+//! `sabiko_codegen`.
+
+// Each test binary uses a part of them.
+#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;

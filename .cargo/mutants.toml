@@ -24,8 +24,9 @@ test_package = [
 timeout_multiplier = 3.0
 minimum_test_timeout = 60
 build_timeout_multiplier = 3.0
-# Match `-j 2` on a four-core runner.
-additional_cargo_test_args = ["--", "--test-threads=2"]
+# Not `cargo test`: the `mutants` profile of `.config/nextest.toml`, which the script selects,
+# runs the tests that catch most first and stops at the first failure (decision 139).
+test_tool = "nextest"
 # CI sets `RUSTFLAGS=-D warnings`; a mutant that leaves a variable unused must still build.
 cap_lints = true
 

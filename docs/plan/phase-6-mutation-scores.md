@@ -154,3 +154,16 @@ Tests kill 29 (seven new differential programs, two UI programs, additions to ex
 and unit tests for MIR that MIR building does not make), 13 went with code that did nothing or
 only saved a little time, and 3 are equivalent and excluded. No program showed the compiler
 itself to differ from rustc. The list is in the [January log](../testing/mutation-log-2027-01.md).
+
+## Mutation shards that finish (#315, decision 139)
+
+Status (2027-01-02): in nightly run 78 all twelve `sabiko_types` shards and two of four
+`sabiko_codegen` ones were cancelled at the 150-minute limit. cargo-nextest now runs the tests
+of each mutant, the ones that catch most first, and three corpus suites use every core. In
+samples a `sabiko_types` mutant takes 9 seconds instead of 44, a `sabiko_codegen` one 20
+instead of 47, with the same verdicts
+([how](../testing/mutation-testing.md#the-order-of-the-tests-315-decision-139)). `cargo test`
+gets faster too: `ui` takes 3 seconds instead of 9, codegen's `layout` 8 instead of 34.
+
+Not done: the survivors. Of the 2091 mutants of `sabiko_types` that build and that run 78
+tested, 136 were missed (93.5%, minimum 98%). The next nightly should be the first to list them all.

@@ -11,11 +11,18 @@
 # (missed.txt, caught.txt, outcomes.json, per-mutant logs). Extra cargo-mutants arguments
 # come from MUTANTS_ARGS, e.g. `MUTANTS_ARGS="-f check.rs"`.
 #
+# The tests run through cargo-nextest, with the `mutants` profile of .config/nextest.toml:
+# the tests that catch most for their time go first, and the first failure ends the run
+# (decision 139). The builds carry no debug information (CARGO_PROFILE_DEV_DEBUG=0), which
+# takes linking the test binaries from 10 seconds to 3.
+#
 # Each mutant's tests get an explicit timeout, test_timeout below (MUTANTS_TEST_TIMEOUT
-# overrides it). cargo-mutants would otherwise scale its baseline test run, which only
-# tests the mutated package, not the --test-package suites: the codegen baseline took 9 s
-# where the suites take over a minute, so every mutant the fast tests missed ran into the
-# 60 s floor and was counted as a timeout, that is as caught (nightly run 18).
+# overrides it), beside the limit that the nextest profile sets for each test: a mutant that
+# loops runs into that one first, and counts as caught. cargo-mutants would otherwise scale
+# its baseline test run, which only tests the mutated package, not the --test-package
+# suites: the codegen baseline took 9 s where the suites take over a minute, so every mutant
+# the fast tests missed ran into the 60 s floor and was counted as a timeout, that is as
+# caught (nightly run 18).
 #
 # --shard k/n runs the k-th of n round-robin shards of each crate's mutants (k from 0) and
 # reports that shard's counts without judging them: a shard's score is not the crate's.
@@ -98,20 +105,18 @@ minimum_score() {
     esac
 }
 # Seconds, per mutant's test run, so that a slow but passing suite is not mistaken for a
-# hang; a real hang costs the full limit. The slowest test packages, codegen's (sabikoc's
-# suites compile and run programs with both compilers), take about 2.5 minutes at
-# --test-threads=2 on a loaded four-core machine and less on an idle runner. sabiko_types'
-# take 34 s on the development machine since #165 (85 s before; the slowest passing
-# mutant on a runner took 97 s), so its 150 s keeps a factor of four while each of its
-# 17 to 19 spinning mutants costs half what it did.
+# hang. It is the last resort: a test that hangs is stopped by its own limit in
+# .config/nextest.toml. On a four-core machine all tests pass in 65 s for sabiko_types and
+# in 130 s for sabiko_codegen (sabikoc's suites compile and run programs with both
+# compilers); these limits are over four times that.
 test_timeout() {
     if [ -n "${MUTANTS_TEST_TIMEOUT:-}" ]; then
         echo "$MUTANTS_TEST_TIMEOUT"
         return
     fi
     case "$1" in
-        sabiko_borrowck | sabiko_codegen) echo 300 ;;
-        sabiko_types) echo 150 ;;
+        sabiko_borrowck | sabiko_types) echo 300 ;;
+        sabiko_codegen) echo 600 ;;
     esac
 }
 
@@ -326,7 +331,14 @@ if ! cargo mutants --version >/dev/null 2>&1; then
     exit 1
 fi
 
-# The memory cap (see the header): cargo runs each test binary through the host target's
+if ! cargo nextest --version >/dev/null 2>&1; then
+    echo "cargo-nextest is not installed: cargo install cargo-nextest --locked --version 0.9.155" >&2
+    exit 1
+fi
+export NEXTEST_PROFILE=mutants
+export CARGO_PROFILE_DEV_DEBUG=0
+
+# The memory cap (see the header): nextest runs each test through the host target's
 # runner, and the binary's children inherit prlimit's limits. No core dumps: a process
 # aborting at the cap would write gigabytes.
 limit_gib=$(memory_limit_gib)

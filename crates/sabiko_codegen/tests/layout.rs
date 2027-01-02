@@ -6,6 +6,9 @@
 //! for every program in the IL fixtures, the run-pass and run-time differential corpora and
 //! the benchmarks, in debug and release builds.
 
+#[path = "../../sabiko_driver/tests/common/mod.rs"]
+mod common;
+
 use std::path::{Path, PathBuf};
 
 use sabiko_codegen::{Options, OutputKind};
@@ -167,10 +170,10 @@ fn branches<'a>(lines: &[&'a str]) -> (Vec<(usize, &'a str)>, HashMap<&'a str, u
 
 #[test]
 fn only_loop_back_edges_branch_backwards() {
-    let mut checked = 0;
-    for path in corpus() {
+    let checked: usize = common::parallel_map(&corpus(), |path| {
+        let mut checked = 0;
         for overflow_checks in [true, false] {
-            let Some((bodies, il)) = compile(&path, overflow_checks) else {
+            let Some((bodies, il)) = compile(path, overflow_checks) else {
                 continue;
             };
             let by_name: HashMap<&str, &Body> =
@@ -202,7 +205,10 @@ fn only_loop_back_edges_branch_backwards() {
                 }
             }
         }
-    }
+        checked
+    })
+    .into_iter()
+    .sum();
     assert!(
         checked > 100,
         "only {checked} methods checked; corpus missing?"

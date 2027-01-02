@@ -1,6 +1,9 @@
 //! The validator accepts every program in the test corpus that type-checks, before and
 //! after simplification, and lowering upholds a few structural properties.
 
+#[path = "../../sabiko_driver/tests/common/mod.rs"]
+mod common;
+
 use std::path::{Path, PathBuf};
 
 use sabiko_diagnostics::DiagnosticSink;
@@ -79,13 +82,12 @@ fn lower_resolved(
 
 #[test]
 fn validator_accepts_corpus() {
-    let mut lowered = 0;
-    for path in corpus() {
-        let src = std::fs::read_to_string(&path).unwrap();
+    let lowered: usize = common::parallel_map(&corpus(), |path| {
+        let src = std::fs::read_to_string(path).unwrap();
         let Some((mut bodies, typeck, resolve, ast)) = lower_resolved(&src) else {
-            continue;
+            return 0;
         };
-        lowered += bodies.len();
+        let lowered = bodies.len();
         let errors = sabiko_mir::validate::validate_all(&bodies, &typeck);
         assert!(
             errors.is_empty(),
@@ -114,7 +116,10 @@ fn validator_accepts_corpus() {
             "{}: invalid MIR before code generation: {errors:#?}",
             path.display()
         );
-    }
+        lowered
+    })
+    .into_iter()
+    .sum();
     assert!(
         lowered > 10,
         "only {lowered} bodies lowered; corpus missing?"
@@ -123,14 +128,12 @@ fn validator_accepts_corpus() {
 
 #[test]
 fn structural_properties() {
-    let mut checked = 0;
-    for path in corpus() {
-        let src = std::fs::read_to_string(&path).unwrap();
+    let checked: usize = common::parallel_map(&corpus(), |path| {
+        let src = std::fs::read_to_string(path).unwrap();
         let Some((bodies, _)) = lower(&src) else {
-            continue;
+            return 0;
         };
         for body in &bodies {
-            checked += 1;
             let what = format!("{}::{}", path.display(), body.name);
             assert!(!body.blocks.is_empty(), "{what}: no bb0");
             let mut live = HashSet::default();
@@ -168,7 +171,10 @@ fn structural_properties() {
                 );
             }
         }
-    }
+        bodies.len()
+    })
+    .into_iter()
+    .sum();
     assert!(
         checked > 10,
         "only {checked} bodies checked; corpus missing?"
