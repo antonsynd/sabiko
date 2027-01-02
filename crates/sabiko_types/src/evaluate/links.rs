@@ -104,10 +104,7 @@ impl Evaluator<'_> {
             }
             let mut bindings = Bindings::default();
             let mut normal = Normal::default();
-            let r = self.normalize_ref(&written.of, depth, &mut bindings, &mut normal);
-            let equal = written
-                .output
-                .is_none_or(|out| self.equates(&r, out, depth, &mut bindings, &mut normal));
+            let (r, equal) = self.normalize_need(&written, depth, &mut bindings, &mut normal);
             links.append(&mut bindings.links);
             if normal.overflow {
                 return Err("an associated type in a bound has no end".to_owned());
@@ -205,21 +202,9 @@ impl ItemTypes {
         };
         let mut needs = Vec::new();
         for pred in preds {
-            let tys = std::iter::once(&pred.self_ty).chain(&pred.args);
-            needs.push(Need::from(TraitRef {
-                trait_: pred.trait_,
-                tys: tys.map(&mut at).collect(),
-            }));
-            for b in &pred.bindings {
-                let tys = std::iter::once(&pred.self_ty).chain(&b.args);
-                needs.push(Need {
-                    of: TraitRef {
-                        trait_: b.trait_,
-                        tys: tys.map(&mut at).collect(),
-                    },
-                    output: Some((b.item, at(&b.ty))),
-                });
-            }
+            needs.push(Need::of_bound(pred, &mut at));
+            let bindings = pred.bindings.iter();
+            needs.extend(bindings.map(|b| Need::of_binding(&pred.self_ty, b, &mut at)));
         }
         evaluator.links(needs)
     }

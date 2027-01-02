@@ -4190,12 +4190,7 @@ impl Resolver<'_> {
     /// The trait the bound or supertrait `tr` names, as [`Self::resolve_trait_ref`], and the
     /// types it says the trait's associated types are (`T: Add<Output = T>`).
     fn resolve_bound(&mut self, tr: &sabiko_ast::TraitRef) -> Option<DefId> {
-        let args = tr
-            .path
-            .generic_args
-            .iter()
-            .flat_map(sabiko_ast::GenericArgs::types);
-        for ty in args {
+        for ty in tr.types() {
             self.resolve_type(ty, true);
         }
         self.resolve_trait_name(tr)

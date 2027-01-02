@@ -4425,12 +4425,9 @@ impl<'a> FnCtxt<'a> {
     /// `args`, and what it says of associated types, each an obligation.
     fn require(&mut self, pred: &Predicate, params: &[DefId], args: &[Ty], span: Span) {
         for goal in pred.goals(params, args) {
-            let args = self.normalize_all(&goal.args, span);
-            let output = goal
-                .output
-                .map(|(item, ty)| (item, self.normalize(&ty, span)));
-            let mut bound = Obligation::new(goal.ty, goal.trait_, args, span, Cause::Bound);
-            bound.projection = output;
+            let goal = goal.map(|t| self.normalize(t, span));
+            let mut bound = Obligation::new(goal.ty, goal.trait_, goal.args, span, Cause::Bound);
+            bound.projection = goal.output;
             self.push_obligation(bound);
         }
     }
@@ -4952,8 +4949,8 @@ impl<'a> FnCtxt<'a> {
             let whole = Ty::Assoc(Box::new((item, args.clone())));
             match self.items.normalize_at(&whole, &self.env, depth) {
                 Ok(ty) => return ty,
-                // Two bounds say that it is different types.
-                Err(stuck) => open = stuck == Stuck::Ambiguous,
+                // Judged where the body's obligations are.
+                Err(stuck) => open = matches!(stuck, Stuck::Ambiguous | Stuck::Conflicting),
             }
         }
         // The same one again, whose types may have been decided since.
@@ -5003,10 +5000,8 @@ impl<'a> FnCtxt<'a> {
         let items = self.items;
         let goal = self.resolved_goal(ob);
         let Goal { ty, args, .. } = &goal;
-        let mut all = vec![ty.clone()];
-        all.extend(args.iter().cloned());
-        let found = if !all.iter().any(Ty::has_infer) {
-            let whole = Ty::Assoc(Box::new((item, all)));
+        let found = if !goal.types().any(Ty::has_infer) {
+            let whole = goal.projection(item);
             items.normalize_at(&whole, &self.env, ob.depth).ok()
         } else if matches!(ty, Ty::Infer(v) if self.infer.kind(*v) == VarKind::General) {
             None
@@ -5032,7 +5027,7 @@ impl<'a> FnCtxt<'a> {
                     }
                 }
                 [only] => {
-                    for (a, b) in only.iter().zip(&all) {
+                    for (a, b) in only.iter().zip(goal.types()) {
                         // The candidate was checked to fit.
                         let _ = self.infer.unify(a, b);
                     }
@@ -5069,7 +5064,12 @@ impl<'a> FnCtxt<'a> {
         }
         let shown = self.ty_str(&goal.projection(*item));
         let (want, have) = (self.ty_str(want), self.ty_str(&have));
-        let mut d = mismatch_error(ob.span, &shown, &want, &have);
+        let d = mismatch_error(ob.span, &shown, &want, &have);
+        self.error_required_for(d, ob);
+    }
+
+    /// Reports `d`, about the obligation `ob`, with the trait reference a block needs it for.
+    fn error_required_for(&mut self, mut d: Diagnostic, ob: &Obligation) {
         if let Some(required_for) = &ob.required_for {
             d = d.with_note(format!(
                 "required for {}",
@@ -5109,13 +5109,10 @@ impl<'a> FnCtxt<'a> {
                 .ok()?;
         }
         // What only the block's bounds say of its parameters, they say here too.
-        if imp.generics.iter().any(|&p| imp.is_projected(p)) {
-            let goals: Vec<Goal> = (imp.goals(&params).into_iter())
-                .filter(|g| g.output.is_some())
-                .collect();
+        if imp.projects() {
             let required_for = Rc::new(goal.clone());
-            for goal in goals {
-                self.register_nested(ob, &required_for, &goal);
+            for goal in imp.goals(&params).iter().filter(|g| g.output.is_some()) {
+                self.register_nested(ob, &required_for, goal);
             }
         }
         let ty = imp.assoc_ty(item).subst(&imp.generics, &params);
@@ -5125,16 +5122,7 @@ impl<'a> FnCtxt<'a> {
     /// Registers `goal`, a bound of the block that proves `ob`, whose trait reference is
     /// `required_for`, unless the root of `ob` led to it before.
     fn register_nested(&mut self, ob: &Obligation, required_for: &Rc<Goal>, goal: &Goal) {
-        let args = goal.args.iter();
-        let normal = Goal {
-            ty: goal.ty.clone(),
-            trait_: goal.trait_,
-            args: args
-                .map(|a| self.normalize_at(a, ob.span, ob.depth + 1))
-                .collect(),
-            output: (goal.output.as_ref())
-                .map(|(item, ty)| (*item, self.normalize_at(ty, ob.span, ob.depth + 1))),
-        };
+        let normal = goal.map(|t| self.normalize_at(t, ob.span, ob.depth + 1));
         let goal = self.resolve_goal(&normal);
         if !self.nested.insert((ob.root, goal.clone())) {
             return;
@@ -6779,21 +6767,19 @@ impl<'a> FnCtxt<'a> {
         let Some((item, out)) = &ob.projection else {
             return false;
         };
-        let mut args = vec![goal.ty.clone()];
-        args.extend(goal.args.iter().cloned());
-        let whole = Ty::Assoc(Box::new((*item, args.clone())));
-        let stuck = self.items.normalize_at(&whole, &self.env, ob.depth).err();
-        let known = !goal.types().any(Ty::has_infer);
-        if stuck != Some(Stuck::Overflow) && !(known && stuck == Some(Stuck::Ambiguous)) {
-            return false;
-        }
+        let whole = goal.projection(*item);
+        let endless = match self.items.normalize_at(&whole, &self.env, ob.depth) {
+            Err(Stuck::Overflow) => true,
+            Err(Stuck::Conflicting) => false,
+            Ok(_) | Err(Stuck::Ambiguous | Stuck::Unproved) => return false,
+        };
         let want = self.infer.resolve(out);
         self.infer.bind_error(out);
         if self.judged.insert((goal.clone(), ob.span)) {
-            let d = if stuck == Some(Stuck::Overflow) {
-                endless_error(self.resolve, *item, args, ob.span)
+            let d = if endless {
+                endless_error(self.resolve, &whole, ob.span)
             } else {
-                let want = if want.references_error() {
+                let want = if want.has_infer() || want.references_error() {
                     "_".to_owned()
                 } else {
                     self.ty_str(&want)
@@ -6815,7 +6801,7 @@ impl<'a> FnCtxt<'a> {
         let mut seen: HashSet<Goal> = HashSet::default();
         let mut pending = vec![(goal.clone(), ob.depth)];
         while let Some((goal, depth)) = pending.pop() {
-            if depth >= crate::traits::DEPTH_LIMIT || !seen.insert(goal.clone()) {
+            if depth >= DEPTH_LIMIT || !seen.insert(goal.clone()) {
                 continue;
             }
             if let Some((item, want)) = &goal.output {
@@ -6865,8 +6851,7 @@ impl<'a> FnCtxt<'a> {
 
     /// `goal`, as inference has decided its types.
     fn resolve_goal(&mut self, goal: &Goal) -> Goal {
-        goal.try_map(|t| Some(self.infer.resolve(t)))
-            .expect("always a type")
+        goal.map(|t| self.infer.resolve(t))
     }
 
     /// Whether `goal` (resolved) holds, `depth` confirmations below the bound it proves:
@@ -7150,13 +7135,7 @@ impl<'a> FnCtxt<'a> {
                 self.resolve.def(ob.trait_).name
             ));
         }
-        if let Some(required_for) = &ob.required_for {
-            d = d.with_note(format!(
-                "required for {}",
-                self.required_for_str(required_for)
-            ));
-        }
-        self.error(d);
+        self.error_required_for(d, ob);
     }
 
     /// How to make `goal`, the trait reference of an operator, hold, which fails: `core` has

@@ -1,0 +1,17 @@
+// The type of a local.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait It {
+    type X;
+}
+
+fn M<T>() -> T {
+    loop {}
+}
+
+fn F<T: It<X = u8> + It<X = i32>>(t: T) {
+    let x: T::X = M();
+}
+
+fn Main() {}

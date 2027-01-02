@@ -26,7 +26,7 @@ use sabiko_span::fx::{HashMap, HashSet};
 
 use crate::collect::{heads_are_knowable, Head, ImplDef, ItemTypes};
 use crate::infer::{InferCtxt, VarKind};
-use crate::traits::{BuiltinImpl, Goal, Predicate, Solution, Stuck, Vars, DEPTH_LIMIT};
+use crate::traits::{Binding, BuiltinImpl, Goal, Predicate, Solution, Stuck, Vars, DEPTH_LIMIT};
 use crate::ty::{Mutability, Ty, TyVid};
 use links::{Origin, ERASED};
 
@@ -151,6 +151,35 @@ impl From<TraitRef> for Need {
 }
 
 impl Need {
+    /// `self_ty: trait_<args>`, and with `output` what its associated type has to be, with
+    /// what `term` makes of each type.
+    fn new<'t>(
+        self_ty: &'t Ty,
+        trait_: DefId,
+        args: &'t [Ty],
+        output: Option<(DefId, &'t Ty)>,
+        mut term: impl FnMut(&'t Ty) -> TermId,
+    ) -> Self {
+        let tys = std::iter::once(self_ty).chain(args);
+        Self {
+            of: TraitRef {
+                trait_,
+                tys: tys.map(&mut term).collect(),
+            },
+            output: output.map(|(item, ty)| (item, term(ty))),
+        }
+    }
+
+    /// What the bound `pred` asks of its type, without what it says of associated types.
+    fn of_bound<'t>(pred: &'t Predicate, term: impl FnMut(&'t Ty) -> TermId) -> Self {
+        Self::new(&pred.self_ty, pred.trait_, &pred.args, None, term)
+    }
+
+    /// What the binding `b` of a bound asks of the type `self_ty`.
+    fn of_binding<'t>(self_ty: &'t Ty, b: &'t Binding, term: impl FnMut(&'t Ty) -> TermId) -> Self {
+        Self::new(self_ty, b.trait_, &b.args, Some((b.item, &b.ty)), term)
+    }
+
     fn types(&self) -> impl Iterator<Item = TermId> + '_ {
         let output = self.output.iter().map(|&(_, ty)| ty);
         self.of.tys.iter().copied().chain(output)
@@ -550,6 +579,16 @@ impl Terms {
                 .is_some_and(|mut parts| parts.all(|(x, y)| self.generalises(x, y, seen)))
     }
 
+    /// What is known of the types of `need` under `bindings`: a key that is another one only
+    /// when more is, not for other variables. (The type of its output is beside the others.)
+    fn known_types(&mut self, need: &Need, bindings: &Bindings) -> TraitRef {
+        let need = self.resolve_need(need, bindings);
+        self.canonical(&TraitRef {
+            trait_: need.of.trait_,
+            tys: need.types().collect(),
+        })
+    }
+
     /// `r` with its variables numbered in the order they are met: the same for two trait
     /// references that differ only in which variables they have, whose answers are the same.
     fn canonical(&mut self, r: &TraitRef) -> TraitRef {
@@ -741,6 +780,9 @@ struct Normal {
     height: usize,
     /// Whether inference leaves an associated type open; a new variable stands for it.
     open: bool,
+    /// Whether the bounds in scope say that an associated type, of a trait reference that is
+    /// known, is different types; it is open too.
+    conflict: bool,
     overflow: bool,
     /// The outermost place in the stack of a trait reference whose associated type was met
     /// while that type was being decided (or, in coherence, while the reference was being
@@ -752,6 +794,16 @@ impl Normal {
     /// Adds the cycle of what was normalised for this.
     fn meets(&mut self, cycle: Option<usize>) {
         self.cycle = self.cycle.into_iter().chain(cycle).min();
+    }
+
+    /// Adds what normalising the type an associated type stands for, one confirmation
+    /// below this, found.
+    fn absorb(&mut self, nested: &Normal) {
+        self.height = self.height.max(nested.height + 1);
+        self.open |= nested.open;
+        self.conflict |= nested.conflict;
+        self.overflow |= nested.overflow;
+        self.meets(nested.cycle);
     }
 }
 
@@ -958,10 +1010,10 @@ impl<'a> Evaluator<'a> {
 
     /// What `goal` asks for.
     fn ask_goal(&mut self, goal: &Goal) -> Need {
-        Need {
-            of: self.ask(&goal.ty, goal.trait_, &goal.args),
-            output: (goal.output.as_ref()).map(|(item, ty)| (*item, self.ask_ty(ty))),
-        }
+        let output = goal.output.as_ref().map(|(item, ty)| (*item, ty));
+        Need::new(&goal.ty, goal.trait_, &goal.args, output, |t| {
+            self.ask_ty(t)
+        })
     }
 
     /// Whether all of `goals` hold, `depth` confirmations below the bound they prove: at known
@@ -1033,24 +1085,16 @@ impl<'a> Evaluator<'a> {
         let mut next = 0;
         let mut confirmed = 0;
         while let Some((written, depth, tried)) = pending.get(next).cloned() {
-            let known = self.terms.resolve_need(&written, bindings);
-            let known = TraitRef {
-                trait_: known.of.trait_,
-                tys: known.types().collect(),
-            };
-            let known = Some(self.terms.canonical(&known));
+            let known = Some(self.terms.known_types(&written, bindings));
             if tried == known {
                 next += 1;
                 continue;
             }
             pending[next].2 = known;
             let floor = self.terms.kinds.len();
-            let known = bindings.vars.len();
+            let bound_before = bindings.vars.len();
             let mut normal = Normal::default();
-            let r = self.normalize_ref(&written.of, depth, bindings, &mut normal);
-            let equal = written
-                .output
-                .map(|output| self.equates(&r, output, depth, bindings, &mut normal));
+            let (r, equal) = self.normalize_need(&written, depth, bindings, &mut normal);
             self.steps += 1;
             if normal.overflow
                 || depth >= DEPTH_LIMIT
@@ -1064,11 +1108,11 @@ impl<'a> Evaluator<'a> {
                     pending.push((needed, depth, None));
                 }
             }
-            let mut narrows = bindings.vars.len() > known;
-            if let Some(equal) = equal {
-                if !equal {
-                    return Fulfilled::No;
-                }
+            let mut narrows = bindings.vars.len() > bound_before;
+            if !equal {
+                return Fulfilled::No;
+            }
+            if written.output.is_some() {
                 // An open type was made equal to nothing that is known.
                 if normal.open {
                     next += 1;
@@ -1190,6 +1234,9 @@ impl<'a> Evaluator<'a> {
             Answer::Cycle if self.asked.is_empty() => return Err(Stuck::Overflow),
             Answer::Yes | Answer::Open | Answer::Cycle => {}
         }
+        if normal.conflict {
+            return Err(Stuck::Conflicting);
+        }
         if normal.open || bindings.narrows(asked) {
             return Err(Stuck::Ambiguous);
         }
@@ -1199,6 +1246,25 @@ impl<'a> Evaluator<'a> {
             None => Ty::Error,
         });
         ty.ok_or(Stuck::Overflow)
+    }
+
+    /// What the parameters of the `i`th block of `tr`, whose header matches `ty: tr<args>`,
+    /// stand for there, those included that only its bounds' bindings say; an error type
+    /// for one that nothing decides.
+    pub(crate) fn block_args(
+        &mut self,
+        i: usize,
+        ty: &Ty,
+        tr: DefId,
+        args: &[Ty],
+    ) -> Option<Vec<Ty>> {
+        let r = self.ask(ty, tr, args);
+        let mut block = self.nth_block(i, &r)?;
+        self.read_bindings(&mut block, 1);
+        let params = block.params.iter();
+        params
+            .map(|&p| self.terms.ty(p, &mut |_, _| Ty::Error))
+            .collect()
     }
 
     /// The candidates of `r` that may prove it, `depth` confirmations below the root (rustc's
@@ -1430,9 +1496,7 @@ impl<'a> Evaluator<'a> {
                 // What only an open bound of the block says is as open.
                 out.open |= only.projects && self.terms.has_var_from(own, ty);
                 height = height.max(nested.height + 1);
-                out.open |= nested.open;
-                out.overflow |= nested.overflow;
-                out.meets(nested.cycle);
+                out.absorb(&nested);
                 ty
             }
         };
@@ -1473,16 +1537,14 @@ impl<'a> Evaluator<'a> {
         let (ty, candidate) = found.pop()?;
         out.proved.push(r.clone());
         if several {
+            out.conflict |= !r.tys.iter().any(|&t| self.terms.has_infer(t));
             return Some(self.open_type(out));
         }
         bindings.extend(candidate);
         // A supertrait's may name another associated type.
         let mut nested = Normal::default();
         let ty = self.normalize(ty, depth + 1, bindings, &mut nested);
-        out.height = out.height.max(nested.height + 1);
-        out.open |= nested.open;
-        out.overflow |= nested.overflow;
-        out.meets(nested.cycle);
+        out.absorb(&nested);
         Some(ty)
     }
 
@@ -1492,10 +1554,7 @@ impl<'a> Evaluator<'a> {
         let mut out = Vec::new();
         for pred in self.env {
             for b in self.items.implied_bindings(pred) {
-                out.push(Need {
-                    of: self.ask(&pred.self_ty, b.trait_, &b.args),
-                    output: Some((b.item, self.ask_ty(&b.ty))),
-                });
+                out.push(Need::of_binding(&pred.self_ty, &b, |t| self.ask_ty(t)));
             }
         }
         // One may say what an associated type that another names is (`trait Sub: Sup<X =
@@ -1536,6 +1595,21 @@ impl<'a> Evaluator<'a> {
         }
     }
 
+    /// The trait reference of `need`, normalised `depth` confirmations below the root, and
+    /// whether its associated type can be what it asks for, which decides variables.
+    fn normalize_need(
+        &mut self,
+        need: &Need,
+        depth: usize,
+        bindings: &mut Bindings,
+        out: &mut Normal,
+    ) -> (TraitRef, bool) {
+        let r = self.normalize_ref(&need.of, depth, bindings, out);
+        let output = need.output;
+        let equal = output.is_none_or(|output| self.equates(&r, output, depth, bindings, out));
+        (r, equal)
+    }
+
     /// Makes the associated type `item` of `r` (normalised) the type `want`, `depth`
     /// confirmations below the root; whether it can be. What it is may be left open (`out`).
     fn equates(
@@ -1559,11 +1633,8 @@ impl<'a> Evaluator<'a> {
             return;
         }
         for need in c.nested.iter().take_while(|n| n.output.is_some()) {
-            let Some(output) = need.output else { continue };
-            let mut normal = Normal::default();
-            let r = self.normalize_ref(&need.of, depth, &mut c.bindings, &mut normal);
-            // Whether the two are the same is judged with the block's other bounds.
-            self.equates(&r, output, depth, &mut c.bindings, &mut normal);
+            // Whether the two types are the same is judged with the block's other bounds.
+            self.normalize_need(need, depth, &mut c.bindings, &mut Normal::default());
         }
         let mut done = HashMap::default();
         for param in &mut c.params {
@@ -1775,20 +1846,17 @@ impl<'a> Evaluator<'a> {
         for need in needs {
             let mut normal = Normal::default();
             let own;
-            let r = if normalize {
-                own = self.normalize_ref(&need.of, depth, bindings, &mut normal);
-                &own
+            let (r, equal) = if normalize {
+                own = self.normalize_need(need, depth, bindings, &mut normal);
+                (&own.0, own.1)
             } else {
-                &need.of
+                (&need.of, true)
             };
-            let equal = need
-                .output
-                .is_none_or(|output| self.equates(r, output, depth, bindings, &mut normal));
             if normal.overflow {
                 return Found::anywhere(Answer::Overflow);
             }
+            all.height = all.height.max(normal.height + 1);
             if !equal {
-                all.height = all.height.max(normal.height + 1);
                 all.answer = Answer::No;
                 all.head = NOWHERE;
                 return all;
@@ -1796,7 +1864,6 @@ impl<'a> Evaluator<'a> {
             if need.output.is_some() && normal.open {
                 all.answer = all.answer.max(Answer::Open);
             }
-            all.height = all.height.max(normal.height + 1);
             for (i, r) in normal.proved.iter().chain([r]).enumerate() {
                 let head = normal.cycle.filter(|_| i == normal.proved.len());
                 let found = match head {
@@ -2040,23 +2107,12 @@ impl<'a> Evaluator<'a> {
         // In the order of [`ImplDef::goals`].
         let mut nested = Vec::with_capacity(imp.preds.len());
         for (self_ty, b) in imp.bindings() {
-            let tys = std::iter::once(self_ty).chain(&b.args);
-            let need = Need {
-                of: TraitRef {
-                    trait_: b.trait_,
-                    tys: tys.map(|t| header.instantiate(terms, t, false)).collect(),
-                },
-                output: Some((b.item, header.instantiate(terms, &b.ty, false))),
-            };
+            let need = Need::of_binding(self_ty, b, |t| header.instantiate(terms, t, false));
             nested.push(terms.resolve_need(&need, &header.bindings));
         }
         for pred in &imp.preds {
-            let tys = std::iter::once(&pred.self_ty).chain(&pred.args);
-            let of = TraitRef {
-                trait_: pred.trait_,
-                tys: tys.map(|t| header.instantiate(terms, t, false)).collect(),
-            };
-            nested.push(terms.resolve_ref(&of, &header.bindings).into());
+            let need = Need::of_bound(pred, |t| header.instantiate(terms, t, false));
+            nested.push(terms.resolve_need(&need, &header.bindings));
         }
         Some(Candidate {
             nested,

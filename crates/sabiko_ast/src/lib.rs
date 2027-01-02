@@ -89,6 +89,19 @@ pub struct TraitRef {
     pub path: Path,
 }
 
+impl TraitRef {
+    /// The trait's arguments (decision 95), and the types the associated types of a bound
+    /// are (decision 138).
+    pub fn types(&self) -> impl Iterator<Item = &Type> {
+        self.path.generic_args.iter().flat_map(GenericArgs::types)
+    }
+
+    /// What a bound says of associated types.
+    pub fn bindings(&self) -> impl Iterator<Item = &AssocBinding> {
+        self.path.generic_args.iter().flat_map(|a| &a.bindings)
+    }
+}
+
 /// `T: A + B` in a `where` clause.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WherePredicate {

@@ -425,16 +425,6 @@ fn check_trait_items_lowered(
     sink.emit(unreported_error(item.span, note));
 }
 
-/// The arguments of a generic trait named in a bound, a supertrait or an `impl` header
-/// (decision 95), and the types a bound gives its associated types (decision 138), whose
-/// array lengths [`signature_lens`] evaluates.
-fn trait_args(tr: &sabiko_ast::TraitRef) -> impl Iterator<Item = &sabiko_ast::Type> {
-    tr.path
-        .generic_args
-        .iter()
-        .flat_map(sabiko_ast::GenericArgs::types)
-}
-
 /// The bounds of `generics` and of a `where` clause.
 fn bounds_of<'a>(
     generics: &'a [sabiko_ast::GenericParam],
@@ -451,7 +441,7 @@ fn bound_args<'a>(
     generics: &'a [sabiko_ast::GenericParam],
     clause: &'a [sabiko_ast::WherePredicate],
 ) -> impl Iterator<Item = &'a sabiko_ast::Type> {
-    bounds_of(generics, clause).flat_map(trait_args)
+    bounds_of(generics, clause).flat_map(sabiko_ast::TraitRef::types)
 }
 
 /// Every array length written in an item signature (parameter and return types, fields,
@@ -560,12 +550,12 @@ fn signature_types<'a>(item: &'a sabiko_ast::Item, types: &mut Vec<&'a sabiko_as
         ItemKind::AssocType(a) => types.extend(a.ty.iter()),
         ItemKind::Impl(imp) => {
             types.push(&imp.self_ty);
-            types.extend(imp.trait_ref.iter().flat_map(trait_args));
+            types.extend(imp.trait_ref.iter().flat_map(sabiko_ast::TraitRef::types));
             types.extend(bound_args(&imp.generics, &imp.where_clause));
         }
         ItemKind::Trait(t) => {
             types.extend(t.generics.iter().filter_map(|g| g.default.as_ref()));
-            types.extend(t.supertraits.iter().flat_map(trait_args));
+            types.extend(t.supertraits.iter().flat_map(sabiko_ast::TraitRef::types));
         }
         ItemKind::Use(_) => {}
     }

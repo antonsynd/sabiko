@@ -1,0 +1,17 @@
+// The type of a block, whose bounds are an error themselves.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait It {
+    type X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: It<X = u8> + It<X = i32>> It for W<T> {
+    type X = T::X;
+}
+
+fn Main() {}

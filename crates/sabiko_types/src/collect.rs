@@ -10,7 +10,9 @@ use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
 use crate::assoc::BoundPaths;
-use crate::traits::{may_be_same, meet, Binding, BuiltinTrait, Goal, Meet, Predicate, Solution};
+use crate::traits::{
+    may_be_same, meet, Binding, BuiltinTrait, Goal, Meet, Predicate, Solution, Stuck,
+};
 use crate::ty::{Mutability, Ty};
 
 /// What lowering a type written in a signature needs besides the resolver's tables: the
@@ -1978,20 +1980,19 @@ fn check_bound_args(
     let Some(arg) = pred.types().find(|a| a.has_ref()) else {
         return;
     };
-    if reported.insert(pred.span) {
-        sink.emit(
-            Diagnostic::error(
-                ErrorCode::UNSUPPORTED_SYNTAX,
-                if pred.args.contains(arg) {
-                    "not yet supported: a reference in a bound's trait arguments"
-                } else {
-                    "not yet supported: a reference in a bound's associated type"
-                },
-            )
-            .with_label(pred.span, format!("`{}`", arg.display(resolve)))
-            .with_note("a reference in a bound needs a named lifetime, which waits for lifetimes (Phase 9); see docs/PLAN.md"),
-        );
-    }
+    reported.insert(pred.span);
+    sink.emit(
+        Diagnostic::error(
+            ErrorCode::UNSUPPORTED_SYNTAX,
+            if pred.args.contains(arg) {
+                "not yet supported: a reference in a bound's trait arguments"
+            } else {
+                "not yet supported: a reference in a bound's associated type"
+            },
+        )
+        .with_label(pred.span, format!("`{}`", arg.display(resolve)))
+        .with_note("a reference in a bound needs a named lifetime, which waits for lifetimes (Phase 9); see docs/PLAN.md"),
+    );
 }
 
 /// The bound `p` with its type and its trait's arguments lowered.
@@ -2054,7 +2055,7 @@ fn check_concrete_bounds(
             continue;
         }
         for binding in pred.bindings.iter().filter(|b| !b.ty.has_param()) {
-            let goal = binding.clone().goal(pred.self_ty.clone());
+            let goal = binding.goal(&pred.self_ty);
             if let Some(d) = check_binding(resolve, items, &goal, &[], pred.span) {
                 sink.emit(d);
             }
@@ -2233,12 +2234,8 @@ pub(crate) fn lower_trait_args(
                 .collect()
         });
     args.truncate(t.params.len());
-    let mut params = vec![t.self_param];
-    params.extend(&t.params);
     while args.len() < t.params.len() {
-        let mut subst = vec![self_ty.clone()];
-        subst.extend(args.iter().cloned());
-        subst.resize(params.len(), Ty::Error);
+        let (params, subst) = t.at(self_ty, &args);
         let default = t.defaults[args.len()]
             .as_ref()
             .map_or(Ty::Error, |d| d.subst(&params, &subst));
@@ -2257,8 +2254,8 @@ fn lower_bindings(
     resolve: &ResolveResults,
     lens: &ArrayLens,
 ) -> Vec<Binding> {
-    let bindings = written.path.generic_args.iter().flat_map(|a| &a.bindings);
-    bindings
+    written
+        .bindings()
         .filter_map(|b| {
             let of = (self_ty, tr, args);
             let found = crate::assoc::bound_item(resolve, items, of, &b.name.name);
@@ -2459,7 +2456,7 @@ fn never_holds(
     }
     pred.bindings.iter().any(|b| {
         let goal = b.map(|t| crate::traits::apply(t, vars, subst));
-        let goal = goal.goal(self_ty.clone());
+        let goal = goal.goal(&self_ty);
         // Another crate may come to say what the type is otherwise (rustc's ambiguity).
         knowable(resolve, goal.trait_, &self_ty, &goal.args, vars)
             && items.never_equal(resolve, &goal, vars)
@@ -2775,7 +2772,7 @@ fn check_supertraits_of(
         );
     }
     for binding in items.super_bindings(imp.trait_, &imp.self_ty, &imp.trait_args) {
-        let goal = binding.goal(imp.self_ty.clone());
+        let goal = binding.goal(&imp.self_ty);
         if let Some(d) = check_binding(resolve, items, &goal, &imp.preds, imp.span) {
             sink.emit(d.with_note(format!("required by a bound in `{name}`")));
         }
@@ -2793,7 +2790,7 @@ fn check_binding(
     env: &[Predicate],
     span: Span,
 ) -> Option<Diagnostic> {
-    let goal = goal.try_map(|t| Some(at_block(items, t, env)))?;
+    let goal = goal.map(|t| at_block(items, t, env));
     let (item, want) = goal.output.as_ref()?;
     let solution = items.holds_at(&goal, env, 0);
     if solution == Solution::Yes
@@ -2808,11 +2805,7 @@ fn check_binding(
             let have = have.display(resolve);
             Some(crate::traits::mismatch_error(span, &shown, &want, &have))
         }
-        Err(crate::traits::Stuck::Ambiguous)
-            if items.holds_in_env(&goal.ty, goal.trait_, &goal.args, env) =>
-        {
-            Some(crate::traits::conflict_error(span, &shown, &want))
-        }
+        Err(Stuck::Conflicting) => Some(crate::traits::conflict_error(span, &shown, &want)),
         Err(_) => None,
     }
 }
@@ -2824,38 +2817,40 @@ fn check_binding(
 /// the block's own trait reference: `impl<T: It<X = u8> + It<X = i32>> Tr for W<T>` is an
 /// error, where a function with such bounds is only one where it uses `T::X`.
 fn check_said_bindings(resolve: &ResolveResults, items: &ItemTypes, sink: &mut DiagnosticSink) {
+    let failed = |pred: &Predicate, bindings: &[Binding], env: &[Predicate]| {
+        let mut goals = bindings.iter().map(|b| b.goal(&pred.self_ty));
+        let d = goals.find_map(|goal| check_binding(resolve, items, &goal, env, pred.span))?;
+        Some((pred.span, d))
+    };
     let mut seen: HashSet<Span> = HashSet::default();
-    let mut check = |pred: &Predicate, bindings: Vec<Binding>, env: &[Predicate]| {
-        let failed = bindings.into_iter().find_map(|binding| {
-            let goal = binding.goal(pred.self_ty.clone());
-            check_binding(resolve, items, &goal, env, pred.span)
-        });
-        let Some(d) = failed else { return false };
-        if seen.insert(pred.span) {
+    let mut report = |failed: Option<(Span, Diagnostic)>| {
+        if let Some((_, d)) = failed.filter(|(span, _)| seen.insert(*span)) {
             sink.emit(d);
         }
-        true
     };
-    let said = |p: &Predicate| items.super_bindings(p.trait_, &p.self_ty, &p.args);
     for imp in &items.impls {
         let env = items.param_env(imp.def);
-        // One for a block, as each of two that differ would be reported.
-        let _ = (imp.preds.iter()).any(|pred| check(pred, pred.bindings.clone(), env));
+        // One for a block: each of two that differ fails.
+        report((imp.preds.iter()).find_map(|pred| failed(pred, &pred.bindings, env)));
     }
+    // Nothing more is said in most programs.
     if items.traits.values().all(|t| t.bindings().next().is_none()) {
         return;
     }
+    let by_trait = |p: &Predicate, env: &[Predicate]| {
+        failed(p, &items.super_bindings(p.trait_, &p.self_ty, &p.args), env)
+    };
     let bounded = resolve
         .defs_of_kind(DefKind::Fn)
         .chain(resolve.defs_of_kind(DefKind::Impl));
     for def in bounded {
         for pred in items.predicates(def) {
-            check(pred, said(pred), items.param_env(def));
+            report(by_trait(pred, items.param_env(def)));
         }
     }
     for tr in resolve.defs_of_kind(DefKind::Trait) {
         for pred in &items.traits[&tr].supertraits {
-            check(pred, said(pred), &[self_bound(resolve, tr)]);
+            report(by_trait(pred, &[self_bound(resolve, tr)]));
         }
     }
 }
@@ -3104,10 +3099,7 @@ fn check_impl_types(
     });
     let mut env: Vec<Predicate> = declared.collect();
     env.extend(items.predicates(imp.def).iter().cloned());
-    let known = env.clone();
-    for pred in &mut env {
-        *pred = pred.map_types(|t| at_block(items, t, &known));
-    }
+    let env = crate::assoc::normalize_env(items, env);
     let env = env.as_slice();
     let inputs = want.inputs_with(&args);
     for (k, (e, h)) in inputs.iter().zip(&have.inputs).enumerate() {
@@ -3177,7 +3169,7 @@ fn check_impl_types(
             continue;
         }
         for binding in &pred.bindings {
-            let goal = binding.clone().goal(pred.self_ty.clone());
+            let goal = binding.goal(&pred.self_ty);
             if let Some(d) = check_binding(resolve, items, &goal, env, pred.span) {
                 sink.emit(d.with_label(want.name_span, "definition of the method in the trait"));
             }

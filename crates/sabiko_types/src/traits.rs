@@ -71,13 +71,13 @@ impl Binding {
         }
     }
 
-    /// What it asks of the type `self_ty`, its other types as they are.
-    pub(crate) fn goal(self, self_ty: Ty) -> Goal {
+    /// What it asks of the type `self_ty`.
+    pub(crate) fn goal(&self, self_ty: &Ty) -> Goal {
         Goal {
-            ty: self_ty,
+            ty: self_ty.clone(),
             trait_: self.trait_,
-            args: self.args,
-            output: Some((self.item, self.ty)),
+            args: self.args.clone(),
+            output: Some((self.item, self.ty.clone())),
         }
     }
 }
@@ -115,17 +115,15 @@ impl Predicate {
         params: &'a [DefId],
         args: &'a [Ty],
     ) -> impl Iterator<Item = Goal> + 'a {
-        let trait_goal = Goal {
-            ty: self.self_ty.subst(params, args),
-            trait_: self.trait_,
-            args: self.args.iter().map(|a| a.subst(params, args)).collect(),
-            output: None,
-        };
-        let bindings = self.bindings.iter();
-        std::iter::once(trait_goal).chain(bindings.map(|b| {
-            b.map(|t| t.subst(params, args))
-                .goal(self.self_ty.subst(params, args))
-        }))
+        let bindings = self.bindings.iter().map(|b| b.goal(&self.self_ty));
+        std::iter::once(self.trait_goal())
+            .chain(bindings)
+            .map(|goal| goal.map(|t| t.subst(params, args)))
+    }
+
+    /// The bound's trait reference, without what it says of associated types.
+    fn trait_goal(&self) -> Goal {
+        Goal::new(self.self_ty.clone(), self.trait_, self.args.clone())
     }
 }
 
@@ -166,6 +164,8 @@ pub enum Stuck {
     Unproved,
     /// Inference variables, or several blocks (reported as overlapping), leave it open.
     Ambiguous,
+    /// The bounds in scope say that it is different types (rustc's E0284).
+    Conflicting,
     /// The chain of blocks is deeper than the recursion limit, or the type it leads to
     /// larger than a type of the program may be (rustc's E0275): an error, never a type.
     Overflow,
@@ -222,6 +222,11 @@ impl Goal {
                 None => None,
             },
         })
+    }
+
+    /// With `f` of each of its types.
+    pub(crate) fn map(&self, mut f: impl FnMut(&Ty) -> Ty) -> Self {
+        self.try_map(|t| Some(f(t))).expect("always a type")
     }
 
     /// The associated type `item` of its trait reference.
@@ -641,16 +646,11 @@ impl ImplDef {
     /// ([`Self::bindings`]).
     #[must_use]
     pub fn goals(&self, impl_args: &[Ty]) -> Vec<Goal> {
-        let params = &self.generics;
-        let bindings = self.bindings().map(|(self_ty, b)| {
-            b.map(|t| t.subst(params, impl_args))
-                .goal(self_ty.subst(params, impl_args))
-        });
-        let traits = self
-            .preds
-            .iter()
-            .filter_map(|pred| pred.goals(params, impl_args).next());
-        bindings.chain(traits).collect()
+        let bindings = self.bindings().map(|(self_ty, b)| b.goal(self_ty));
+        bindings
+            .chain(self.preds.iter().map(Predicate::trait_goal))
+            .map(|goal| goal.map(|t| t.subst(&self.generics, impl_args)))
+            .collect()
     }
 
     /// What the block's bounds say of associated types, each with the type bounded, in an
@@ -666,9 +666,15 @@ impl ImplDef {
     /// The [`Self::bindings`] where they say what a type parameter is that the header does not:
     /// the associated type and what it is.
     pub fn projected_bindings(&self) -> impl Iterator<Item = (Ty, &Ty)> {
-        let projects = self.generics.iter().any(|&p| self.is_projected(p));
-        let all = projects.then(|| self.bindings()).into_iter().flatten();
-        all.map(|(self_ty, b)| (b.clone().goal(self_ty.clone()).projection(b.item), &b.ty))
+        let all = self.projects().then(|| self.bindings());
+        all.into_iter()
+            .flatten()
+            .map(|(self_ty, b)| (b.goal(self_ty).projection(b.item), &b.ty))
+    }
+
+    /// Whether a type parameter of the block [is projected](Self::is_projected).
+    pub(crate) fn projects(&self) -> bool {
+        self.generics.iter().any(|&p| self.is_projected(p))
     }
 
     /// Whether the header does not say what the type parameter `p` is, so that only a bound's
@@ -776,7 +782,8 @@ impl ItemTypes {
         let header: Vec<&Ty> = std::iter::once(ty).chain(args).collect();
         self.read_unknown_impls(tr, &header, &[]);
         self.impls_of(tr)
-            .filter_map(|imp| {
+            .enumerate()
+            .filter_map(|(i, imp)| {
                 let mut bound: Vec<Option<Ty>> = vec![None; imp.generics.len()];
                 // A block's type parameters are `Sized`, as every type parameter is.
                 let matches = imp.trait_args.len() == args.len()
@@ -787,37 +794,17 @@ impl ItemTypes {
                         .zip(args)
                         .all(|(pat, arg)| match_ty(pat, arg, &imp.generics, &mut bound));
                 if matches && !bound.iter().flatten().any(is_unsized) {
-                    if bound.iter().any(Option::is_none) {
-                        self.read_bindings(imp, &mut bound, env);
-                    }
-                    let args = bound.into_iter().map(|b| b.unwrap_or(Ty::Error)).collect();
-                    Some((imp, args))
+                    let read = bound.iter().any(Option::is_none).then(|| {
+                        // What only the block's bounds say.
+                        Evaluator::new(self, env, None).block_args(i, ty, tr, args)
+                    });
+                    let known = || bound.into_iter().map(|b| b.unwrap_or(Ty::Error));
+                    Some((imp, read.flatten().unwrap_or_else(|| known().collect())))
                 } else {
                     None
                 }
             })
             .collect()
-    }
-
-    /// Finds what the block's parameters not in its header stand for, by what its bounds say
-    /// of the associated types of the others (`bound`).
-    fn read_bindings(&self, imp: &ImplDef, bound: &mut [Option<Ty>], env: &[Predicate]) {
-        for (self_ty, binding) in imp.bindings() {
-            let at = |ty: &Ty| {
-                ty.map_params(&mut |p| {
-                    let i = imp.generics.iter().position(|q| *q == p)?;
-                    Some(bound[i].clone().unwrap_or(Ty::Error))
-                })
-            };
-            let goal = binding.map(at).goal(at(self_ty));
-            let whole = goal.projection(binding.item);
-            if whole.references_error() {
-                continue;
-            }
-            if let Ok(ty) = self.normalize_at(&whole, env, 1) {
-                read_params(&binding.ty, &ty, &imp.generics, bound);
-            }
-        }
     }
 
     /// The `impl` block that implements `ty: tr<args>` where the bounds `env` hold: of the
@@ -948,7 +935,7 @@ impl ItemTypes {
                 Some(Ty::Infer(TyVid(u32::try_from(i).ok()?)))
             })
         };
-        let goal = goal.try_map(|t| Some(open(t))).expect("always a type");
+        let goal = goal.map(open);
         Evaluator::new(self, &[], None)
             .in_coherence(resolve)
             .hold(&[goal], 0)
@@ -1031,7 +1018,7 @@ impl ItemTypes {
             Ok(t) => Some(t),
             Err(Stuck::Unproved) => None,
             // Solving the goal finds why.
-            Err(Stuck::Ambiguous | Stuck::Overflow) => Some(t.clone()),
+            Err(Stuck::Ambiguous | Stuck::Conflicting | Stuck::Overflow) => Some(t.clone()),
         };
         goals.iter().filter_map(|g| g.try_map(normal)).collect()
     }
@@ -1548,24 +1535,6 @@ pub fn conflict_error(span: Span, shown: &str, want: &str) -> sabiko_diagnostics
         span,
         format!("the bounds in scope say that `{shown}` is different types"),
     )
-}
-
-/// What the parameters `params` of the pattern `pat` that `bound` has nothing for stand for,
-/// where it is `ty`; whether it can be is not judged. An associated type in it says nothing.
-fn read_params(pat: &Ty, ty: &Ty, params: &[DefId], bound: &mut [Option<Ty>]) {
-    match pat {
-        Ty::Param(p) => {
-            if let Some(i) = params.iter().position(|q| q == p) {
-                bound[i].get_or_insert_with(|| ty.clone());
-            }
-        }
-        Ty::Assoc(_) => {}
-        _ => {
-            for (pat, ty) in pat.parts().iter().zip(ty.parts()) {
-                read_params(pat, ty, params, bound);
-            }
-        }
-    }
 }
 
 /// The substitution under which two lists of patterns are the same types, when one

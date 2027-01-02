@@ -327,7 +327,7 @@ supertraits. The random ones found five mistakes, since fixed: two bounds that s
 same once their types are known counted as different, a trait's `impl` block whose own
 bounds say two types was accepted unused, a binding of an open type took seconds to give up
 on, a block whose binding the caller's bounds dispute was an internal error, and the overlap check did not use what a binding decides (the same for other bounds is
-older and open, #368). Tests: 113 programs in
+older and open, #368). Tests: 118 programs in
 `tests/differential/assoc_bounds`, `tests/differential/run/traits/associated_types_in_bounds.sabi`,
 `tests/ui/typeck/assoc_type_bindings.sabi`, `tests/ui/parse/assoc_types.sabi`, the round-trip
 test and the generator's `GenTakenAs`, `GenThrough`, `GenSubOf` and `GenEither`. Not yet: a
