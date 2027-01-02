@@ -1,0 +1,29 @@
+// Of two blocks, one fails at the type its binding gives a parameter.
+
+trait It {
+    type X;
+}
+
+trait Sh {}
+
+trait J<A> {}
+
+struct A;
+
+impl It for A {
+    type X = bool;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<U: Sh, T: It<X = U>> J<i32> for W<T> {}
+
+impl<T> J<u8> for W<T> {}
+
+fn F<B, T: J<B>>(t: T) {}
+
+fn Main() {
+    F(W { V: A });
+}

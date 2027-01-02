@@ -1,0 +1,29 @@
+// A bound on the parameter is read before the binding that says what it is.
+
+trait It {
+    type X;
+}
+
+trait Sh {}
+
+impl Sh for bool {}
+
+trait J {}
+
+struct A;
+
+impl It for A {
+    type X = bool;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<U: Sh, T: It<X = U>> J for W<T> {}
+
+fn F<T: J>(t: T) {}
+
+fn Main() {
+    F(W { V: A });
+}

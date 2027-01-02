@@ -1,0 +1,28 @@
+// One binding says what the next one's type is.
+
+trait It {
+    type X;
+}
+
+trait M {}
+
+trait J {}
+
+impl It for u8 {
+    type X = i32;
+}
+
+impl It for i32 {
+    type X = bool;
+}
+
+struct W<A, B> {
+    A: A,
+    B: B,
+}
+
+impl<T: M> J for W<u8, T> {}
+
+impl<U: It<X = V>, T, V: It<X = T>> J for W<U, T> {}
+
+fn Main() {}

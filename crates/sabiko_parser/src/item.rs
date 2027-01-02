@@ -1,10 +1,10 @@
 //! Items, attributes, types, patterns, blocks and statements.
 
 use sabiko_ast::{
-    Attribute, Block, ConstDecl, EnumDecl, Expr, ExprKind, FieldDef, FieldPat, FnDecl, GenericArgs,
-    GenericParam, Ident, ImplDecl, Item, ItemKind, LetStmt, NodeId, Param, Pat, PatKind, Path,
-    RangeEnd, SelfKind, SelfParam, SourceFile, Stmt, StmtKind, StructDecl, StructKind, Type,
-    TypeKind, UnOp, UseDecl, Variant, VariantData, Visibility,
+    AssocBinding, Attribute, Block, ConstDecl, EnumDecl, Expr, ExprKind, FieldDef, FieldPat,
+    FnDecl, GenericArgs, GenericParam, Ident, ImplDecl, Item, ItemKind, LetStmt, NodeId, Param,
+    Pat, PatKind, Path, RangeEnd, SelfKind, SelfParam, SourceFile, Stmt, StmtKind, StructDecl,
+    StructKind, Type, TypeKind, UnOp, UseDecl, Variant, VariantData, Visibility,
 };
 use sabiko_diagnostics::{Diagnostic, ErrorCode};
 use sabiko_lexer::TokenKind;
@@ -292,12 +292,7 @@ impl Parser<'_, '_> {
                     // `F::<A>::<B>`: rustc's "expected identifier, found `<`".
                     return Err(self.error_expected("identifier"));
                 }
-                let (args, end) = self.parse_generic_args()?;
-                generic_args.push(GenericArgs {
-                    segment: segments.len() - 1,
-                    args,
-                    span: sep.to(end),
-                });
+                generic_args.push(self.parse_generic_args(segments.len() - 1, sep)?);
                 continue;
             }
             self.bump();
@@ -356,12 +351,18 @@ impl Parser<'_, '_> {
         })
     }
 
-    /// `<A, B>`, at the `<`. Returns the arguments and the span of the closing `>`. A `>>`
-    /// closing two lists (`Opt<Opt<i32>>`) is split: its first `>` closes this list.
-    pub(crate) fn parse_generic_args(&mut self) -> PResult<(Vec<Type>, Span)> {
+    /// `<A, B, Item = C>`, at the `<`, after the path segment `segment`; `start` is the `<`
+    /// or the `::` before it. A `>>` closing two lists (`Opt<Opt<i32>>`) is split: its first
+    /// `>` closes this list.
+    pub(crate) fn parse_generic_args(
+        &mut self,
+        segment: usize,
+        start: Span,
+    ) -> PResult<GenericArgs> {
         self.expect(TokenKind::Lt)?;
         self.nested(|p| {
             let mut args = Vec::new();
+            let mut bindings: Vec<AssocBinding> = Vec::new();
             while !p.at_generic_close() && !p.at_eof() {
                 if p.at(TokenKind::Lifetime) {
                     let span = p.peek().span;
@@ -371,13 +372,51 @@ impl Parser<'_, '_> {
                         "planned for Phase 9",
                     ));
                 }
-                args.push(p.parse_type()?);
+                if p.at(TokenKind::Ident) && p.nth_kind(1) == TokenKind::Eq {
+                    bindings.push(p.parse_assoc_binding()?);
+                } else if p.at(TokenKind::Ident) && p.nth_kind(1) == TokenKind::Colon {
+                    let span = p.peek().span;
+                    return Err(p.error_unsupported(
+                        "bounds on an associated type in a bound",
+                        span,
+                        "not planned yet",
+                    ));
+                } else {
+                    let arg = p.parse_type()?;
+                    if let Some(first) = bindings.first() {
+                        let d = Diagnostic::error(
+                            ErrorCode::UNEXPECTED_TOKEN,
+                            "generic arguments must come before the first binding",
+                        )
+                        .with_label(arg.span, "generic argument")
+                        .with_label(first.span, "the first binding of an associated type");
+                        return Err(p.emit(d));
+                    }
+                    args.push(arg);
+                }
                 if p.eat(TokenKind::Comma).is_none() {
                     break;
                 }
             }
             let end = p.expect_generic_close()?;
-            Ok((args, end))
+            Ok(GenericArgs {
+                segment,
+                args,
+                bindings,
+                span: start.to(end),
+            })
+        })
+    }
+
+    /// `Item = C`, at the name.
+    fn parse_assoc_binding(&mut self) -> PResult<AssocBinding> {
+        let name = self.parse_ident()?;
+        self.expect(TokenKind::Eq)?;
+        let ty = self.parse_type()?;
+        Ok(AssocBinding {
+            span: name.span.to(ty.span),
+            name,
+            ty,
         })
     }
 
@@ -1260,13 +1299,9 @@ impl Parser<'_, '_> {
                         return Err(self.error_expected("`::` or a type"));
                     }
                     let lt = self.peek().span;
-                    let (args, end) = self.parse_generic_args()?;
-                    path.generic_args.push(GenericArgs {
-                        segment,
-                        args,
-                        span: lt.to(end),
-                    });
-                    path.span = path.span.to(end);
+                    let args = self.parse_generic_args(segment, lt)?;
+                    path.span = path.span.to(args.span);
+                    path.generic_args.push(args);
                 }
                 TypeKind::Path(path)
             }

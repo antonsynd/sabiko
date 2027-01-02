@@ -1,0 +1,17 @@
+// `U::X` is what the binding says, but not `U`.
+//@ rustc: E0207
+//@ sabiko: E0352
+
+trait It {
+    type X;
+}
+
+trait J {}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: It<X = U::X>, U: It> J for W<T> {}
+
+fn Main() {}

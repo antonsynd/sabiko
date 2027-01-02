@@ -1,0 +1,18 @@
+// Std may change what the type is, so it does not count here.
+//@ rustc: E0119
+//@ sabiko: E0215
+
+trait J {}
+
+trait M {}
+
+struct W<A, B> {
+    A: A,
+    B: B,
+}
+
+impl<T: M> J for W<i32, T> {}
+
+impl<U: Add<Output = T>, T> J for W<U, T> {}
+
+fn Main() {}

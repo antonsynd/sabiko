@@ -1,0 +1,39 @@
+// What a bound says of associated types (#117, decision 138). Sabiko codes for rustc's: E0357
+// for E0271, E0212 for E0220, E0342 for E0222, E0227 for E0229, E0313 for E0284, E0354 for
+// E0391, E0352 for E0207, E0208 for E0277.
+trait It { type X; fn G(&self) -> Self::X; }
+struct S;
+impl It for S { type X = i32; fn G(&self) -> i32 { 1 } }
+struct W<T> { V: T }
+
+fn Takes<T: It<X = u8>>(t: T) {}
+fn Mismatch() { Takes(S); } //~ ERROR E0357 type mismatch resolving `<S as It>::X == u8`
+fn Rigid<T: It>(t: T) { Takes(t); } //~ ERROR E0357 type mismatch resolving `<T as It>::X == u8`
+
+trait Nested { fn M(&self) {} }
+impl<T: It<X = u8>> Nested for W<T> {}
+fn NeedsNested<T: Nested>(t: T) {}
+fn NestedMismatch() { NeedsNested(W { V: S }); } //~ ERROR E0357 type mismatch resolving `<S as It>::X == u8`
+
+fn Unknown<T: It<Y = u8>>(t: T) {} //~ ERROR E0212 associated type `Y` not found for `It`
+trait Gen<A> { type Z; }
+trait Two: Gen<i32> + Gen<u8> {}
+fn Several<T: Two<Z = i32>>(t: T) {} //~ ERROR E0342 ambiguous associated type `Z` in bounds of `Two`
+fn Conflict<T: It<X = u8> + It<X = bool>>(t: T) { let a: u8 = t.G(); } //~ ERROR E0313 cannot satisfy `<T as It>::X == u8`
+fn Cycle<T: It<X = T::X>>(t: T) {} //~ ERROR E0354 cycle detected when computing the bounds of `T`
+fn Reference<T: It<X = &i32>>(t: T) {} //~ ERROR E0107 not yet supported: a reference in a bound's associated type
+fn IllFormed<T: It<X = W<str>>>(t: T) {} //~ ERROR E0208 the size for values of type `str`
+fn UnsizedArgument<T: Gen<[i32]>>(t: T) {} //~ ERROR E0208 the size for values of type `[i32]`
+fn InType(w: W<i32, X = u8>) {} //~ ERROR E0227 associated item constraints are not allowed here
+
+trait Is: It<X = i32> {}
+struct Other;
+impl It for Other { type X = bool; fn G(&self) -> bool { true } }
+impl Is for Other {} //~ ERROR E0357 type mismatch resolving `<Other as It>::X == i32`
+trait Contradicts: Is + It<X = u8> {} //~ ERROR E0313 cannot satisfy
+
+impl<T: It, U> Gen<i32> for W<T> { type Z = U; } //~ ERROR E0352 the type parameter `U` is not constrained
+trait Calls { fn M<T: It>(t: T); }
+impl Calls for S { fn M<T: It<X = i32>>(t: T) {} } //~ ERROR E0357 type mismatch resolving `<T as It>::X == i32`
+trait Plain {}
+impl<T: It<X = u8> + It<X = bool>> Plain for W<T> {} //~ ERROR E0313 cannot satisfy `<T as It>::X == u8`

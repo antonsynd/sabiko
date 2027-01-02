@@ -1,0 +1,32 @@
+// The binding picks the block, which decides the result.
+
+trait It {
+    type X;
+}
+
+trait J<A> {
+    fn M(&self) -> A;
+}
+
+struct S;
+
+impl It for S {
+    type X = i32;
+}
+
+impl<T: It<X = i32>> J<i32> for T {
+    fn M(&self) -> i32 {
+        1
+    }
+}
+
+impl<T: It<X = u8>> J<u8> for T {
+    fn M(&self) -> u8 {
+        1
+    }
+}
+
+fn Main() {
+    let x = S.M();
+    let y: i32 = x;
+}

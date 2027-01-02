@@ -1,0 +1,35 @@
+// Two bindings say that a parameter of the block is different types.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait It {
+    type X;
+}
+
+trait K {
+    type Z;
+}
+
+trait J {}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: It<X = U> + K<Z = U>, U> J for W<T> {}
+
+struct A;
+
+impl It for A {
+    type X = bool;
+}
+
+impl K for A {
+    type Z = u8;
+}
+
+fn F<T: J>(t: T) {}
+
+fn Main() {
+    F(W { V: A });
+}

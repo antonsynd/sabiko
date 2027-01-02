@@ -1,0 +1,13 @@
+// A bound without a binding does not hide one with it.
+
+trait It {
+    type X;
+
+    fn G(&self) -> Self::X;
+}
+
+fn F<T: It + It<X = i32>>(t: T) {
+    let a: i32 = t.G();
+}
+
+fn Main() {}

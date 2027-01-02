@@ -1,0 +1,15 @@
+// A bound implies what its trait says of a supertrait.
+
+trait Sup {
+    type X;
+}
+
+trait Sub: Sup<X = i32> {}
+
+fn A<T: Sup<X = i32>>(t: T) {}
+
+fn B<T: Sub>(t: T) {
+    A(t)
+}
+
+fn Main() {}

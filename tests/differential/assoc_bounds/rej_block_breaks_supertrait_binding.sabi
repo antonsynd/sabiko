@@ -1,0 +1,19 @@
+// The block's type must have what the trait says of its supertrait.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait Sup {
+    type X;
+}
+
+trait Sub: Sup<X = i32> {}
+
+struct S;
+
+impl Sup for S {
+    type X = u8;
+}
+
+impl Sub for S {}
+
+fn Main() {}

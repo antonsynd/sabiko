@@ -1,0 +1,11 @@
+// The binding names the associated type of another parameter.
+
+trait It {
+    type X;
+}
+
+fn F<T: It<X = U::X>, U: It>(a: T::X, b: U::X) -> U::X {
+    a
+}
+
+fn Main() {}

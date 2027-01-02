@@ -1,0 +1,15 @@
+// The value of an unsized associated type.
+//@ rustc: E0277
+//@ sabiko: E0208
+
+trait It {
+    type X;
+
+    fn G(&self) -> Self::X;
+}
+
+fn F<T: It<X = [i32]>>(t: T) {
+    let x = t.G();
+}
+
+fn Main() {}

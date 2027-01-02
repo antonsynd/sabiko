@@ -1144,6 +1144,7 @@ fn programs_use_aggregates_of_references() {
 /// Generic functions and types (#114, #115): about half the programs have the helpers,
 /// and their bodies use each of them, `GenId` now and then with a turbofish.
 #[test]
+#[allow(clippy::too_many_lines)]
 fn programs_use_trait_helpers() {
     let knobs = Knobs::default();
     let (mut keeps, mut paths, mut kept, mut refs, mut signs, mut sums) = (0, 0, 0, 0, 0, 0);
@@ -1155,6 +1156,7 @@ fn programs_use_trait_helpers() {
     let (mut other_operand, mut by_operator) = (0, 0);
     let (mut adds, mut negs, mut param_ops, mut ref_operands) = (0, 0, 0, 0);
     let (mut assigns, mut ref_assigns, mut num_assigns) = (0, 0, 0);
+    let (mut bound_assocs, mut bound_through, mut bound_ops) = (0, 0, 0);
     for seed in coverage_seeds() {
         let src = generate(seed, &knobs);
         // After the helpers' last line.
@@ -1179,10 +1181,14 @@ fn programs_use_trait_helpers() {
         adds += usize::from(body.contains("(GenNum {"));
         negs += usize::from(body.contains("-GenNum {") || body.contains("!GenNum {"));
         param_ops += usize::from(
-            ["GenBits(", "GenNot(", "GenMasked("]
+            ["GenBits(", "GenNot(", "GenMasked(", "GenEither("]
                 .iter()
                 .any(|f| body.contains(f)),
         );
+        // Bounds that say what an associated type is (decision 138).
+        bound_assocs += usize::from(body.contains("GenTakenAs(") || body.contains("GenSubOf("));
+        bound_through += usize::from(body.contains("GenThrough {"));
+        bound_ops += usize::from(body.contains("GenEither("));
         let of_reference = ["+", "-", "*", "/", "%", "<<", ">>"]
             .iter()
             .any(|op| body.contains(&format!(" {op} &{{ ")));
@@ -1234,16 +1240,19 @@ fn programs_use_trait_helpers() {
             ("an aggregate compared by an operator", by_operator, 18),
             ("one beside an `eq` that prints", printing, 27),
             ("a tuple compared with another type", other_operand, 10),
-            ("an associated type", assocs, 23),
-            ("an associated type of another", chained, 6),
+            ("an associated type", assocs, 21),
+            ("an associated type of another", chained, 3),
             ("a reference as an associated type", assoc_refs, 10),
-            ("`GenNum { .. } + ..` or `-`", adds, 13),
-            ("`-GenNum { .. }` or `!`", negs, 7),
+            ("`GenNum { .. } + ..` or `-`", adds, 12),
+            ("`-GenNum { .. }` or `!`", negs, 5),
             ("an operator of a type parameter", param_ops, 73),
-            ("an operator on a reference", ref_operands, 122),
+            ("an operator on a reference", ref_operands, 123),
             ("`s += (n,)` of a struct", assigns, 3),
             ("`p += &e` of a primitive", ref_assigns, 10),
-            ("`g += e` of a local `GenNum`", num_assigns, 6),
+            ("`g += e` of a local `GenNum`", num_assigns, 3),
+            ("an associated type a bound says", bound_assocs, 6),
+            ("one that a block's bound says", bound_through, 1),
+            ("an operator's `Output` a bound says", bound_ops, 21),
         ],
     );
 }
@@ -1402,7 +1411,7 @@ fn programs_use_constant_arrays_and_slice_writes() {
         ("constant array of tuples", 21),
         ("constant from an element", 106),
         ("constant from a length", 90),
-        ("index of a constant array", 92),
+        ("index of a constant array", 93),
         ("length of a constant array", 20),
         ("constant array as a value", 10),
         ("`swap`", 12),

@@ -1,0 +1,19 @@
+// The type is the trait method's to say, where the block's bound does not.
+
+trait A {
+    type X;
+}
+
+trait M {
+    fn G<T: A<X = i32>>(t: T, x: T::X) -> i32;
+}
+
+struct S;
+
+impl M for S {
+    fn G<T: A>(t: T, x: i32) -> T::X {
+        loop {}
+    }
+}
+
+fn Main() {}

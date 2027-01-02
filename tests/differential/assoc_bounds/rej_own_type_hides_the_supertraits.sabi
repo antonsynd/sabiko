@@ -1,0 +1,27 @@
+// The supertrait has the type the bound asks for, but the name is the trait's own.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait Sup {
+    type X;
+}
+
+trait Sub: Sup {
+    type X;
+}
+
+struct S;
+
+impl Sup for S {
+    type X = i32;
+}
+
+impl Sub for S {
+    type X = u8;
+}
+
+fn F<T: Sub<X = i32>>(t: T) {}
+
+fn Main() {
+    F(S);
+}

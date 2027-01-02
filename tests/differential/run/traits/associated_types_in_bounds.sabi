@@ -1,0 +1,216 @@
+// What a bound says an associated type is (#117, decision 138): operators of type parameters,
+// parameters that a binding decides, in functions and blocks, supertraits with a binding,
+// constants, drops and loans through such types.
+#[derive(Clone, Copy)]
+struct Vec2<T> {
+    X: T,
+    Y: T,
+}
+
+impl<T: Add<Output = T>> Add for Vec2<T> {
+    type Output = Vec2<T>;
+
+    fn add(self, other: Vec2<T>) -> Vec2<T> {
+        Vec2 {
+            X: self.X + other.X,
+            Y: self.Y + other.Y,
+        }
+    }
+}
+
+// The result has the parameter that the bound says.
+impl<T: Mul<S, Output = U>, S: Copy, U> Mul<S> for Vec2<T> {
+    type Output = Vec2<U>;
+
+    fn mul(self, by: S) -> Vec2<U> {
+        Vec2 {
+            X: self.X * by,
+            Y: self.Y * by,
+        }
+    }
+}
+
+fn Dot<T: Copy + Add<Output = T> + Mul<Output = T>>(a: Vec2<T>, b: Vec2<T>) -> T {
+    a.X * b.X + a.Y * b.Y
+}
+
+fn Sum<T: Copy + Add<Output = T>>(items: &[T], zero: T) -> T {
+    let mut sum = zero;
+    let mut i = 0;
+    while i < items.len() {
+        sum = sum + items[i];
+        i += 1;
+    }
+    sum
+}
+
+trait Source {
+    type Item;
+    const COUNT: i32;
+
+    fn Next(&mut self) -> Self::Item;
+}
+
+struct Counter {
+    At: i32,
+}
+
+impl Source for Counter {
+    type Item = i32;
+    const COUNT: i32 = 3;
+
+    fn Next(&mut self) -> i32 {
+        self.At += 1;
+        self.At
+    }
+}
+
+struct Noisy {
+    Id: i32,
+}
+
+impl Drop for Noisy {
+    fn drop(&mut self) {
+        PrintLine(self.Id);
+    }
+}
+
+struct Noises {
+    At: i32,
+}
+
+impl Source for Noises {
+    type Item = Noisy;
+    const COUNT: i32 = 2;
+
+    fn Next(&mut self) -> Noisy {
+        self.At += 10;
+        Noisy { Id: self.At }
+    }
+}
+
+// A source of pairs of another's.
+struct Pairs<S> {
+    Of: S,
+}
+
+impl<S: Source<Item = A>, A> Source for Pairs<S> {
+    type Item = (A, A);
+    const COUNT: i32 = S::COUNT * 100;
+
+    fn Next(&mut self) -> (A, A) {
+        let first = self.Of.Next();
+        (first, self.Of.Next())
+    }
+}
+
+fn Total<S: Source<Item = i32>>(s: &mut S) -> i32 {
+    let mut total = 0;
+    let mut i = 0;
+    while i < S::COUNT {
+        total += s.Next();
+        i += 1;
+    }
+    total
+}
+
+fn Take<S: Source<Item = (A, B)>, A, B>(mut s: S) -> A {
+    PrintLine(S::COUNT);
+    let (a, _) = s.Next();
+    a
+}
+
+// The binding of the supertrait holds wherever `Numbers` does.
+trait Numbers: Source<Item = i32> {
+    fn Twice(&mut self) -> i32 {
+        self.Next() * 2
+    }
+}
+
+impl Numbers for Counter {}
+
+fn TwiceAndNext<N: Numbers>(mut n: N) -> i32 {
+    n.Twice() * 1000 + n.Next()
+}
+
+trait Describe<A> {
+    fn Tell(&self) -> A;
+}
+
+// The binding picks the block.
+impl<S: Source<Item = i32>> Describe<i32> for S {
+    fn Tell(&self) -> i32 {
+        S::COUNT
+    }
+}
+
+impl<S: Source<Item = Noisy>> Describe<bool> for S {
+    fn Tell(&self) -> bool {
+        true
+    }
+}
+
+trait Open {
+    type Inner;
+
+    fn Get(self) -> Self::Inner;
+}
+
+struct Hold<T> {
+    V: T,
+}
+
+impl<T> Open for Hold<T> {
+    type Inner = T;
+
+    fn Get(self) -> T {
+        self.V
+    }
+}
+
+struct Outer<T> {
+    V: T,
+}
+
+impl<T: Open<Inner = U>, U> Open for Outer<T> {
+    type Inner = U;
+
+    fn Get(self) -> U {
+        self.V.Get()
+    }
+}
+
+fn GetOr<T: Open<Inner = Option<U>>, U>(t: T, other: U) -> U {
+    match t.Get() {
+        Some(u) => u,
+        None => other,
+    }
+}
+
+fn Main() {
+    let v = Vec2 { X: 1, Y: 2 } + Vec2 { X: 10, Y: 20 };
+    PrintLine(v.X);
+    PrintLine(Dot(v, Vec2 { X: 2, Y: 3 }));
+    PrintLine(Dot(Vec2 { X: 1.5, Y: 2.0 }, Vec2 { X: 2.0, Y: 0.25 }));
+    let scaled = (v * 3) + v;
+    PrintLine(scaled.Y);
+    PrintLine(Sum(&[1u8, 2, 3], 0));
+    let vs = Sum(&[v, v, v], Vec2 { X: 0, Y: 0 });
+    PrintLine(vs.X);
+
+    PrintLine(Total(&mut Counter { At: 4 }));
+    PrintLine(TwiceAndNext(Counter { At: 0 }));
+    PrintLine(Take(Pairs { Of: Counter { At: 6 } }));
+    let noisy = Take(Pairs { Of: Noises { At: 0 } });
+    PrintLine(-noisy.Id);
+    PrintLine(Counter { At: 0 }.Tell());
+    PrintLine(Noises { At: 0 }.Tell());
+
+    let mut x = 5;
+    let r = Outer { V: Outer { V: Hold { V: &x } } }.Get();
+    PrintLine(*r);
+    x += 1;
+    PrintLine(x);
+    PrintLine(GetOr(Hold { V: Some(7) }, 8));
+    PrintLine(GetOr(Outer { V: Hold { V: None } }, true));
+}

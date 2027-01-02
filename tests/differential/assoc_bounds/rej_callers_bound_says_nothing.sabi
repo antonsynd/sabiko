@@ -1,0 +1,15 @@
+// The caller's bound has no binding, so the type is not known to be `i32`.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait It {
+    type X;
+}
+
+fn A<T: It<X = i32>>(t: T) {}
+
+fn B<T: It>(t: T) {
+    A(t)
+}
+
+fn Main() {}

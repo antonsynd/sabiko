@@ -1,0 +1,26 @@
+// What the block gives decides the parameter the bound names.
+
+trait It {
+    type X;
+
+    fn G(&self) -> Self::X;
+}
+
+struct S;
+
+impl It for S {
+    type X = i32;
+
+    fn G(&self) -> i32 {
+        3
+    }
+}
+
+fn F<T: It<X = U>, U>(t: T) -> U {
+    t.G()
+}
+
+fn Main() {
+    let x = F(S);
+    let y: i32 = x;
+}

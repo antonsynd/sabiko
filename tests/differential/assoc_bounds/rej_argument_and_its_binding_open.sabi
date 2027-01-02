@@ -1,0 +1,60 @@
+// Nor of the trait's argument, whose associated type the binding says.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait A {
+    type X;
+}
+
+trait B {
+    type X;
+}
+
+trait J<P> {
+    type O;
+
+    fn H(&self, p: P) -> Self::O;
+}
+
+struct S0;
+
+struct S1;
+
+struct W<T> {
+    V: T,
+}
+
+fn Use<T>(t: T) {}
+
+fn Any<T>() -> T {
+    loop {}
+}
+
+impl B for S0 {
+    type X = W<S0>;
+}
+
+impl B for S1 {
+    type X = W<S0>;
+}
+
+impl B for i32 {
+    type X = u8;
+}
+
+impl B for u8 {
+    type X = S1;
+}
+
+impl<U: B<X = W<W<u8>>>, T> J<U> for W<T> {
+    type O = T;
+
+    fn H(&self, p: U) -> T {
+        loop {}
+    }
+}
+
+fn Main() {
+    let h = W { V: S1 }.H(Any());
+    Use(h);
+}

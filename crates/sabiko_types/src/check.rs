@@ -25,8 +25,8 @@ use crate::collect::{self, DeriveSet, FieldDef, ImplDef, ItemTypes, VariantKind}
 use crate::evaluate::{Evaluator, Selected};
 use crate::infer::{Change, InferCtxt, VarKind};
 use crate::traits::{
-    instantiate_pred, overflow_error, trait_ref_str, unsatisfied_error, BuiltinImpl, BuiltinTrait,
-    Goal, Predicate, Solution, Stuck, DEPTH_LIMIT,
+    conflict_error, mismatch_error, overflow_error, trait_ref_str, unsatisfied_error, BuiltinImpl,
+    BuiltinTrait, Goal, Predicate, Solution, Stuck, DEPTH_LIMIT,
 };
 use crate::ty::{Mutability, Ty, TyVid};
 
@@ -89,9 +89,10 @@ struct Obligation {
     /// The `seq` of the bound a use required that it was confirmed from; its own for that
     /// bound itself.
     root: u64,
-    /// An associated type of the trait and the variable standing for its type, unified
-    /// with that type once selection knows it ([`FnCtxt::select_projection`]). The bound
-    /// itself is an obligation of its own.
+    /// An associated type of the trait and the type it has to be: what a bound says (`T:
+    /// Add<Output = T>`), or the variable standing for it. Unified with what it is once
+    /// selection knows that ([`FnCtxt::select_projection`]). The bound itself is an
+    /// obligation of its own.
     projection: Option<(DefId, Ty)>,
 }
 
@@ -3738,10 +3739,7 @@ impl<'a> FnCtxt<'a> {
         }
         let items = self.items;
         for pred in items.param_env(def) {
-            let (ty, pred_args) = instantiate_pred(pred, &generics, &args);
-            let pred_args = self.normalize_all(&pred_args, span);
-            let bound = Obligation::new(ty, pred.trait_, pred_args, span, Cause::Bound);
-            self.push_obligation(bound);
+            self.require(pred, &generics, &args, span);
         }
         if self.unsized_self.is_some() {
             self.sized_use(def, &args, std::iter::empty(), span, None);
@@ -4002,7 +4000,7 @@ impl<'a> FnCtxt<'a> {
     fn check_overloaded_unary(&mut self, op: UnOp, operand: &Expr, ty: &Ty, expr: &Expr) -> Ty {
         let item = OpTrait::of_unary(op);
         let trait_ = self.core_trait(CoreItem::Operator(item));
-        let goal = self.resolve_goal(ty, trait_, &[]);
+        let goal = self.resolve_goal(&Goal::new(ty.clone(), trait_, Vec::new()));
         if matches!(self.judge(&goal, 0), Solution::No | Solution::Overflow) {
             if !self.incomplete_bounds && !goal.ty.references_error() {
                 self.unary_op_error(op, ty, operand.span);
@@ -4126,7 +4124,7 @@ impl<'a> FnCtxt<'a> {
         let lacking = if let Some((op, prim)) = builtin_left {
             !op.applies_to(prim)
         } else {
-            let goal = self.resolve_goal(&l, trait_, std::slice::from_ref(&r));
+            let goal = self.resolve_goal(&Goal::new(l.clone(), trait_, vec![r.clone()]));
             matches!(self.judge(&goal, 0), Solution::No | Solution::Overflow)
         };
         let roots = self.next_seq;
@@ -4419,9 +4417,20 @@ impl<'a> FnCtxt<'a> {
         let items = self.items;
         let generics = &items.fn_sig(def).generics;
         for pred in items.param_env(def) {
-            let (ty, pred_args) = instantiate_pred(pred, generics, args);
-            let pred_args = self.normalize_all(&pred_args, span);
-            let bound = Obligation::new(ty, pred.trait_, pred_args, span, Cause::Bound);
+            self.require(pred, generics, args, span);
+        }
+    }
+
+    /// The bound `pred` of a use at `span`, where its type parameters `params` stand for
+    /// `args`, and what it says of associated types, each an obligation.
+    fn require(&mut self, pred: &Predicate, params: &[DefId], args: &[Ty], span: Span) {
+        for goal in pred.goals(params, args) {
+            let args = self.normalize_all(&goal.args, span);
+            let output = goal
+                .output
+                .map(|(item, ty)| (item, self.normalize(&ty, span)));
+            let mut bound = Obligation::new(goal.ty, goal.trait_, args, span, Cause::Bound);
+            bound.projection = output;
             self.push_obligation(bound);
         }
     }
@@ -4591,7 +4600,7 @@ impl<'a> FnCtxt<'a> {
     /// variable may be any integer type an `impl` of `tr` is for, and arguments not known
     /// yet may be any that a block or a bound gives.
     fn may_implement(&mut self, ty: &Ty, tr: DefId, args: &[Ty]) -> bool {
-        let goal = self.resolve_goal(ty, tr, args);
+        let goal = self.resolve_goal(&Goal::new(ty.clone(), tr, args.to_vec()));
         self.evaluate(|e| e.may_hold(&goal))
     }
 
@@ -4738,11 +4747,7 @@ impl<'a> FnCtxt<'a> {
                 && items.implements(&pred.self_ty, pred.trait_, &pred.args, &[]) == Solution::Yes
         };
         for pred in env.iter().filter(|pred| !by_impls(pred)) {
-            for (t, a) in self
-                .items
-                .elaborate(pred.trait_, &pred.self_ty, &pred.args)
-                .iter()
-            {
+            for (t, a) in &*self.items.implied_refs(pred, &env) {
                 if *t != tr || a.len() != args.len() {
                     continue;
                 }
@@ -4865,10 +4870,7 @@ impl<'a> FnCtxt<'a> {
                     .iter()
                     .zip(std::iter::once(ty).chain(args))
                     .all(|(pat, t)| self.infer.unify(pat, t).is_ok());
-                let nested: Vec<Goal> = nested
-                    .into_iter()
-                    .map(|n| self.resolve_goal(&n.ty, n.trait_, &n.args))
-                    .collect();
+                let nested: Vec<Goal> = nested.iter().map(|n| self.resolve_goal(n)).collect();
                 let confirmed = self.nested_of.get(&ob.root).copied().unwrap_or(0);
                 if unified && confirmed < MAX_NESTED && !nested.iter().any(|n| goal.outgrown_by(n))
                 {
@@ -4945,11 +4947,13 @@ impl<'a> FnCtxt<'a> {
         let Some(tr) = self.items.trait_of_member(item) else {
             return Ty::Error;
         };
-        let open = args.iter().any(Ty::has_infer);
+        let mut open = args.iter().any(Ty::has_infer);
         if !open {
             let whole = Ty::Assoc(Box::new((item, args.clone())));
-            if let Ok(ty) = self.items.normalize_at(&whole, &self.env, depth) {
-                return ty;
+            match self.items.normalize_at(&whole, &self.env, depth) {
+                Ok(ty) => return ty,
+                // Two bounds say that it is different types.
+                Err(stuck) => open = stuck == Stuck::Ambiguous,
             }
         }
         // The same one again, whose types may have been decided since.
@@ -4997,18 +5001,18 @@ impl<'a> FnCtxt<'a> {
         out: &Ty,
     ) -> Option<Vec<TyVid>> {
         let items = self.items;
-        let Goal { ty, trait_, args } = self.resolved_goal(ob);
+        let goal = self.resolved_goal(ob);
+        let Goal { ty, args, .. } = &goal;
         let mut all = vec![ty.clone()];
         all.extend(args.iter().cloned());
         let found = if !all.iter().any(Ty::has_infer) {
             let whole = Ty::Assoc(Box::new((item, all)));
             items.normalize_at(&whole, &self.env, ob.depth).ok()
-        } else if matches!(ty, Ty::Infer(v) if self.infer.kind(v) == VarKind::General) {
+        } else if matches!(ty, Ty::Infer(v) if self.infer.kind(*v) == VarKind::General) {
             None
         } else {
-            match self.env_candidates(&ty, trait_, &args).as_slice() {
+            match self.env_candidates(ty, goal.trait_, args).as_slice() {
                 [] => {
-                    let goal = Goal { ty, trait_, args };
                     match self.evaluate(|e| e.select(&goal, ob.depth)) {
                         Selected::Block(i) => self.project_by_block(ob, item, &goal, i),
                         failed @ (Selected::Nothing | Selected::Overflow) => {
@@ -5032,7 +5036,9 @@ impl<'a> FnCtxt<'a> {
                         // The candidate was checked to fit.
                         let _ = self.infer.unify(a, b);
                     }
-                    Some(Ty::Assoc(Box::new((item, only.clone()))))
+                    // Rigid, unless the bound says what it is.
+                    let whole = Ty::Assoc(Box::new((item, only.clone())));
+                    items.normalize_at(&whole, &self.env, ob.depth).ok()
                 }
                 _ => None,
             }
@@ -5043,21 +5049,34 @@ impl<'a> FnCtxt<'a> {
         // The type may have led to obligations of its own, registered after this one.
         self.obligations.remove(index);
         if self.infer.unify_or_rollback(out, &found).is_err() {
-            let (want, have) = (self.infer.resolve(out), self.infer.resolve(&found));
-            let args = all_resolved(&mut self.infer, &ob.ty, &ob.args);
-            let shown = Ty::Assoc(Box::new((item, args)));
-            let (want, have) = (self.ty_str(&want), self.ty_str(&have));
-            let shown = self.ty_str(&shown);
-            self.error(
-                Diagnostic::error(
-                    ErrorCode::TYPE_MISMATCH,
-                    format!("type mismatch resolving `{shown} == {want}`"),
-                )
-                .with_label(ob.span, format!("expected `{want}`, found `{have}`")),
-            );
+            let mut goal = self.resolved_goal(ob);
+            goal.output = Some((item, self.infer.resolve(out)));
+            self.unproved_roots.insert(ob.root);
+            if self.judged.insert((goal.clone(), ob.span)) {
+                self.mismatched_output(ob, &goal, &found);
+            }
             self.infer.bind_error(out);
         }
         None
+    }
+
+    /// Reports that the associated type `goal` asks for is `found` (E0357, rustc's E0271).
+    fn mismatched_output(&mut self, ob: &Obligation, goal: &Goal, found: &Ty) {
+        let (item, want) = goal.output.as_ref().expect("an associated type");
+        let have = self.infer.resolve(found);
+        if goal.types().any(Ty::references_error) || have.references_error() {
+            return;
+        }
+        let shown = self.ty_str(&goal.projection(*item));
+        let (want, have) = (self.ty_str(want), self.ty_str(&have));
+        let mut d = mismatch_error(ob.span, &shown, &want, &have);
+        if let Some(required_for) = &ob.required_for {
+            d = d.with_note(format!(
+                "required for {}",
+                self.required_for_str(required_for)
+            ));
+        }
+        self.error(d);
     }
 
     /// The `Output` of `goal`, the trait reference of an operator with a built-in impl, once
@@ -5089,8 +5108,46 @@ impl<'a> FnCtxt<'a> {
                 .unify(&pat.subst(&imp.generics, &params), t)
                 .ok()?;
         }
+        // What only the block's bounds say of its parameters, they say here too.
+        if imp.generics.iter().any(|&p| imp.is_projected(p)) {
+            let goals: Vec<Goal> = (imp.goals(&params).into_iter())
+                .filter(|g| g.output.is_some())
+                .collect();
+            let required_for = Rc::new(goal.clone());
+            for goal in goals {
+                self.register_nested(ob, &required_for, &goal);
+            }
+        }
         let ty = imp.assoc_ty(item).subst(&imp.generics, &params);
         Some(self.normalize_at(&ty, ob.span, ob.depth + 1))
+    }
+
+    /// Registers `goal`, a bound of the block that proves `ob`, whose trait reference is
+    /// `required_for`, unless the root of `ob` led to it before.
+    fn register_nested(&mut self, ob: &Obligation, required_for: &Rc<Goal>, goal: &Goal) {
+        let args = goal.args.iter();
+        let normal = Goal {
+            ty: goal.ty.clone(),
+            trait_: goal.trait_,
+            args: args
+                .map(|a| self.normalize_at(a, ob.span, ob.depth + 1))
+                .collect(),
+            output: (goal.output.as_ref())
+                .map(|(item, ty)| (*item, self.normalize_at(ty, ob.span, ob.depth + 1))),
+        };
+        let goal = self.resolve_goal(&normal);
+        if !self.nested.insert((ob.root, goal.clone())) {
+            return;
+        }
+        let count = self.nested_of.entry(ob.root).or_default();
+        *count = count.saturating_add(1);
+        self.register(Obligation {
+            required_for: Some(Rc::clone(required_for)),
+            depth: ob.depth + 1,
+            root: ob.root,
+            projection: goal.output,
+            ..Obligation::new(goal.ty, goal.trait_, goal.args, ob.span, ob.cause)
+        });
     }
 
     /// The `i`th block of the trait of `goal` (resolved, with inference variables), with the
@@ -5122,7 +5179,9 @@ impl<'a> FnCtxt<'a> {
     /// built-in one.
     fn impl_header(&mut self, goal: &Goal, selected: Selected) -> Option<ImplHeader> {
         let items = self.items;
-        let Goal { ty, trait_, args } = goal;
+        let Goal {
+            ty, trait_, args, ..
+        } = goal;
         let only = match selected {
             Selected::Undecided | Selected::Nothing | Selected::Overflow => return None,
             Selected::Builtin => {
@@ -5153,23 +5212,7 @@ impl<'a> FnCtxt<'a> {
         let ob = self.obligations.remove(index);
         let required_for = Rc::new(self.resolved_goal(&ob));
         for goal in nested {
-            let args: Vec<Ty> = goal
-                .args
-                .iter()
-                .map(|a| self.normalize_at(a, ob.span, ob.depth + 1))
-                .collect();
-            let goal = self.resolve_goal(&goal.ty, goal.trait_, &args);
-            if !self.nested.insert((ob.root, goal.clone())) {
-                continue;
-            }
-            // No confirmation follows [`ENDLESS`].
-            *self.nested_of.entry(ob.root).or_default() += 1;
-            self.register(Obligation {
-                required_for: Some(Rc::clone(&required_for)),
-                depth: ob.depth + 1,
-                root: ob.root,
-                ..Obligation::new(goal.ty, goal.trait_, goal.args, ob.span, ob.cause)
-            });
+            self.register_nested(&ob, &required_for, &goal);
         }
         if ob.seq == ob.root {
             self.confirmed.push(ob);
@@ -6694,7 +6737,7 @@ impl<'a> FnCtxt<'a> {
             let goal = self.resolved_goal(&ob);
             match self.judge(&goal, ob.depth) {
                 Solution::Yes if ob.projection.is_none() => {}
-                Solution::Yes if !self.report_endless(&ob, &goal) => open.push(ob),
+                Solution::Yes if !self.report_stuck(&ob, &goal) => open.push(ob),
                 Solution::Yes => {}
                 Solution::Ambiguous => open.push(ob),
                 failed => {
@@ -6713,7 +6756,8 @@ impl<'a> FnCtxt<'a> {
             let goal = self.resolved_goal(&ob);
             match self.judge(&goal, ob.depth) {
                 Solution::Yes if ob.projection.is_none() => {}
-                Solution::Yes if self.report_endless(&ob, &goal) => {}
+                Solution::Yes if self.report_stuck(&ob, &goal) => {}
+                Solution::Ambiguous if self.report_conflict(&ob, &goal) => {}
                 // An associated type nothing decided is as open as its trait reference.
                 Solution::Yes | Solution::Ambiguous => self.ambiguous_obligation(&ob, goal),
                 failed => {
@@ -6729,24 +6773,69 @@ impl<'a> FnCtxt<'a> {
     }
 
     /// Reports the associated type of `ob`, whose trait reference `goal` holds, when the
-    /// type it stands for is never reached or too large (E0353, rustc's E0275); `false`
-    /// for one inference has not decided.
-    fn report_endless(&mut self, ob: &Obligation, goal: &Goal) -> bool {
+    /// type it stands for is never reached or too large (E0353, rustc's E0275), or different
+    /// ones by the bounds in scope (E0313, E0284); `false` for one inference has not decided.
+    fn report_stuck(&mut self, ob: &Obligation, goal: &Goal) -> bool {
         let Some((item, out)) = &ob.projection else {
             return false;
         };
         let mut args = vec![goal.ty.clone()];
         args.extend(goal.args.iter().cloned());
         let whole = Ty::Assoc(Box::new((*item, args.clone())));
-        if self.items.normalize_at(&whole, &self.env, ob.depth) != Err(Stuck::Overflow) {
+        let stuck = self.items.normalize_at(&whole, &self.env, ob.depth).err();
+        let known = !goal.types().any(Ty::has_infer);
+        if stuck != Some(Stuck::Overflow) && !(known && stuck == Some(Stuck::Ambiguous)) {
             return false;
         }
+        let want = self.infer.resolve(out);
         self.infer.bind_error(out);
         if self.judged.insert((goal.clone(), ob.span)) {
-            let d = endless_error(self.resolve, *item, args, ob.span);
+            let d = if stuck == Some(Stuck::Overflow) {
+                endless_error(self.resolve, *item, args, ob.span)
+            } else {
+                let want = if want.references_error() {
+                    "_".to_owned()
+                } else {
+                    self.ty_str(&want)
+                };
+                conflict_error(ob.span, &self.ty_str(&whole), &want)
+            };
             self.error(d);
         }
         true
+    }
+
+    /// Reports `ob`, whose trait reference `goal` is known and yet neither holds nor fails,
+    /// when a block proving it asks for an associated type that is different types by the
+    /// bounds in scope (E0313, rustc's E0284); `false` when none does.
+    fn report_conflict(&mut self, ob: &Obligation, goal: &Goal) -> bool {
+        if goal.types().any(Ty::has_infer) {
+            return false;
+        }
+        let mut seen: HashSet<Goal> = HashSet::default();
+        let mut pending = vec![(goal.clone(), ob.depth)];
+        while let Some((goal, depth)) = pending.pop() {
+            if depth >= crate::traits::DEPTH_LIMIT || !seen.insert(goal.clone()) {
+                continue;
+            }
+            if let Some((item, want)) = &goal.output {
+                let shown = self.ty_str(&goal.projection(*item));
+                let d = conflict_error(ob.span, &shown, &self.ty_str(want));
+                // As `report_stuck` notes it, which may have reported the same.
+                let of = Goal::new(goal.ty, goal.trait_, goal.args);
+                if self.judged.insert((of, ob.span)) {
+                    self.error(d);
+                }
+                return true;
+            }
+            let nested = (self.items).nested_goals(&goal.ty, goal.trait_, &goal.args, &self.env);
+            for nested in nested.into_iter().flatten() {
+                if self.judge(&nested, depth + 1) == Solution::Ambiguous {
+                    pending.push((nested, depth + 1));
+                }
+            }
+        }
+        false
     }
 
     /// Judges once more the uses' bounds that selection confirmed ([`Self::confirm`]) and
@@ -6759,6 +6848,7 @@ impl<'a> FnCtxt<'a> {
             }
             let goal = self.resolved_goal(&ob);
             match self.judge(&goal, 0) {
+                Solution::Ambiguous if self.report_conflict(&ob, &goal) => {}
                 Solution::Yes | Solution::Ambiguous => {}
                 failed => {
                     self.report_failed(ob, &goal, failed);
@@ -6769,28 +6859,24 @@ impl<'a> FnCtxt<'a> {
 
     /// The trait reference of `ob`, as inference has decided it.
     fn resolved_goal(&mut self, ob: &Obligation) -> Goal {
-        self.resolve_goal(&ob.ty, ob.trait_, &ob.args)
+        let args = ob.args.iter().map(|a| self.infer.resolve(a)).collect();
+        Goal::new(self.infer.resolve(&ob.ty), ob.trait_, args)
     }
 
-    /// `ty: trait_<args>`, as inference has decided its types.
-    fn resolve_goal(&mut self, ty: &Ty, trait_: DefId, args: &[Ty]) -> Goal {
-        Goal {
-            ty: self.infer.resolve(ty),
-            trait_,
-            args: args.iter().map(|a| self.infer.resolve(a)).collect(),
-        }
+    /// `goal`, as inference has decided its types.
+    fn resolve_goal(&mut self, goal: &Goal) -> Goal {
+        goal.try_map(|t| Some(self.infer.resolve(t)))
+            .expect("always a type")
     }
 
     /// Whether `goal` (resolved) holds, `depth` confirmations below the bound it proves:
     /// one with inference variables that nothing could prove whatever they become fails
     /// (rustc's selection without a candidate).
     fn judge(&mut self, goal: &Goal, depth: usize) -> Solution {
-        let Goal { ty, trait_, args } = goal;
-        if ty.has_infer() || args.iter().any(Ty::has_infer) {
+        if goal.types().any(Ty::has_infer) {
             return self.evaluate(|e| e.hold(std::slice::from_ref(goal), depth));
         }
-        self.items
-            .implements_at(ty, *trait_, args, &self.env, depth)
+        self.items.holds_at(goal, &self.env, depth)
     }
 
     /// Records the obligation `ob`, `goal` as inference left it, as an ambiguity.
@@ -6803,7 +6889,9 @@ impl<'a> FnCtxt<'a> {
         if !self.judged.insert((goal.clone(), ob.span)) {
             return;
         }
-        let Goal { ty, trait_, args } = goal;
+        let Goal {
+            ty, trait_, args, ..
+        } = goal;
         // As rustc: an ambiguity that a block reported as overlapping or overflowing
         // (E0353, E0215) causes is not reported again.
         let caused = self.involves_reported_impl(&ty, trait_, &args);
@@ -6841,18 +6929,32 @@ impl<'a> FnCtxt<'a> {
     fn report_failed(&mut self, mut ob: Obligation, goal: &Goal, solution: Solution) -> bool {
         self.unproved_roots.insert(ob.root);
         if let Some((_, out)) = ob.projection.take() {
-            self.infer.bind_error(&out);
+            // The type a bound says it is keeps its own variables.
+            let out = self.infer.resolve(&out);
+            if let Ty::Infer(_) = out {
+                self.infer.bind_error(&out);
+            }
         }
         let key = (goal.clone(), ob.span);
         if !self.judged.insert(key.clone()) {
             return !self.reporting.contains(&key);
+        }
+        if let Some((item, _)) = &goal.output {
+            // A trait reference that fails is a bound of its own.
+            let Ok(found) = self.items.normalize(&goal.projection(*item), &self.env) else {
+                return false;
+            };
+            self.mismatched_output(&ob, goal, &found);
+            return true;
         }
         let failed_at = self.failed_at.entry(ob.span).or_default();
         *failed_at += 1;
         if *failed_at > MAX_FAILED && ob.required_for.is_some() {
             return self.unsatisfied.contains_key(&ob.span);
         }
-        let Goal { ty, trait_, args } = goal;
+        let Goal {
+            ty, trait_, args, ..
+        } = goal;
         if solution == Solution::Overflow {
             // An overflow that a reported block causes is not reported again.
             if !self.involves_reported_impl(ty, *trait_, args)
@@ -6963,7 +7065,9 @@ impl<'a> FnCtxt<'a> {
 
     /// Reports the obligation `ob`, `goal` as inference has decided it, as not satisfied.
     fn unsatisfied(&mut self, ob: &Obligation, goal: &Goal) {
-        let Goal { ty, trait_, args } = goal;
+        let Goal {
+            ty, trait_, args, ..
+        } = goal;
         let trait_name = self.items.trait_ref_for(self.resolve, ty, *trait_, args);
         let shown = self.ty_str(ty);
         if let Cause::Try { operand } = ob.cause {
@@ -7059,7 +7163,9 @@ impl<'a> FnCtxt<'a> {
     /// every impl for the language's types (decisions 126, 136), so only a type of the
     /// program can get one.
     fn operator_impl_note(&mut self, goal: &Goal) -> Option<String> {
-        let Goal { ty, trait_, args } = goal;
+        let Goal {
+            ty, trait_, args, ..
+        } = goal;
         if ty.is_never() || args.iter().any(Ty::is_never) {
             return Some(NEVER_OPERAND_NOTE.to_owned());
         }
@@ -7085,7 +7191,7 @@ impl<'a> FnCtxt<'a> {
     /// What an obligation is required for, as inference has decided it by now: "`u8` to
     /// implement `Into<i8>`".
     fn required_for_str(&mut self, r: &Goal) -> String {
-        let Goal { ty, args, .. } = self.resolve_goal(&r.ty, r.trait_, &r.args);
+        let Goal { ty, args, .. } = self.resolve_goal(r);
         format!(
             "`{}` to implement `{}`",
             self.ty_str(&ty),
@@ -7740,14 +7846,6 @@ fn is_merged_value(expr: &Expr) -> bool {
         ExprKind::Match { arms, .. } => !arms.is_empty(),
         _ => false,
     }
-}
-
-/// `ty` and `args`, as inference has decided them.
-fn all_resolved(infer: &mut InferCtxt, ty: &Ty, args: &[Ty]) -> Vec<Ty> {
-    std::iter::once(ty)
-        .chain(args)
-        .map(|t| infer.resolve(t))
-        .collect()
 }
 
 /// Whether `needle` occurs in `ty`.

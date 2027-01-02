@@ -1,0 +1,25 @@
+// And for an operator.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait A {
+    type X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: A<X = i32>> Add for W<T> {
+    type Output = i32;
+
+    fn add(self, o: W<T>) -> i32 {
+        1
+    }
+}
+
+fn F<T: A<X = u8> + A<X = i32>>(t: W<T>, u: W<T>) {
+    let x = t + u;
+}
+
+fn Main() {}

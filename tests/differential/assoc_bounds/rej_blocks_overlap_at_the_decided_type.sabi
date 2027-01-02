@@ -1,0 +1,28 @@
+// Here it does not.
+//@ rustc: E0119
+//@ sabiko: E0215
+
+trait It {
+    type X;
+}
+
+trait M {}
+
+trait J {}
+
+impl It for u8 {
+    type X = bool;
+}
+
+impl M for bool {}
+
+struct W<A, B> {
+    A: A,
+    B: B,
+}
+
+impl<T: M> J for W<u8, T> {}
+
+impl<U: It<X = T>, T> J for W<U, T> {}
+
+fn Main() {}

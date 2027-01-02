@@ -1,0 +1,22 @@
+// A bound on a type that is not generic is a fact, which holds.
+
+trait It {
+    type X;
+}
+
+struct S;
+
+impl It for S {
+    type X = i32;
+}
+
+impl S
+where
+    Self: It<X = i32>,
+{
+    fn A(&self) {}
+}
+
+fn Main() {
+    S.A();
+}

@@ -55,8 +55,7 @@ Supported today:
 - A borrow checker built on Polonius, using facts derived from MIR.
 
 Still to come:
-- Phase 6: associated types in bounds (`T: Add<Output = T>`,
-  [#117](https://github.com/antonsynd/sabiko/issues/117)); `for` loops and range values
+- Phase 6: `for` loops and range values
   ([#45](https://github.com/antonsynd/sabiko/issues/45)).
 - Phase 7: `Box`, `Gc`, `Cell`, `String` and `dyn Trait`.
 - Phase 8: C# interop in both directions. C# can already use a compiled library's

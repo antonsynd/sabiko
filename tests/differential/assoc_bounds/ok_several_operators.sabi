@@ -1,0 +1,12 @@
+// Each operator's bound says what its result is.
+
+fn F<T: Copy + Add<Output = T> + Mul<Output = T> + Sub<Output = T> + Neg<Output = T>>(
+    a: T,
+    b: T,
+) -> T {
+    -(a * b) + a - b
+}
+
+fn Main() {
+    PrintLine(F(3, 4));
+}

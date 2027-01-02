@@ -1,0 +1,13 @@
+// A bound that contradicts what another's trait says of it is an error without a use.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait Sup {
+    type X;
+}
+
+trait Sub: Sup<X = i32> {}
+
+fn B<T: Sub + Sup<X = u8>>(t: T) {}
+
+fn Main() {}

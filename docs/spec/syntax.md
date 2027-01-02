@@ -68,8 +68,9 @@ Implemented by `sabiko_lexer`, after Rust's rules; the known differences are nam
   T: A` clauses on functions and `impl` blocks whose types are type parameters (any
   other type is E0107), with a generic trait's arguments (`T: From<U>`; the parameters
   without a default are required, E0222, rustc's E0107). Bounds on the parameters of a
-  struct or an enum are E0107. `<T as Trait>::Name` paths and `T: Trait<Name = U>` are not
-  supported yet
+  struct or an enum are E0107. After a trait's arguments a bound may say what
+  its associated types are, `T: Trait<A, Name = U>` (#117, decision 138; an argument after one
+  is E0100). `<T as Trait>::Name` paths and `T: Trait<Name: Bound>` are not supported yet
 - Paths: `Type::Name` (exactly two segments) names an associated function or constant,
   or a primitive type's associated constant (`i32::MAX`) or prelude function
   (`i32::pow`, decision 117); `Self` (in a

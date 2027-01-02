@@ -1,0 +1,24 @@
+// The binding says what the other block's parameter would be, which fails its bound.
+
+trait It {
+    type X;
+}
+
+trait M {}
+
+trait J {}
+
+impl It for u8 {
+    type X = bool;
+}
+
+struct W<A, B> {
+    A: A,
+    B: B,
+}
+
+impl<T: M> J for W<u8, T> {}
+
+impl<U: It<X = T>, T> J for W<U, T> {}
+
+fn Main() {}

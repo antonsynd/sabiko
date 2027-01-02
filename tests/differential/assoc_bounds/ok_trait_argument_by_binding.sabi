@@ -1,0 +1,29 @@
+// The parameter is the block's trait argument, which the call's argument must be.
+
+trait It {
+    type X;
+}
+
+trait J<A> {
+    fn H(&self, a: A) -> i32;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: It<X = U>, U> J<U> for W<T> {
+    fn H(&self, y: U) -> i32 {
+        7
+    }
+}
+
+struct A;
+
+impl It for A {
+    type X = bool;
+}
+
+fn Main() {
+    PrintLine(W { V: A }.H(true));
+}

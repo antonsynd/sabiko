@@ -1,0 +1,40 @@
+// A parameter that only a bound's binding says is allowed in a block.
+
+trait It {
+    type X;
+
+    fn G(&self) -> Self::X;
+}
+
+trait J {
+    type Y;
+
+    fn H(&self) -> Self::Y;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: It<X = U>, U> J for W<T> {
+    type Y = U;
+
+    fn H(&self) -> U {
+        self.V.G()
+    }
+}
+
+struct S;
+
+impl It for S {
+    type X = u8;
+
+    fn G(&self) -> u8 {
+        4
+    }
+}
+
+fn Main() {
+    let y: u8 = W { V: S }.H();
+    PrintLine(y);
+}

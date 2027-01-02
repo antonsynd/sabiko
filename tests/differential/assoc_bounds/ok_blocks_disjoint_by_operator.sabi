@@ -1,0 +1,11 @@
+// No `+` for the program's type, and nobody else can add one.
+
+trait J {}
+
+struct S;
+
+impl J for S {}
+
+impl<T: Add<Output = T>> J for T {}
+
+fn Main() {}

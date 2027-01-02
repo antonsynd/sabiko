@@ -1,0 +1,15 @@
+// The type of a binding must be well formed.
+//@ rustc: E0277
+//@ sabiko: E0208
+
+trait It {
+    type X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+fn F<T: It<X = W<[i32]>>>(t: T) {}
+
+fn Main() {}

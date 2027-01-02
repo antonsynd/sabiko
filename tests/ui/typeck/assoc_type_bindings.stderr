@@ -1,0 +1,133 @@
+[E0357] Error: type mismatch resolving `<S as It>::X == u8`
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:10:17 ]
+    │
+ 10 │ fn Mismatch() { Takes(S); } //~ ERROR E0357 type mismatch resolving `<S as It>::X == u8`
+    │                 ──┬──  
+    │                   ╰──── expected `u8`, found `i32`
+────╯
+[E0357] Error: type mismatch resolving `<T as It>::X == u8`
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:11:25 ]
+    │
+ 11 │ fn Rigid<T: It>(t: T) { Takes(t); } //~ ERROR E0357 type mismatch resolving `<T as It>::X == u8`
+    │                         ──┬──  
+    │                           ╰──── expected `u8`, found `<T as It>::X`
+────╯
+[E0357] Error: type mismatch resolving `<S as It>::X == u8`
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:16:23 ]
+    │
+ 16 │ fn NestedMismatch() { NeedsNested(W { V: S }); } //~ ERROR E0357 type mismatch resolving `<S as It>::X == u8`
+    │                       ─────┬─────  
+    │                            ╰─────── expected `u8`, found `i32`
+    │ 
+    │ Note: required for `W<S>` to implement `Nested`
+────╯
+[E0212] Error: associated type `Y` not found for `It`
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:18:18 ]
+    │
+ 18 │ fn Unknown<T: It<Y = u8>>(t: T) {} //~ ERROR E0212 associated type `Y` not found for `It`
+    │                  ┬  
+    │                  ╰── not an associated type of `It`
+────╯
+[E0342] Error: ambiguous associated type `Z` in bounds of `Two`
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:21:19 ]
+    │
+ 21 │ fn Several<T: Two<Z = i32>>(t: T) {} //~ ERROR E0342 ambiguous associated type `Z` in bounds of `Two`
+    │                   ┬  
+    │                   ╰── ambiguous associated type `Z`
+    │ 
+    │ Note 1: it could be `<Self as Gen<i32>>::Z`
+    │ 
+    │ Note 2: it could be `<Self as Gen<u8>>::Z`
+────╯
+[E0313] Error: type annotations needed: cannot satisfy `<T as It>::X == u8`
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:22:65 ]
+    │
+ 22 │ fn Conflict<T: It<X = u8> + It<X = bool>>(t: T) { let a: u8 = t.G(); } //~ ERROR E0313 cannot satisfy `<T as It>::X == u8`
+    │                                                                 ┬  
+    │                                                                 ╰── the bounds in scope say that `<T as It>::X` is different types
+────╯
+[E0354] Error: cycle detected when computing the bounds of `T`
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:23:20 ]
+    │
+ 23 │ fn Cycle<T: It<X = T::X>>(t: T) {} //~ ERROR E0354 cycle detected when computing the bounds of `T`
+    │             ──────┬──┬──  
+    │                   │  ╰──── naming this type needs the bound it is written in
+    │                   │       
+    │                   ╰─────── this bound
+────╯
+[E0107] Error: not yet supported: a reference in a bound's associated type
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:24:17 ]
+    │
+ 24 │ fn Reference<T: It<X = &i32>>(t: T) {} //~ ERROR E0107 not yet supported: a reference in a bound's associated type
+    │                 ──────┬─────  
+    │                       ╰─────── `&i32`
+    │ 
+    │ Note: a reference in a bound needs a named lifetime, which waits for lifetimes (Phase 9); see docs/PLAN.md
+────╯
+[E0208] Error: the size for values of type `str` cannot be known at compilation time
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:25:17 ]
+    │
+ 25 │ fn IllFormed<T: It<X = W<str>>>(t: T) {} //~ ERROR E0208 the size for values of type `str`
+    │                 ───────┬──────  
+    │                        ╰──────── doesn't have a size known at compile-time
+    │ 
+    │ Note: string values are used behind a reference: `&str`
+────╯
+[E0208] Error: the size for values of type `[i32]` cannot be known at compilation time
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:26:23 ]
+    │
+ 26 │ fn UnsizedArgument<T: Gen<[i32]>>(t: T) {} //~ ERROR E0208 the size for values of type `[i32]`
+    │                       ─────┬────  
+    │                            ╰────── doesn't have a size known at compile-time
+    │ 
+    │ Note: slices are used behind a reference: `&[T]` or `&mut [T]`
+────╯
+[E0227] Error: associated item constraints are not allowed here
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:27:21 ]
+    │
+ 27 │ fn InType(w: W<i32, X = u8>) {} //~ ERROR E0227 associated item constraints are not allowed here
+    │                     ───┬──  
+    │                        ╰──── only a bound may say what an associated type is
+────╯
+[E0357] Error: type mismatch resolving `<Other as It>::X == i32`
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:32:1 ]
+    │
+ 32 │ impl Is for Other {} //~ ERROR E0357 type mismatch resolving `<Other as It>::X == i32`
+    │ ────────┬────────  
+    │         ╰────────── expected `i32`, found `bool`
+    │ 
+    │ Note: required by a bound in `Is`
+────╯
+[E0313] Error: type annotations needed: cannot satisfy `<Self as It>::X == i32`
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:33:20 ]
+    │
+ 33 │ trait Contradicts: Is + It<X = u8> {} //~ ERROR E0313 cannot satisfy
+    │                    ─┬  
+    │                     ╰── the bounds in scope say that `<Self as It>::X` is different types
+────╯
+[E0352] Error: the type parameter `U` is not constrained by the impl trait, self type, or predicates
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:35:13 ]
+    │
+ 35 │ impl<T: It, U> Gen<i32> for W<T> { type Z = U; } //~ ERROR E0352 the type parameter `U` is not constrained
+    │             ┬  
+    │             ╰── unconstrained type parameter
+    │ 
+    │ Note: remove the unused type parameter `U`, or use it in the type or the trait's arguments
+────╯
+[E0357] Error: type mismatch resolving `<T as It>::X == i32`
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:37:28 ]
+    │
+ 36 │ trait Calls { fn M<T: It>(t: T); }
+    │                  ┬  
+    │                  ╰── definition of the method in the trait
+ 37 │ impl Calls for S { fn M<T: It<X = i32>>(t: T) {} } //~ ERROR E0357 type mismatch resolving `<T as It>::X == i32`
+    │                            ─────┬─────  
+    │                                 ╰─────── expected `i32`, found `<T as It>::X`
+────╯
+[E0313] Error: type annotations needed: cannot satisfy `<T as It>::X == u8`
+    ╭─[ tests/ui/typeck/assoc_type_bindings.sabi:39:9 ]
+    │
+ 39 │ impl<T: It<X = u8> + It<X = bool>> Plain for W<T> {} //~ ERROR E0313 cannot satisfy `<T as It>::X == u8`
+    │         ─────┬────  
+    │              ╰────── the bounds in scope say that `<T as It>::X` is different types
+────╯

@@ -1,0 +1,15 @@
+// What is two types at once cannot be used.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait It {
+    type X;
+
+    fn G(&self) -> Self::X;
+}
+
+fn F<T: It<X = u8, X = i32>>(t: T) {
+    let x = t.G();
+}
+
+fn Main() {}

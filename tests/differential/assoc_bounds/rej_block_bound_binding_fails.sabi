@@ -1,0 +1,27 @@
+// The only block asks for another associated type.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait It {
+    type X;
+}
+
+trait J {}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: It<X = i32>> J for W<T> {}
+
+struct S;
+
+impl It for S {
+    type X = u8;
+}
+
+fn F<T: J>(t: T) {}
+
+fn Main() {
+    F(W { V: S });
+}

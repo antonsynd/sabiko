@@ -1,0 +1,25 @@
+// Two bounds that say the same are fine there too.
+
+trait B {
+    type Y;
+}
+
+trait J {
+    type O;
+
+    fn H(&self) -> Self::O;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: B<Y = i32> + B<Y = i32>> J for W<T> {
+    type O = bool;
+
+    fn H(&self) -> bool {
+        true
+    }
+}
+
+fn Main() {}

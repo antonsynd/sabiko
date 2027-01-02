@@ -1,0 +1,9 @@
+// Without the binding, the sum is of a type of its own, which has no `+`.
+//@ rustc: E0369
+//@ sabiko: E0306
+
+fn Sum<T: Add + Copy>(a: T) -> T {
+    a + a + a
+}
+
+fn Main() {}

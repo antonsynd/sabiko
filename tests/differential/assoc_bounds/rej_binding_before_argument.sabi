@@ -1,0 +1,9 @@
+// The arguments come first.
+//@ rustc: "generic arguments must come before the first constraint"
+//@ sabiko: E0100
+
+fn Sum<T: Add<Output = T, U>, U>(a: T, b: U) -> T {
+    a + b
+}
+
+fn Main() {}

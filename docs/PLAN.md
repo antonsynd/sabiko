@@ -18,16 +18,16 @@ a Borrow-Checked CIL Language* and *Designing Ferrite*).
 | 5 | Milestones: the table below |
 | 6 | [Decisions by the owner and open questions](plan/open-questions.md) |
 
-## Where the project stands (2027-01-01)
+## Where the project stands (2027-01-02)
 
 Phases 0 to 5 are complete. Phase 6 (tracking issue #118) is in progress: generic
-functions and types, traits with associated constants and types, the `core` prelude, `?`,
+functions and types, traits with associated constants and types, also in bounds, the `core` prelude, `?`,
 `Clone`, the comparison traits with their derives, and operators on user types, compound
 assignment among them, have landed.
 Left in it:
 
-- What is left of #117: associated types in bounds (`T: Add<Output = T>`), a benchmark of
-  the operators, and their mutation scores.
+- What is left of #117: a benchmark of the operators, and the mutation scores of them and of
+  associated types in bounds.
 - `for` loops and range values, `contains` and `split_at_mut` (#45).
 - The interop test in which C# consumes generic instances (`Pair<i32, bool>`,
   `Option<i32>`).

@@ -1,0 +1,29 @@
+// The block's binding is one of two types the caller's bounds say.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait A {
+    type X;
+
+    fn Ga(&self) -> i32;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: A<X = T>> A for W<T> {
+    type X = i32;
+
+    fn Ga(&self) -> i32 {
+        1
+    }
+}
+
+fn N<T: A>(t: T) {}
+
+fn F<T: A<X = T> + A<X = V>, V>(t: T) {
+    N(W { V: t });
+}
+
+fn Main() {}

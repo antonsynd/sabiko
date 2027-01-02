@@ -1,0 +1,28 @@
+// The type decided has the other block's parameter in it.
+
+trait It {
+    type X;
+}
+
+trait M {}
+
+trait J {}
+
+struct V<T> {
+    V: T,
+}
+
+struct W<A, B> {
+    A: A,
+    B: B,
+}
+
+impl<T> It for V<T> {
+    type X = (T, bool);
+}
+
+impl<T, U: M> J for W<V<T>, (T, U)> {}
+
+impl<U: It<X = T>, T> J for W<U, T> {}
+
+fn Main() {}

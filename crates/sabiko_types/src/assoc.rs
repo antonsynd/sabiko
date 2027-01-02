@@ -68,6 +68,23 @@ fn add_implied(
     }
 }
 
+/// The associated types `name` that a binding in the bound `self_ty: tr<args>` may mean: the
+/// trait's own, else those of its supertraits.
+pub(crate) fn bound_item(
+    resolve: &ResolveResults,
+    items: &ItemTypes,
+    (self_ty, tr, args): (&Ty, DefId, &[Ty]),
+    name: &str,
+) -> Vec<AssocRef> {
+    if let Some(item) = resolve.assoc_type(tr, name) {
+        let all = std::iter::once(self_ty).chain(args).cloned().collect();
+        return vec![(item, all)];
+    }
+    let mut found = Vec::new();
+    add_implied(resolve, items, (self_ty, tr, args), name, &mut found);
+    found
+}
+
 /// The type `path` (`A::Name`) stands for when `found` are the associated types `Name` of
 /// the bounds on `A`: the only one, before normalisation. E0212 (rustc's E0220) without
 /// one, E0342 (E0221) with several.
@@ -78,30 +95,34 @@ fn only_one(
 ) -> Result<Ty, Diagnostic> {
     let (base, name) = (&path.segments[0].name, &path.segments[1]);
     if found.len() > 1 {
-        let mut d = Diagnostic::error(
-            ErrorCode::AMBIGUOUS_METHOD,
-            format!(
-                "ambiguous associated type `{}` in bounds of `{base}`",
-                name.name
-            ),
-        )
-        .with_label(
-            path.span,
-            format!("ambiguous associated type `{}`", name.name),
-        );
-        for one in found {
-            d = d.with_note(format!(
-                "it could be `{}`",
-                Ty::Assoc(Box::new(one)).display(resolve)
-            ));
-        }
-        return Err(d);
+        return Err(ambiguous_assoc(resolve, found, &name.name, base, path.span));
     }
     match found.pop() {
         Some((_, args)) if args.iter().any(Ty::references_error) => Ok(Ty::Error),
         Some(one) => Ok(Ty::Assoc(Box::new(one))),
         None => Err(not_found(name, base)),
     }
+}
+
+/// E0342 (rustc's E0221, E0222) for the associated type `name` in bounds of `base` that may be
+/// any of `found`.
+fn ambiguous_assoc(
+    resolve: &ResolveResults,
+    found: Vec<AssocRef>,
+    name: &str,
+    base: &str,
+    span: Span,
+) -> Diagnostic {
+    let mut d = Diagnostic::error(
+        ErrorCode::AMBIGUOUS_METHOD,
+        format!("ambiguous associated type `{name}` in bounds of `{base}`"),
+    )
+    .with_label(span, format!("ambiguous associated type `{name}`"));
+    for one in found {
+        let shown = Ty::Assoc(Box::new(one)).display(resolve);
+        d = d.with_note(format!("it could be `{shown}`"));
+    }
+    d
 }
 
 /// The associated type `Self::Name` that `path` names in a trait `impl` block for
@@ -288,6 +309,42 @@ impl<'a, 's> BoundPaths<'a, 's> {
         for sup in supers {
             self.arguments(items, &scope, sup);
         }
+        for (_, sup, written) in &scope.bounds {
+            self.names(items, *sup, written);
+        }
+    }
+
+    /// Reports the associated types the bound `written` of the trait `tr` names that are
+    /// none of it or its supertraits (E0212, rustc's E0220), or several of its supertraits'
+    /// (E0342, E0222).
+    fn names(&mut self, items: &ItemTypes, tr: DefId, written: &TraitRef) {
+        let resolve = self.resolve;
+        for binding in written.path.generic_args.iter().flat_map(|a| &a.bindings) {
+            let name = &binding.name;
+            // Which one it is does not depend on the types.
+            let args: Vec<Ty> = resolve.generics(tr).iter().map(|&p| Ty::Param(p)).collect();
+            let found = bound_item(resolve, items, (&args[0], tr, &args[1..]), &name.name);
+            let trait_name = &resolve.def(tr).name;
+            if found.is_empty() {
+                self.sink.emit(
+                    Diagnostic::error(
+                        ErrorCode::UNKNOWN_ASSOC_ITEM,
+                        format!(
+                            "associated type `{}` not found for `{trait_name}`",
+                            name.name
+                        ),
+                    )
+                    .with_label(
+                        name.span,
+                        format!("not an associated type of `{trait_name}`"),
+                    ),
+                );
+            } else if found.len() > 1 {
+                self.sink.emit(ambiguous_assoc(
+                    resolve, found, &name.name, trait_name, name.span,
+                ));
+            }
+        }
     }
 
     fn super_bounds(
@@ -363,8 +420,9 @@ impl<'a, 's> BoundPaths<'a, 's> {
 
     /// The paths in the arguments of the bounds of `scope` from the index `first` on.
     fn all(&mut self, items: &ItemTypes, scope: &Scope<'a>, first: usize) {
-        for (_, _, written) in &scope.bounds[first..] {
+        for (_, tr, written) in &scope.bounds[first..] {
             self.arguments(items, scope, written);
+            self.names(items, *tr, written);
         }
     }
 
@@ -643,7 +701,7 @@ pub(crate) fn normalize_items(
         for _ in 0..env.len() {
             let next: Vec<Predicate> = env
                 .iter()
-                .map(|p| p.map_args(|a| items.normalize(a, &env).unwrap_or_else(|_| a.clone())))
+                .map(|p| p.map_types(|a| items.normalize(a, &env).unwrap_or_else(|_| a.clone())))
                 .collect();
             if next == env {
                 break;
@@ -652,7 +710,7 @@ pub(crate) fn normalize_items(
         }
         let done: Vec<Predicate> = env
             .iter()
-            .map(|p| p.map_args(|a| normal(items, a, &env, p.span)))
+            .map(|p| p.map_types(|a| normal(items, a, &env, p.span)))
             .collect();
         items.set_param_env(def, done);
     }

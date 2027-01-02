@@ -13,7 +13,7 @@ smallest window's count, rounded down, at least 1 (a count that is 0 in some win
 fails the script instead: that construct is barely generated). The margin lets a threshold survive the
 reshuffle any change to the generator's draws makes, since the test only counts one
 window; re-measure and update after a generator change that moves the counts. Measured on
-2027-01-01, after the compound assignments on the program's types (#117, decision 137):
+2027-01-02, after associated types in bounds (#117, decision 138):
 
 | test | count | min | mean | max | threshold |
 | --- | --- | --- | --- | --- | --- |
@@ -23,8 +23,8 @@ window; re-measure and update after a generator change that moves the counts. Me
 | unreachable_patterns | unreachable pattern (default and borrow-clean) | 79 | 106.6 | 133 | 59 |
 | mut_ref_locals_to_type_parameters | moved into a type parameter | 5 | 8.1 | 11 | 3 |
 | mut_ref_locals_to_type_parameters | reborrowed through an annotated `GenId` | 4 | 6.8 | 9 | 3 |
-| 128_bit_integers | i128 | 359 | 368.9 | 381 | 269 |
-| 128_bit_integers | u128 | 355 | 364.0 | 372 | 266 |
+| 128_bit_integers | i128 | 359 | 369.0 | 381 | 269 |
+| 128_bit_integers | u128 | 355 | 364.1 | 372 | 266 |
 | 128_bit_integers | the `i128::MIN` literal | 7 | 11.3 | 16 | 5 |
 | aggregates_of_references | `[&T; N]` local | 52 | 62.3 | 72 | 39 |
 | aggregates_of_references | `&[&T]` local | 32 | 42.6 | 55 | 24 |
@@ -35,18 +35,18 @@ window; re-measure and update after a generator change that moves the counts. Me
 | arrays | zero-length array | 66 | 75.5 | 86 | 49 |
 | arrays | one-element array | 137 | 146.5 | 159 | 102 |
 | arrays | length from a constant | 107 | 114.5 | 126 | 80 |
-| arrays | slice type | 134 | 152.1 | 178 | 100 |
+| arrays | slice type | 134 | 152.2 | 178 | 100 |
 | arrays | array field | 157 | 166.7 | 183 | 117 |
 | arrays | array in a tuple | 41 | 57.6 | 70 | 30 |
 | arrays | array in an enum payload | 148 | 159.7 | 173 | 111 |
 | arrays | array of an `impl Drop` type | 54 | 66.2 | 78 | 40 |
 | arrays | `.len()` | 376 | 389.4 | 400 | 282 |
 | arrays | `while i < s.len()` | 15 | 22.8 | 31 | 11 |
-| arrays | computed index | 357 | 370.0 | 388 | 267 |
+| arrays | computed index | 356 | 369.8 | 388 | 267 |
 | arrays | element write | 434 | 444.1 | 454 | 325 |
 | arrays | element compound assignment | 10 | 17.5 | 23 | 7 |
 | arrays | borrow of an element | 186 | 204.7 | 233 | 139 |
-| arrays | repeat expression | 426 | 435.5 | 447 | 319 |
+| arrays | repeat expression | 426 | 435.7 | 447 | 319 |
 | arrays | out-of-bounds-prone index | 165 | 174.2 | 182 | 123 |
 | arrays_of_references | index an array of references | 90 | 99.8 | 111 | 67 |
 | arrays_of_references | a range of one | 13 | 16.4 | 21 | 9 |
@@ -56,7 +56,7 @@ window; re-measure and update after a generator change that moves the counts. Me
 | constant_arrays | constant array of tuples | 28 | 35.4 | 46 | 21 |
 | constant_arrays | constant from an element | 142 | 163.1 | 175 | 106 |
 | constant_arrays | constant from a length | 120 | 139.5 | 149 | 90 |
-| constant_arrays | index of a constant array | 123 | 135.6 | 154 | 92 |
+| constant_arrays | index of a constant array | 124 | 135.7 | 154 | 93 |
 | constant_arrays | length of a constant array | 27 | 38.0 | 45 | 20 |
 | constant_arrays | constant array as a value | 14 | 16.0 | 21 | 10 |
 | constant_arrays | `swap` | 16 | 25.3 | 37 | 12 |
@@ -79,7 +79,7 @@ window; re-measure and update after a generator change that moves the counts. Me
 | enums_and_match | `ref mut` binding | 74 | 84.9 | 95 | 55 |
 | enums_and_match | `@` binding | 95 | 113.0 | 132 | 71 |
 | enums_and_match | range pattern | 313 | 325.0 | 339 | 234 |
-| enums_and_match | or-pattern | 126 | 143.8 | 173 | 94 |
+| enums_and_match | or-pattern | 126 | 143.7 | 172 | 94 |
 | enums_and_match | match on a reference | 214 | 229.1 | 254 | 160 |
 | enums_and_match | `impl` block of an enum | 183 | 195.6 | 203 | 137 |
 | generic_helpers | `GenId` | 109 | 120.8 | 148 | 81 |
@@ -130,8 +130,8 @@ window; re-measure and update after a generator change that moves the counts. Me
 | strings_and_ranges | `a..b` | 253 | 266.7 | 280 | 189 |
 | strings_and_ranges | `a..` | 256 | 267.3 | 276 | 192 |
 | strings_and_ranges | `..b` | 178 | 195.9 | 223 | 133 |
-| strings_and_ranges | `..` | 138 | 152.8 | 159 | 103 |
-| strings_and_ranges | `a..=b` | 186 | 206.6 | 220 | 139 |
+| strings_and_ranges | `..` | 138 | 152.7 | 159 | 103 |
+| strings_and_ranges | `a..=b` | 186 | 206.7 | 220 | 139 |
 | strings_and_ranges | `..=b` | 127 | 161.5 | 179 | 95 |
 | strings_and_ranges | computed bound | 217 | 228.5 | 239 | 162 |
 | strings_and_ranges | bound measuring the base | 191 | 206.6 | 221 | 143 |
@@ -144,7 +144,7 @@ window; re-measure and update after a generator change that moves the counts. Me
 | strings_and_ranges | `while i < x[..].len()` | 3 | 6.9 | 14 | 2 |
 | strings_and_ranges | string comparison | 99 | 109.9 | 120 | 74 |
 | strings_and_ranges | `match` arm of string literals | 5 | 12.2 | 25 | 3 |
-| strings_and_ranges | string or-pattern | 60 | 76.6 | 101 | 45 |
+| strings_and_ranges | string or-pattern | 60 | 76.5 | 100 | 45 |
 | strings_and_ranges | guarded binding of a string | 2 | 4.8 | 8 | 1 |
 | strings_and_ranges | `if let` on a string | 33 | 42.9 | 51 | 24 |
 | strings_and_ranges | `let`-`else` on a string | 30 | 40.5 | 50 | 22 |
@@ -165,9 +165,9 @@ window; re-measure and update after a generator change that moves the counts. Me
 | trait_helpers | `GenKept` | 31 | 39.2 | 47 | 23 |
 | trait_helpers | `.KeepRef()` | 16 | 23.9 | 30 | 12 |
 | trait_helpers | `.Sign()` | 37 | 43.9 | 50 | 27 |
-| trait_helpers | `GenSigns` | 35 | 42.8 | 57 | 26 |
-| trait_helpers | a trait constant | 17 | 22.2 | 27 | 12 |
-| trait_helpers | `Copy`/`Clone` through a bound | 29 | 42.0 | 52 | 21 |
+| trait_helpers | `GenSigns` | 35 | 42.9 | 57 | 26 |
+| trait_helpers | a trait constant | 17 | 22.3 | 28 | 12 |
+| trait_helpers | `Copy`/`Clone` through a bound | 29 | 42.1 | 52 | 21 |
 | trait_helpers | a clone, and a `clone` that prints | 9 | 13.0 | 25 | 6 |
 | trait_helpers | `GenAs::<i32>::As` | 7 | 10.8 | 15 | 5 |
 | trait_helpers | `GenAsI32` | 7 | 10.6 | 17 | 5 |
@@ -178,16 +178,19 @@ window; re-measure and update after a generator change that moves the counts. Me
 | trait_helpers | an aggregate compared by an operator | 24 | 31.7 | 41 | 18 |
 | trait_helpers | one beside an `eq` that prints | 37 | 45.9 | 52 | 27 |
 | trait_helpers | a tuple compared with another type | 14 | 22.3 | 29 | 10 |
-| trait_helpers | an associated type | 31 | 38.2 | 46 | 23 |
-| trait_helpers | an associated type of another | 8 | 13.4 | 20 | 6 |
-| trait_helpers | a reference as an associated type | 14 | 16.9 | 22 | 10 |
-| trait_helpers | `GenNum { .. } + ..` or `-` | 18 | 22.9 | 28 | 13 |
-| trait_helpers | `-GenNum { .. }` or `!` | 10 | 14.0 | 18 | 7 |
+| trait_helpers | an associated type | 28 | 40.1 | 49 | 21 |
+| trait_helpers | an associated type of another | 5 | 11.0 | 19 | 3 |
+| trait_helpers | a reference as an associated type | 14 | 16.6 | 21 | 10 |
+| trait_helpers | `GenNum { .. } + ..` or `-` | 16 | 25.0 | 30 | 12 |
+| trait_helpers | `-GenNum { .. }` or `!` | 7 | 11.7 | 19 | 5 |
 | trait_helpers | an operator of a type parameter | 98 | 111.2 | 122 | 73 |
-| trait_helpers | an operator on a reference | 163 | 177.6 | 190 | 122 |
+| trait_helpers | an operator on a reference | 165 | 177.8 | 190 | 123 |
 | trait_helpers | `s += (n,)` of a struct | 5 | 9.4 | 13 | 3 |
 | trait_helpers | `p += &e` of a primitive | 14 | 20.7 | 25 | 10 |
-| trait_helpers | `g += e` of a local `GenNum` | 9 | 12.4 | 16 | 6 |
+| trait_helpers | `g += e` of a local `GenNum` | 5 | 10.2 | 13 | 3 |
+| trait_helpers | an associated type a bound says | 9 | 14.3 | 18 | 6 |
+| trait_helpers | one that a block's bound says | 2 | 4.3 | 7 | 1 |
+| trait_helpers | an operator's `Output` a bound says | 29 | 36.6 | 43 | 21 |
 | try | GenTry(Some( | 10 | 13.2 | 16 | 7 |
 | try | GenTry(None::< | 6 | 10.6 | 15 | 4 |
 | try | GenTryOk(Ok::< | 6 | 10.4 | 13 | 4 |

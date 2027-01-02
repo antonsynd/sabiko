@@ -1,0 +1,30 @@
+// The type is not what the block for `Copy` asks for, so the value moves.
+
+trait It {
+    type X;
+}
+
+#[derive(Clone, Copy)]
+struct S;
+
+impl It for S {
+    type X = u8;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: It<X = i32> + Copy> Clone for W<T> {
+    fn clone(&self) -> W<T> {
+        W { V: self.V }
+    }
+}
+
+impl<T: It<X = i32> + Copy> Copy for W<T> {}
+
+fn Main() {
+    let a = W { V: S };
+    let b = a;
+    let c = a;
+}

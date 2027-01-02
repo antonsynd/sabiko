@@ -1,0 +1,11 @@
+// The associated type is the type bounded.
+
+trait It {
+    type X;
+}
+
+fn F<T: It<X = T>>(a: T::X) -> T {
+    a
+}
+
+fn Main() {}

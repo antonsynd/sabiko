@@ -10,7 +10,7 @@ use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
 use crate::assoc::BoundPaths;
-use crate::traits::{may_be_same, meet, BuiltinTrait, Meet, Predicate};
+use crate::traits::{may_be_same, meet, Binding, BuiltinTrait, Goal, Meet, Predicate, Solution};
 use crate::ty::{Mutability, Ty};
 
 /// What lowering a type written in a signature needs besides the resolver's tables: the
@@ -377,10 +377,29 @@ pub struct TraitDef {
     /// The default of each of `params`, if it has one (`Rhs = Self`), in terms of `Self`
     /// and the parameters before it.
     pub defaults: Vec<Option<Ty>>,
-    /// The supertraits, as written, with their arguments in terms of `Self` and
-    /// `params`.
-    pub supertraits: Vec<(DefId, Vec<Ty>)>,
+    /// The supertraits, as written: bounds of `Self`, in terms of it and `params`.
+    pub supertraits: Vec<Predicate>,
     pub span: Span,
+}
+
+impl TraitDef {
+    /// What its supertraits say of associated types of `Self` (`trait Sub: Sup<X = i32>`).
+    pub(crate) fn bindings(&self) -> impl Iterator<Item = &Binding> {
+        self.supertraits.iter().flat_map(|s| &s.bindings)
+    }
+
+    /// The trait's `Self` and own parameters, and what they stand for where `Self` is
+    /// `self_ty` and the parameters are `args`.
+    pub(crate) fn at(&self, self_ty: &Ty, args: &[Ty]) -> (Vec<DefId>, Vec<Ty>) {
+        let params: Vec<DefId> = [self.self_param]
+            .iter()
+            .chain(&self.params)
+            .copied()
+            .collect();
+        let mut subst: Vec<Ty> = std::iter::once(self_ty).chain(args).cloned().collect();
+        subst.resize(params.len(), Ty::Error);
+        (params, subst)
+    }
 }
 
 /// A trait `impl` block whose trait resolved.
@@ -398,6 +417,9 @@ pub struct ImplDef {
     pub self_ty: Ty,
     /// Its bounds.
     pub preds: Vec<Predicate>,
+    /// The places of the bounds' bindings, the bound's in `preds` and its own there, in the
+    /// order of [`ImplDef::bindings`].
+    pub(crate) binding_order: Vec<(usize, usize)>,
     /// The types it gives its trait's associated types (#117), normalised.
     pub types: Vec<BlockType>,
     /// From `impl` to the end of its type.
@@ -631,12 +653,12 @@ impl ItemTypes {
         let unknown = |preds: &[Predicate]| {
             preds
                 .iter()
-                .any(|p| p.self_ty.references_error() || p.args.iter().any(Ty::references_error))
+                .any(|p| p.self_ty.references_error() || p.types().any(Ty::references_error))
         };
         let mut unknowns = Unknowns::default();
         for (&def, tr) in &self.traits {
-            let mut args = tr.supertraits.iter().flat_map(|(_, args)| args);
-            if args.any(Ty::references_error)
+            let mut types = tr.supertraits.iter().flat_map(Predicate::types);
+            if types.any(Ty::references_error)
                 || tr.defaults.iter().flatten().any(Ty::references_error)
             {
                 unknowns.defs.insert(def);
@@ -749,13 +771,13 @@ impl ItemTypes {
         }
     }
 
-    /// The definitions with an associated type in the arguments of a bound in scope, in
+    /// The definitions with an associated type in the types of a bound in scope, in
     /// order.
     pub(crate) fn assoc_bounded(&self) -> Vec<DefId> {
         let mut out: Vec<DefId> = self
             .param_envs
             .iter()
-            .filter(|(_, env)| env.iter().any(|p| p.args.iter().any(Ty::has_assoc)))
+            .filter(|(_, env)| env.iter().any(|p| p.types().any(Ty::has_assoc)))
             .map(|(&def, _)| def)
             .collect();
         out.sort_unstable();
@@ -1553,6 +1575,7 @@ fn check_traits(
     overflowing.extend(check_concrete_bounds(resolve, items, sink));
     items.conflicting.extend(overflowing);
     check_supertraits(resolve, items, sink);
+    check_said_bindings(resolve, items, sink);
     check_impl_methods(resolve, items, sink);
 }
 
@@ -1598,34 +1621,36 @@ fn collect_trait_defs(
             },
         );
     }
+    let mut reported = HashSet::default();
     for tr in supertraits_first(resolve, cyclic) {
         let self_ty = Ty::Param(resolve.trait_self(tr));
-        let supertraits = match decls.get(&tr) {
-            Some(t) => {
-                let kept: Vec<(DefId, &sabiko_ast::TraitRef)> = t
-                    .supertraits
-                    .iter()
-                    .filter_map(|s| match resolve.res(s.id) {
-                        Res::Def(sup) if !cyclic.contains(&(tr, sup)) => Some((sup, s)),
-                        _ => None,
-                    })
-                    .collect();
-                let refs: Vec<&sabiko_ast::TraitRef> = kept.iter().map(|&(_, s)| s).collect();
-                BoundPaths::new(file, resolve, lens, sink).supertraits(items, tr, &refs);
-                kept.into_iter()
-                    .map(|(sup, s)| {
-                        let args = lower_trait_args(items, sup, s, &self_ty, resolve, lens);
-                        (sup, args)
-                    })
-                    .collect()
-            }
-            // A language trait's (`Copy: Clone`).
-            None => resolve
-                .supertraits(tr)
+        let mut supertraits = Vec::new();
+        if let Some(t) = decls.get(&tr) {
+            let kept: Vec<(DefId, &sabiko_ast::TraitRef)> = t
+                .supertraits
                 .iter()
-                .map(|&s| (s, Vec::new()))
-                .collect(),
-        };
+                .filter_map(|s| match resolve.res(s.id) {
+                    Res::Def(sup) if !cyclic.contains(&(tr, sup)) => Some((sup, s)),
+                    _ => None,
+                })
+                .collect();
+            let refs: Vec<&sabiko_ast::TraitRef> = kept.iter().map(|&(_, s)| s).collect();
+            BoundPaths::new(file, resolve, lens, sink).supertraits(items, tr, &refs);
+            for (sup, s) in kept {
+                let of = (self_ty.clone(), sup, s.path.span);
+                let pred = lower_bound(items, of, Some(s), resolve, lens);
+                if !resolve.is_prelude(tr) {
+                    check_bound_args(&pred, resolve, &mut reported, sink);
+                }
+                supertraits.push(pred);
+            }
+        } else {
+            // A language trait's (`Copy: Clone`).
+            for &sup in resolve.supertraits(tr) {
+                let of = (self_ty.clone(), sup, resolve.def(tr).span);
+                supertraits.push(lower_bound(items, of, None, resolve, lens));
+            }
+        }
         items.traits.get_mut(&tr).expect("collected").supertraits = supertraits;
     }
 }
@@ -1930,22 +1955,38 @@ fn collect_predicates(
     }
 }
 
-/// A reference in a bound's trait arguments needs a named lifetime, as in rustc (E0637):
-/// E0107 for now, once per bound.
+/// The types written in a bound or a supertrait are well formed, and its trait's arguments
+/// sized (E0208, rustc's E0277: `T: It<W<[i32]>>`, `T: It<str>`). A reference in one needs a
+/// named lifetime, as in rustc (E0637): E0107 for now. Once per bound.
 fn check_bound_args(
     pred: &Predicate,
     resolve: &ResolveResults,
     reported: &mut HashSet<Span>,
     sink: &mut DiagnosticSink,
 ) {
-    let Some(arg) = pred.args.iter().find(|a| a.has_ref()) else {
+    if reported.contains(&pred.span) {
+        return;
+    }
+    let params = resolve.trait_params(pred.trait_).iter();
+    let sized = params
+        .zip(&pred.args)
+        .all(|(&param, arg)| resolve.may_be_unsized(param) || check_sized(arg, pred.span, sink));
+    if !sized || !pred.types().all(|t| check_well_formed(t, pred.span, sink)) {
+        reported.insert(pred.span);
+        return;
+    }
+    let Some(arg) = pred.types().find(|a| a.has_ref()) else {
         return;
     };
     if reported.insert(pred.span) {
         sink.emit(
             Diagnostic::error(
                 ErrorCode::UNSUPPORTED_SYNTAX,
-                "not yet supported: a reference in a bound's trait arguments",
+                if pred.args.contains(arg) {
+                    "not yet supported: a reference in a bound's trait arguments"
+                } else {
+                    "not yet supported: a reference in a bound's associated type"
+                },
             )
             .with_label(pred.span, format!("`{}`", arg.display(resolve)))
             .with_note("a reference in a bound needs a named lifetime, which waits for lifetimes (Phase 9); see docs/PLAN.md"),
@@ -1968,14 +2009,31 @@ fn lower_predicate(
         let params = resolve.generics(p.bounded).iter();
         Ty::Adt(p.bounded, params.map(|&q| Ty::Param(q)).collect())
     };
-    let args = refs.get(&p.trait_ref).map_or_else(Vec::new, |tr| {
-        lower_trait_args(items, p.trait_, tr, &self_ty, resolve, lens)
+    let written = refs.get(&p.trait_ref).copied();
+    lower_bound(items, (self_ty, p.trait_, p.span), written, resolve, lens)
+}
+
+/// The bound or supertrait `self_ty: trait_` at `span`, with its trait's arguments and its
+/// bindings `written`; without them for one the file does not write.
+fn lower_bound(
+    items: &ItemTypes,
+    (self_ty, trait_, span): (Ty, DefId, Span),
+    written: Option<&sabiko_ast::TraitRef>,
+    resolve: &ResolveResults,
+    lens: &ArrayLens,
+) -> Predicate {
+    let (args, bindings) = written.map_or_else(Default::default, |tr| {
+        let args = lower_trait_args(items, trait_, tr, &self_ty, resolve, lens);
+        let of = (&self_ty, trait_, args.as_slice());
+        let bindings = lower_bindings(items, of, tr, resolve, lens);
+        (args, bindings)
     });
     Predicate {
         self_ty,
-        trait_: p.trait_,
+        trait_,
         args,
-        span: p.span,
+        bindings,
+        span,
     }
 }
 
@@ -1992,8 +2050,14 @@ fn check_concrete_bounds(
     let mut overflowing = HashSet::default();
     for pred in &items.inherent_bounds {
         // One with a reference was reported ([`check_bound_args`]).
-        if !pred.is_concrete() || pred.args.iter().any(Ty::has_ref) {
+        if !pred.is_concrete() || pred.types().any(Ty::has_ref) {
             continue;
+        }
+        for binding in pred.bindings.iter().filter(|b| !b.ty.has_param()) {
+            let goal = binding.clone().goal(pred.self_ty.clone());
+            if let Some(d) = check_binding(resolve, items, &goal, &[], pred.span) {
+                sink.emit(d);
+            }
         }
         let ty = pred.self_ty.display(resolve);
         let tr = items.trait_ref_for(resolve, &pred.self_ty, pred.trait_, &pred.args);
@@ -2055,7 +2119,6 @@ fn collect_impls(
         if !fits {
             continue;
         }
-        let generics = resolve.generics(def).to_vec();
         // The header as written and as `lower_trait_args` reads it: the type, the
         // trait's arguments (but none beyond its parameters), and the defaults of those
         // left out.
@@ -2067,27 +2130,22 @@ fn collect_impls(
             .chain(written.iter().take(trait_args.len()))
             .chain(defaults)
             .collect();
-        if !check_constrained(
-            &generics,
-            &self_ty,
-            &trait_args,
-            &header,
-            resolve,
-            lens,
-            sink,
-        ) {
-            continue;
-        }
-        items.impls.push(ImplDef {
+        let mut imp = ImplDef {
             def,
             trait_,
             trait_args,
-            generics,
+            generics: resolve.generics(def).to_vec(),
             self_ty,
             preds: items.predicates(def).to_vec(),
+            binding_order: Vec::new(),
             types: Vec::new(),
             span: resolve.def(def).span,
-        });
+        };
+        let Some(order) = check_constrained(&imp, &header, resolve, lens, sink) else {
+            continue;
+        };
+        imp.binding_order = order;
+        items.impls.push(imp);
     }
     for (i, imp) in items.impls.iter().enumerate() {
         items.impl_index.insert(imp.def, i);
@@ -2117,16 +2175,7 @@ fn collect_param_envs(resolve: &ResolveResults, items: &mut ItemTypes) {
         if let Some(parent) = resolve.def(def).parent {
             match resolve.def(parent).kind {
                 DefKind::Impl => env.extend_from_slice(items.predicates(parent)),
-                DefKind::Trait => env.push(Predicate {
-                    self_ty: Ty::Param(resolve.trait_self(parent)),
-                    trait_: parent,
-                    args: resolve
-                        .trait_params(parent)
-                        .iter()
-                        .map(|&p| Ty::Param(p))
-                        .collect(),
-                    span: resolve.def(parent).span,
-                }),
+                DefKind::Trait => env.push(self_bound(resolve, parent)),
                 _ => {}
             }
         }
@@ -2198,23 +2247,79 @@ pub(crate) fn lower_trait_args(
     args
 }
 
+/// What the bound or supertrait `written`, `self_ty: tr<args>`, says of associated types. A
+/// name that is none of the trait's, or several traits', says nothing
+/// ([`crate::assoc::BoundPaths`] reported it).
+fn lower_bindings(
+    items: &ItemTypes,
+    (self_ty, tr, args): (&Ty, DefId, &[Ty]),
+    written: &sabiko_ast::TraitRef,
+    resolve: &ResolveResults,
+    lens: &ArrayLens,
+) -> Vec<Binding> {
+    let bindings = written.path.generic_args.iter().flat_map(|a| &a.bindings);
+    bindings
+        .filter_map(|b| {
+            let of = (self_ty, tr, args);
+            let found = crate::assoc::bound_item(resolve, items, of, &b.name.name);
+            let [(item, args)] = found.as_slice() else {
+                return None;
+            };
+            Some(Binding {
+                trait_: items.trait_of_member(*item)?,
+                args: args[1..].to_vec(),
+                item: *item,
+                ty: lower_sig_type(&b.ty, resolve, lens),
+            })
+        })
+        .collect()
+}
+
 /// Every type parameter of a trait `impl` block must appear in its type or its trait's
-/// arguments (E0352, rustc's E0207): selection could not find what it stands for. A
-/// parameter missing from those is not reported where the header as written (`header`)
-/// [`may_hold`] it: an error was reported there. `false` where a parameter is missing,
-/// reported or not; the block is then left out.
+/// arguments, or be what a bound says an associated type of those is (E0352, rustc's
+/// E0207): selection could not find what it stands for. A parameter missing from those is
+/// not reported where the header as written (`header`) [`may_hold`] it: an error was
+/// reported there. `None` where a parameter is missing, reported or not; the block is then
+/// left out. Else the block's [`ImplDef::binding_order`].
 fn check_constrained(
-    generics: &[DefId],
-    self_ty: &Ty,
-    trait_args: &[Ty],
+    imp: &ImplDef,
     header: &[&Type],
     resolve: &ResolveResults,
     lens: &ArrayLens,
     sink: &mut DiagnosticSink,
-) -> bool {
+) -> Option<Vec<(usize, usize)>> {
+    let mut known: HashSet<DefId> = HashSet::default();
+    let generics = &imp.generics;
+    known.extend(generics.iter().filter(|&&p| !imp.is_projected(p)));
+    // rustc's `setup_constraining_predicates`.
+    let mut left: Vec<(usize, usize)> = (imp.preds.iter().enumerate())
+        .flat_map(|(i, pred)| (0..pred.bindings.len()).map(move |j| (i, j)))
+        .collect();
+    let mut order = Vec::with_capacity(left.len());
+    let mut by_own = Vec::new();
+    while let Some(next) = left.iter().position(|&(i, j)| {
+        let (self_ty, binding) = (&imp.preds[i].self_ty, &imp.preds[i].bindings[j]);
+        let needs = |p: &DefId| self_ty.mentions(*p) || binding.args.iter().any(|a| a.mentions(*p));
+        generics.iter().all(|p| known.contains(p) || !needs(p))
+    }) {
+        let (i, j) = left.remove(next);
+        let (pred, binding) = (&imp.preds[i], &imp.preds[i].bindings[j]);
+        // What the block is for says nothing of itself.
+        if binding.trait_ == imp.trait_
+            && pred.self_ty == imp.self_ty
+            && binding.args == imp.trait_args
+        {
+            by_own.push((i, j));
+            continue;
+        }
+        let said = |p: &&DefId| mentions_outside_assoc(&binding.ty, **p);
+        known.extend(generics.iter().filter(said));
+        order.push((i, j));
+    }
+    order.append(&mut by_own);
     let mut ok = true;
     for &p in generics {
-        if self_ty.mentions(p) || trait_args.iter().any(|a| a.mentions(p)) {
+        if known.contains(&p) {
             continue;
         }
         ok = false;
@@ -2231,7 +2336,17 @@ fn check_constrained(
             .with_note(format!("remove the unused type parameter `{name}`, or use it in the type or the trait's arguments")),
         );
     }
-    ok
+    ok.then_some(order)
+}
+
+/// Whether `ty` is known to be one type only for one of the type parameter `p`: it names it
+/// outside an associated type.
+fn mentions_outside_assoc(ty: &Ty, p: DefId) -> bool {
+    match ty {
+        Ty::Param(q) => *q == p,
+        Ty::Assoc(_) => false,
+        _ => ty.parts().iter().any(|t| mentions_outside_assoc(t, p)),
+    }
 }
 
 /// Whether the type written as `ty` names the type parameter `p` or, at any depth, a type
@@ -2303,13 +2418,7 @@ fn check_impl_type(
 /// The trait's `Self` and own parameters, and what the trait `impl` block `imp` gives
 /// them: its type and its trait's arguments.
 fn impl_trait_subst(items: &ItemTypes, imp: &ImplDef) -> (Vec<DefId>, Vec<Ty>) {
-    let t = &items.traits[&imp.trait_];
-    let mut params = vec![t.self_param];
-    params.extend(&t.params);
-    let mut args = vec![imp.self_ty.clone()];
-    args.extend(imp.trait_args.iter().cloned());
-    args.resize(params.len(), Ty::Error);
-    (params, args)
+    items.traits[&imp.trait_].at(&imp.self_ty, &imp.trait_args)
 }
 
 /// Whether the bound `pred` of one of two overlapping headers fails at every type the
@@ -2345,7 +2454,16 @@ fn never_holds(
     } else {
         !items.could_hold(pred.trait_, &self_ty, &args, vars)
     };
-    fails && knowable(resolve, pred.trait_, &self_ty, &args, vars)
+    if fails && knowable(resolve, pred.trait_, &self_ty, &args, vars) {
+        return true;
+    }
+    pred.bindings.iter().any(|b| {
+        let goal = b.map(|t| crate::traits::apply(t, vars, subst));
+        let goal = goal.goal(self_ty.clone());
+        // Another crate may come to say what the type is otherwise (rustc's ambiguity).
+        knowable(resolve, goal.trait_, &self_ty, &goal.args, vars)
+            && items.never_equal(resolve, &goal, vars)
+    })
 }
 
 /// Whether some trait reference matches the headers of both `earlier` and `later`, `impl`s
@@ -2375,10 +2493,59 @@ fn overlap(
         tys.extend(imp.trait_args.iter().cloned());
         tys
     };
-    let subst = crate::traits::unify_headers(&header(earlier), &header(later), &vars)?;
-    let mut preds = earlier.preds.iter().chain(&later.preds);
+    let mut subst = crate::traits::unify_headers(&header(earlier), &header(later), &vars)?;
+    let preds: Vec<&Predicate> = earlier.preds.iter().chain(&later.preds).collect();
+    read_known_bindings(resolve, items, &preds, &vars, &mut subst)?;
+    let mut preds = preds.into_iter();
     let disjoint = preds.any(|pred| never_holds(resolve, items, pred, &vars, &subst));
     (!disjoint).then_some((vars, subst))
+}
+
+/// Adds to the unified header `subst` what the bounds `preds` of both blocks say of its
+/// variables: with `U: It<X = T>` and `U` the type `u8`, `T` is what the block `It for u8`
+/// gives. `None` when that is never what a bound asks for. As in rustc, only where no other
+/// crate may come to add a block for the type.
+fn read_known_bindings(
+    resolve: &ResolveResults,
+    items: &ItemTypes,
+    preds: &[&Predicate],
+    vars: &[DefId],
+    subst: &mut HashMap<DefId, Ty>,
+) -> Option<()> {
+    let bindings = (preds.iter()).flat_map(|p| p.bindings.iter().map(|b| (&p.self_ty, b)));
+    let mut unread: Vec<(&Ty, &Binding)> = bindings.collect();
+    loop {
+        let before = unread.len();
+        let mut fits = true;
+        unread.retain(|&(self_ty, binding)| {
+            let at = |t: &Ty| {
+                items
+                    .normalize(&crate::traits::apply(t, vars, subst), &[])
+                    .ok()
+            };
+            let (Some(ty), Some(want)) = (at(self_ty), at(&binding.ty)) else {
+                return true;
+            };
+            let args: Option<Vec<Ty>> = binding.args.iter().map(at).collect();
+            let Some(args) = args.filter(|a| knowable(resolve, binding.trait_, &ty, a, vars))
+            else {
+                return true;
+            };
+            let goal = Goal::new(ty, binding.trait_, args);
+            let Ok(have) = items.normalize(&goal.projection(binding.item), &[]) else {
+                return true;
+            };
+            fits &= crate::traits::unify(&have, &want, vars, subst);
+            false
+        });
+        if !fits {
+            return None;
+        }
+        // One may say what the type of another is.
+        if unread.len() == before {
+            return Some(());
+        }
+    }
 }
 
 /// Two `impl` blocks of one trait whose headers some trait reference matches both
@@ -2579,17 +2746,13 @@ fn check_supertraits_of(
 ) {
     let name = &items.traits[&imp.trait_].name;
     let t = &items.traits[&imp.trait_];
-    let mut params = vec![t.self_param];
-    params.extend(&t.params);
-    let mut subst = vec![imp.self_ty.clone()];
-    subst.extend(imp.trait_args.iter().cloned());
-    for (sup, args) in &t.supertraits {
-        let (sup, args): (DefId, Vec<Ty>) = (
-            *sup,
-            args.iter()
-                .map(|a| at_block(items, &a.subst(&params, &subst), &imp.preds))
-                .collect(),
-        );
+    let (params, subst) = impl_trait_subst(items, imp);
+    for bound in &t.supertraits {
+        let sup = bound.trait_;
+        let args = bound.args.iter();
+        let args: Vec<Ty> = args
+            .map(|a| at_block(items, &a.subst(&params, &subst), &imp.preds))
+            .collect();
         let solution = items.implements(&imp.self_ty, sup, &args, &imp.preds);
         if solution == crate::traits::Solution::Yes {
             continue;
@@ -2610,6 +2773,102 @@ fn check_supertraits_of(
                 resolve.def(sup).name
             )),
         );
+    }
+    for binding in items.super_bindings(imp.trait_, &imp.self_ty, &imp.trait_args) {
+        let goal = binding.goal(imp.self_ty.clone());
+        if let Some(d) = check_binding(resolve, items, &goal, &imp.preds, imp.span) {
+            sink.emit(d.with_note(format!("required by a bound in `{name}`")));
+        }
+    }
+}
+
+/// Reports `goal`, what a bound or a trait's supertrait says of an associated type, where it
+/// does not hold although its trait reference does (that is an error of its own): E0357
+/// (rustc's E0271), or E0313 (E0284) where two of the bounds `env` say that the type is
+/// different ones.
+fn check_binding(
+    resolve: &ResolveResults,
+    items: &ItemTypes,
+    goal: &Goal,
+    env: &[Predicate],
+    span: Span,
+) -> Option<Diagnostic> {
+    let goal = goal.try_map(|t| Some(at_block(items, t, env)))?;
+    let (item, want) = goal.output.as_ref()?;
+    let solution = items.holds_at(&goal, env, 0);
+    if solution == Solution::Yes
+        || items.implements(&goal.ty, goal.trait_, &goal.args, env) != Solution::Yes
+    {
+        return None;
+    }
+    let whole = goal.projection(*item);
+    let (shown, want) = (whole.display(resolve), want.display(resolve));
+    match items.normalize(&whole, env) {
+        Ok(have) => {
+            let have = have.display(resolve);
+            Some(crate::traits::mismatch_error(span, &shown, &want, &have))
+        }
+        Err(crate::traits::Stuck::Ambiguous)
+            if items.holds_in_env(&goal.ty, goal.trait_, &goal.args, env) =>
+        {
+            Some(crate::traits::conflict_error(span, &shown, &want))
+        }
+        Err(_) => None,
+    }
+}
+
+/// What each bound's trait says of its supertraits' associated types has to hold beside the
+/// other bounds (rustc's well-formedness of a trait reference): `T: Sub + Sup<X = u8>` of a
+/// `trait Sub: Sup<X = i32>` is an error, and so is `trait Both: Sub + Sup<X = u8>`. What the
+/// bounds of a trait's `impl` block say themselves has to hold too, as rustc proves them for
+/// the block's own trait reference: `impl<T: It<X = u8> + It<X = i32>> Tr for W<T>` is an
+/// error, where a function with such bounds is only one where it uses `T::X`.
+fn check_said_bindings(resolve: &ResolveResults, items: &ItemTypes, sink: &mut DiagnosticSink) {
+    let mut seen: HashSet<Span> = HashSet::default();
+    let mut check = |pred: &Predicate, bindings: Vec<Binding>, env: &[Predicate]| {
+        let failed = bindings.into_iter().find_map(|binding| {
+            let goal = binding.goal(pred.self_ty.clone());
+            check_binding(resolve, items, &goal, env, pred.span)
+        });
+        let Some(d) = failed else { return false };
+        if seen.insert(pred.span) {
+            sink.emit(d);
+        }
+        true
+    };
+    let said = |p: &Predicate| items.super_bindings(p.trait_, &p.self_ty, &p.args);
+    for imp in &items.impls {
+        let env = items.param_env(imp.def);
+        // One for a block, as each of two that differ would be reported.
+        let _ = (imp.preds.iter()).any(|pred| check(pred, pred.bindings.clone(), env));
+    }
+    if items.traits.values().all(|t| t.bindings().next().is_none()) {
+        return;
+    }
+    let bounded = resolve
+        .defs_of_kind(DefKind::Fn)
+        .chain(resolve.defs_of_kind(DefKind::Impl));
+    for def in bounded {
+        for pred in items.predicates(def) {
+            check(pred, said(pred), items.param_env(def));
+        }
+    }
+    for tr in resolve.defs_of_kind(DefKind::Trait) {
+        for pred in &items.traits[&tr].supertraits {
+            check(pred, said(pred), &[self_bound(resolve, tr)]);
+        }
+    }
+}
+
+/// `Self: tr` at the trait's own parameters, which holds in it.
+fn self_bound(resolve: &ResolveResults, tr: DefId) -> Predicate {
+    let params = resolve.trait_params(tr).iter();
+    Predicate {
+        self_ty: Ty::Param(resolve.trait_self(tr)),
+        trait_: tr,
+        args: params.map(|&p| Ty::Param(p)).collect(),
+        bindings: Vec::new(),
+        span: resolve.def(tr).span,
     }
 }
 
@@ -2835,11 +3094,25 @@ fn check_impl_types(
         .with_label(span, label)
         .with_label(want_span, "type in trait")
     };
-    let env = items.param_env(def);
+    // As in rustc, the types are compared where the trait method's bounds hold too: the
+    // block's may leave out what those say of an associated type.
+    let mut decl_params = resolve.generics(decl).to_vec();
+    decl_params.truncate(args.len());
+    let declared = items.predicates(decl).iter().map(|w| Predicate {
+        self_ty: w.self_ty.subst(&decl_params, &args),
+        ..w.map_types(|t| t.subst(&decl_params, &args))
+    });
+    let mut env: Vec<Predicate> = declared.collect();
+    env.extend(items.predicates(imp.def).iter().cloned());
+    let known = env.clone();
+    for pred in &mut env {
+        *pred = pred.map_types(|t| at_block(items, t, &known));
+    }
+    let env = env.as_slice();
     let inputs = want.inputs_with(&args);
     for (k, (e, h)) in inputs.iter().zip(&have.inputs).enumerate() {
-        let e = at_block(items, e, env);
-        if e != *h && !e.references_error() && !h.references_error() {
+        let (e, h) = (at_block(items, e, env), at_block(items, h, env));
+        if e != h && !e.references_error() && !h.references_error() {
             let label = format!(
                 "expected `{}`, found `{}`",
                 e.display(resolve),
@@ -2850,11 +3123,12 @@ fn check_impl_types(
         }
     }
     let out = at_block(items, &want.output_with(&args), env);
-    if out != have.output && !out.references_error() && !have.output.references_error() {
+    let have_out = at_block(items, &have.output, env);
+    if out != have_out && !out.references_error() && !have_out.references_error() {
         let label = format!(
             "expected return type `{}`, found `{}`",
             out.display(resolve),
-            have.output.display(resolve)
+            have_out.display(resolve)
         );
         sink.emit(mismatch(have.name_span, label, want.name_span));
         return;
@@ -2862,8 +3136,6 @@ fn check_impl_types(
     // A bound of the method's own parameters must follow from the trait method's, with
     // the trait's parameters the block's arguments and the method's own the block
     // method's.
-    let mut decl_params = resolve.generics(decl).to_vec();
-    decl_params.truncate(args.len());
     for pred in items.predicates(def) {
         let Some(k) = have_own.iter().position(|&p| pred.self_ty == Ty::Param(p)) else {
             continue;
@@ -2902,6 +3174,13 @@ fn check_impl_types(
                 )
                 .with_label(want.name_span, "definition of the method in the trait"),
             );
+            continue;
+        }
+        for binding in &pred.bindings {
+            let goal = binding.clone().goal(pred.self_ty.clone());
+            if let Some(d) = check_binding(resolve, items, &goal, env, pred.span) {
+                sink.emit(d.with_label(want.name_span, "definition of the method in the trait"));
+            }
         }
     }
 }
@@ -3176,6 +3455,7 @@ fn derived_impl(items: &ItemTypes, def: DefId, tr: BuiltinTrait) -> Option<ImplD
             self_ty: goal.ty,
             trait_: goal.trait_,
             args: goal.args,
+            bindings: Vec::new(),
             span: adt.span,
         })
         .collect();
@@ -3186,6 +3466,7 @@ fn derived_impl(items: &ItemTypes, def: DefId, tr: BuiltinTrait) -> Option<ImplD
         generics: adt.generics.clone(),
         self_ty: own,
         preds,
+        binding_order: Vec::new(),
         types: Vec::new(),
         span,
     })
@@ -3578,12 +3859,12 @@ impl<U: Sup<bool>> Conv<U> for S { }
         let items = &mut results.items;
         let t = items.traits.get_mut(&tr).unwrap();
         t.defaults[0] = default;
-        let sup_arg = std::mem::replace(&mut t.supertraits[0].1[0], pair(Ty::Error));
+        let sup_arg = std::mem::replace(&mut t.supertraits[0].args[0], pair(Ty::Error));
         assert_eq!(
             unreported(&results),
             ["trait Tr<T = i32>: Sup<T> { }: the type is `(i32, {error})`"]
         );
-        results.items.traits.get_mut(&tr).unwrap().supertraits[0].1[0] = sup_arg;
+        results.items.traits.get_mut(&tr).unwrap().supertraits[0].args[0] = sup_arg;
         // A block's type, its trait's argument, and its bound's argument.
         let items = &mut results.items;
         items.impls[0].self_ty = Ty::Error;

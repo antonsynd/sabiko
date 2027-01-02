@@ -34,6 +34,7 @@ Directories group the rules:
 | Directory | What it pins |
 | --- | --- |
 | `arithmetic/` | The arithmetic operators as calls of `Add`, `Neg` and the others (decision 136): moves and loans of the operands, missing impls, undecided operands |
+| `assoc_bounds/` | Associated types in bounds (#117, decision 138): which bindings are allowed, what they infer, prove and contradict, in functions, blocks, supertraits and coherence, and the loans through them |
 | `assoc_types/` | Associated types (#117, decision 125): what a path names, which type a block or a bound makes of it, the chains that never end, the loans that pass through one |
 | `branches/` | The type of an `if`, a `match`, an array's elements and a `loop`'s `break` values: least upper bounds and coercions (decision 128) |
 | `builtins/` | `Print`, `PrintLine` and `Panic` |

@@ -1,5 +1,5 @@
 //@ rustc: E0271
-//@ sabiko: E0300
+//@ sabiko: E0357
 
 trait Cv<A> {
     type Out;

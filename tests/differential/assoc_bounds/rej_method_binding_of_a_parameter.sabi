@@ -1,0 +1,19 @@
+// Two parameters that the trait's method does not relate.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait A {
+    type X;
+}
+
+trait M {
+    fn G<T: A, U>(t: T, u: U);
+}
+
+struct S;
+
+impl M for S {
+    fn G<A1: A<X = B1>, B1>(t: A1, u: B1) {}
+}
+
+fn Main() {}

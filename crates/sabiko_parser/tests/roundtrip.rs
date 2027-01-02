@@ -48,6 +48,7 @@ fn generic_args(segment: usize) -> impl Strategy<Value = GenericArgs> {
     .prop_map(move |args| GenericArgs {
         segment,
         args,
+        bindings: Vec::new(),
         span: SP,
     })
 }
@@ -115,6 +116,7 @@ fn ty() -> impl Strategy<Value = Type> {
                     generic_args: vec![GenericArgs {
                         segment: 0,
                         args,
+                        bindings: Vec::new(),
                         span: SP,
                     }],
                     span: SP,
@@ -762,14 +764,24 @@ fn trait_params() -> impl Strategy<Value = Vec<GenericParam>> {
     })
 }
 
-/// Zero to two traits of a bound.
+/// Zero to two traits of a bound, some with arguments and bindings of associated types.
 fn bounds() -> impl Strategy<Value = Vec<TraitRef>> {
-    prop::collection::vec(name(), 0..3).prop_map(|names| {
-        names
-            .iter()
-            .map(|n| TraitRef {
+    let binding = (name(), name()).prop_map(|(name, ty)| AssocBinding {
+        name: ident(&name),
+        ty: leaf_ty(TypeKind::Path(path(&ty))),
+        span: SP,
+    });
+    let args = (generic_args(0), prop::collection::vec(binding, 0..3))
+        .prop_map(|(args, bindings)| GenericArgs { bindings, ..args });
+    prop::collection::vec((name(), prop::option::of(args)), 0..3).prop_map(|traits| {
+        traits
+            .into_iter()
+            .map(|(n, args)| TraitRef {
                 id: ID,
-                path: path(n),
+                path: Path {
+                    generic_args: args.into_iter().collect(),
+                    ..path(&n)
+                },
             })
             .collect()
     })

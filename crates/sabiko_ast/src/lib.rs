@@ -40,13 +40,32 @@ pub struct Path {
     pub span: Span,
 }
 
-/// `<A, B>` after a path segment: `::<A, B>` in an expression, `<A, B>` in a type.
+/// `<A, B, Item = C>` after a path segment: `::<A, B>` in an expression, `<A, B>` in a
+/// type, with bindings in a bound.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GenericArgs {
     /// The index of the segment the arguments follow.
     pub segment: usize,
     pub args: Vec<Type>,
+    /// What it says of associated types, after the arguments; only a bound or a supertrait
+    /// may (rustc's associated item constraints).
+    pub bindings: Vec<AssocBinding>,
     /// From the `<` (or the `::` before it) to the `>`.
+    pub span: Span,
+}
+
+impl GenericArgs {
+    /// Every type written in it: the arguments, then those of the bindings.
+    pub fn types(&self) -> impl Iterator<Item = &Type> {
+        self.args.iter().chain(self.bindings.iter().map(|b| &b.ty))
+    }
+}
+
+/// `Item = C` in a bound `T: Trait<Item = C>`: what `T::Item` is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssocBinding {
+    pub name: Ident,
+    pub ty: Type,
     pub span: Span,
 }
 

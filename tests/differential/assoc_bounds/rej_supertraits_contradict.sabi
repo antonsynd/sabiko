@@ -1,0 +1,13 @@
+// So is a trait whose supertraits contradict each other.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait K {
+    type X;
+}
+
+trait L: K<X = u8> {}
+
+trait M: L + K<X = i32> {}
+
+fn Main() {}

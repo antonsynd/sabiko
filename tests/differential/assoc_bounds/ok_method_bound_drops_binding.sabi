@@ -1,0 +1,17 @@
+// It may ask for less.
+
+trait It {
+    type X;
+}
+
+trait J {
+    fn M<T: It<X = u8>>(t: T);
+}
+
+struct S;
+
+impl J for S {
+    fn M<T: It>(t: T) {}
+}
+
+fn Main() {}

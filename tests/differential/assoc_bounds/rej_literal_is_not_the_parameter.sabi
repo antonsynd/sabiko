@@ -1,0 +1,10 @@
+// A literal right operand is an integer: the bound without a binding says nothing of the
+// sum.
+//@ rustc: E0308
+//@ sabiko: E0300
+
+fn F<T: Add<Output = T> + Add<i64>>(t: T, u: T) -> T {
+    t + 1
+}
+
+fn Main() {}

@@ -399,11 +399,13 @@ fn check_trait_items_lowered(
         return;
     };
     let items = &results.items;
-    let mut tys: Vec<&Ty> = items.predicates(def).iter().flat_map(|p| &p.args).collect();
+    let mut tys: Vec<&Ty> = (items.predicates(def).iter())
+        .flat_map(traits::Predicate::types)
+        .collect();
     let mut dropped = false;
     if let Some(t) = items.trait_def(def) {
         tys.extend(t.defaults.iter().flatten());
-        tys.extend(t.supertraits.iter().flat_map(|(_, a)| a));
+        tys.extend(t.supertraits.iter().flat_map(traits::Predicate::types));
     } else if resolve.impl_trait(def).is_some() {
         match items.impl_def(def) {
             Some(imp) => {
@@ -424,9 +426,13 @@ fn check_trait_items_lowered(
 }
 
 /// The arguments of a generic trait named in a bound, a supertrait or an `impl` header
-/// (decision 95), whose array lengths [`signature_lens`] evaluates.
+/// (decision 95), and the types a bound gives its associated types (decision 138), whose
+/// array lengths [`signature_lens`] evaluates.
 fn trait_args(tr: &sabiko_ast::TraitRef) -> impl Iterator<Item = &sabiko_ast::Type> {
-    tr.path.generic_args.iter().flat_map(|a| a.args.iter())
+    tr.path
+        .generic_args
+        .iter()
+        .flat_map(sabiko_ast::GenericArgs::types)
 }
 
 /// The bounds of `generics` and of a `where` clause.

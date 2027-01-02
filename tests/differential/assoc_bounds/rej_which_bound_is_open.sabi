@@ -1,0 +1,14 @@
+// Two bounds say the same type, but nothing says which of them the `+` is.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+fn F<T: Add<Output = T> + Add<i32, Output = T>>(t: T, u: T) -> T {
+    let r = Default2();
+    t + r
+}
+
+fn Default2<R>() -> R {
+    loop {}
+}
+
+fn Main() {}

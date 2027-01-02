@@ -1,0 +1,19 @@
+// Nothing is known of the type bounded.
+//@ rustc: E0283
+//@ sabiko: E0313
+
+trait It {
+    type X;
+}
+
+struct S;
+
+fn F<T: It<X = (U, i32)>, U>(t: T) {}
+
+fn Mk<A>() -> A {
+    loop {}
+}
+
+fn Main() {
+    F(Mk());
+}

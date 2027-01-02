@@ -1,0 +1,19 @@
+// The signatures are the same under the trait method's bounds.
+
+trait A {
+    type X;
+}
+
+trait M {
+    fn G<T: A<X = i32>>(t: T, x: T::X) -> i32;
+}
+
+struct S;
+
+impl M for S {
+    fn G<T: A<X = i32>>(t: T, x: i32) -> T::X {
+        x
+    }
+}
+
+fn Main() {}

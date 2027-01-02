@@ -1,0 +1,11 @@
+// Two bounds that each need the other read first.
+//@ rustc: E0391
+//@ sabiko: E0354
+
+trait It {
+    type X;
+}
+
+fn F<T: It<X = U::X>, U: It<X = T::X>>(a: T::X) {}
+
+fn Main() {}

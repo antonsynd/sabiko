@@ -1,0 +1,19 @@
+// The type has parts still to be inferred, and no block could give such a one.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait It {
+    type X;
+}
+
+struct S;
+
+impl It for S {
+    type X = bool;
+}
+
+fn F<T: It<X = (U, i32)>, U>(t: T) {}
+
+fn Main() {
+    F(S);
+}

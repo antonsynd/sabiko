@@ -1,0 +1,31 @@
+// The parameter that the binding decides holds the loan of the argument.
+
+trait It {
+    type X;
+
+    fn G(self) -> Self::X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> It for W<T> {
+    type X = T;
+
+    fn G(self) -> T {
+        self.V
+    }
+}
+
+fn F<T: It<X = U>, U>(t: T, d: U) -> U {
+    t.G()
+}
+
+fn Main() {
+    let mut x = 1;
+    let y = 2;
+    let r = F(W { V: &x }, &y);
+    x = 3;
+    PrintLine(*r);
+}

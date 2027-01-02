@@ -1,0 +1,15 @@
+// A block's header names the trait, and does not bind.
+//@ rustc: E0229
+//@ sabiko: E0227
+
+trait It {
+    type X;
+}
+
+struct S;
+
+impl It<X = i32> for S {
+    type X = i32;
+}
+
+fn Main() {}

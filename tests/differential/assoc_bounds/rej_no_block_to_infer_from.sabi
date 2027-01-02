@@ -1,0 +1,17 @@
+// The parameter a failed bound would have said is not reported as unknown too.
+//@ rustc: E0277
+//@ sabiko: E0341
+
+trait It {
+    type X;
+}
+
+struct S;
+
+fn F<T: It<X = U>, U>(t: T) -> U {
+    loop {}
+}
+
+fn Main() {
+    let u = F(S);
+}

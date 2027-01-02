@@ -2983,10 +2983,15 @@ impl Resolver<'_> {
         );
     }
 
-    /// The trait a bound, a supertrait or an `impl` header names, recorded under the
-    /// reference's node. Reports a name that is no trait of the file.
+    /// The trait an `impl` header names, with its arguments.
     fn resolve_trait_ref(&mut self, tr: &sabiko_ast::TraitRef) -> Option<DefId> {
         self.resolve_generic_args(&tr.path, true);
+        self.resolve_trait_name(tr)
+    }
+
+    /// The trait a bound, a supertrait or an `impl` header names, recorded under the
+    /// reference's node. Reports a name that is no trait of the file.
+    fn resolve_trait_name(&mut self, tr: &sabiko_ast::TraitRef) -> Option<DefId> {
         let res = if tr.path.is_single() {
             let name = &tr.path.segments[0];
             match self.items.type_or_value(&name.name) {
@@ -3125,7 +3130,7 @@ impl Resolver<'_> {
                             self.results.sized_traits.insert(tr);
                             self.results.res.insert(s.id, Res::Err);
                         } else {
-                            supers.extend(self.resolve_trait_ref(s));
+                            supers.extend(self.resolve_bound(s));
                         }
                     }
                     self.results.supertraits.insert(tr, supers);
@@ -3210,7 +3215,7 @@ impl Resolver<'_> {
                 .find(|(n, _)| *n == g.name.name)
                 .map(|&(_, p)| p);
             for b in &g.bounds {
-                let trait_ = self.resolve_trait_ref(b);
+                let trait_ = self.resolve_bound(b);
                 if let (Some(param), Some(trait_)) = (param, trait_) {
                     preds.push(Predicate {
                         bounded: param,
@@ -3248,7 +3253,7 @@ impl Resolver<'_> {
                 }
             };
             for b in &p.bounds {
-                let trait_ = self.resolve_trait_ref(b);
+                let trait_ = self.resolve_bound(b);
                 if let (Some(bounded), Some(trait_)) = (bounded, trait_) {
                     preds.push(Predicate {
                         bounded,
@@ -4155,13 +4160,45 @@ impl Resolver<'_> {
         }
     }
 
-    /// The types of the path's generic arguments.
+    /// The types of the path's generic arguments. What they say of associated types is for a
+    /// bound only ([`Self::resolve_bound`]): E0227, rustc's E0229.
     fn resolve_generic_args(&mut self, path: &Path, in_signature: bool) {
         for args in &path.generic_args {
-            for ty in &args.args {
+            for ty in args.types() {
                 self.resolve_type(ty, in_signature);
             }
+            self.bindings_not_allowed(args);
         }
+    }
+
+    fn bindings_not_allowed(&mut self, args: &sabiko_ast::GenericArgs) {
+        let Some(first) = args.bindings.first() else {
+            return;
+        };
+        self.sink.emit(
+            Diagnostic::error(
+                ErrorCode::BINDING_NOT_ALLOWED,
+                "associated item constraints are not allowed here",
+            )
+            .with_label(
+                first.span,
+                "only a bound may say what an associated type is",
+            ),
+        );
+    }
+
+    /// The trait the bound or supertrait `tr` names, as [`Self::resolve_trait_ref`], and the
+    /// types it says the trait's associated types are (`T: Add<Output = T>`).
+    fn resolve_bound(&mut self, tr: &sabiko_ast::TraitRef) -> Option<DefId> {
+        let args = tr
+            .path
+            .generic_args
+            .iter()
+            .flat_map(sabiko_ast::GenericArgs::types);
+        for ty in args {
+            self.resolve_type(ty, true);
+        }
+        self.resolve_trait_name(tr)
     }
 
     fn resolve_type_path(&mut self, path: &Path, in_signature: bool) -> Res {
