@@ -507,6 +507,9 @@ pub struct ItemTypes {
     pub(crate) sig_cx: ArrayLens,
     /// What each trait reference elaborated so far implies (`ItemTypes::elaborate`).
     pub(crate) elaborated: crate::traits::ElaborationCache,
+    /// Whether a trait says what an associated type of a supertrait is (`trait Sub: Sup<X =
+    /// i32>`).
+    pub(crate) supertraits_say_types: bool,
     /// A trait whose elaboration reached [`crate::traits::ELABORATION_BOUND`], which an
     /// acyclic supertrait graph cannot realistically reach: reported as an internal
     /// error rather than hanging.
@@ -1174,58 +1177,63 @@ pub(crate) fn adt_type(
 /// `Sized` is required (see [`check_well_formed`]): `str` and `[T]` are only valid behind
 /// a reference. Reports the first unsized type and returns `false` if there is one.
 pub(crate) fn check_sized(ty: &Ty, span: Span, sink: &mut DiagnosticSink) -> bool {
-    match ty {
-        Ty::Prim(PrimTy::Str) | Ty::Slice(_) => report_unsized(ty, span, sink),
-        _ => check_well_formed(ty, span, sink),
-    }
+    report_unsized(unsized_in(ty), span, sink)
 }
 
-/// Every type inside `ty` that must be sized is: a tuple's elements, an array's or a
-/// slice's element, and every generic argument of a struct or enum (each type parameter
-/// is `Sized`; there is no `?Sized`), at any depth, behind references too (`&W<[i32]>`,
-/// #137). `ty` itself may be unsized (the referent of a reference, an `impl` block's
-/// type). One structural walk for every position a type is written in. Reports the first
+/// Every type inside `ty` that must be sized is ([`unsized_within`]). Reports the first
 /// unsized type and returns `false` if there is one.
 pub(crate) fn check_well_formed(ty: &Ty, span: Span, sink: &mut DiagnosticSink) -> bool {
+    report_unsized(unsized_within(ty), span, sink)
+}
+
+fn report_unsized(part: Option<&Ty>, span: Span, sink: &mut DiagnosticSink) -> bool {
+    if let Some(part) = part {
+        sink.emit(unsized_error(part, span));
+    }
+    part.is_none()
+}
+
+/// The first unsized type in the type `ty` of a value.
+pub(crate) fn unsized_in(ty: &Ty) -> Option<&Ty> {
+    if crate::traits::is_unsized(ty) {
+        return Some(ty);
+    }
+    unsized_within(ty)
+}
+
+/// The first unsized type inside `ty` where a sized one must be: a tuple's elements, an
+/// array's or a slice's element, and every generic argument of a struct or enum (each type
+/// parameter is `Sized`; there is no `?Sized`), at any depth, behind references too
+/// (`&W<[i32]>`, #137). `ty` itself may be unsized (the referent of a reference, an `impl`
+/// block's type). One structural walk for every position a type is written in.
+pub(crate) fn unsized_within(ty: &Ty) -> Option<&Ty> {
     match ty {
-        Ty::Tuple(elems) => elems.iter().all(|e| check_sized(e, span, sink)),
-        Ty::Array(elem, _) | Ty::Slice(elem) => check_sized(elem, span, sink),
-        Ty::Adt(_, args) => args.iter().all(|a| check_sized(a, span, sink)),
-        Ty::Ref(_, inner) => check_well_formed(inner, span, sink),
-        _ => true,
+        Ty::Tuple(elems) => elems.iter().find_map(unsized_in),
+        Ty::Array(elem, _) | Ty::Slice(elem) => unsized_in(elem),
+        Ty::Adt(_, args) => args.iter().find_map(unsized_in),
+        Ty::Ref(_, inner) => unsized_within(inner),
+        _ => None,
     }
 }
 
 /// E0208 for the unsized `ty` (`str` or a slice), as rustc's E0277.
-fn report_unsized(ty: &Ty, span: Span, sink: &mut DiagnosticSink) -> bool {
-    match ty {
-        Ty::Prim(PrimTy::Str) => {
-            sink.emit(
-                Diagnostic::error(
-                    ErrorCode::UNSIZED_TYPE,
-                    "the size for values of type `str` cannot be known at compilation time",
-                )
-                .with_label(span, "doesn't have a size known at compile-time")
-                .with_note("string values are used behind a reference: `&str`"),
-            );
-            false
-        }
-        Ty::Slice(_) => {
-            sink.emit(
-                Diagnostic::error(
-                    ErrorCode::UNSIZED_TYPE,
-                    format!(
-                        "the size for values of type `{}` cannot be known at compilation time",
-                        slice_display(ty)
-                    ),
-                )
-                .with_label(span, "doesn't have a size known at compile-time")
-                .with_note("slices are used behind a reference: `&[T]` or `&mut [T]`"),
-            );
-            false
-        }
-        _ => unreachable!("only `str` and slices are unsized"),
-    }
+pub(crate) fn unsized_error(ty: &Ty, span: Span) -> Diagnostic {
+    let (shown, note) = match ty {
+        Ty::Slice(_) => (
+            slice_display(ty),
+            "slices are used behind a reference: `&[T]` or `&mut [T]`",
+        ),
+        _ => (
+            "str".to_owned(),
+            "string values are used behind a reference: `&str`",
+        ),
+    };
+    Diagnostic::error(
+        ErrorCode::UNSIZED_TYPE,
+        format!("the size for values of type `{shown}` cannot be known at compilation time"),
+    )
+    .with_label(span, "doesn't have a size known at compile-time")
+    .with_note(note)
 }
 
 /// A slice type for a message, without item names (`[i32]`, `[[u8; 2]]`, `[_]`).
@@ -1653,6 +1661,7 @@ fn collect_trait_defs(
                 supertraits.push(lower_bound(items, of, None, resolve, lens));
             }
         }
+        items.supertraits_say_types |= supertraits.iter().any(|s| !s.bindings.is_empty());
         items.traits.get_mut(&tr).expect("collected").supertraits = supertraits;
     }
 }
@@ -1969,11 +1978,8 @@ fn check_bound_args(
     if reported.contains(&pred.span) {
         return;
     }
-    let params = resolve.trait_params(pred.trait_).iter();
-    let sized = params
-        .zip(&pred.args)
-        .all(|(&param, arg)| resolve.may_be_unsized(param) || check_sized(arg, pred.span, sink));
-    if !sized || !pred.types().all(|t| check_well_formed(t, pred.span, sink)) {
+    if let Some(d) = unsized_bound(resolve, pred) {
+        sink.emit(d);
         reported.insert(pred.span);
         return;
     }
@@ -1993,6 +1999,18 @@ fn check_bound_args(
         .with_label(pred.span, format!("`{}`", arg.display(resolve)))
         .with_note("a reference in a bound needs a named lifetime, which waits for lifetimes (Phase 9); see docs/PLAN.md"),
     );
+}
+
+/// E0208 for the first unsized type in `pred` where a sized one must be: what it says that an
+/// associated type is may be one.
+pub(crate) fn unsized_bound(resolve: &ResolveResults, pred: &Predicate) -> Option<Diagnostic> {
+    let params = resolve.trait_params(pred.trait_).iter();
+    let sized = params.zip(&pred.args);
+    let arg = sized
+        .filter(|(&param, _)| !resolve.may_be_unsized(param))
+        .find_map(|(_, arg)| unsized_in(arg));
+    let part = arg.or_else(|| pred.types().find_map(unsized_within))?;
+    Some(unsized_error(part, pred.span))
 }
 
 /// The bound `p` with its type and its trait's arguments lowered.
@@ -2834,7 +2852,7 @@ fn check_said_bindings(resolve: &ResolveResults, items: &ItemTypes, sink: &mut D
         report((imp.preds.iter()).find_map(|pred| failed(pred, &pred.bindings, env)));
     }
     // Nothing more is said in most programs.
-    if items.traits.values().all(|t| t.bindings().next().is_none()) {
+    if !items.supertraits_say_types {
         return;
     }
     let by_trait = |p: &Predicate, env: &[Predicate]| {
@@ -2849,8 +2867,24 @@ fn check_said_bindings(resolve: &ResolveResults, items: &ItemTypes, sink: &mut D
         }
     }
     for tr in resolve.defs_of_kind(DefKind::Trait) {
-        for pred in &items.traits[&tr].supertraits {
-            report(by_trait(pred, &[self_bound(resolve, tr)]));
+        let env = [self_bound(resolve, tr)];
+        let supers = &items.traits[&tr].supertraits;
+        // One for a trait, as for a block.
+        let own = supers
+            .iter()
+            .find_map(|sup| failed(sup, &sup.bindings, &env));
+        if own.is_some() {
+            report(own);
+            continue;
+        }
+        for sup in supers {
+            report(by_trait(sup, &env));
+            let normal = sup.map_types(|t| at_block(items, t, &env));
+            report(
+                unsized_bound(resolve, &normal)
+                    .filter(|_| normal != *sup)
+                    .map(|d| (sup.span, d)),
+            );
         }
     }
 }
@@ -3135,6 +3169,7 @@ fn check_impl_types(
         if pred.args.iter().any(Ty::references_error) {
             continue;
         }
+        let pred_args: Vec<Ty> = pred.args.iter().map(|a| at_block(items, a, env)).collect();
         let implied = items.predicates(decl).iter().any(|w| {
             let w_args: Vec<Ty> = w
                 .args
@@ -3149,7 +3184,7 @@ fn check_impl_types(
                         let same = |(x, y): (&Ty, &Ty)| at_block(items, x, env) == *y;
                         *t == pred.trait_
                             && (a.iter().any(Ty::references_error)
-                                || a.iter().zip(&pred.args).all(same))
+                                || a.iter().zip(&pred_args).all(same))
                     })
         });
         if !implied {

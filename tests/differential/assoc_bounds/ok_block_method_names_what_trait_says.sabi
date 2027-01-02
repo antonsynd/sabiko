@@ -1,0 +1,25 @@
+// The block's bound names the type that the trait's bound says.
+
+trait It {
+    type X;
+
+    fn G(&self) -> Self::X;
+}
+
+trait Fr<A> {
+    fn H(&self, a: A) -> i32;
+}
+
+trait M {
+    fn Go<I: It<X = u8>, J: Fr<u8>>(&self, i: I, j: J) -> i32;
+}
+
+struct Z {}
+
+impl M for Z {
+    fn Go<I: It, J: Fr<I::X>>(&self, i: I, j: J) -> i32 {
+        j.H(i.G())
+    }
+}
+
+fn Main() {}

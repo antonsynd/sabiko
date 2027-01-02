@@ -5088,8 +5088,11 @@ impl Resolver<'_> {
                 ..
             } => {
                 self.resolve_expr(receiver);
-                for ty in generic_args.iter().flat_map(|g| &g.args) {
-                    self.resolve_type(ty, false);
+                if let Some(generic_args) = generic_args {
+                    for ty in generic_args.types() {
+                        self.resolve_type(ty, false);
+                    }
+                    self.bindings_not_allowed(generic_args);
                 }
                 for a in args {
                     self.resolve_expr(a);

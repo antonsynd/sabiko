@@ -1,0 +1,15 @@
+// The returned type is unsized by what the bound says.
+//@ rustc: E0277
+//@ sabiko: E0208
+
+trait A {
+    type X;
+
+    fn Ga(&self) -> Self::X;
+}
+
+fn F<T: A<X = [u8]>>(t: T) -> T::X {
+    t.Ga()
+}
+
+fn Main() {}

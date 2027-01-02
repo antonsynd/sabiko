@@ -1,0 +1,15 @@
+// But not as the argument of a struct.
+//@ rustc: E0277
+//@ sabiko: E0208
+
+trait A {
+    type X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+fn F<T: A<X = [u8]>>(t: T, x: &W<T::X>) {}
+
+fn Main() {}

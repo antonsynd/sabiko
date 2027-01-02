@@ -205,10 +205,20 @@ impl Goal {
         }
     }
 
+    /// The types of its trait reference, `Self` first.
+    pub(crate) fn reference(&self) -> impl Iterator<Item = &Ty> {
+        std::iter::once(&self.ty).chain(&self.args)
+    }
+
+    /// Whether inference has not decided all of its trait reference.
+    pub(crate) fn is_open(&self) -> bool {
+        self.reference().any(Ty::has_infer)
+    }
+
     /// Every type of it.
     pub fn types(&self) -> impl Iterator<Item = &Ty> {
         let output = self.output.iter().map(|(_, ty)| ty);
-        std::iter::once(&self.ty).chain(&self.args).chain(output)
+        self.reference().chain(output)
     }
 
     /// With `f` of each of its types; `None` where `f` has none for one.
@@ -231,8 +241,7 @@ impl Goal {
 
     /// The associated type `item` of its trait reference.
     pub(crate) fn projection(&self, item: DefId) -> Ty {
-        let args = std::iter::once(&self.ty).chain(&self.args);
-        Ty::Assoc(Box::new((item, args.cloned().collect())))
+        Ty::Assoc(Box::new((item, self.reference().cloned().collect())))
     }
 
     fn nodes(&self) -> usize {
@@ -798,6 +807,9 @@ impl ItemTypes {
                         // What only the block's bounds say.
                         Evaluator::new(self, env, None).block_args(i, ty, tr, args)
                     });
+                    if read.iter().flatten().flatten().any(is_unsized) {
+                        return None;
+                    }
                     let known = || bound.into_iter().map(|b| b.unwrap_or(Ty::Error));
                     Some((imp, read.flatten().unwrap_or_else(|| known().collect())))
                 } else {
@@ -1115,28 +1127,45 @@ impl ItemTypes {
     /// Whether a bound in `env` implies `ty: tr<args>`.
     #[must_use]
     pub fn holds_in_env(&self, ty: &Ty, tr: DefId, args: &[Ty], env: &[Predicate]) -> bool {
-        env.iter().any(|pred| {
-            pred.self_ty == *ty
-                && self
-                    .implied_refs(pred, env)
-                    .iter()
-                    .any(|(t, a)| *t == tr && a.as_slice() == args)
+        env.iter()
+            .any(|pred| pred.self_ty == *ty && self.implied_args(pred, tr, env).any(|a| a == args))
+    }
+
+    /// The arguments at which the bound `pred` of `env` implies the trait `tr`
+    /// ([`ItemTypes::elaborate`]), with the associated types a supertrait's arguments name
+    /// (`trait Sub: Sup<Self::Y>`) normalised where `env` holds: a bound may say what they
+    /// are.
+    pub(crate) fn implied_args<'s>(
+        &'s self,
+        pred: &Predicate,
+        tr: DefId,
+        env: &'s [Predicate],
+    ) -> impl Iterator<Item = Vec<Ty>> + 's {
+        let refs = self.elaborate(pred.trait_, &pred.self_ty, &pred.args);
+        let at = (0..refs.len()).filter_map(move |i| {
+            let (implied, args) = &refs[i];
+            (*implied == tr).then(|| args.clone())
+        });
+        at.map(move |args| {
+            if !args.iter().any(Ty::has_assoc) || !self.decides_types(env) {
+                return args;
+            }
+            let normal = |t: &Ty| self.normalize(t, env).unwrap_or_else(|_| t.clone());
+            args.iter().map(normal).collect()
         })
     }
 
-    /// The trait references the bound `pred` of `env` implies ([`ItemTypes::elaborate`]),
-    /// with the associated types a supertrait's arguments name (`trait Sub: Sup<Self::Y>`)
-    /// normalised where `env` holds: a bound may say what they are.
-    #[must_use]
-    pub fn implied_refs(&self, pred: &Predicate, env: &[Predicate]) -> Elaborated {
-        let refs = self.elaborate(pred.trait_, &pred.self_ty, &pred.args);
-        if !refs.iter().any(|(_, a)| a.iter().any(Ty::has_assoc)) {
-            return refs;
-        }
-        let normal = |t: &Ty| self.normalize(t, env).unwrap_or_else(|_| t.clone());
-        refs.iter()
-            .map(|(tr, args)| (*tr, args.iter().map(normal).collect()))
-            .collect()
+    /// Whether a bound in `env`, or what its trait says of its supertraits, may say what an
+    /// associated type is.
+    pub(crate) fn says_types(&self, env: &[Predicate]) -> bool {
+        self.supertraits_say_types || env.iter().any(|p| !p.bindings.is_empty())
+    }
+
+    /// Whether `env` may leave an associated type that a supertrait's arguments name of a
+    /// bound's type other than rigid: that of a type parameter, which no block is for, is
+    /// what [a bound says](Self::says_types).
+    pub(crate) fn decides_types(&self, env: &[Predicate]) -> bool {
+        self.says_types(env) || env.iter().any(|p| !matches!(p.self_ty, Ty::Param(_)))
     }
 
     /// What the bound `pred` says of associated types, those it writes and those the traits

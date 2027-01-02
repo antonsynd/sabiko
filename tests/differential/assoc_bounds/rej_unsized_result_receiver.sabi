@@ -1,0 +1,15 @@
+// A method of the slice is called on a value.
+//@ rustc: E0161
+//@ sabiko: E0208
+
+trait A {
+    type X;
+
+    fn Ga(&self) -> Self::X;
+}
+
+fn F<T: A<X = [u8]>>(t: T) -> usize {
+    t.Ga().len()
+}
+
+fn Main() {}

@@ -592,10 +592,15 @@ impl Terms {
     /// `r` with its variables numbered in the order they are met: the same for two trait
     /// references that differ only in which variables they have, whose answers are the same.
     fn canonical(&mut self, r: &TraitRef) -> TraitRef {
+        self.canonical_with_vars(r).0
+    }
+
+    /// [`Self::canonical`], and the variables in their order.
+    fn canonical_with_vars(&mut self, r: &TraitRef) -> (TraitRef, Vec<(u32, TermId)>) {
         fn walk(
             terms: &mut Terms,
             id: TermId,
-            order: &mut Vec<u32>,
+            order: &mut Vec<(u32, TermId)>,
             done: &mut HashMap<TermId, TermId>,
         ) -> TermId {
             if !terms.has_infer(id) {
@@ -606,7 +611,7 @@ impl Terms {
             }
             let term = match terms.get(id).clone() {
                 Term::Var(v) => {
-                    order.push(v);
+                    order.push((v, id));
                     Term::Nth(order.len() - 1, terms.kinds[v as usize])
                 }
                 term => term,
@@ -616,14 +621,40 @@ impl Terms {
             out
         }
         let (mut order, mut done) = (Vec::new(), HashMap::default());
-        TraitRef {
+        let canonical = TraitRef {
             trait_: r.trait_,
             tys: r
                 .tys
                 .iter()
                 .map(|&t| walk(self, t, &mut order, &mut done))
                 .collect(),
+        };
+        (canonical, order)
+    }
+
+    /// `id` with each variable replaced by the one `renamed` has for it, a new one where it
+    /// has none yet.
+    fn rename(
+        &mut self,
+        id: TermId,
+        renamed: &mut HashMap<u32, TermId>,
+        done: &mut HashMap<TermId, TermId>,
+    ) -> TermId {
+        if !self.has_infer(id) {
+            return id;
         }
+        if let Some(&t) = done.get(&id) {
+            return t;
+        }
+        let out = match self.get(id).clone() {
+            Term::Var(v) => *renamed.entry(v).or_insert_with(|| {
+                let new = self.new_var(self.kinds[v as usize]);
+                self.add(Term::Var(new))
+            }),
+            term => self.map_parts(term, |terms, part| terms.rename(part, renamed, done)),
+        };
+        done.insert(id, out);
+        out
     }
 }
 
@@ -919,6 +950,19 @@ struct Winnowed {
 /// An associated type and its trait reference's types.
 type AssocTerm = (DefId, Box<[TermId]>);
 
+/// What an associated type at arguments with inference variables stands for.
+#[derive(Clone)]
+struct ProjectedOpen {
+    ty: TermId,
+    /// The variables of the arguments, and what each became, which may be itself.
+    vars: Vec<u32>,
+    decided: Vec<TermId>,
+    /// As in [`Normal`].
+    height: usize,
+    open: bool,
+    conflict: bool,
+}
+
 /// One question to the solver, where the bounds `env` hold.
 pub(crate) struct Evaluator<'a> {
     items: &'a ItemTypes,
@@ -942,6 +986,11 @@ pub(crate) struct Evaluator<'a> {
     /// What an associated type at arguments without inference variables stands for, and how
     /// deep below it that is decided ([`Found::height`]).
     projected: HashMap<AssocTerm, (TermId, usize)>,
+    /// The same for one that a bound in scope says ([`Self::project_bound`]).
+    said: HashMap<AssocTerm, (TermId, usize)>,
+    /// The same at arguments with inference variables, by their [`Terms::canonical`] types: a
+    /// block whose bounds have two bindings asks for two types at every level.
+    projected_open: HashMap<AssocTerm, ProjectedOpen>,
     /// What says the associated types of a trait reference ([`Terms::canonical`]), with
     /// inference variables too ([`Self::choose`]).
     chosen: HashMap<TraitRef, Chosen>,
@@ -967,8 +1016,10 @@ impl<'a> Evaluator<'a> {
             asked: HashMap::default(),
             bounds: None,
             outputs: None,
+            said: HashMap::default(),
             solved: HashMap::default(),
             projected: HashMap::default(),
+            projected_open: HashMap::default(),
             chosen: HashMap::default(),
             walk: Walk::default(),
             steps: 0,
@@ -1084,6 +1135,7 @@ impl<'a> Evaluator<'a> {
         let mut pending = vec![(root.clone(), depth, None)];
         let mut next = 0;
         let mut confirmed = 0;
+        let mut params = Vec::new();
         while let Some((written, depth, tried)) = pending.get(next).cloned() {
             let known = Some(self.terms.known_types(&written, bindings));
             if tried == known {
@@ -1135,6 +1187,9 @@ impl<'a> Evaluator<'a> {
                     confirmed += 1;
                     narrows |= only.narrows(floor);
                     bindings.extend(only.bindings);
+                    if only.projects {
+                        params.extend(only.params);
+                    }
                     for need in only.nested {
                         if seen.insert(self.terms.resolve_need(&need, bindings)) {
                             pending.push((need, depth + 1, None));
@@ -1148,7 +1203,9 @@ impl<'a> Evaluator<'a> {
                 next = 0;
             }
         }
-        if pending.is_empty() {
+        if self.any_unsized(&params, bindings) {
+            Fulfilled::No
+        } else if pending.is_empty() {
             Fulfilled::Yes
         } else {
             Fulfilled::Open
@@ -1306,6 +1363,7 @@ impl<'a> Evaluator<'a> {
         if self.coherence.is_some() {
             // An associated type met below `r` may be of `r`.
             self.projected.clear();
+            self.projected_open.clear();
         }
         self.walk.below.added.len()
     }
@@ -1443,7 +1501,6 @@ impl<'a> Evaluator<'a> {
             }
             return self.open_type(out);
         }
-        let infer = r.tys.iter().any(|&t| self.terms.has_infer(t));
         let key = (item, r.tys.clone());
         if let Some(&(ty, height)) = self.projected.get(&key) {
             if depth + height < DEPTH_LIMIT {
@@ -1452,7 +1509,87 @@ impl<'a> Evaluator<'a> {
                 return ty;
             }
         }
-        let Some(chosen) = self.choose(&known, depth) else {
+        let infer = r.tys.iter().any(|&t| self.terms.has_infer(t));
+        let open = infer.then(|| self.terms.canonical_with_vars(&r));
+        if let Some((canonical, vars)) = &open {
+            let known = self.projected_open.get(&(item, canonical.tys.clone()));
+            if let Some(known) = known.filter(|k| depth + k.height < DEPTH_LIMIT).cloned() {
+                out.proved.push(r);
+                return self.project_again(&known, vars, bindings, out);
+            }
+        }
+        let mut own = Normal::default();
+        let links = bindings.links.len();
+        let ty = self.project_anew(item, &r, &known, depth, bindings, &mut own);
+        out.proved.push(r);
+        out.height = out.height.max(own.height);
+        out.open |= own.open;
+        out.conflict |= own.conflict;
+        out.overflow |= own.overflow;
+        out.meets(own.cycle);
+        if own.overflow || own.cycle.is_some() {
+            return ty;
+        }
+        match open {
+            None => {
+                self.projected.insert(key, (ty, own.height));
+            }
+            Some((canonical, vars)) if bindings.links.len() == links => {
+                let mut done = HashMap::default();
+                let mut resolve = |t| self.terms.resolve(t, bindings, &mut done);
+                let ty = resolve(ty);
+                let decided = vars.iter().map(|&(_, var)| resolve(var)).collect();
+                let projected = ProjectedOpen {
+                    ty,
+                    vars: vars.iter().map(|&(v, _)| v).collect(),
+                    decided,
+                    height: own.height,
+                    open: own.open,
+                    conflict: own.conflict,
+                };
+                self.projected_open.insert((item, canonical.tys), projected);
+            }
+            Some(_) => {}
+        }
+        ty
+    }
+
+    /// What `known`, decided for a trait reference that differs only in its inference
+    /// variables, is for the one with `vars` in their place, with variables of its own where
+    /// it is open.
+    fn project_again(
+        &mut self,
+        known: &ProjectedOpen,
+        vars: &[(u32, TermId)],
+        bindings: &mut Bindings,
+        out: &mut Normal,
+    ) -> TermId {
+        out.height = out.height.max(known.height);
+        out.open |= known.open;
+        out.conflict |= known.conflict;
+        let pairs = known.vars.iter().zip(vars);
+        let mut renamed: HashMap<u32, TermId> = pairs.map(|(&v, &(_, now))| (v, now)).collect();
+        let mut done = HashMap::default();
+        for (&(_, var), &decided) in vars.iter().zip(&known.decided) {
+            let decided = self.terms.rename(decided, &mut renamed, &mut done);
+            let same = self.terms.unify(var, decided, bindings);
+            debug_assert!(same, "a variable of a resolved trait reference is unbound");
+        }
+        self.terms.rename(known.ty, &mut renamed, &mut done)
+    }
+
+    /// [`Self::project`] where nothing is known of the trait reference `r`, whose references
+    /// `known` has erased.
+    fn project_anew(
+        &mut self,
+        item: DefId,
+        r: &TraitRef,
+        known: &TraitRef,
+        depth: usize,
+        bindings: &mut Bindings,
+        out: &mut Normal,
+    ) -> TermId {
+        let Some(chosen) = self.choose(known, depth) else {
             out.overflow = true;
             return self.terms.error();
         };
@@ -1460,29 +1597,28 @@ impl<'a> Evaluator<'a> {
             out.meets(Some(chosen.head));
         }
         let mut height = chosen.height;
-        out.proved.push(r.clone());
         let ty = match chosen.choice {
             // The trait reference is what fails.
             Choice::Nothing => self.terms.error(),
             Choice::Open => self.open_type(out),
             Choice::Bound(at) => {
-                let only = self.assemble(&known, true).swap_remove(at);
+                let only = self.assemble(known, true).swap_remove(at);
                 bindings.extend(only.bindings);
-                let args = self.terms.resolve_ref(&r, bindings).tys;
+                let args = self.terms.resolve_ref(r, bindings).tys;
                 self.terms.add(Term::Assoc(item, args))
             }
             Choice::Builtin => {
-                let only = self.builtin_candidate(&r).expect("the same types");
+                let only = self.builtin_candidate(r).expect("the same types");
                 bindings.extend(only.bindings);
                 // Only an operator's trait has an associated type.
                 only.output.expect("its `Output`")
             }
             Choice::Block(i) => {
                 let own = self.terms.kinds.len();
-                let mut only = self.nth_block(i, &r).expect("the same types");
+                let mut only = self.nth_block(i, r).expect("the same types");
                 self.read_bindings(&mut only, depth + 1);
                 bindings.extend(only.bindings);
-                let imp = self.items.impls_of(trait_).nth(i).expect("a candidate");
+                let imp = self.items.impls_of(r.trait_).nth(i).expect("a candidate");
                 if imp.assoc_ty(item).references_error() {
                     self.items.note_unknown();
                 }
@@ -1501,9 +1637,6 @@ impl<'a> Evaluator<'a> {
             }
         };
         out.height = out.height.max(height);
-        if !infer && !out.overflow && out.cycle.is_none() {
-            self.projected.insert(key, (ty, height));
-        }
         ty
     }
 
@@ -1520,6 +1653,14 @@ impl<'a> Evaluator<'a> {
     ) -> Option<TermId> {
         if self.env.is_empty() || self.terms.is_open(r.tys[0]) {
             return None;
+        }
+        let key = (item, r.tys.clone());
+        if let Some(&(ty, height)) = self.said.get(&key) {
+            if depth + height < DEPTH_LIMIT {
+                out.proved.push(r.clone());
+                out.height = out.height.max(height);
+                return Some(ty);
+            }
         }
         let outputs = self.outputs.take().unwrap_or_else(|| self.env_outputs());
         let mut found = Vec::new();
@@ -1545,6 +1686,10 @@ impl<'a> Evaluator<'a> {
         let mut nested = Normal::default();
         let ty = self.normalize(ty, depth + 1, bindings, &mut nested);
         out.absorb(&nested);
+        let known = !r.tys.iter().any(|&t| self.terms.has_infer(t));
+        if known && !nested.open && !nested.overflow && nested.cycle.is_none() {
+            self.said.insert(key, (ty, nested.height + 1));
+        }
         Some(ty)
     }
 
@@ -1552,6 +1697,9 @@ impl<'a> Evaluator<'a> {
     /// supertraits'.
     fn env_outputs(&mut self) -> Vec<Need> {
         let mut out = Vec::new();
+        if !self.items.says_types(self.env) {
+            return out;
+        }
         for pred in self.env {
             for b in self.items.implied_bindings(pred) {
                 out.push(Need::of_binding(&pred.self_ty, &b, |t| self.ask_ty(t)));
@@ -1562,11 +1710,13 @@ impl<'a> Evaluator<'a> {
         for _ in 0..=out.len() {
             let known = first_of_each(&out);
             self.outputs = Some(known.clone());
+            self.said.clear();
             out = known.iter().map(|n| self.normal_bound(n)).collect();
             if out == known {
                 break;
             }
         }
+        self.said.clear();
         first_of_each(&out)
     }
 
@@ -1815,9 +1965,19 @@ impl<'a> Evaluator<'a> {
     /// Whether all that `c`, a candidate `depth` confirmations below the root, needs holds.
     fn evaluate_candidate(&mut self, c: &mut Candidate, depth: usize) -> Found {
         let nested = std::mem::take(&mut c.nested);
-        let found = self.evaluate_all(&nested, &mut c.bindings, depth + 1);
+        let mut found = self.evaluate_all(&nested, &mut c.bindings, depth + 1);
         c.nested = nested;
+        if c.projects && self.any_unsized(&c.params, &c.bindings) {
+            found.answer = Answer::No;
+        }
         found
+    }
+
+    /// Whether one of a block's parameters `params` is unsized, which none may be: a bound's
+    /// binding may say so of one that the header does not name.
+    fn any_unsized(&self, params: &[TermId], bindings: &Bindings) -> bool {
+        let terms = &self.terms;
+        (params.iter()).any(|&p| terms.is_unsized(terms.shallow(p, bindings)))
     }
 
     /// Whether all of `needs` hold, `depth` confirmations below the root: the nested ones of a
@@ -1981,7 +2141,7 @@ impl<'a> Evaluator<'a> {
             }
         }
         let assoc = |t: &TermId| self.terms.has_assoc(*t);
-        if out.iter().any(|(r, _)| r.tys.iter().any(assoc)) {
+        if self.items.decides_types(self.env) && out.iter().any(|(r, _)| r.tys.iter().any(assoc)) {
             // Another bound may say what such a type is.
             self.bounds = Some(out.clone());
             seen.clear();

@@ -202,12 +202,15 @@ Part of [SPEC.md](../SPEC.md).
   (`trait Numbers: Iter<Item = i32>`), and, like a type argument, nowhere else (E0227,
   rustc's E0229). In the generic item `T::Output` is then that type, also through a subtrait's
   bound; where a block proves the trait, the type it gives must be the one of the bound,
-  which infers types both ways, or E0357 (rustc's E0271). A parameter of an `impl` block
+  which infers types both ways, or E0357 (rustc's E0271). A parameter of a trait's `impl` block
   that only a binding names is constrained if what comes before the `=` is (`impl<I:
   Iter<Item = U>, U> Show for W<I>`), and then keeps the loans the reference in the
   associated type keeps. Bounds may say one thing twice; where they say two different types,
   a use of the type is E0313 (rustc's E0284), and so are, without a use, such bounds of a
-  trait's `impl` block and a bound that contradicts what its trait says of a supertrait. A bound whose type names an associated type that needs the
+  trait's `impl` block, such supertraits of one trait, and a bound that contradicts what its
+  trait says of a supertrait. A binding may say an unsized type (`T: It<X = [u8]>`), which is
+  then used behind a reference: E0208 (rustc's E0277, E0161) for a value of it, a discarded
+  one too, and a block does not hold where a binding makes its parameter one. A bound whose type names an associated type that needs the
   bound itself (`T: It<X = T::X>`) is E0354 (E0391). Two blocks whose bounds say different
   types of one associated type overlap all the same (E0215), as in rustc; a block for a type
   of this file whose associated type is not the one a blanket block asks for does not. What a binding

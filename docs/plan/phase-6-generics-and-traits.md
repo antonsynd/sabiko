@@ -326,8 +326,12 @@ bug (#367), and about 66,000 random ones over trait systems with bindings in fun
 supertraits. The random ones found five mistakes, since fixed: two bounds that say the
 same once their types are known counted as different, a trait's `impl` block whose own
 bounds say two types was accepted unused, a binding of an open type took seconds to give up
-on, a block whose binding the caller's bounds dispute was an internal error, and the overlap check did not use what a binding decides (the same for other bounds is
-older and open, #368). Tests: 118 programs in
+on, a block whose binding the caller's bounds dispute was an internal error, and the overlap
+check did not use what a binding decides (the same for other bounds is older and open,
+#368). The reviews found more: values of a type that a binding says is unsized were accepted,
+and so were supertraits of one trait that say two types and a binding in a method call's
+turbofish; a block method's bound that names what the trait's bound says was rejected; and
+blocks with two bindings took exponential time where the type was open. Tests: 148 programs in
 `tests/differential/assoc_bounds`, `tests/differential/run/traits/associated_types_in_bounds.sabi`,
 `tests/ui/typeck/assoc_type_bindings.sabi`, `tests/ui/parse/assoc_types.sabi`, the round-trip
 test and the generator's `GenTakenAs`, `GenThrough`, `GenSubOf` and `GenEither`. Not yet: a

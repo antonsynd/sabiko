@@ -1,0 +1,11 @@
+// A method that is only declared returns no value.
+
+trait A {
+    type X;
+}
+
+trait S: A<X = [u8]> {
+    fn H(&self) -> Self::X;
+}
+
+fn Main() {}

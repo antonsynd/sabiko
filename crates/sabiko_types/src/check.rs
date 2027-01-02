@@ -634,6 +634,10 @@ pub(crate) struct FnCtxt<'a> {
     /// type was open at their `let` (rustc's E0277). Reported when the body has no other
     /// error.
     must_be_sized: Vec<(Span, Ty)>,
+    /// The types of the calls, and of the operators a method may be for: a bound may say that
+    /// an associated type a method returns is unsized, and a value of it is moved even where
+    /// nothing uses it (rustc's E0161).
+    returned: Vec<(Span, Ty)>,
     /// The function's signature, from its name to its return type, while a function's
     /// body is checked; `None` for a constant.
     fn_span: Option<Span>,
@@ -729,6 +733,7 @@ impl<'a> FnCtxt<'a> {
             sized_values: Vec::new(),
             unsized_moves: Vec::new(),
             must_be_sized: Vec::new(),
+            returned: Vec::new(),
             fn_span: None,
             in_prelude: false,
         }
@@ -861,6 +866,16 @@ impl<'a> FnCtxt<'a> {
             Ty::Adt(def, args) if !args.is_empty() => {
                 let parts: Vec<String> = args.iter().map(|a| self.ty_str(a)).collect();
                 format!("{}<{}>", self.resolve.def(def).name, parts.join(", "))
+            }
+            Ty::Assoc(p) => {
+                let trait_ = self.items.trait_of_member(p.0).expect("an associated type");
+                let shown: Vec<String> = p.1.iter().map(|t| self.ty_str(t)).collect();
+                let mut name = self.resolve.def(trait_).name.clone();
+                if shown.len() > 1 {
+                    name = format!("{name}<{}>", shown[1..].join(", "));
+                }
+                let item = &self.resolve.def(p.0).name;
+                format!("<{} as {name}>::{item}", shown[0])
             }
             t => t.display(self.resolve),
         }
@@ -1150,6 +1165,16 @@ impl<'a> FnCtxt<'a> {
     fn record(&mut self, expr: &Expr, ty: Ty) -> Ty {
         self.expr_types.insert(expr.id, ty.clone());
         self.expr_spans.insert(expr.id, expr.span);
+        let called = matches!(
+            expr.kind,
+            ExprKind::Call { .. }
+                | ExprKind::MethodCall { .. }
+                | ExprKind::Binary(..)
+                | ExprKind::Unary(..)
+        );
+        if called && !matches!(ty, Ty::Unit | Ty::Param(_) | Ty::Prim(_)) {
+            self.returned.push((expr.span, ty.clone()));
+        }
         ty
     }
 
@@ -4743,12 +4768,16 @@ impl<'a> FnCtxt<'a> {
             pred.is_concrete()
                 && items.implements(&pred.self_ty, pred.trait_, &pred.args, &[]) == Solution::Yes
         };
-        for pred in env.iter().filter(|pred| !by_impls(pred)) {
-            for (t, a) in &*self.items.implied_refs(pred, &env) {
-                if *t != tr || a.len() != args.len() {
+        for pred in &env {
+            let infer = &mut self.infer;
+            if infer.probe(|infer| infer.unify(&pred.self_ty, ty).is_err()) || by_impls(pred) {
+                continue;
+            }
+            for a in self.items.implied_args(pred, tr, &env) {
+                if a.len() != args.len() {
                     continue;
                 }
-                let candidate: Vec<Ty> = std::iter::once(&pred.self_ty).chain(a).cloned().collect();
+                let candidate: Vec<Ty> = std::iter::once(pred.self_ty.clone()).chain(a).collect();
                 let fits = self.infer.probe(|infer| {
                     candidate
                         .iter()
@@ -4862,7 +4891,7 @@ impl<'a> FnCtxt<'a> {
                 self.report_failed(ob, &goal, failed);
                 return None;
             }
-            if let Some((header, nested, _)) = self.impl_header(&goal, selected) {
+            if let Some((header, nested, _)) = self.impl_header(&goal, selected, ob.span) {
                 let unified = header
                     .iter()
                     .zip(std::iter::once(ty).chain(args))
@@ -4954,14 +4983,8 @@ impl<'a> FnCtxt<'a> {
             }
         }
         // The same one again, whose types may have been decided since.
-        let infer = &mut self.infer;
-        let known = self.projected.entry((item, span)).or_default();
-        if let Some((_, out)) = known.iter().find(|(own, _)| {
-            own.iter()
-                .zip(&args)
-                .all(|(own, t)| infer.resolve(own) == *t)
-        }) {
-            return infer.resolve(out);
+        if let Some(out) = self.known_projection(item, span, &args) {
+            return self.infer.resolve(&out);
         }
         let out = if open {
             self.infer.new_var(VarKind::General)
@@ -4984,6 +5007,18 @@ impl<'a> FnCtxt<'a> {
             self.stall(seq, vars);
         }
         self.infer.resolve(&out)
+    }
+
+    /// What stands for the associated type `item` at the arguments `args` (`Self` first,
+    /// resolved) already at `span`.
+    fn known_projection(&mut self, item: DefId, span: Span, args: &[Ty]) -> Option<Ty> {
+        let infer = &mut self.infer;
+        let known = self.projected.get(&(item, span))?;
+        let mut same = |(own, t): (&Ty, &Ty)| infer.resolve(own) == *t;
+        let found = known
+            .iter()
+            .find(|(own, _)| own.iter().zip(args).all(&mut same));
+        found.map(|(_, out)| out.clone())
     }
 
     /// Selects the obligation `ob` at `index` whose associated type `item` the variable
@@ -5022,7 +5057,7 @@ impl<'a> FnCtxt<'a> {
                             self.report_failed(ob.clone(), &goal, solution);
                             return None;
                         }
-                        Selected::Builtin => self.project_builtin(&goal),
+                        Selected::Builtin => self.project_builtin(&goal, ob.span),
                         Selected::Undecided => None,
                     }
                 }
@@ -5081,8 +5116,8 @@ impl<'a> FnCtxt<'a> {
 
     /// The `Output` of `goal`, the trait reference of an operator with a built-in impl, once
     /// that is unified with the impl's types.
-    fn project_builtin(&mut self, goal: &Goal) -> Option<Ty> {
-        let (header, _, output) = self.impl_header(goal, Selected::Builtin)?;
+    fn project_builtin(&mut self, goal: &Goal, span: Span) -> Option<Ty> {
+        let (header, _, output) = self.impl_header(goal, Selected::Builtin, span)?;
         for (own, t) in header
             .iter()
             .zip(std::iter::once(&goal.ty).chain(&goal.args))
@@ -5101,7 +5136,7 @@ impl<'a> FnCtxt<'a> {
         goal: &Goal,
         i: usize,
     ) -> Option<Ty> {
-        let (imp, params) = self.block_at(goal, i)?;
+        let (imp, params) = self.block_at(goal, i, ob.span)?;
         let types = std::iter::once(&goal.ty).chain(&goal.args);
         for (pat, t) in imp.header().zip(types) {
             self.infer
@@ -5127,6 +5162,20 @@ impl<'a> FnCtxt<'a> {
         if !self.nested.insert((ob.root, goal.clone())) {
             return;
         }
+        if let Some((item, want)) = goal.output.as_ref().filter(|_| goal.is_open()) {
+            // Each block that leads here has its own variable for the type: two bindings of
+            // one bound would double the obligations at every level.
+            let args: Vec<Ty> = goal.reference().cloned().collect();
+            match self.known_projection(*item, ob.span, &args) {
+                Some(known) if self.infer.unify_or_rollback(&known, want).is_ok() => return,
+                // The obligation reports that.
+                Some(_) => {}
+                None => {
+                    let known = self.projected.entry((*item, ob.span)).or_default();
+                    known.push((args, want.clone()));
+                }
+            }
+        }
         let count = self.nested_of.entry(ob.root).or_default();
         *count = count.saturating_add(1);
         self.register(Obligation {
@@ -5141,7 +5190,7 @@ impl<'a> FnCtxt<'a> {
     /// The `i`th block of the trait of `goal` (resolved, with inference variables), with the
     /// types its parameters stand for as far as its header says, and new variables for the
     /// others.
-    fn block_at(&mut self, goal: &Goal, i: usize) -> Option<(&'a ImplDef, Vec<Ty>)> {
+    fn block_at(&mut self, goal: &Goal, i: usize, span: Span) -> Option<(&'a ImplDef, Vec<Ty>)> {
         let items = self.items;
         let imp = items.impls_of(goal.trait_).nth(i).expect("a candidate");
         if items.is_reported_impl(imp.def) {
@@ -5149,14 +5198,20 @@ impl<'a> FnCtxt<'a> {
             // body leaves open is reported because of it.
             return None;
         }
-        let params = imp.generics.iter().map(|p| {
+        let params = imp.generics.iter().map(|&p| {
             // One that is all of the type or of an argument is that type, which no variable
             // stands for when it is `!`.
-            let is_param = |pat: &Ty| matches!(pat, Ty::Param(q) if q == p);
+            let is_param = |pat: &Ty| matches!(pat, Ty::Param(q) if *q == p);
             match imp.header().position(is_param) {
                 Some(0) => goal.ty.clone(),
                 Some(i) => goal.args[i - 1].clone(),
-                None => self.infer.new_var(VarKind::General),
+                None => {
+                    let var = self.infer.new_var(VarKind::General);
+                    if imp.is_projected(p) {
+                        self.must_be_sized.push((span, var.clone()));
+                    }
+                    var
+                }
             }
         });
         Some((imp, params.collect()))
@@ -5165,7 +5220,7 @@ impl<'a> FnCtxt<'a> {
     /// The impl `selected` for `goal` (resolved, with inference variables), as its header
     /// (the type, then the trait's arguments), its bounds, and the `Output` of an operator's
     /// built-in one.
-    fn impl_header(&mut self, goal: &Goal, selected: Selected) -> Option<ImplHeader> {
+    fn impl_header(&mut self, goal: &Goal, selected: Selected, span: Span) -> Option<ImplHeader> {
         let items = self.items;
         let Goal {
             ty, trait_, args, ..
@@ -5185,7 +5240,7 @@ impl<'a> FnCtxt<'a> {
             }
             Selected::Block(only) => only,
         };
-        let (imp, params) = self.block_at(goal, only)?;
+        let (imp, params) = self.block_at(goal, only, span)?;
         let header = imp.header().map(|pat| pat.subst(&imp.generics, &params));
         Some((header.collect(), imp.goals(&params), None))
     }
@@ -7507,6 +7562,23 @@ impl<'a> FnCtxt<'a> {
         tainted
     }
 
+    /// Reports the values whose types, now known, are unsized (E0208, rustc's E0277, E0161),
+    /// once per span.
+    fn report_unsized_values(&mut self) {
+        let mut reported: HashSet<Span> = HashSet::default();
+        for (span, ty) in std::mem::take(&mut self.must_be_sized) {
+            let ty = self.infer.resolve(&ty);
+            if crate::traits::is_unsized(&ty) && reported.insert(span) {
+                collect::check_sized(&ty, span, self.sink);
+            }
+        }
+        for (span, ty) in std::mem::take(&mut self.returned) {
+            if !reported.contains(&span) {
+                collect::check_sized(&self.infer.resolve(&ty), span, self.sink);
+            }
+        }
+    }
+
     fn finish(mut self) -> BodyTypes {
         self.require_repeats_copy();
         self.select_where_possible();
@@ -7595,12 +7667,7 @@ impl<'a> FnCtxt<'a> {
             for span in std::mem::take(&mut self.unsized_moves) {
                 self.unsized_self_error(span);
             }
-            for (span, ty) in std::mem::take(&mut self.must_be_sized) {
-                let ty = self.infer.resolve(&ty);
-                if crate::traits::is_unsized(&ty) {
-                    collect::check_sized(&ty, span, self.sink);
-                }
-            }
+            self.report_unsized_values();
         }
 
         let has_errors = self.sink.error_count() > self.errors_before;

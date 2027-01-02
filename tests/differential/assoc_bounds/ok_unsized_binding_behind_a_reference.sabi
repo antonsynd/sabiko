@@ -1,0 +1,11 @@
+// A reference to it is fine.
+
+trait A {
+    type X;
+}
+
+fn F<T: A<X = [u8]>>(t: T, x: &T::X) -> i32 {
+    1
+}
+
+fn Main() {}

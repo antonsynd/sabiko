@@ -1,0 +1,13 @@
+// A trait's argument must be sized.
+//@ rustc: E0277
+//@ sabiko: E0208
+
+trait A {
+    type X;
+}
+
+trait K<B> {}
+
+fn F<T: A<X = [u8]> + K<T::X>>(t: T) {}
+
+fn Main() {}

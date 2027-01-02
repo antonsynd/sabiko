@@ -1,0 +1,13 @@
+// So is a parameter's.
+//@ rustc: E0277
+//@ sabiko: E0208
+
+trait A {
+    type X;
+
+    fn Ga(&self) -> Self::X;
+}
+
+fn F<T: A<X = [u8]>>(t: T, x: T::X) {}
+
+fn Main() {}

@@ -1,0 +1,31 @@
+// The other trait's method is the only one.
+
+trait It {
+    type X;
+}
+
+trait J {
+    fn M(&self) -> i32 {
+        1
+    }
+}
+
+trait J2 {
+    fn M(&self) -> i32 {
+        2
+    }
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: It<X = U>, U> J for W<T> {}
+
+impl<T> J2 for W<T> {}
+
+fn G<T: It<X = str>>(t: W<T>) -> i32 {
+    t.M()
+}
+
+fn Main() {}

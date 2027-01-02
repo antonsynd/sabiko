@@ -1,0 +1,17 @@
+// That the two arguments are the same type is not seen.
+//@ rustc: E0222
+//@ sabiko: E0342
+
+trait It<A> {
+    type X;
+}
+
+trait K {
+    type Y;
+}
+
+trait B<P, Q>: It<P> + It<Q> {}
+
+fn F<U: K<Y = u8>, T: B<U::Y, u8, X = i32>>(t: T, u: U) {}
+
+fn Main() {}

@@ -14,7 +14,8 @@ use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
 use crate::collect::{
-    check_sized, lower_sig_type, lower_trait_args, ArrayLens, BlockType, ItemTypes,
+    check_sized, lower_sig_type, lower_trait_args, unsized_bound, unsized_error, unsized_in,
+    unsized_within, ArrayLens, BlockType, ItemTypes,
 };
 use crate::traits::{conflict_error, trait_ref_str, unsatisfied_error, Predicate, Stuck};
 use crate::ty::Ty;
@@ -312,21 +313,23 @@ impl<'a, 's> BoundPaths<'a, 's> {
         for sup in supers {
             self.arguments(items, &scope, sup);
         }
-        for (_, sup, written) in &scope.bounds {
-            self.names(items, *sup, written);
+        for &(param, sup, written) in &scope.bounds {
+            self.names(items, (param, sup), written);
         }
     }
 
-    /// Reports the associated types the bound `written` of the trait `tr` names that are
-    /// none of it or its supertraits (E0212, rustc's E0220), or several of its supertraits'
-    /// (E0342, E0222).
-    fn names(&mut self, items: &ItemTypes, tr: DefId, written: &TraitRef) {
+    /// Reports the associated types the bound `written`, `param: tr<..>` whose arguments were
+    /// looked at, names that are none of the trait or its supertraits (E0212, rustc's E0220),
+    /// or several of its supertraits' (E0342, E0222).
+    fn names(&mut self, items: &ItemTypes, (param, tr): (DefId, DefId), written: &TraitRef) {
         let resolve = self.resolve;
-        // Which one it is does not depend on the types.
-        let args: Vec<Ty> = resolve.generics(tr).iter().map(|&p| Ty::Param(p)).collect();
+        let self_ty = Ty::Param(param);
+        let args = (written.bindings().next())
+            .map(|_| lower_trait_args(items, tr, written, &self_ty, resolve, self.lens));
         for binding in written.bindings() {
             let name = &binding.name;
-            let found = bound_item(resolve, items, (&args[0], tr, &args[1..]), &name.name);
+            let of = (&self_ty, tr, args.as_deref().unwrap_or_default());
+            let found = bound_item(resolve, items, of, &name.name);
             let trait_name = &resolve.def(tr).name;
             if found.is_empty() {
                 let label = format!("not an associated type of `{trait_name}`");
@@ -412,9 +415,9 @@ impl<'a, 's> BoundPaths<'a, 's> {
 
     /// The paths in the arguments of the bounds of `scope` from the index `first` on.
     fn all(&mut self, items: &ItemTypes, scope: &Scope<'a>, first: usize) {
-        for (_, tr, written) in &scope.bounds[first..] {
+        for &(param, tr, written) in &scope.bounds[first..] {
             self.arguments(items, scope, written);
-            self.names(items, *tr, written);
+            self.names(items, (param, tr), written);
         }
     }
 
@@ -694,30 +697,45 @@ pub(crate) fn normalize_items(
     sink: &mut DiagnosticSink,
 ) {
     let mut reported: HashSet<Span> = HashSet::default();
-    let mut normal = |items: &ItemTypes, ty: &Ty, env: &[Predicate], span: Span| {
-        items.normalize(ty, env).unwrap_or_else(|why| {
-            if reported.insert(span) {
-                if let Some(d) = stuck_error(resolve, items, env, ty, why, span) {
-                    sink.emit(d);
-                }
+    // `sized`: whether a value has the type; what a bound says that it is may have no size.
+    let mut normal = |items: &ItemTypes, ty: &Ty, env: &[Predicate], span: Span, sized: bool| {
+        let (normal, error) = match items.normalize(ty, env) {
+            Ok(normal) => {
+                let part = if sized {
+                    unsized_in(&normal)
+                } else {
+                    unsized_within(&normal)
+                };
+                // Else it was written so, and reported.
+                let part = part.filter(|_| normal != *ty);
+                let error = part.map(|part| unsized_error(part, span));
+                (normal, error)
             }
-            Ty::Error
-        })
+            Err(why) => (Ty::Error, stuck_error(resolve, items, env, ty, why, span)),
+        };
+        if let Some(d) = error.filter(|_| reported.insert(span)) {
+            sink.emit(d);
+        }
+        normal
     };
+    let mut unsized_bounds: Vec<Diagnostic> = Vec::new();
     // The bounds first: what holds in the others' scope is judged by them.
     for def in items.assoc_bounded() {
         let env = normalize_env(items, items.param_env(def).to_vec());
         let done: Vec<Predicate> = env
             .iter()
-            .map(|p| p.map_types(|a| normal(items, a, &env, p.span)))
+            .map(|p| p.map_types(|a| normal(items, a, &env, p.span, false)))
             .collect();
+        for (p, written) in done.iter().zip(items.param_env(def)) {
+            unsized_bounds.extend(unsized_bound(resolve, p).filter(|_| p != written));
+        }
         items.set_param_env(def, done);
     }
     let types: Vec<(DefId, BlockType)> = items
         .block_types()
         .filter(|(_, t)| t.ty.has_assoc())
         .map(|(block, t)| {
-            let ty = normal(items, &t.ty, items.param_env(block), t.span);
+            let ty = normal(items, &t.ty, items.param_env(block), t.span, true);
             (block, BlockType { ty, ..t.clone() })
         })
         .collect();
@@ -733,10 +751,12 @@ pub(crate) fn normalize_items(
         }
         let mut sig = sig.clone();
         let env = items.param_env(def);
+        // No value is passed where a trait only declares the method.
+        let sized = !resolve.is_required(def);
         for (ty, &span) in sig.inputs.iter_mut().zip(&sig.param_spans) {
-            *ty = normal(items, ty, env, span);
+            *ty = normal(items, ty, env, span, sized);
         }
-        sig.output = normal(items, &sig.output, env, sig.name_span);
+        sig.output = normal(items, &sig.output, env, sig.name_span, sized);
         *items.sig_mut(def).expect("found above") = sig;
     }
     for def in resolve.defs_of_kind(DefKind::Const) {
@@ -744,7 +764,16 @@ pub(crate) fn normalize_items(
             continue;
         };
         let ty = ty.clone();
-        let ty = normal(items, &ty, items.param_env(def), resolve.def(def).span);
+        let ty = normal(
+            items,
+            &ty,
+            items.param_env(def),
+            resolve.def(def).span,
+            true,
+        );
         *items.const_ty_mut(def).expect("found above") = ty;
+    }
+    for d in unsized_bounds {
+        sink.emit(d);
     }
 }

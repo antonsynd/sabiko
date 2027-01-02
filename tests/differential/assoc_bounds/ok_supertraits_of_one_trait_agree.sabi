@@ -1,0 +1,9 @@
+// Said twice.
+
+trait It {
+    type X;
+}
+
+trait J: It<X = u8> + It<X = u8> {}
+
+fn Main() {}

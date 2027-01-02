@@ -1,0 +1,11 @@
+// Two type parameters may be different types.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait It {
+    type X;
+}
+
+trait J<A, B>: It<X = A> + It<X = B> {}
+
+fn Main() {}

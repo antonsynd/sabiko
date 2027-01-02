@@ -1,0 +1,9 @@
+// A binding says nothing in a call's type arguments.
+//@ rustc: E0229
+//@ sabiko: E0227
+
+struct S { }
+
+impl S { fn K<T>(&self, t: T) {} }
+
+fn Main() { S { }.K::<i32, X = u8>(3); }
