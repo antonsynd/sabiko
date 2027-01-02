@@ -26,6 +26,7 @@ minimum_test_timeout = 60
 build_timeout_multiplier = 3.0
 # Not `cargo test`: the `mutants` profile of `.config/nextest.toml` runs the tests that catch
 # most first and stops at the first failure (decision 139).
+# `--test-tool cargo` does not work with this argument.
 test_tool = "nextest"
 additional_cargo_test_args = ["--profile=mutants"]
 # CI sets `RUSTFLAGS=-D warnings`; a mutant that leaves a variable unused must still build.

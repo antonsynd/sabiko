@@ -159,11 +159,11 @@ binaries by package and name, so `ui` came after the 30 seconds of `no_panic`, a
 tests of `sabiko_types`, 88 tests in under a second, came after everything else.
 
 Now cargo-nextest runs the tests, with the `mutants` profile of `.config/nextest.toml`
-(`NEXTEST_PROFILE`, set by the script):
+(chosen in `.cargo/mutants.toml`):
 
 - The quick tests of every crate go first, four at a time. The slow ones follow by
-  `priority`: the IL snapshots, `ui`, then the suites that run or compile a corpus, then the single tests that
-  take seconds, and last the ones that catch little that the others do not
+  `priority`: the IL snapshots, `ui`, then the suites that run or compile a corpus, then the
+  single tests that take seconds, and last the ones that catch little that the others do not
   (`differential_run`, `no_panic`'s `unmodified_corpus_never_panics`).
 - The first failure ends the run.
 - A suite that compiles its corpus on every core has the machine to itself.

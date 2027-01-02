@@ -335,7 +335,7 @@ if ! cargo nextest --version >/dev/null 2>&1; then
 fi
 # nextest ignores a `test(=name)` that matches nothing, so a renamed test would silently lose
 # its place and its time limit.
-for name in $(sed '/^#/d' .config/nextest.toml | grep -o 'test(=[a-z0-9_]*)' | sed 's/test(=//; s/)//' | sort -u); do
+for name in $(sed '/^#/d' .config/nextest.toml | grep -o 'test(=[^)]*)' | sed 's/test(=//; s/)//' | sort -u); do
     if ! grep -rqE "^ *fn $name\(" crates/*/tests; then
         echo "mutants.sh: .config/nextest.toml names the test $name, which does not exist" >&2
         exit 1
@@ -393,15 +393,25 @@ for crate in "${crates[@]}"; do
     fi
     # cargo-mutants' own baseline tests only the mutated package. A failure in the other
     # suites would count every mutant as caught, so all of them run here first, built as
-    # cargo-mutants builds them (cap_lints) so that it reuses the build.
+    # cargo-mutants builds them (cap_lints) so that it reuses the build, and like there no
+    # snapshot is accepted. An earlier run's results make way, as cargo-mutants does it, so
+    # that they do not pass for this one's. nextest exits on Ctrl-C as on a failure: the trap
+    # stops the script then.
+    if [ -d "$out/mutants.out" ]; then
+        rm -rf "$out/mutants.out.old"
+        mv "$out/mutants.out" "$out/mutants.out.old"
+    fi
+    trap 'exit 130' INT
     echo "== the unmutated tree (tests: $packages)"
     # shellcheck disable=SC2046
-    if ! RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--cap-lints=warn" \
+    if ! RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--cap-lints=warn" INSTA_UPDATE=no INSTA_FORCE_PASS=0 \
         cargo nextest run --profile=mutants $(printf -- '-p %s ' ${packages//,/ }); then
         echo "mutants.sh: the unmutated tree fails the tests of $crate; no mutant tested" >&2
+        summary+=("$crate${shard:+ $shard}: not judged, the unmutated tree fails its tests")
         status=1
         continue
     fi
+    trap - INT
     echo "== cargo mutants -p $crate (tests: $packages; test timeout ${test_timeout}s${shard:+; shard $shard})"
     # The exclusions of .cargo/mutants.toml match names (file:line:column, mutation,
     # function), so an edit can change what they exclude: list what they exclude now, to

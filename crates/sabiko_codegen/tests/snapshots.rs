@@ -207,7 +207,8 @@ fn fixtures_debug() {
     .into_iter()
     .collect();
     insta::glob!("fixtures/*.sabi", |path| {
-        insta::assert_snapshot!(il[path.file_name().unwrap()]);
+        let il = &il[path.file_name().unwrap()];
+        insta::assert_snapshot!(il);
     });
 }
 
