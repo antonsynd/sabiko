@@ -2,7 +2,7 @@
 using System;
 using System.Numerics;
 
-readonly struct Residue :
+readonly record struct Residue(long Value) :
     IAdditionOperators<Residue, Residue, Residue>,
     ISubtractionOperators<Residue, Residue, Residue>,
     IMultiplyOperators<Residue, Residue, Residue>,
@@ -10,37 +10,21 @@ readonly struct Residue :
     IComparisonOperators<Residue, Residue, bool>
 {
     const long Prime = 1_000_003;
-    public readonly long Value;
-
-    public Residue(long value) => Value = value;
 
     public static Residue operator +(Residue a, Residue b) => new Residue((a.Value + b.Value) % Prime);
     public static Residue operator -(Residue a, Residue b) => new Residue((a.Value - b.Value + Prime) % Prime);
     public static Residue operator *(Residue a, Residue b) => new Residue(a.Value * b.Value % Prime);
     public static Residue operator -(Residue a) => new Residue((Prime - a.Value) % Prime);
 
-    public static bool operator ==(Residue a, Residue b) => a.Value == b.Value;
-    public static bool operator !=(Residue a, Residue b) => a.Value != b.Value;
     public static bool operator <(Residue a, Residue b) => a.Value < b.Value;
     public static bool operator >(Residue a, Residue b) => a.Value > b.Value;
     public static bool operator <=(Residue a, Residue b) => a.Value <= b.Value;
     public static bool operator >=(Residue a, Residue b) => a.Value >= b.Value;
-    public override bool Equals(object? other) => other is Residue r && r == this;
-    public override int GetHashCode() => Value.GetHashCode();
 }
 
-readonly struct Vec3<T>
-    where T : struct, IAdditionOperators<T, T, T>, IMultiplyOperators<T, T, T>, IUnaryNegationOperators<T, T>
+readonly record struct Vec3<T>(T X, T Y, T Z)
+    where T : IAdditionOperators<T, T, T>, IMultiplyOperators<T, T, T>, IUnaryNegationOperators<T, T>
 {
-    public readonly T X, Y, Z;
-
-    public Vec3(T x, T y, T z)
-    {
-        X = x;
-        Y = y;
-        Z = z;
-    }
-
     public static Vec3<T> operator +(Vec3<T> a, Vec3<T> b) => new Vec3<T>(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
     public static Vec3<T> operator *(Vec3<T> a, T by) => new Vec3<T>(a.X * by, a.Y * by, a.Z * by);
     public static Vec3<T> operator -(Vec3<T> a) => new Vec3<T>(-a.X, -a.Y, -a.Z);
@@ -52,7 +36,7 @@ static class Program
     const long Steps = 8_000_000;
 
     static T Dot<T>(Vec3<T> a, Vec3<T> b)
-        where T : struct, IAdditionOperators<T, T, T>, IMultiplyOperators<T, T, T>, IUnaryNegationOperators<T, T>
+        where T : IAdditionOperators<T, T, T>, IMultiplyOperators<T, T, T>, IUnaryNegationOperators<T, T>
         => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
 
     static T Larger<T>(T a, T b) where T : IComparisonOperators<T, T, bool> => b > a ? b : a;

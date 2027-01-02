@@ -29,18 +29,18 @@ same output. The workloads are sized to take roughly 50–250 ms per process lau
 | `drops` | Values with drop glue in a hot loop (#12): a struct of two `Drop` values built per iteration, one sometimes moved into a function (a drop flag), the rest dropped through the struct's glue at the end of the body, a long-lived value replaced every fifth iteration; Sabiko's protected regions (decision 55) against the C#'s explicit `Drop()` calls in `try`/`finally` |
 | `arrays` | Arrays and slices in hot loops (#9): a sieve of Eratosthenes over a `[bool; 200000]` passed as `&mut [bool]`, an insertion sort over a `&mut [i32]`, and a 64×64 `[[f64; 64]; 64]` matrix product; Sabiko's arrays are inline arrays on the stack and its slices spans (decision 61), every index checked with rustc's message; the C# uses heap arrays allocated once, `Span<T>` parameters and a `double[,]` |
 | `enums` | Enums and `match` in a hot loop (#8): a stack machine whose instructions are an enum with unit, tuple and struct variants, interpreted by a `match` with a guard, and a state machine stepped by `state = match (state, input)` with or-patterns; the C# uses tagged structs with a `Kind` field and `switch` |
-| `operators` | Operators on user types and generic arithmetic (#117): residues modulo a prime with their own `+`, `-`, `*`, unary `-` and `+=`, a generic `Vec3<T>` whose operators ask for the element's (`T: Add<Output = T>`), at residues and at `f64`, a generic dot product and a generic maximum (`T: PartialOrd`) over a derived comparison; Sabiko compiles one copy of generic code per type (decision 82), the C# uses overloaded operators and the generic interfaces of `System.Numerics` (`IAdditionOperators`), which the JIT specialises |
+| `operators` | Operators on user types and generic arithmetic (#117): a residue type and a generic `Vec3<T>` (`T: Add<Output = T>`) at residues and at `f64`, with a generic dot product and a generic maximum over a derived comparison; Sabiko compiles one copy of generic code per type (decision 82), the C# uses overloaded operators and the generic interfaces of `System.Numerics` (`IAdditionOperators`), which the JIT specialises |
 
 They use integers, floats, `bool`, structs, tuples, references, functions, methods, `impl
 Drop`, enums and `match`, arrays and slices, generics and the operator traits, and
-`if`/`while`/`loop`. None uses the rest of the `core` prelude (`Option`, `Result`) yet, and
-Sabiko has no `for` loops. `nbody` dates from before arrays: its bodies are struct fields
-with the ten pairs written out, and its square root is a Newton iteration (there is still no
-`f64::sqrt`). The C# programs use the same Newton function and the same struct-of-fields
-shape, so the comparison measures code generation, not libraries; otherwise the C# is what a
-developer would write (`for` loops, `const`, `ref`/`in` parameters, `Console.WriteLine`).
-Arithmetic never overflows in any benchmark, so the checked configuration computes the same
-results; there are no `wrapping_*` methods yet.
+`if`/`while`/`loop`. None uses `Option` or `Result` itself yet, and Sabiko has no `for`
+loops. `nbody` dates from before arrays: its bodies are struct fields with the ten pairs
+written out, and its square root is a Newton iteration (there is still no `f64::sqrt`). The
+C# programs use the same Newton function and the same struct-of-fields shape, so the
+comparison measures code generation, not libraries; otherwise the C# is what a developer
+would write (`for` loops, `const`, `ref`/`in` parameters, `Console.WriteLine`). Arithmetic
+never overflows in any benchmark, so the checked configuration computes the same results;
+there are no `wrapping_*` methods yet.
 
 Still to add: spectral norm, quicksort (possible since range slicing, `&mut a[lo..hi]`,
 landed), and n-body over an array of bodies once `f64::sqrt` exists; with Phase 7's `Box`,
@@ -156,9 +156,9 @@ a real tail estimate but would not fit the nightly budget.
 Budget: the full run is 12 benchmarks × 2 configurations × 3 languages × 105 launches, plus
 120 in-process iterations per benchmark, configuration and .NET language. The nightly job,
 setup included (Rust and .NET toolchains, building `sabikoc`), took just under 18 minutes on
-2026-12-31, with 11 benchmarks: over the 15-minute target but within the job's 30-minute
-timeout. Lower `--process-runs` (decision 50 keeps 100 for the p99) or split the run before
-adding benchmarks that would approach the timeout.
+2026-12-31, with 11 benchmarks, and `operators` adds about two: over the 15-minute target
+but within the job's 30-minute timeout. Lower `--process-runs` (decision 50 keeps 100 for
+the p99) or split the run before adding benchmarks that would approach the timeout.
 
 ## Allocation gate
 
