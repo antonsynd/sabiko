@@ -26,8 +26,8 @@ functions and types, traits with associated constants and types, also in bounds,
 assignment among them, have landed.
 Left in it:
 
-- What is left of #117: a benchmark of the operators, and the mutation scores of them and of
-  associated types in bounds.
+- What is left of #117: the mutation scores of the operators and of associated types in
+  bounds.
 - `for` loops and range values, `contains` and `split_at_mut` (#45).
 - The interop test in which C# consumes generic instances (`Pair<i32, bool>`,
   `Option<i32>`).

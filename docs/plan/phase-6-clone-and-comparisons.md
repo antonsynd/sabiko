@@ -166,4 +166,12 @@ Tests: `tests/differential/compound_assignment/`, `tests/differential/run/operat
 tests `compound_assignment` of `typeck` and `borrowck`, and the MIR and IL fixtures
 `operator_traits`.
 
-Not done: a benchmark of the operators, and their mutation scores (#117).
+## The operators benchmark (#117)
+
+Status (2027-01-02): the `operators` benchmark (`benchmarks/README.md`) covers the arithmetic,
+comparison and compound assignment traits and generic arithmetic. In process each of its two
+loops takes about as long as the C#'s, and nothing is allocated. The p50 ratio of a local run
+was mostly 0.98x to 1.11x, with outliers from 0.79x to 1.28x: the shared machine's speed
+changed during the runs, by as much for `lcg_hash`.
+
+Not done: the mutation scores of the operators and of associated types in bounds.

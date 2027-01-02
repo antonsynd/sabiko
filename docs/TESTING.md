@@ -63,7 +63,7 @@ output, and measures two modes: whole-process launches (wall time and peak RSS, 
 20 warmup + 100 measured). It reports n, mean, stdev, min, p50, p90, p99 and max per metric
 and the Sabiko/C# ratios as a table, `--json` and `--markdown`.
 
-The nightly workflow runs the whole set (about 17 minutes including setup), puts the report
+The nightly workflow runs the whole set, puts the report
 in the job summary and uploads the JSON. Time is never gated (shared runners are noisy);
 allocations are: `benchmarks/allocation_gate.py check` fails when a Sabiko benchmark
 allocates more than 10% over `benchmarks/allocation-baseline.json`, which changes only

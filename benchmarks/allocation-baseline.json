@@ -56,6 +56,12 @@
     "nbody/release": {
       "allocated_bytes": 1312
     },
+    "operators/checked": {
+      "allocated_bytes": 0
+    },
+    "operators/release": {
+      "allocated_bytes": 0
+    },
     "primes/checked": {
       "allocated_bytes": 0
     },
