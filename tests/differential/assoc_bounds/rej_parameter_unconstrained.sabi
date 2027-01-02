@@ -1,0 +1,17 @@
+// A bound without a binding says nothing of the parameter.
+//@ rustc: E0207
+//@ sabiko: E0352
+
+trait It {
+    type X;
+}
+
+trait J {}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: It, U> J for W<T> {}
+
+fn Main() {}

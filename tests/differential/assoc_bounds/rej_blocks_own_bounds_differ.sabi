@@ -1,0 +1,21 @@
+// In a block that is an error without a use, unlike in a function.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait B {
+    type Y;
+}
+
+trait J {
+    fn H(&self) {}
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: B<Y = i32> + B<Y = u8>> J for W<T> {
+    fn H(&self) {}
+}
+
+fn Main() {}

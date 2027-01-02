@@ -1,0 +1,27 @@
+// The trait's method asks for another type.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait It {
+    type X;
+}
+
+trait Tr<T> {
+    fn F(self)
+    where
+        T: It<X = i32>;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> Tr<T> for W<T> {
+    fn F(self)
+    where
+        T: It<X = u8>,
+    {
+    }
+}
+
+fn Main() {}

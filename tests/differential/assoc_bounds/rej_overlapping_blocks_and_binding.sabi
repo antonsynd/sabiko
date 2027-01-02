@@ -1,0 +1,23 @@
+// Blocks that overlap are the one error: no bound is in dispute.
+//@ rustc: E0119
+//@ sabiko: E0215
+
+trait It {
+    type X;
+}
+
+struct S;
+
+impl It for S {
+    type X = u8;
+}
+
+impl It for S {
+    type X = i32;
+}
+
+fn F<T: It<X = u8>>(t: T) {}
+
+fn Main() {
+    F(S);
+}

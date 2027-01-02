@@ -10,7 +10,9 @@
 use sabiko_resolve::DefId;
 use sabiko_span::fx::HashSet;
 
-use super::{Answer, Bindings, Evaluator, Normal, Source, Term, TermId, Terms, TraitRef, ORIGIN};
+use super::{
+    Answer, Bindings, Evaluator, Need, Normal, Source, Term, TermId, Terms, TraitRef, ORIGIN,
+};
 use crate::collect::ItemTypes;
 use crate::traits::{Predicate, DEPTH_LIMIT};
 use crate::ty::Ty;
@@ -81,8 +83,8 @@ impl Terms {
 }
 
 impl Evaluator<'_> {
-    /// Follows the proofs of `refs` and returns the pairs of origins they relate.
-    fn links(&mut self, refs: Vec<TraitRef>) -> Result<Vec<(usize, usize)>, String> {
+    /// Follows the proofs of `needs` and returns the pairs of origins they relate.
+    fn links(&mut self, needs: Vec<Need>) -> Result<Vec<(usize, usize)>, String> {
         let name = |items: &ItemTypes, tr: DefId| {
             items
                 .trait_def(tr)
@@ -92,22 +94,28 @@ impl Evaluator<'_> {
         // Blocks asking for several traits of a parameter lead to the same trait reference
         // along a number of paths that doubles at every level.
         let mut followed = HashSet::default();
-        let mut pending: Vec<(TraitRef, usize)> = refs.into_iter().map(|r| (r, 0)).collect();
+        let mut pending: Vec<(Need, usize)> = needs.into_iter().map(|n| (n, 0)).collect();
         while let Some((written, depth)) = pending.pop() {
             if depth >= DEPTH_LIMIT {
                 return Err(format!(
                     "the proof of a bound of `{}` is deeper than the recursion limit",
-                    name(self.items, written.trait_)
+                    name(self.items, written.of.trait_)
                 ));
             }
             let mut bindings = Bindings::default();
             let mut normal = Normal::default();
-            let r = self.normalize_ref(&written, depth, &mut bindings, &mut normal);
+            let (r, equal) = self.normalize_need(&written, depth, &mut bindings, &mut normal);
             links.append(&mut bindings.links);
             if normal.overflow {
                 return Err("an associated type in a bound has no end".to_owned());
             }
-            pending.extend(normal.proved.into_iter().map(|r| (r, depth)));
+            if !equal {
+                return Err(format!(
+                    "an associated type of `{}` is not what a bound says",
+                    name(self.items, r.trait_)
+                ));
+            }
+            pending.extend(normal.proved.into_iter().map(|r| (r.into(), depth)));
             if !followed.insert(r.clone()) || r.tys.iter().any(|&t| self.terms.has_error(t)) {
                 continue;
             }
@@ -144,8 +152,9 @@ impl Evaluator<'_> {
             let Some(mut found) = found else {
                 return unproved();
             };
+            self.read_bindings(&mut found, depth + 1);
             links.append(&mut found.bindings.links);
-            pending.extend(found.nested.into_iter().map(|r| (r, depth + 1)));
+            pending.extend(found.nested.into_iter().map(|n| (n, depth + 1)));
         }
         let mut links: Vec<(usize, usize)> = links
             .into_iter()
@@ -185,21 +194,19 @@ impl ItemTypes {
         if left.next().is_some() {
             return Err(MISCOUNTED.to_owned());
         }
-        let mut refs = Vec::new();
+        let mut at = |t: &Ty| {
+            terms.intern(t, &mut |_, leaf| {
+                let Ty::Param(p) = leaf else { return None };
+                Some(args[generics.iter().position(|q| q == p)?])
+            })
+        };
+        let mut needs = Vec::new();
         for pred in preds {
-            let tys = std::iter::once(&pred.self_ty).chain(&pred.args);
-            let tys = tys.map(|t| {
-                terms.intern(t, &mut |_, leaf| {
-                    let Ty::Param(p) = leaf else { return None };
-                    Some(args[generics.iter().position(|q| q == p)?])
-                })
-            });
-            refs.push(TraitRef {
-                trait_: pred.trait_,
-                tys: tys.collect(),
-            });
+            needs.push(Need::of_bound(pred, &mut at));
+            let bindings = pred.bindings.iter();
+            needs.extend(bindings.map(|b| Need::of_binding(&pred.self_ty, b, &mut at)));
         }
-        evaluator.links(refs)
+        evaluator.links(needs)
     }
 
     /// [`ItemTypes::bound_links`] for `ty: tr` alone.
@@ -221,6 +228,7 @@ impl ItemTypes {
         evaluator.links(vec![TraitRef {
             trait_: tr,
             tys: [ty].into(),
-        }])
+        }
+        .into()])
     }
 }

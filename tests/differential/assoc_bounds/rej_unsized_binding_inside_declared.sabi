@@ -1,0 +1,13 @@
+// The type inside another must be sized even there.
+//@ rustc: E0277
+//@ sabiko: E0208
+
+trait A {
+    type X;
+}
+
+trait J {
+    fn H<T: A<X = str>>(&self, t: T) -> Option<T::X>;
+}
+
+fn Main() {}

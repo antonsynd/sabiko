@@ -1,0 +1,29 @@
+// The bound of the parameter fails at what the binding says.
+//@ rustc: E0277
+//@ sabiko: E0341
+
+trait It {
+    type X;
+}
+
+trait Sh {}
+
+trait J {}
+
+struct A;
+
+impl It for A {
+    type X = bool;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<U: Sh, T: It<X = U>> J for W<T> {}
+
+fn F<T: J>(t: T) {}
+
+fn Main() {
+    F(W { V: A });
+}

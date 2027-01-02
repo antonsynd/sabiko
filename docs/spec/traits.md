@@ -29,7 +29,8 @@ Part of [SPEC.md](../SPEC.md).
   with `Self` replaced by the block's type and the trait method's type parameters by its
   own: the same receiver (E0321, rustc's E0185/E0186), number of parameters (E0322,
   E0050) and of type parameters (E0343, E0049), the same types (E0321, E0053), and no
-  bound on its own type parameters the trait's do not imply (E0344, E0276); the trait's
+  bound that the trait method's and the block's do not imply (E0344, E0276, or E0357, E0271,
+  for what it says of an associated type); the trait's
   parameters are the block's arguments there. Two blocks of one trait whose types and
   trait arguments some trait reference matches both are E0215 (rustc's E0119), unless a
   bound of one of them fails there where only this file could implement it (rustc's
@@ -194,6 +195,27 @@ Part of [SPEC.md](../SPEC.md).
   type: for `impl<T> Iter for Once<T> { type Item = T; .. }`, the `I::Item` a generic
   function returns for a `Once<&i32>` borrows what the reference in it borrows. A
   signature's associated types do not count as references for elision.
+- Associated types in bounds (#117, decision 138): `T: Add<Output = T>` says what an
+  associated type of the trait is, or of a supertrait if the trait has none of that name
+  (E0212, rustc's E0220, when neither has; E0342, E0222, when several supertraits do). It may
+  stand wherever a bound may, on functions, `impl` blocks, trait methods and supertraits
+  (`trait Numbers: Iter<Item = i32>`), and, like a type argument, nowhere else (E0227,
+  rustc's E0229). In the generic item `T::Output` is then that type, also through a subtrait's
+  bound; where a block proves the trait, the type it gives must be the one of the bound,
+  which infers types both ways, or E0357 (rustc's E0271). A parameter of a trait's `impl` block
+  that only a binding names is constrained if what comes before the `=` is (`impl<I:
+  Iter<Item = U>, U> Show for W<I>`), and then keeps the loans the reference in the
+  associated type keeps. Bounds may say one thing twice; where they say two different types,
+  a use of the type is E0313 (rustc's E0284), and so are, without a use, such bounds of a
+  trait's `impl` block, such supertraits of one trait, and a bound that contradicts what its
+  trait says of a supertrait. A binding may say an unsized type (`T: It<X = [u8]>`), which is
+  then used behind a reference: E0208 (rustc's E0277, E0161) for a value of it, a discarded
+  one too, and a block does not hold where a binding makes its parameter one. A bound whose type names an associated type that needs the
+  bound itself (`T: It<X = T::X>`) is E0354 (E0391). Two blocks whose bounds say different
+  types of one associated type overlap all the same (E0215), as in rustc; a block for a type
+  of this file whose associated type is not the one a blanket block asks for does not. What a binding
+  decides is used to judge the other bounds of both blocks. A reference in a binding waits for
+  lifetimes (E0107), as one in a bound's argument does.
 
 ## `Clone`, `Copy` and `Drop`
 

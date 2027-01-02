@@ -306,8 +306,36 @@ associated type (decision 127), and 2000 more do so with slice patterns (decisio
 none differs. Tests: 128 programs in `tests/differential/assoc_types`,
 `tests/ui/{parse,resolve,typeck}/assoc_types.sabi`, `typeck/assoc_type_of_enum.sabi`,
 `typeck/assoc_type_paths.sabi`, the round-trip test and the generator's `GenIt` helpers.
-Not yet: `T: Trait<Item = U>` (part 5b), `<T as Trait>::Item`, bounds, `where` clauses,
+Not yet: `T: Trait<Item = U>` (since done, decision 138), `<T as Trait>::Item`, bounds, `where` clauses,
 defaults and parameters on associated types, `where T::Item: Trait`, an associated type in
 an `impl` header or as a path in an expression or pattern. A nested type whose associated
 type doubles at every level takes time and memory in proportion to that type, as 20 nested
 `let a = (b, b);` do.
+
+## Associated types in bounds (#117, decision 138)
+
+Update (2027-01-02), associated types in bounds (#117 part 5b, decision 138): `T: Add<Output =
+T>` and the like on functions, `impl` blocks, trait methods and supertraits, through
+selection, inference, coherence, the borrow checker and monomorphisation. Generic arithmetic
+can now be written as in Rust: `a.X * b.X + a.Y * b.Y` for a `T: Copy + Add<Output = T> +
+Mul<Output = T>`. Three older leniencies went with it: an unsized type as a trait's argument in
+a bound or a supertrait, and a reference in a supertrait's arguments (valid in no Rust
+program, E0106 there), were accepted. Compared with rustc 1.99.1 (accepted or rejected): about
+300 hand-written programs, which agree but for syntax that is not supported yet and #370, and about
+80,000 random ones over trait systems with bindings in functions, blocks and
+supertraits. The random ones found five mistakes, since fixed: two bounds that say the
+same once their types are known counted as different, a trait's `impl` block whose own
+bounds say two types was accepted unused, a binding of an open type took seconds to give up
+on, a block whose binding the caller's bounds dispute was an internal error, and the overlap
+check did not use what a binding decides (the same for other bounds is older and open,
+#368). The reviews found more: values of a type that a binding says is unsized were accepted,
+and so were supertraits of one trait that say two types and a binding in a method call's
+turbofish; a block method's bound that names what the trait's bound says was rejected; and
+blocks with two bindings took exponential time where the type was open. A method of a
+trait's `impl` block that asks for more of the block's own parameter than the block does is
+now E0344 (rustc's E0276), or E0357 for a binding (#367). Tests: 162 programs in
+`tests/differential/assoc_bounds`, `tests/differential/run/traits/associated_types_in_bounds.sabi`,
+`tests/ui/typeck/assoc_type_bindings.sabi`, `tests/ui/parse/assoc_types.sabi`, the round-trip
+test and the generator's `GenTakenAs`, `GenThrough`, `GenSubOf` and `GenEither`. Not yet: a
+bound in place of a type (`T: It<X: Copy>`), and a reference in a binding, which waits for
+lifetimes.

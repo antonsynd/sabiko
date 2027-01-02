@@ -1,0 +1,31 @@
+// Found below another block.
+//@ rustc: E0277
+//@ sabiko: E0341
+
+trait It {
+    type X;
+}
+
+trait J {
+    type Z;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: It<X = U>, U> J for W<T> {
+    type Z = i32;
+}
+
+impl<T: J<Z = U>, U> It for W<T> {
+    type X = U;
+}
+
+fn F<T: It>(t: T) {}
+
+fn G<T: It<X = [u8]>>(t: T) {
+    F(W { V: W { V: t } });
+}
+
+fn Main() {}

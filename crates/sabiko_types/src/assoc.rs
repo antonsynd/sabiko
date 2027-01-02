@@ -14,9 +14,10 @@ use sabiko_span::fx::{HashMap, HashSet};
 use sabiko_span::Span;
 
 use crate::collect::{
-    check_sized, lower_sig_type, lower_trait_args, ArrayLens, BlockType, ItemTypes,
+    check_sized, lower_sig_type, lower_trait_args, unsized_bound, unsized_error, unsized_in,
+    unsized_within, ArrayLens, BlockType, ItemTypes,
 };
-use crate::traits::{trait_ref_str, unsatisfied_error, Predicate, Stuck};
+use crate::traits::{conflict_error, trait_ref_str, unsatisfied_error, Predicate, Stuck};
 use crate::ty::Ty;
 
 /// An associated type and the trait reference it is of (`Self` first): a [`Ty::Assoc`]'s
@@ -68,6 +69,23 @@ fn add_implied(
     }
 }
 
+/// The associated types `name` that a binding in the bound `self_ty: tr<args>` may mean: the
+/// trait's own, else those of its supertraits.
+pub(crate) fn bound_item(
+    resolve: &ResolveResults,
+    items: &ItemTypes,
+    (self_ty, tr, args): (&Ty, DefId, &[Ty]),
+    name: &str,
+) -> Vec<AssocRef> {
+    if let Some(item) = resolve.assoc_type(tr, name) {
+        let all = std::iter::once(self_ty).chain(args).cloned().collect();
+        return vec![(item, all)];
+    }
+    let mut found = Vec::new();
+    add_implied(resolve, items, (self_ty, tr, args), name, &mut found);
+    found
+}
+
 /// The type `path` (`A::Name`) stands for when `found` are the associated types `Name` of
 /// the bounds on `A`: the only one, before normalisation. E0212 (rustc's E0220) without
 /// one, E0342 (E0221) with several.
@@ -78,30 +96,34 @@ fn only_one(
 ) -> Result<Ty, Diagnostic> {
     let (base, name) = (&path.segments[0].name, &path.segments[1]);
     if found.len() > 1 {
-        let mut d = Diagnostic::error(
-            ErrorCode::AMBIGUOUS_METHOD,
-            format!(
-                "ambiguous associated type `{}` in bounds of `{base}`",
-                name.name
-            ),
-        )
-        .with_label(
-            path.span,
-            format!("ambiguous associated type `{}`", name.name),
-        );
-        for one in found {
-            d = d.with_note(format!(
-                "it could be `{}`",
-                Ty::Assoc(Box::new(one)).display(resolve)
-            ));
-        }
-        return Err(d);
+        return Err(ambiguous_assoc(resolve, found, &name.name, base, path.span));
     }
     match found.pop() {
         Some((_, args)) if args.iter().any(Ty::references_error) => Ok(Ty::Error),
         Some(one) => Ok(Ty::Assoc(Box::new(one))),
-        None => Err(not_found(name, base)),
+        None => Err(not_bounded(name, base)),
     }
+}
+
+/// E0342 (rustc's E0221, E0222) for the associated type `name` in bounds of `base` that may be
+/// any of `found`.
+fn ambiguous_assoc(
+    resolve: &ResolveResults,
+    found: Vec<AssocRef>,
+    name: &str,
+    base: &str,
+    span: Span,
+) -> Diagnostic {
+    let mut d = Diagnostic::error(
+        ErrorCode::AMBIGUOUS_METHOD,
+        format!("ambiguous associated type `{name}` in bounds of `{base}`"),
+    )
+    .with_label(span, format!("ambiguous associated type `{name}`"));
+    for one in found {
+        let shown = Ty::Assoc(Box::new(one)).display(resolve);
+        d = d.with_note(format!("it could be `{shown}`"));
+    }
+    d
 }
 
 /// The associated type `Self::Name` that `path` names in a trait `impl` block for
@@ -137,15 +159,18 @@ fn only_one_of_block(
 }
 
 /// E0212 (rustc's E0220) for the associated type `name` no bound on `base` has.
-fn not_found(name: &Ident, base: &str) -> Diagnostic {
+fn not_bounded(name: &Ident, base: &str) -> Diagnostic {
+    let label = format!("not a type of a trait `{base}` is bounded by here");
+    not_found(name, base, label)
+}
+
+/// E0212 (rustc's E0220) for the associated type `name` that `base` does not have.
+fn not_found(name: &Ident, base: &str, label: String) -> Diagnostic {
     Diagnostic::error(
         ErrorCode::UNKNOWN_ASSOC_ITEM,
         format!("associated type `{}` not found for `{base}`", name.name),
     )
-    .with_label(
-        name.span,
-        format!("not a type of a trait `{base}` is bounded by here"),
-    )
+    .with_label(name.span, label)
 }
 
 /// E0342 (rustc's E0223) for `A::Name` where `A` is neither a type parameter nor `Self` in
@@ -238,7 +263,7 @@ impl<'a, 's> BoundPaths<'a, 's> {
                 ItemKind::Impl(imp) => {
                     let mut paths = Vec::new();
                     assoc_paths(&imp.self_ty, resolve, &mut paths);
-                    for arg in imp.trait_ref.iter().flat_map(crate::trait_args) {
+                    for arg in imp.trait_ref.iter().flat_map(TraitRef::types) {
                         assoc_paths(arg, resolve, &mut paths);
                     }
                     for (node, path) in paths {
@@ -265,7 +290,7 @@ impl<'a, 's> BoundPaths<'a, 's> {
                         let (base, name) = (&path.segments[0].name, &path.segments[1]);
                         self.sink.emit(match resolve.assoc_self(node) {
                             Some(Res::Def(p)) if resolve.def(p).kind == DefKind::TyParam => {
-                                not_found(name, base)
+                                not_bounded(name, base)
                             }
                             _ => not_through(path),
                         });
@@ -287,6 +312,33 @@ impl<'a, 's> BoundPaths<'a, 's> {
         };
         for sup in supers {
             self.arguments(items, &scope, sup);
+        }
+        for &(param, sup, written) in &scope.bounds {
+            self.names(items, (param, sup), written);
+        }
+    }
+
+    /// Reports the associated types the bound `written`, `param: tr<..>` whose arguments were
+    /// looked at, names that are none of the trait or its supertraits (E0212, rustc's E0220),
+    /// or several of its supertraits' (E0342, E0222).
+    fn names(&mut self, items: &ItemTypes, (param, tr): (DefId, DefId), written: &TraitRef) {
+        let resolve = self.resolve;
+        let self_ty = Ty::Param(param);
+        let args = (written.bindings().next())
+            .map(|_| lower_trait_args(items, tr, written, &self_ty, resolve, self.lens));
+        for binding in written.bindings() {
+            let name = &binding.name;
+            let of = (&self_ty, tr, args.as_deref().unwrap_or_default());
+            let found = bound_item(resolve, items, of, &name.name);
+            let trait_name = &resolve.def(tr).name;
+            if found.is_empty() {
+                let label = format!("not an associated type of `{trait_name}`");
+                self.sink.emit(not_found(name, trait_name, label));
+            } else if found.len() > 1 {
+                self.sink.emit(ambiguous_assoc(
+                    resolve, found, &name.name, trait_name, name.span,
+                ));
+            }
         }
     }
 
@@ -363,8 +415,9 @@ impl<'a, 's> BoundPaths<'a, 's> {
 
     /// The paths in the arguments of the bounds of `scope` from the index `first` on.
     fn all(&mut self, items: &ItemTypes, scope: &Scope<'a>, first: usize) {
-        for (_, _, written) in &scope.bounds[first..] {
+        for &(param, tr, written) in &scope.bounds[first..] {
             self.arguments(items, scope, written);
+            self.names(items, (param, tr), written);
         }
     }
 
@@ -375,7 +428,7 @@ impl<'a, 's> BoundPaths<'a, 's> {
             return false;
         }
         let mut paths = Vec::new();
-        for arg in crate::trait_args(written) {
+        for arg in written.types() {
             assoc_paths(arg, self.resolve, &mut paths);
         }
         self.open.push(written.id);
@@ -578,20 +631,21 @@ fn stuck_error(
             let trait_ = trait_ref_str(resolve, tr, &args[1..]);
             Some(unsatisfied_error(span, &shown, &trait_))
         }
-        Stuck::Overflow => Some(endless_error(resolve, item, args, span)),
+        Stuck::Overflow => {
+            let whole = Ty::Assoc(Box::new((item, args)));
+            Some(endless_error(resolve, &whole, span))
+        }
+        Stuck::Conflicting => {
+            let shown = Ty::Assoc(Box::new((item, args))).display(resolve);
+            Some(conflict_error(span, &shown, "_"))
+        }
         Stuck::Ambiguous => None,
     }
 }
 
-/// E0353 (rustc's E0275): what the associated type `item` of the trait reference `args`
-/// stands for is never reached.
-pub(crate) fn endless_error(
-    resolve: &ResolveResults,
-    item: DefId,
-    args: Vec<Ty>,
-    span: Span,
-) -> Diagnostic {
-    let shown = Ty::Assoc(Box::new((item, args))).display(resolve);
+/// E0353 (rustc's E0275): what the associated type `whole` stands for is never reached.
+pub(crate) fn endless_error(resolve: &ResolveResults, whole: &Ty, span: Span) -> Diagnostic {
+    let shown = whole.display(resolve);
     Diagnostic::error(
         ErrorCode::OVERFLOW_EVALUATING,
         format!("overflow evaluating the associated type `{shown}`"),
@@ -616,6 +670,24 @@ fn stuck_part(items: &ItemTypes, env: &[Predicate], ty: &Ty) -> Option<AssocRef>
     }
 }
 
+/// The bounds `env` with the associated types in them normalised where the others hold. One
+/// that stands for nothing stays.
+pub(crate) fn normalize_env(items: &ItemTypes, mut env: Vec<Predicate>) -> Vec<Predicate> {
+    // A bound's arguments may need another bound of the same list, itself with an
+    // associated type in its arguments.
+    for _ in 0..env.len() {
+        let next: Vec<Predicate> = env
+            .iter()
+            .map(|p| p.map_types(|a| items.normalize(a, &env).unwrap_or_else(|_| a.clone())))
+            .collect();
+        if next == env {
+            break;
+        }
+        env = next;
+    }
+    env
+}
+
 /// Replaces every associated type in the lowered bounds, signatures, constants and block
 /// types by what it stands for where the item's bounds hold ([`ItemTypes::normalize`]).
 /// One that stands for nothing is reported and becomes an error type.
@@ -625,42 +697,45 @@ pub(crate) fn normalize_items(
     sink: &mut DiagnosticSink,
 ) {
     let mut reported: HashSet<Span> = HashSet::default();
-    let mut normal = |items: &ItemTypes, ty: &Ty, env: &[Predicate], span: Span| {
-        items.normalize(ty, env).unwrap_or_else(|why| {
-            if reported.insert(span) {
-                if let Some(d) = stuck_error(resolve, items, env, ty, why, span) {
-                    sink.emit(d);
-                }
+    // `sized`: whether a value has the type; what a bound says that it is may have no size.
+    let mut normal = |items: &ItemTypes, ty: &Ty, env: &[Predicate], span: Span, sized: bool| {
+        let (normal, error) = match items.normalize(ty, env) {
+            Ok(normal) => {
+                let part = if sized {
+                    unsized_in(&normal)
+                } else {
+                    unsized_within(&normal)
+                };
+                // Else it was written so, and reported.
+                let part = part.filter(|_| normal != *ty);
+                let error = part.map(|part| unsized_error(part, span));
+                (normal, error)
             }
-            Ty::Error
-        })
+            Err(why) => (Ty::Error, stuck_error(resolve, items, env, ty, why, span)),
+        };
+        if let Some(d) = error.filter(|_| reported.insert(span)) {
+            sink.emit(d);
+        }
+        normal
     };
+    let mut unsized_bounds: Vec<Diagnostic> = Vec::new();
     // The bounds first: what holds in the others' scope is judged by them.
     for def in items.assoc_bounded() {
-        let mut env = items.param_env(def).to_vec();
-        // A bound's arguments may need another bound of the same list, itself with an
-        // associated type in its arguments.
-        for _ in 0..env.len() {
-            let next: Vec<Predicate> = env
-                .iter()
-                .map(|p| p.map_args(|a| items.normalize(a, &env).unwrap_or_else(|_| a.clone())))
-                .collect();
-            if next == env {
-                break;
-            }
-            env = next;
-        }
+        let env = normalize_env(items, items.param_env(def).to_vec());
         let done: Vec<Predicate> = env
             .iter()
-            .map(|p| p.map_args(|a| normal(items, a, &env, p.span)))
+            .map(|p| p.map_types(|a| normal(items, a, &env, p.span, false)))
             .collect();
+        for (p, written) in done.iter().zip(items.param_env(def)) {
+            unsized_bounds.extend(unsized_bound(resolve, p).filter(|_| p != written));
+        }
         items.set_param_env(def, done);
     }
     let types: Vec<(DefId, BlockType)> = items
         .block_types()
         .filter(|(_, t)| t.ty.has_assoc())
         .map(|(block, t)| {
-            let ty = normal(items, &t.ty, items.param_env(block), t.span);
+            let ty = normal(items, &t.ty, items.param_env(block), t.span, true);
             (block, BlockType { ty, ..t.clone() })
         })
         .collect();
@@ -676,10 +751,12 @@ pub(crate) fn normalize_items(
         }
         let mut sig = sig.clone();
         let env = items.param_env(def);
+        // No value is passed where a trait only declares the method.
+        let sized = !resolve.is_required(def);
         for (ty, &span) in sig.inputs.iter_mut().zip(&sig.param_spans) {
-            *ty = normal(items, ty, env, span);
+            *ty = normal(items, ty, env, span, sized);
         }
-        sig.output = normal(items, &sig.output, env, sig.name_span);
+        sig.output = normal(items, &sig.output, env, sig.name_span, sized);
         *items.sig_mut(def).expect("found above") = sig;
     }
     for def in resolve.defs_of_kind(DefKind::Const) {
@@ -687,7 +764,16 @@ pub(crate) fn normalize_items(
             continue;
         };
         let ty = ty.clone();
-        let ty = normal(items, &ty, items.param_env(def), resolve.def(def).span);
+        let ty = normal(
+            items,
+            &ty,
+            items.param_env(def),
+            resolve.def(def).span,
+            true,
+        );
         *items.const_ty_mut(def).expect("found above") = ty;
+    }
+    for d in unsized_bounds {
+        sink.emit(d);
     }
 }

@@ -1,0 +1,22 @@
+// And one that does not.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait It {
+    type X;
+}
+
+struct S;
+
+impl It for S {
+    type X = i32;
+}
+
+impl S
+where
+    Self: It<X = u8>,
+{
+    fn A(&self) {}
+}
+
+fn Main() {}

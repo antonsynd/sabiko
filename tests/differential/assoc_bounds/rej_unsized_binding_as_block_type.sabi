@@ -1,0 +1,17 @@
+// The type a block gives an associated type must be sized.
+//@ rustc: E0277
+//@ sabiko: E0208
+
+trait A {
+    type X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: A<X = [u8]>> A for W<T> {
+    type X = T::X;
+}
+
+fn Main() {}

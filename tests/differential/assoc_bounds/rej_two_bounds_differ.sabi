@@ -1,0 +1,15 @@
+// Two bounds say different types, which an annotation cannot decide.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait It {
+    type X;
+
+    fn G(&self) -> Self::X;
+}
+
+fn F<T: It<X = u8> + It<X = i32>>(t: T) {
+    let a: u8 = t.G();
+}
+
+fn Main() {}

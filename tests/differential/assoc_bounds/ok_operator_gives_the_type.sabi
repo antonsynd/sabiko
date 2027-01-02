@@ -1,0 +1,9 @@
+// `T: Add<Output = T>` makes the sum of two `T`s a `T`, to add to again.
+
+fn Sum<T: Add<Output = T>>(a: T, b: T) -> T {
+    a + b
+}
+
+fn Main() {
+    PrintLine(Sum(1, 2));
+}

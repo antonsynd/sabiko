@@ -1,0 +1,13 @@
+// The supertrait is implied twice, at different arguments.
+//@ rustc: E0222
+//@ sabiko: E0342
+
+trait A<T> {
+    type X;
+}
+
+trait Sub: A<i32> + A<u8> {}
+
+fn F<T: Sub<X = i32>>(t: T) {}
+
+fn Main() {}

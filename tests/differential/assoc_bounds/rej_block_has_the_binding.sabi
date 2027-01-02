@@ -1,0 +1,21 @@
+// It has: the blocks overlap.
+//@ rustc: E0119
+//@ sabiko: E0215
+
+trait It {
+    type X;
+}
+
+trait J {}
+
+struct S;
+
+impl It for S {
+    type X = i32;
+}
+
+impl<T: It<X = i32>> J for T {}
+
+impl J for S {}
+
+fn Main() {}

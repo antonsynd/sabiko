@@ -1083,8 +1083,9 @@ impl<'a> BodyGen<'a> {
             let mut roots = e.roots;
             roots.extend(f.roots);
             let num = format!("GenNum {{ V: {} }}", e.text);
-            let text = match self.rng.weighted(&[1, 1, 1]) {
+            let text = match self.rng.weighted(&[2, 2, 2, 1]) {
                 0 => format!("({num} + {})", f.text),
+                3 => format!("GenSubOf({num}, {})", f.text),
                 1 => format!("({num} - {})", f.text),
                 // A compound assignment drops what the local held (decision 137).
                 _ => format!("{{ let mut g = {num}; g += {}; g.V }}", f.text),
@@ -1113,7 +1114,10 @@ impl<'a> BodyGen<'a> {
     /// The value `e` as the associated type of a type made of it (#117, decision 125), an
     /// operator's `Output` among them (decision 136).
     fn taken(&mut self, e: &str) -> String {
-        match self.rng.weighted(&[2, 2, 2, 1, 1, 1]) {
+        match self.rng.weighted(&[2, 2, 2, 1, 1, 1, 1, 1]) {
+            // Through a bound that says what the type is (decision 138).
+            6 => format!("GenTakenAs(GenOnce {{ V: {e} }})"),
+            7 => format!("GenTakenAs(GenThrough {{ I: GenOnce {{ V: {e} }} }})"),
             3 => format!("(-GenNum {{ V: {e} }})"),
             4 => format!("(-!GenNum {{ V: {e} }})"),
             5 => format!("(1i32 << GenNum {{ V: {e} }})"),
@@ -1296,7 +1300,8 @@ impl<'a> BodyGen<'a> {
         };
         if self.prog.traits && p.is_int() && self.rng.chance(8) {
             // The operators of a type parameter (decision 136).
-            return Expr::value(match self.rng.weighted(&[2, 2, 1, 1]) {
+            return Expr::value(match self.rng.weighted(&[2, 2, 1, 1, 2]) {
+                4 => format!("GenEither({}, {})", lhs.text, rhs.text),
                 0 => format!("GenBits({}, {})", lhs.text, rhs.text),
                 1 => format!("GenNot({})", lhs.text),
                 2 => format!("GenMasked({}, {})", lhs.text, rhs.text),

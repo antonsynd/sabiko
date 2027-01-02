@@ -1,0 +1,35 @@
+// The other part is not what the block asks for.
+//@ rustc: E0599
+//@ sabiko: E0319
+
+trait It {
+    type X;
+}
+
+trait J {
+    type Y;
+
+    fn H(&self, y: Self::Y) -> i32;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: It<X = (U, i32)>, U> J for W<T> {
+    type Y = U;
+
+    fn H(&self, y: U) -> i32 {
+        7
+    }
+}
+
+struct A;
+
+impl It for A {
+    type X = (bool, u8);
+}
+
+fn Main() {
+    PrintLine(W { V: A }.H(true));
+}

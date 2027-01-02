@@ -1,0 +1,21 @@
+// The trait's bound implies it through a supertrait.
+
+trait It {
+    type X;
+}
+
+trait Fr<A> {}
+
+trait Su: Fr<u8> {}
+
+trait M {
+    fn Go<I: It<X = u8>, J: Su>(&self, i: I, j: J);
+}
+
+struct Z {}
+
+impl M for Z {
+    fn Go<I: It, J: Fr<I::X>>(&self, i: I, j: J) {}
+}
+
+fn Main() {}

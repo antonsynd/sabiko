@@ -1,0 +1,19 @@
+// The function returns what the caller's bound says is unsized.
+//@ rustc: E0277
+//@ sabiko: E0208
+
+trait A {
+    type X;
+
+    fn Ga(&self) -> Self::X;
+}
+
+fn F<T: A>(t: T) -> T::X {
+    t.Ga()
+}
+
+fn G<T: A<X = [u8]>>(t: T) {
+    F(t);
+}
+
+fn Main() {}

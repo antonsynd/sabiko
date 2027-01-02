@@ -1,0 +1,19 @@
+// A block's method may not ask for more than the trait's.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait It {
+    type X;
+}
+
+trait J {
+    fn M<T: It>(t: T);
+}
+
+struct S;
+
+impl J for S {
+    fn M<T: It<X = i32>>(t: T) {}
+}
+
+fn Main() {}

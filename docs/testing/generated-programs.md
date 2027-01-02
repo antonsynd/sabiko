@@ -205,7 +205,10 @@ From<u8> for GenErr`) and `GenTryWiden` (into `i64`), used as
 `GenTryWiden(Err::<T, u8>(9)).unwrap_or(b)`. With associated types (decision 125) the
 trait helpers add `trait GenIt { type Item; .. }`, so that a value or a shared reference
 `e` is also `(GenOnce { V: e }).Take()`, `GenTaken(GenOnce { V: e })` or
-`GenTaken(GenVia { I: GenOnce { V: e } })`, with its loans (`BodyGen::taken`). Every harness that runs the front end itself (the MIR and IL snapshots, the layout
+`GenTaken(GenVia { I: GenOnce { V: e } })`, with its loans (`BodyGen::taken`). Through bounds that say
+what the associated type is (decision 138), it is `GenTakenAs(GenOnce { V: e })`,
+`GenTakenAs(GenThrough { I: GenOnce { V: e } })` and `GenSubOf(GenNum { V: e }, f)`, and
+`GenEither(a, b)` is `a | b` of integers. Every harness that runs the front end itself (the MIR and IL snapshots, the layout
 test, `validate_corpus`, the generator's `reorder` and `validity`) appends the prelude
 as the driver does, through the driver's own front-end step,
 `sabiko_driver::parse_and_resolve` (which returns the user's `FileId` too). Every

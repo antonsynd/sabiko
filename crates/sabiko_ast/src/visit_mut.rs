@@ -146,7 +146,8 @@ fn block_pats(block: &mut Block, f: &mut impl FnMut(&mut Pat)) {
 
 fn path_pats(path: &mut Path, f: &mut impl FnMut(&mut Pat)) {
     for args in &mut path.generic_args {
-        for t in &mut args.args {
+        let bound = args.bindings.iter_mut().map(|b| &mut b.ty);
+        for t in args.args.iter_mut().chain(bound) {
             ty_pats(t, f);
         }
     }

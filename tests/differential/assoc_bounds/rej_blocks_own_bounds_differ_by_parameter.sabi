@@ -1,0 +1,21 @@
+// Here at some of the types.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait B {
+    type Y;
+}
+
+trait J<P> {
+    fn H(&self, p: P) {}
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<U, T: B<Y = U> + B<Y = T>> J<U> for W<T> {
+    fn H(&self, p: U) {}
+}
+
+fn Main() {}

@@ -1,0 +1,11 @@
+// The supertraits of one trait say two types.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait It {
+    type X;
+}
+
+trait J: It<X = u8> + It<X = u16> {}
+
+fn Main() {}

@@ -1,0 +1,33 @@
+// The name is found in another bound of the same parameter.
+
+trait K {
+    type X;
+}
+
+trait L {
+    type Y;
+
+    fn G(&self) -> Self::Y;
+}
+
+fn F<T: K<X = T::Y> + L>(t: T) -> T::X {
+    t.G()
+}
+
+struct S;
+
+impl K for S {
+    type X = i32;
+}
+
+impl L for S {
+    type Y = i32;
+
+    fn G(&self) -> i32 {
+        4
+    }
+}
+
+fn Main() {
+    PrintLine(F(S));
+}

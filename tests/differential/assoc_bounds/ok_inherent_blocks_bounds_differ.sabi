@@ -1,0 +1,15 @@
+// And so are two that differ, unused, in a block without a trait.
+
+trait B {
+    type Y;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: B<Y = i32> + B<Y = u8>> W<T> {
+    fn H(&self) {}
+}
+
+fn Main() {}

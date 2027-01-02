@@ -1,0 +1,25 @@
+// The trait's own associated type is meant before a supertrait's.
+
+trait Sup {
+    type X;
+}
+
+trait Sub: Sup {
+    type X;
+}
+
+struct S;
+
+impl Sup for S {
+    type X = i32;
+}
+
+impl Sub for S {
+    type X = u8;
+}
+
+fn F<T: Sub<X = u8>>(t: T) {}
+
+fn Main() {
+    F(S);
+}

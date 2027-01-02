@@ -1,0 +1,17 @@
+// The caller's bound says it, or the callee takes whatever it is.
+
+trait It {
+    type X;
+}
+
+fn A<T: It<X = U>, U>(t: T, u: U) {}
+
+fn B<T: It<X = i32>>(t: T) {
+    A(t, 4)
+}
+
+fn C<T: It>(t: T, x: T::X) {
+    A(t, x)
+}
+
+fn Main() {}

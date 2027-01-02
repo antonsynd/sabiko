@@ -1,0 +1,33 @@
+// It is written through a reference that outlives the value.
+
+trait It {
+    type X;
+
+    fn G(self) -> Self::X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> It for W<T> {
+    type X = T;
+
+    fn G(self) -> T {
+        self.V
+    }
+}
+
+fn F<T: It<X = U>, U>(t: T, u: &mut U) {
+    *u = t.G();
+}
+
+fn Main() {
+    let y = 5;
+    let mut r = &y;
+    {
+        let x = 1;
+        F(W { V: &x }, &mut r);
+    }
+    PrintLine(*r);
+}

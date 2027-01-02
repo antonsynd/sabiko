@@ -1,0 +1,14 @@
+// The type named is looked for in the bounds that are being read.
+//@ rustc: E0391
+//@ sabiko: E0354
+
+trait K {
+    type X;
+    type Y;
+}
+
+fn F<T: K<X = T::Y>>(x: T::X) -> T::Y {
+    x
+}
+
+fn Main() {}

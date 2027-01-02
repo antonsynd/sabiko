@@ -1,0 +1,18 @@
+// The parameter of the block is what two bounds say differently.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait It {
+    type X;
+}
+struct W<T> {
+    V: T,
+}
+impl<T: It<X = U>, U> It for W<T> {
+    type X = U;
+}
+fn Is<T: It>(t: &T) {}
+fn F<T: It<X = bool> + It<X = i32>>(w: &W<T>) {
+    Is(w);
+}
+fn Main() {}

@@ -1,0 +1,15 @@
+// The supertrait is implied twice at the same argument.
+
+trait It<A> {
+    type X;
+
+    fn G(&self, a: A) -> Self::X;
+}
+
+trait B<P, Q>: It<P> + It<Q> {}
+
+fn F<T: B<u8, u8, X = i32>>(t: T) -> i32 {
+    t.G(1u8)
+}
+
+fn Main() {}

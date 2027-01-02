@@ -1,0 +1,13 @@
+// The argument of a supertrait.
+//@ rustc: E0277
+//@ sabiko: E0208
+
+trait A {
+    type X;
+}
+
+trait K<B> {}
+
+trait J: A<X = [u8]> + K<Self::X> {}
+
+fn Main() {}

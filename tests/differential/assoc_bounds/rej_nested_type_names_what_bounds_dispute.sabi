@@ -1,0 +1,27 @@
+// Through the type of a block.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait It {
+    type X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: It> It for W<T> {
+    type X = T::X;
+}
+
+trait G {
+    type Y;
+}
+
+fn N<T: It<X = u8>>(t: T) {}
+
+fn F<T: It<X = u8> + It<X = i32>>(t: T) {
+    N(W { V: t });
+}
+
+fn Main() {}

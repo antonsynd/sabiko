@@ -1,0 +1,9 @@
+// As in rustc, a bound may bind one name twice, even to types that differ.
+
+trait It {
+    type X;
+}
+
+fn F<T: It<X = u8, X = i32>>(t: T) {}
+
+fn Main() {}

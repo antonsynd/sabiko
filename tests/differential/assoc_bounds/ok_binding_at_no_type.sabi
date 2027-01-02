@@ -1,0 +1,21 @@
+// It is at none.
+
+trait It {
+    type X;
+}
+
+trait J {}
+
+struct V<T> {
+    V: T,
+}
+
+impl<T> It for V<T> {
+    type X = (T, T);
+}
+
+impl<T: It<X = i32>> J for T {}
+
+impl<T> J for V<T> {}
+
+fn Main() {}

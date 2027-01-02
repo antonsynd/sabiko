@@ -1,0 +1,19 @@
+// The trait argument that a binding says is another.
+
+trait It {
+    type X;
+}
+
+trait J<A> {}
+
+impl<T: It<X = U>, U> J<U> for T {}
+
+struct S;
+
+impl It for S {
+    type X = i32;
+}
+
+impl J<u8> for S {}
+
+fn Main() {}

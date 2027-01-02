@@ -1,0 +1,15 @@
+// No block: only the trait bound fails, not its binding too.
+//@ rustc: E0277
+//@ sabiko: E0341
+
+trait It {
+    type X;
+}
+
+struct S;
+
+fn F<T: It<X = u8>>(t: T) {}
+
+fn Main() {
+    F(S);
+}

@@ -1,0 +1,38 @@
+// Nothing is known of `T`, which the block's binding names itself.
+//@ rustc: E0282
+//@ sabiko: E0313
+
+trait B {
+    type X;
+
+    fn Gb(&self) -> Self::X;
+}
+
+trait J<P> {
+    type O;
+
+    fn H(&self, p: P) -> Self::O;
+}
+
+struct W<T> {
+    V: T,
+}
+
+fn Use<T>(t: T) {}
+
+fn Any<T>() -> T {
+    loop {}
+}
+
+impl<T: B<X = (T, W<T>)>> J<u8> for W<T> {
+    type O = W<T>;
+
+    fn H(&self, p: u8) -> W<T> {
+        loop {}
+    }
+}
+
+fn Main() {
+    let h = W { V: Any() }.H(1);
+    Use(h);
+}

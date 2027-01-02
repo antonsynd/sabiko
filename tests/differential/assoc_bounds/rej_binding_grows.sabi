@@ -1,0 +1,15 @@
+// A type made of itself.
+//@ rustc: E0391
+//@ sabiko: E0354
+
+trait It {
+    type X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+fn F<T: It<X = W<T::X>>>(a: T::X) {}
+
+fn Main() {}

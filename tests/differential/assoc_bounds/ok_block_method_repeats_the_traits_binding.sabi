@@ -1,0 +1,25 @@
+// The trait's method asks for it too.
+
+trait It {
+    type X;
+}
+
+trait Tr<T> {
+    fn F(self)
+    where
+        T: It<X = i32>;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> Tr<T> for W<T> {
+    fn F(self)
+    where
+        T: It<X = i32>,
+    {
+    }
+}
+
+fn Main() {}

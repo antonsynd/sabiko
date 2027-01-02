@@ -1,0 +1,33 @@
+// One type fails the bounds of two blocks.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait It {
+    type X;
+}
+
+struct S;
+
+impl It for S {
+    type X = i32;
+}
+
+struct W<T> {
+    V: T,
+}
+
+trait J {}
+
+impl<T: It<X = u8>> J for W<T> {}
+
+impl<T: It<X = u8>> Clone for W<T> {
+    fn clone(&self) -> W<T> {
+        loop {}
+    }
+}
+
+fn F<T: J + Clone>(t: T) {}
+
+fn Main() {
+    F(W { V: S });
+}

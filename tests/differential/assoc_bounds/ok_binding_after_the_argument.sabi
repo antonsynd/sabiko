@@ -1,0 +1,13 @@
+// Which of two bounds says the type waits for the right operand.
+
+fn F<T: Add<Output = T> + Add<i32, Output = T>>(t: T, u: T) -> T {
+    let r = Default2();
+    let q: i32 = r;
+    t + r
+}
+
+fn Default2<R>() -> R {
+    loop {}
+}
+
+fn Main() {}

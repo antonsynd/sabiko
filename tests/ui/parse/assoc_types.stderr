@@ -59,10 +59,28 @@
     │                 ┬  
     │                 ╰── expected a type here
 ────╯
-[E0100] Error: expected `>`, found `=`
-    ╭─[ tests/ui/parse/assoc_types.sabi:15:20 ]
+[E0107] Error: not yet supported: bounds on an associated type in a bound
+    ╭─[ tests/ui/parse/assoc_types.sabi:16:18 ]
     │
- 15 │ fn Binding<T: Tr<X = i32>>(t: T) {} //~ ERROR E0100
-    │                    ┬  
-    │                    ╰── expected `>` here
+ 16 │ fn Bounded<T: Tr<X: Copy>>(t: T) {} //~ ERROR E0107 not yet supported: bounds on an associated type in a bound
+    │                  ┬  
+    │                  ╰── not supported in this version of Sabiko
+    │ 
+    │ Note: not planned yet; see docs/PLAN.md
+────╯
+[E0100] Error: generic arguments must come before the first binding
+    ╭─[ tests/ui/parse/assoc_types.sabi:17:26 ]
+    │
+ 17 │ fn First<T: Gen<X = i32, u8>>(t: T) {} //~ ERROR E0100 generic arguments must come before the first binding
+    │                 ───┬───  ─┬  
+    │                    │      ╰── generic argument
+    │                    │         
+    │                    ╰───────── the first binding of an associated type
+────╯
+[E0103] Error: expected a type, found `>>`
+    ╭─[ tests/ui/parse/assoc_types.sabi:18:22 ]
+    │
+ 18 │ fn Untyped<T: Tr<X = >>(t: T) {} //~ ERROR E0103
+    │                      ─┬  
+    │                       ╰── expected a type here
 ────╯

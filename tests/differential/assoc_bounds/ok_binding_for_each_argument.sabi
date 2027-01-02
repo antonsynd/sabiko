@@ -1,0 +1,7 @@
+// Two bounds of one trait at different arguments, each with its binding.
+
+fn F<T: Copy + Add<Output = T> + Add<i32, Output = T>>(a: T) -> T {
+    a + a + 1
+}
+
+fn Main() {}

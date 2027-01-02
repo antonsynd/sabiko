@@ -1,0 +1,21 @@
+// The block decides the parameter before the expected type can.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait It {
+    type X;
+}
+
+struct S;
+
+impl It for S {
+    type X = u8;
+}
+
+fn F<T: It<X = U>, U>(t: T, u: U) -> U {
+    u
+}
+
+fn Main() {
+    let x: i32 = F(S, 3);
+}

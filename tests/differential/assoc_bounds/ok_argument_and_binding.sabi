@@ -1,0 +1,7 @@
+// A trait argument before the binding.
+
+fn Sum<T: Add<U, Output = T>, U>(a: T, b: U, c: U) -> T {
+    a + b + c
+}
+
+fn Main() {}

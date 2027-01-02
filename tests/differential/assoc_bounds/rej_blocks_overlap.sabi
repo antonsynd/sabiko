@@ -1,0 +1,15 @@
+// Blocks are not told apart by what their bounds say of one associated type.
+//@ rustc: E0119
+//@ sabiko: E0215
+
+trait It {
+    type X;
+}
+
+trait J {}
+
+impl<T: It<X = i32>> J for T {}
+
+impl<T: It<X = u8>> J for T {}
+
+fn Main() {}

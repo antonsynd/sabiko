@@ -1,0 +1,8 @@
+// The operand is moved into the sum.
+
+fn F<T: Add<Output = T>>(a: T, b: T) -> T {
+    let c = a + b;
+    a + c
+}
+
+fn Main() {}

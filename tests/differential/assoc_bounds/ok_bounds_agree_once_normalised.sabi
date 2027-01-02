@@ -1,0 +1,58 @@
+// Two bounds say one thing of `T`, in terms of what each other says.
+
+trait C<P> {
+    type Z;
+
+    fn Z(&self, p: P) -> Self::Z;
+}
+
+trait E: C<Self::Q, Z = u8> {
+    type Q;
+}
+
+fn F<T: C<i32, Z = u8> + E<Q = i32>>(t: T) -> u8 {
+    t.Z(1)
+}
+
+trait K: C<i32, Z = Self::R> {
+    type R;
+}
+
+fn G<U: K<R = U, Z = U>>(u: U) -> U {
+    u.Z(1)
+}
+
+struct S;
+
+impl C<i32> for S {
+    type Z = u8;
+
+    fn Z(&self, p: i32) -> u8 {
+        3
+    }
+}
+
+impl E for S {
+    type Q = i32;
+}
+
+struct V {
+    N: i32,
+}
+
+impl C<i32> for V {
+    type Z = V;
+
+    fn Z(&self, p: i32) -> V {
+        V { N: self.N + p }
+    }
+}
+
+impl K for V {
+    type R = V;
+}
+
+fn Main() {
+    PrintLine(F(S));
+    PrintLine(G(V { N: 4 }).N);
+}

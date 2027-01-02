@@ -1,7 +1,7 @@
 // What a shift of a literal should give does not decide the literal, whose default picks the
 // impl (#160).
 //@ rustc: E0271
-//@ sabiko: E0300
+//@ sabiko: E0357
 trait Tr<T> {
     fn Mk(&self) -> T;
 }

@@ -1,0 +1,32 @@
+// Which associated type it is depends on the parameter.
+//@ rustc: E0119
+//@ sabiko: E0215
+
+trait It {
+    type X;
+}
+
+trait J {}
+
+struct V<T> {
+    V: T,
+}
+
+struct W<A, B> {
+    A: A,
+    B: B,
+}
+
+impl It for V<i32> {
+    type X = bool;
+}
+
+impl It for V<u8> {
+    type X = u8;
+}
+
+impl<T> J for W<V<T>, u8> {}
+
+impl<U: It<X = T>, T> J for W<U, T> {}
+
+fn Main() {}

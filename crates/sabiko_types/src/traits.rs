@@ -39,8 +39,47 @@ pub struct Predicate {
     pub self_ty: Ty,
     pub trait_: DefId,
     pub args: Vec<Ty>,
+    /// What the bound says of associated types (`T: Add<Output = T>`), in order.
+    pub bindings: Vec<Binding>,
     /// The trait's path in the bound.
     pub span: Span,
+}
+
+/// What a bound says an associated type of its type is (decision 138): `<S as
+/// trait_<args>>::item` is `ty`, where the trait is the bound's or a supertrait of it. `S`
+/// is the bound's type.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Binding {
+    pub trait_: DefId,
+    /// The trait's arguments after `Self`.
+    pub args: Vec<Ty>,
+    pub item: DefId,
+    pub ty: Ty,
+}
+
+impl Binding {
+    /// Each type of it: the trait's arguments, then the type the associated type is.
+    pub fn types(&self) -> impl Iterator<Item = &Ty> {
+        self.args.iter().chain([&self.ty])
+    }
+
+    pub(crate) fn map(&self, mut f: impl FnMut(&Ty) -> Ty) -> Self {
+        Self {
+            args: self.args.iter().map(&mut f).collect(),
+            ty: f(&self.ty),
+            ..*self
+        }
+    }
+
+    /// What it asks of the type `self_ty`.
+    pub(crate) fn goal(&self, self_ty: &Ty) -> Goal {
+        Goal {
+            ty: self_ty.clone(),
+            trait_: self.trait_,
+            args: self.args.clone(),
+            output: Some((self.item, self.ty.clone())),
+        }
+    }
 }
 
 impl Predicate {
@@ -51,12 +90,40 @@ impl Predicate {
         !self.self_ty.has_param() && !self.args.iter().any(Ty::has_param)
     }
 
-    /// The bound with each of its arguments replaced by what `f` makes of it.
-    pub(crate) fn map_args(&self, f: impl FnMut(&Ty) -> Ty) -> Predicate {
+    /// Each type of the bound after its own: the trait's arguments and its bindings'.
+    pub fn types(&self) -> impl Iterator<Item = &Ty> {
+        self.args
+            .iter()
+            .chain(self.bindings.iter().flat_map(Binding::types))
+    }
+
+    /// The bound with each of its [`Self::types`] replaced by what `f` makes of it.
+    pub(crate) fn map_types(&self, mut f: impl FnMut(&Ty) -> Ty) -> Predicate {
         Predicate {
-            args: self.args.iter().map(f).collect(),
-            ..self.clone()
+            self_ty: self.self_ty.clone(),
+            trait_: self.trait_,
+            args: self.args.iter().map(&mut f).collect(),
+            bindings: self.bindings.iter().map(|b| b.map(&mut f)).collect(),
+            span: self.span,
         }
+    }
+
+    /// What the bound asks for where the type parameters `params` stand for `args`: the
+    /// trait reference, then what it says of each associated type.
+    pub(crate) fn goals<'a>(
+        &'a self,
+        params: &'a [DefId],
+        args: &'a [Ty],
+    ) -> impl Iterator<Item = Goal> + 'a {
+        let bindings = self.bindings.iter().map(|b| b.goal(&self.self_ty));
+        std::iter::once(self.trait_goal())
+            .chain(bindings)
+            .map(|goal| goal.map(|t| t.subst(params, args)))
+    }
+
+    /// The bound's trait reference, without what it says of associated types.
+    fn trait_goal(&self) -> Goal {
+        Goal::new(self.self_ty.clone(), self.trait_, self.args.clone())
     }
 }
 
@@ -97,6 +164,8 @@ pub enum Stuck {
     Unproved,
     /// Inference variables, or several blocks (reported as overlapping), leave it open.
     Ambiguous,
+    /// The bounds in scope say that it is different types (rustc's E0284).
+    Conflicting,
     /// The chain of blocks is deeper than the recursion limit, or the type it leads to
     /// larger than a type of the program may be (rustc's E0275): an error, never a type.
     Overflow,
@@ -114,6 +183,9 @@ pub struct Goal {
     pub ty: Ty,
     pub trait_: DefId,
     pub args: Vec<Ty>,
+    /// An associated type of the trait and the type it has to be there (rustc's projection
+    /// predicate). The trait reference alone is another goal.
+    pub output: Option<(DefId, Ty)>,
 }
 
 /// How many type nodes a goal may have beyond which the type checker takes no step to a
@@ -122,8 +194,58 @@ pub struct Goal {
 const GROWN_NODES: usize = 1 << 10;
 
 impl Goal {
+    /// `ty: trait_<args>`.
+    #[must_use]
+    pub fn new(ty: Ty, trait_: DefId, args: Vec<Ty>) -> Self {
+        Self {
+            ty,
+            trait_,
+            args,
+            output: None,
+        }
+    }
+
+    /// The types of its trait reference, `Self` first.
+    pub(crate) fn reference(&self) -> impl Iterator<Item = &Ty> {
+        std::iter::once(&self.ty).chain(&self.args)
+    }
+
+    /// Whether inference has not decided all of its trait reference.
+    pub(crate) fn is_open(&self) -> bool {
+        self.reference().any(Ty::has_infer)
+    }
+
+    /// Every type of it.
+    pub fn types(&self) -> impl Iterator<Item = &Ty> {
+        let output = self.output.iter().map(|(_, ty)| ty);
+        self.reference().chain(output)
+    }
+
+    /// With `f` of each of its types; `None` where `f` has none for one.
+    pub(crate) fn try_map(&self, mut f: impl FnMut(&Ty) -> Option<Ty>) -> Option<Self> {
+        Some(Self {
+            ty: f(&self.ty)?,
+            trait_: self.trait_,
+            args: self.args.iter().map(&mut f).collect::<Option<_>>()?,
+            output: match &self.output {
+                Some((item, ty)) => Some((*item, f(ty)?)),
+                None => None,
+            },
+        })
+    }
+
+    /// With `f` of each of its types.
+    pub(crate) fn map(&self, mut f: impl FnMut(&Ty) -> Ty) -> Self {
+        self.try_map(|t| Some(f(t))).expect("always a type")
+    }
+
+    /// The associated type `item` of its trait reference.
+    pub(crate) fn projection(&self, item: DefId) -> Ty {
+        Ty::Assoc(Box::new((item, self.reference().cloned().collect())))
+    }
+
     fn nodes(&self) -> usize {
-        self.ty.nodes() + self.args.iter().map(Ty::nodes).sum::<usize>()
+        self.types().map(Ty::nodes).sum()
     }
 
     /// Whether confirming a candidate for `self` leaves `nested`, a goal too large to be
@@ -271,11 +393,7 @@ fn comparison_impl(
     derived: bool,
     vars: &mut dyn Vars,
 ) -> Option<BuiltinImpl> {
-    let goal = |ty: &Ty, rhs: Ty| Goal {
-        ty: ty.clone(),
-        trait_: tr,
-        args: vec![rhs],
-    };
+    let goal = |ty: &Ty, rhs: Ty| Goal::new(ty.clone(), tr, vec![rhs]);
     let when = |ty: &Ty, rhs: &Ty, nested: Vec<Goal>| {
         Some(BuiltinImpl::When {
             ty: ty.clone(),
@@ -532,20 +650,46 @@ impl ImplDef {
     }
 
     /// The block's bounds at its arguments `impl_args`: what confirming it leaves. The
-    /// associated types in them are still to be normalised.
+    /// associated types in them are still to be normalised. What the bounds say of
+    /// associated types comes first, as that may say what a parameter of the block is
+    /// ([`Self::bindings`]).
     #[must_use]
     pub fn goals(&self, impl_args: &[Ty]) -> Vec<Goal> {
-        self.preds
-            .iter()
-            .map(|pred| {
-                let (ty, args) = instantiate_pred(pred, &self.generics, impl_args);
-                Goal {
-                    ty,
-                    trait_: pred.trait_,
-                    args,
-                }
-            })
+        let bindings = self.bindings().map(|(self_ty, b)| b.goal(self_ty));
+        bindings
+            .chain(self.preds.iter().map(Predicate::trait_goal))
+            .map(|goal| goal.map(|t| t.subst(&self.generics, impl_args)))
             .collect()
+    }
+
+    /// What the block's bounds say of associated types, each with the type bounded, in an
+    /// order in which the types one names are in the header or said by those before it (the
+    /// order rustc sorts a block's projections in).
+    pub(crate) fn bindings(&self) -> impl Iterator<Item = (&Ty, &Binding)> {
+        self.binding_order.iter().map(|&(pred, binding)| {
+            let pred = &self.preds[pred];
+            (&pred.self_ty, &pred.bindings[binding])
+        })
+    }
+
+    /// The [`Self::bindings`] where they say what a type parameter is that the header does not:
+    /// the associated type and what it is.
+    pub fn projected_bindings(&self) -> impl Iterator<Item = (Ty, &Ty)> {
+        let all = self.projects().then(|| self.bindings());
+        all.into_iter()
+            .flatten()
+            .map(|(self_ty, b)| (b.goal(self_ty).projection(b.item), &b.ty))
+    }
+
+    /// Whether a type parameter of the block [is projected](Self::is_projected).
+    pub(crate) fn projects(&self) -> bool {
+        self.generics.iter().any(|&p| self.is_projected(p))
+    }
+
+    /// Whether the header does not say what the type parameter `p` is, so that only a bound's
+    /// binding does (`U` in `impl<T: It<X = U>, U> J for T`).
+    pub(crate) fn is_projected(&self, p: DefId) -> bool {
+        !self.header().any(|ty| ty.mentions(p))
     }
 }
 
@@ -560,9 +704,9 @@ impl ItemTypes {
             let current = out[next];
             next += 1;
             if let Some(t) = self.trait_def(current) {
-                for (s, _) in &t.supertraits {
-                    if seen.insert(*s) {
-                        out.push(*s);
+                for s in &t.supertraits {
+                    if seen.insert(s.trait_) {
+                        out.push(s.trait_);
                     }
                 }
             }
@@ -618,16 +762,11 @@ impl ItemTypes {
             if t.supertraits.is_empty() {
                 continue;
             }
-            let mut params = vec![t.self_param];
-            params.extend(&t.params);
-            let mut subst = vec![self_ty.clone()];
-            subst.extend(current_args);
-            subst.resize(params.len(), Ty::Error);
-            for (sup, sup_args) in &t.supertraits {
-                let implied: (DefId, Vec<Ty>) = (
-                    *sup,
-                    sup_args.iter().map(|a| a.subst(&params, &subst)).collect(),
-                );
+            let (params, subst) = t.at(self_ty, &current_args);
+            for sup in &t.supertraits {
+                let args = sup.args.iter();
+                let implied: (DefId, Vec<Ty>) =
+                    (sup.trait_, args.map(|a| a.subst(&params, &subst)).collect());
                 if seen.insert(implied.clone()) {
                     nodes += 1 + implied.1.iter().map(Ty::nodes).sum::<usize>();
                     out.push(implied);
@@ -639,13 +778,21 @@ impl ItemTypes {
 
     /// Every trait `impl` of `tr` whose header matches `ty: tr<args>`, with the block's
     /// generic arguments at that match: rustc's candidate assembly from impls. Bounds of
-    /// the blocks are not checked (see [`ItemTypes::select_impl`]).
+    /// the blocks are not checked (see [`ItemTypes::select_impl`]), only read for what the
+    /// header does not say, where the bounds `env` hold.
     #[must_use]
-    pub fn matching_impls(&self, tr: DefId, ty: &Ty, args: &[Ty]) -> Vec<(&ImplDef, Vec<Ty>)> {
+    pub fn matching_impls(
+        &self,
+        tr: DefId,
+        ty: &Ty,
+        args: &[Ty],
+        env: &[Predicate],
+    ) -> Vec<(&ImplDef, Vec<Ty>)> {
         let header: Vec<&Ty> = std::iter::once(ty).chain(args).collect();
         self.read_unknown_impls(tr, &header, &[]);
         self.impls_of(tr)
-            .filter_map(|imp| {
+            .enumerate()
+            .filter_map(|(i, imp)| {
                 let mut bound: Vec<Option<Ty>> = vec![None; imp.generics.len()];
                 // A block's type parameters are `Sized`, as every type parameter is.
                 let matches = imp.trait_args.len() == args.len()
@@ -656,8 +803,15 @@ impl ItemTypes {
                         .zip(args)
                         .all(|(pat, arg)| match_ty(pat, arg, &imp.generics, &mut bound));
                 if matches && !bound.iter().flatten().any(is_unsized) {
-                    let args = bound.into_iter().map(|b| b.unwrap_or(Ty::Error)).collect();
-                    Some((imp, args))
+                    let read = bound.iter().any(Option::is_none).then(|| {
+                        // What only the block's bounds say.
+                        Evaluator::new(self, env, None).block_args(i, ty, tr, args)
+                    });
+                    if read.iter().flatten().flatten().any(is_unsized) {
+                        return None;
+                    }
+                    let known = || bound.into_iter().map(|b| b.unwrap_or(Ty::Error));
+                    Some((imp, read.flatten().unwrap_or_else(|| known().collect())))
                 } else {
                     None
                 }
@@ -682,7 +836,7 @@ impl ItemTypes {
             return None;
         }
         let mut left: Vec<(&ImplDef, Vec<Ty>)> = self
-            .matching_impls(tr, ty, args)
+            .matching_impls(tr, ty, args, env)
             .into_iter()
             .filter(|(imp, impl_args)| self.bounds_hold(imp, impl_args, env, 0) != Solution::No)
             .collect();
@@ -773,14 +927,31 @@ impl ItemTypes {
         tr: DefId,
         args: &[Ty],
     ) -> Solution {
-        let goal = Goal {
-            ty: ty.clone(),
-            trait_: tr,
-            args: args.to_vec(),
-        };
+        let goal = Goal::new(ty.clone(), tr, args.to_vec());
         Evaluator::new(self, &[], None)
             .in_coherence(resolve)
             .hold(&[goal], 0)
+    }
+
+    /// Whether the associated type `goal` asks for is, at every type its type parameters
+    /// `vars` may stand for, another one, for coherence as [`Self::holds_in_coherence`].
+    pub(crate) fn never_equal(
+        &self,
+        resolve: &ResolveResults,
+        goal: &Goal,
+        vars: &[DefId],
+    ) -> bool {
+        let open = |ty: &Ty| {
+            ty.map_params(&mut |p| {
+                let i = vars.iter().position(|&v| v == p)?;
+                Some(Ty::Infer(TyVid(u32::try_from(i).ok()?)))
+            })
+        };
+        let goal = goal.map(open);
+        Evaluator::new(self, &[], None)
+            .in_coherence(resolve)
+            .hold(&[goal], 0)
+            == Solution::No
     }
 
     /// [`ItemTypes::implements`] for a goal `depth` confirmations below the bound it
@@ -815,17 +986,28 @@ impl ItemTypes {
         if nested.is_some_and(|goals| goals.is_empty()) {
             return Solution::Yes;
         }
-        let goal = Goal {
-            ty: ty.clone(),
-            trait_: tr,
-            args: args.to_vec(),
-        };
+        let goal = Goal::new(ty.clone(), tr, args.to_vec());
         Evaluator::new(self, env, None).hold(&[goal], depth)
     }
 
+    /// [`ItemTypes::implements_at`] for `goal`, and that its associated type is what it asks
+    /// for.
+    #[must_use]
+    pub fn holds_at(&self, goal: &Goal, env: &[Predicate], depth: usize) -> Solution {
+        if goal.output.is_none() {
+            return self.implements_at(&goal.ty, goal.trait_, &goal.args, env, depth);
+        }
+        if goal.types().any(Ty::references_error) {
+            self.note_unknown();
+            return Solution::Yes;
+        }
+        Evaluator::new(self, env, None).hold(std::slice::from_ref(goal), depth)
+    }
+
     /// `ty` with every associated type in it normalised where the bounds `env` hold: one a
-    /// bound proves the trait reference of stays, rigid; for any other the type of the
-    /// `impl` block that proves it takes its place, normalised in turn. [`Stuck`] when
+    /// bound proves the trait reference of stays, rigid, unless the bound says what it is;
+    /// for any other the type of the `impl` block that proves it takes its place. Either is
+    /// normalised in turn. [`Stuck`] when
     /// some associated type has no such type.
     pub fn normalize(&self, ty: &Ty, env: &[Predicate]) -> Result<Ty, Stuck> {
         self.normalize_at(ty, env, 0)
@@ -843,21 +1025,14 @@ impl ItemTypes {
     /// The goals `goals` with the associated types in them normalised where the bounds
     /// `env` hold. Without those with a type whose trait reference does not hold: another
     /// of the goals is or implies that reference, and is what fails.
-    fn normalize_goals(&self, goals: Vec<Goal>, env: &[Predicate]) -> Vec<Goal> {
+    fn normalize_goals(&self, goals: &[Goal], env: &[Predicate]) -> Vec<Goal> {
         let normal = |t: &Ty| match self.normalize(t, env) {
             Ok(t) => Some(t),
             Err(Stuck::Unproved) => None,
             // Solving the goal finds why.
-            Err(Stuck::Ambiguous | Stuck::Overflow) => Some(t.clone()),
+            Err(Stuck::Ambiguous | Stuck::Conflicting | Stuck::Overflow) => Some(t.clone()),
         };
-        let normal = |g: Goal| {
-            Some(Goal {
-                ty: normal(&g.ty)?,
-                trait_: g.trait_,
-                args: g.args.iter().map(normal).collect::<Option<_>>()?,
-            })
-        };
-        goals.into_iter().filter_map(normal).collect()
+        goals.iter().filter_map(|g| g.try_map(normal)).collect()
     }
 
     /// The parameter and return types of a use of the function `def` at the generic
@@ -900,7 +1075,7 @@ impl ItemTypes {
         env: &[Predicate],
         cycles: bool,
     ) -> Vec<DefId> {
-        self.matching_impls(tr, ty, args)
+        self.matching_impls(tr, ty, args, env)
             .into_iter()
             .filter(|(imp, impl_args)| {
                 let mut evaluator = Evaluator::new(self, env, None);
@@ -929,10 +1104,10 @@ impl ItemTypes {
         env: &[Predicate],
     ) -> Option<Vec<Goal>> {
         match (
-            self.matching_impls(tr, ty, args).as_slice(),
+            self.matching_impls(tr, ty, args, env).as_slice(),
             self.builtin_goals(ty, tr, args),
         ) {
-            ([(imp, impl_args)], _) => Some(self.normalize_goals(imp.goals(impl_args), env)),
+            ([(imp, impl_args)], _) => Some(self.normalize_goals(&imp.goals(impl_args), env)),
             ([], nested) => nested,
             _ => None,
         }
@@ -952,16 +1127,67 @@ impl ItemTypes {
     /// Whether a bound in `env` implies `ty: tr<args>`.
     #[must_use]
     pub fn holds_in_env(&self, ty: &Ty, tr: DefId, args: &[Ty], env: &[Predicate]) -> bool {
-        env.iter().any(|pred| self.implied_by(pred, ty, tr, args))
+        env.iter()
+            .any(|pred| pred.self_ty == *ty && self.implied_args(pred, tr, env).any(|a| a == args))
     }
 
-    /// Whether the bound `pred` implies `ty: tr<args>`.
-    fn implied_by(&self, pred: &Predicate, ty: &Ty, tr: DefId, args: &[Ty]) -> bool {
-        pred.self_ty == *ty
-            && self
-                .elaborate(pred.trait_, ty, &pred.args)
-                .iter()
-                .any(|(t, a)| *t == tr && a.as_slice() == args)
+    /// The arguments at which the bound `pred` of `env` implies the trait `tr`
+    /// ([`ItemTypes::elaborate`]), with the associated types a supertrait's arguments name
+    /// (`trait Sub: Sup<Self::Y>`) normalised where `env` holds: a bound may say what they
+    /// are.
+    pub(crate) fn implied_args<'s>(
+        &'s self,
+        pred: &Predicate,
+        tr: DefId,
+        env: &'s [Predicate],
+    ) -> impl Iterator<Item = Vec<Ty>> + 's {
+        let refs = self.elaborate(pred.trait_, &pred.self_ty, &pred.args);
+        let at = (0..refs.len()).filter_map(move |i| {
+            let (implied, args) = &refs[i];
+            (*implied == tr).then(|| args.clone())
+        });
+        at.map(move |args| {
+            if !args.iter().any(Ty::has_assoc) || !self.decides_types(env) {
+                return args;
+            }
+            let normal = |t: &Ty| self.normalize(t, env).unwrap_or_else(|_| t.clone());
+            args.iter().map(normal).collect()
+        })
+    }
+
+    /// Whether a bound in `env`, or what its trait says of its supertraits, may say what an
+    /// associated type is.
+    pub(crate) fn says_types(&self, env: &[Predicate]) -> bool {
+        self.supertraits_say_types || env.iter().any(|p| !p.bindings.is_empty())
+    }
+
+    /// Whether `env` may leave an associated type that a supertrait's arguments name of a
+    /// bound's type other than rigid: that of a type parameter, which no block is for, is
+    /// what [a bound says](Self::says_types).
+    pub(crate) fn decides_types(&self, env: &[Predicate]) -> bool {
+        self.says_types(env) || env.iter().any(|p| !matches!(p.self_ty, Ty::Param(_)))
+    }
+
+    /// What the bound `pred` says of associated types, those it writes and those the traits
+    /// it implies write of their supertraits (`trait Sub: Sup<X = i32>`).
+    pub(crate) fn implied_bindings(&self, pred: &Predicate) -> Vec<Binding> {
+        let mut out = pred.bindings.clone();
+        for (tr, args) in &*self.elaborate(pred.trait_, &pred.self_ty, &pred.args) {
+            out.extend(self.super_bindings(*tr, &pred.self_ty, args));
+        }
+        out
+    }
+
+    /// What the trait `tr` says of its supertraits' associated types where its `Self` is
+    /// `self_ty` and its parameters are `args`.
+    pub(crate) fn super_bindings(&self, tr: DefId, self_ty: &Ty, args: &[Ty]) -> Vec<Binding> {
+        let Some(t) = self.trait_def(tr).filter(|t| t.bindings().next().is_some()) else {
+            return Vec::new();
+        };
+        let (params, subst) = t.at(self_ty, args);
+        t.bindings()
+            .map(|b| b.map(|t| t.subst(&params, &subst)))
+            .collect()
     }
 
     /// Whether `ty` is a struct or enum that derives the trait `tr`.
@@ -1021,11 +1247,7 @@ impl ItemTypes {
             BuiltinRule::Parts => ty
                 .parts()
                 .iter()
-                .map(|part| Goal {
-                    ty: part.clone(),
-                    trait_: tr,
-                    args: Vec::new(),
-                })
+                .map(|part| Goal::new(part.clone(), tr, Vec::new()))
                 .collect(),
         };
         Some(BuiltinImpl::When {
@@ -1192,14 +1414,20 @@ pub fn trait_ref_str(resolve: &ResolveResults, tr: DefId, args: &[Ty]) -> String
     format!("{name}<{}>", args.join(", "))
 }
 
-/// A bound of an `impl` block (or any item with type parameters `params`) at the
-/// arguments `args`: its type and its trait's arguments.
+/// E0357 (rustc's E0271) at `span`: the associated type `shown`, which has to be `want`, is
+/// `have`.
 #[must_use]
-pub fn instantiate_pred(pred: &Predicate, params: &[DefId], args: &[Ty]) -> (Ty, Vec<Ty>) {
-    (
-        pred.self_ty.subst(params, args),
-        pred.args.iter().map(|a| a.subst(params, args)).collect(),
+pub fn mismatch_error(
+    span: Span,
+    shown: &str,
+    want: &str,
+    have: &str,
+) -> sabiko_diagnostics::Diagnostic {
+    sabiko_diagnostics::Diagnostic::error(
+        sabiko_diagnostics::ErrorCode::ASSOC_TYPE_MISMATCH,
+        format!("type mismatch resolving `{shown} == {want}`"),
     )
+    .with_label(span, format!("expected `{want}`, found `{have}`"))
 }
 
 /// Whether `ty` has no size: `str` or a slice, which only references hold. A type
@@ -1324,6 +1552,20 @@ pub(crate) fn match_ty(pat: &Ty, ty: &Ty, params: &[DefId], bound: &mut [Option<
     }
 }
 
+/// E0313 (rustc's E0284) at `span`: the associated type `shown`, which has to be `want`, is
+/// different types by the bounds in scope.
+#[must_use]
+pub fn conflict_error(span: Span, shown: &str, want: &str) -> sabiko_diagnostics::Diagnostic {
+    sabiko_diagnostics::Diagnostic::error(
+        sabiko_diagnostics::ErrorCode::TYPE_ANNOTATIONS_NEEDED,
+        format!("type annotations needed: cannot satisfy `{shown} == {want}`"),
+    )
+    .with_label(
+        span,
+        format!("the bounds in scope say that `{shown}` is different types"),
+    )
+}
+
 /// The substitution under which two lists of patterns are the same types, when one
 /// exists: their parameters (`vars`, distinct between them) stand for any types. Two
 /// trait `impl` blocks of one trait overlap when their headers unify (rustc's E0119).
@@ -1387,7 +1629,7 @@ fn occurs(var: DefId, ty: &Ty, vars: &[DefId], s: &HashMap<DefId, Ty>) -> bool {
     }
 }
 
-fn unify(left: &Ty, right: &Ty, vars: &[DefId], subst: &mut HashMap<DefId, Ty>) -> bool {
+pub(crate) fn unify(left: &Ty, right: &Ty, vars: &[DefId], subst: &mut HashMap<DefId, Ty>) -> bool {
     let (left, right) = (walk(left, vars, subst), walk(right, vars, subst));
     match (&left, &right) {
         (Ty::Param(p), Ty::Param(q)) if p == q => true,
@@ -1542,6 +1784,7 @@ impl Add<i32> for S { fn Add(&self, r: i32) -> i32 { r } }
             self_ty: t.clone(),
             trait_: sub,
             args: vec![Ty::Prim(PrimTy::I32)],
+            bindings: Vec::new(),
             span: Span::dummy(),
         }];
         let i32_ = [Ty::Prim(PrimTy::I32)];
@@ -1824,6 +2067,7 @@ trait D<T> { }
             self_ty: t.clone(),
             trait_: sub,
             args: args.to_vec(),
+            bindings: Vec::new(),
             span: Span::dummy(),
         }];
         assert!(items.proved_without_impl(&t, sup, args, &env));
@@ -1856,11 +2100,7 @@ impl<T: Tr + Copy> Clone for W<T> { fn clone(&self) -> W<T> { loop {} } }
         let clone = items.lang_item(LangItem::Clone).unwrap();
         let copy = items.lang_item(LangItem::Copy).unwrap();
         let var = Ty::Infer(TyVid(2));
-        let goal = |ty: &Ty, trait_| Goal {
-            ty: ty.clone(),
-            trait_,
-            args: Vec::new(),
-        };
+        let goal = |ty: &Ty, trait_| Goal::new(ty.clone(), trait_, Vec::new());
         let builtin = |ty: &Ty, tr| items.builtin_impl(ty, tr, &[], &mut Literals);
         let when = |ty: &Ty, nested| {
             Some(BuiltinImpl::When {

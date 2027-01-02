@@ -1,0 +1,25 @@
+// Also for a constant of the block.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait A {
+    type X;
+}
+
+trait J {
+    const N: i32;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: A<X = i32>> J for W<T> {
+    const N: i32 = 1;
+}
+
+fn F<T: A<X = u8> + A<X = i32>>(t: T) {
+    let x = W::<T>::N;
+}
+
+fn Main() {}

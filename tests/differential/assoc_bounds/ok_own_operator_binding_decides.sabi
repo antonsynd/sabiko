@@ -1,0 +1,26 @@
+// An operator of this file's type does.
+
+trait J {}
+
+trait M {}
+
+struct S;
+
+impl Add for S {
+    type Output = bool;
+
+    fn add(self, o: S) -> bool {
+        true
+    }
+}
+
+struct W<A, B> {
+    A: A,
+    B: B,
+}
+
+impl<T: M> J for W<S, T> {}
+
+impl<U: Add<Output = T>, T> J for W<U, T> {}
+
+fn Main() {}

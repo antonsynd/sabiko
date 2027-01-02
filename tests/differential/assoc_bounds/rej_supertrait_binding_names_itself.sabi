@@ -1,0 +1,11 @@
+// The supertrait's type is said to be itself.
+//@ rustc: E0391
+//@ sabiko: E0354
+
+trait Sup {
+    type X;
+}
+
+trait Sub: Sup<X = Self::X> {}
+
+fn Main() {}

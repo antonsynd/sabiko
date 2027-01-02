@@ -617,7 +617,7 @@ impl Projector<'_> {
             items,
         };
         let regions: Vec<RegionTy> = args.iter().map(|a| params.fresh(a, self.supply)).collect();
-        let bound = block_regions(imp, &regions, self.links);
+        let bound = self.block_regions(imp, &impl_args, &regions, depth + 1)?;
         let block = Instance {
             defs: &imp.generics,
             tys: &impl_args,
@@ -641,25 +641,41 @@ impl Projector<'_> {
         }
         Ok(region)
     }
-}
 
-/// The region types the parameters of the block `imp` stand for where its header proves a
-/// trait reference of the region types `regions` (`Self` first); what the header relates
-/// is added to `links`.
-fn block_regions(
-    imp: &ImplDef,
-    regions: &[RegionTy],
-    links: &mut Vec<(RegionTy, RegionTy)>,
-) -> Vec<RegionTy> {
-    let mut bound: Vec<Option<RegionTy>> = vec![None; imp.generics.len()];
-    let pats = std::iter::once(&imp.self_ty).chain(&imp.trait_args);
-    for (pat, region) in pats.zip(regions) {
-        link_pattern(pat, region, &imp.generics, &mut bound, links);
+    /// The region types the parameters of the block `imp` stand for, `depth` blocks below the
+    /// call, where its header proves a trait reference of the region types `regions` (`Self`
+    /// first) at its generic arguments `tys`; what the header relates is added to the links.
+    /// A parameter the header does not name has those of the associated type that a bound of
+    /// the block says it is.
+    fn block_regions(
+        &mut self,
+        imp: &ImplDef,
+        tys: &[Ty],
+        regions: &[RegionTy],
+        depth: usize,
+    ) -> Result<Vec<RegionTy>, String> {
+        let mut bound: Vec<Option<RegionTy>> = vec![None; imp.generics.len()];
+        let pats = std::iter::once(&imp.self_ty).chain(&imp.trait_args);
+        for (pat, region) in pats.zip(regions) {
+            link_pattern(pat, region, &imp.generics, &mut bound, self.links);
+        }
+        let known = |bound: &[Option<RegionTy>]| -> Vec<RegionTy> {
+            let regions = bound.iter().map(|b| b.clone().unwrap_or(RegionTy::Other));
+            regions.collect()
+        };
+        for (ty, is) in imp.projected_bindings() {
+            let so_far = known(&bound);
+            let block = Instance {
+                defs: &imp.generics,
+                tys,
+                regions: &so_far,
+            };
+            if let Some(region) = self.all([&ty], &block, depth)?.get(&ty) {
+                link_pattern(is, region, &imp.generics, &mut bound, self.links);
+            }
+        }
+        Ok(known(&bound))
     }
-    bound
-        .into_iter()
-        .map(|b| b.unwrap_or(RegionTy::Other))
-        .collect()
 }
 
 /// How deep an associated type is followed through `impl` blocks ([`Projector`]): exactly as

@@ -115,6 +115,9 @@ impl ErrorCode {
     /// before the first type of the file among its type and trait arguments (rustc's
     /// E0210): `impl<T> From<T> for T`, `impl<T> From<S> for T`.
     pub const ORPHAN_TYPE_PARAMETER: Self = Self(226);
+    /// What an associated type is (`Item = i32`) written outside a bound: in a type, a
+    /// path, an `impl` block's header (rustc's E0229).
+    pub const BINDING_NOT_ALLOWED: Self = Self(227);
 
     // Type checking (E03xx)
     pub const TYPE_MISMATCH: Self = Self(300);
@@ -240,6 +243,9 @@ impl ErrorCode {
     pub const ARRAY_PATTERN_LENGTH: Self = Self(355);
     /// A slice pattern for a value that is not an array or a slice (rustc's E0529).
     pub const NOT_A_SLICE: Self = Self(356);
+    /// An associated type that is not the type a bound says (`F(S)` for `fn F<T: It<Item =
+    /// u8>>` where `S`'s is `i32`; rustc's E0271, "type mismatch resolving").
+    pub const ASSOC_TYPE_MISMATCH: Self = Self(357);
 
     // Borrow checking (E04xx)
     pub const ASSIGN_TWICE_IMMUTABLE: Self = Self(400);

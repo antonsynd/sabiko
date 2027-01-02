@@ -1,0 +1,26 @@
+// So does a sum's.
+
+fn G<T: Add<Output = U>, U>(a: T, b: T) -> U {
+    a + b
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> Add for W<T> {
+    type Output = W<T>;
+
+    fn add(self, o: W<T>) -> W<T> {
+        self
+    }
+}
+
+fn Main() {
+    let r;
+    {
+        let x = 1;
+        r = G(W { V: &x }, W { V: &x });
+    }
+    PrintLine(*r.V);
+}

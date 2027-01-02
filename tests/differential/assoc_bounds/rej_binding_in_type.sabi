@@ -1,0 +1,11 @@
+// A struct has no associated types.
+//@ rustc: E0229
+//@ sabiko: E0227
+
+struct W<T> {
+    V: T,
+}
+
+fn F(x: W<i32, X = i32>) {}
+
+fn Main() {}

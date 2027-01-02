@@ -1,0 +1,38 @@
+// A block's parameter decided by a binding holds it too.
+
+trait It {
+    type X;
+
+    fn G(self) -> Self::X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+struct Q<T> {
+    V: T,
+}
+
+impl<T> It for W<T> {
+    type X = T;
+
+    fn G(self) -> T {
+        self.V
+    }
+}
+
+impl<T: It<X = U>, U> It for Q<T> {
+    type X = U;
+
+    fn G(self) -> U {
+        self.V.G()
+    }
+}
+
+fn Main() {
+    let mut x = 1;
+    let r = Q { V: W { V: &x } }.G();
+    x = 2;
+    PrintLine(*r);
+}

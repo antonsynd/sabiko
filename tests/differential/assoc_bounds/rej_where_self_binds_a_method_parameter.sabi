@@ -1,0 +1,25 @@
+// The block for `Self` decides the method's parameter.
+//@ rustc: E0308
+//@ sabiko: E0300
+
+trait It {
+    type X;
+}
+
+struct S;
+
+impl It for S {
+    type X = i32;
+}
+
+impl S {
+    fn M<U>(u: U)
+    where
+        Self: It<X = U>,
+    {
+    }
+}
+
+fn Main() {
+    S::M(true);
+}

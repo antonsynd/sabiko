@@ -1,0 +1,13 @@
+// What a bound says of an associated type need not be.
+
+trait A {
+    type X;
+}
+
+trait K {
+    type Y;
+}
+
+fn F<T: A<X = [u8]>, U: K<Y = T::X>>(t: T, u: U) {}
+
+fn Main() {}

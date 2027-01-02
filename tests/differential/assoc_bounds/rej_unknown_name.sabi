@@ -1,0 +1,11 @@
+// The trait has no associated type of that name.
+//@ rustc: E0220
+//@ sabiko: E0212
+
+trait It {
+    type X;
+}
+
+fn F<T: It<Y = u8>>(t: T) {}
+
+fn Main() {}

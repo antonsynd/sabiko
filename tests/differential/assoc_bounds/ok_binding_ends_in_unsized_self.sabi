@@ -1,0 +1,11 @@
+// The last element of a tuple may be unsized.
+
+trait Sup {
+    type X;
+
+    fn G(&self) -> Self::X;
+}
+
+trait Sub: Sup<X = (i32, Self)> {}
+
+fn Main() {}

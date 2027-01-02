@@ -1,0 +1,15 @@
+// So must a supertrait's.
+//@ rustc: E0277
+//@ sabiko: E0208
+
+trait It {
+    type X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+trait J: It<X = W<str>> {}
+
+fn Main() {}

@@ -1,0 +1,17 @@
+// In the bound of a trait's method.
+//@ rustc: E0277
+//@ sabiko: E0208
+
+trait Sup {
+    type X;
+}
+
+struct W<T> {
+    V: T,
+}
+
+trait Sub {
+    fn F<T: Sup<X = W<Self>>>(t: T);
+}
+
+fn Main() {}

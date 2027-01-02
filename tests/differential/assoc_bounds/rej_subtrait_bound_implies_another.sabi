@@ -1,0 +1,17 @@
+// The supertrait's type is another than the callee asks for.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait Sup {
+    type X;
+}
+
+trait Sub: Sup<X = i32> {}
+
+fn A<T: Sup<X = u8>>(t: T) {}
+
+fn B<T: Sub>(t: T) {
+    A(t)
+}
+
+fn Main() {}

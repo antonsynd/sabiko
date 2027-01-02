@@ -1,0 +1,19 @@
+// Nor for another type.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait It {
+    type X;
+}
+
+trait J {
+    fn M<T: It<X = u8>>(t: T);
+}
+
+struct S;
+
+impl J for S {
+    fn M<T: It<X = i32>>(t: T) {}
+}
+
+fn Main() {}

@@ -1,0 +1,39 @@
+// One binding says what the next one's type is, in whichever order they are written.
+
+trait It {
+    type X;
+}
+
+trait J {
+    type Y;
+
+    fn H(&self, y: Self::Y) -> Self::Y;
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<V, U: It<X = V>, T: It<X = U>> J for W<T> {
+    type Y = V;
+
+    fn H(&self, y: V) -> V {
+        y
+    }
+}
+
+struct A;
+
+struct B;
+
+impl It for A {
+    type X = B;
+}
+
+impl It for B {
+    type X = i32;
+}
+
+fn Main() {
+    PrintLine(W { V: A }.H(3));
+}

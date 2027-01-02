@@ -1,0 +1,17 @@
+// In a trait's provided method.
+//@ rustc: E0277
+//@ sabiko: E0208
+
+trait A {
+    type X;
+
+    fn Ga(&self) -> Self::X;
+}
+
+trait S: A<X = [u8]> {
+    fn H(&self) -> Self::X {
+        self.Ga()
+    }
+}
+
+fn Main() {}

@@ -1,0 +1,23 @@
+// A binding of the block's own associated type.
+
+trait A {
+    type X;
+}
+
+trait M {
+    type Y;
+
+    fn G<T: A<X = Self::Y>>(t: T, x: T::X) -> Self::Y;
+}
+
+struct S;
+
+impl M for S {
+    type Y = u8;
+
+    fn G<T: A<X = u8>>(t: T, x: u8) -> u8 {
+        x
+    }
+}
+
+fn Main() {}

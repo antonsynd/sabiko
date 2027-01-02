@@ -234,16 +234,12 @@ impl Parser<'_, '_> {
             if open_args {
                 // `x as Wrap<i32>`: as in rustc, generic arguments.
                 let lt = self.peek().span;
-                let (args, end) = self.parse_generic_args()?;
                 if let TypeKind::Path(path) = &mut ty.kind {
-                    path.generic_args.push(sabiko_ast::GenericArgs {
-                        segment: path.segments.len() - 1,
-                        args,
-                        span: lt.to(end),
-                    });
-                    path.span = path.span.to(end);
+                    let args = self.parse_generic_args(path.segments.len() - 1, lt)?;
+                    path.span = path.span.to(args.span);
+                    ty.span = ty.span.to(args.span);
+                    path.generic_args.push(args);
                 }
-                ty.span = ty.span.to(end);
             }
             if matches!(ty.kind, TypeKind::Path(_))
                 && matches!(self.peek_kind(), TokenKind::Lt | TokenKind::Shl)
@@ -434,15 +430,11 @@ impl Parser<'_, '_> {
                     let generic_args =
                         if self.at(TokenKind::PathSep) && self.nth_kind(1) == TokenKind::Lt {
                             let sep = self.bump().span;
-                            let (args, end) = self.parse_generic_args()?;
+                            let args = self.parse_generic_args(0, sep)?;
                             if !self.at(TokenKind::LParen) {
                                 return Err(self.error_expected("`(`"));
                             }
-                            Some(sabiko_ast::GenericArgs {
-                                segment: 0,
-                                args,
-                                span: sep.to(end),
-                            })
+                            Some(args)
                         } else {
                             None
                         };

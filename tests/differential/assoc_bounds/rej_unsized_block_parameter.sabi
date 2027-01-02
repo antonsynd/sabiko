@@ -1,0 +1,23 @@
+// A parameter that only a binding names is sized like any other.
+//@ rustc: E0277
+//@ sabiko: E0341
+
+trait It {
+    type X;
+}
+
+trait J {}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: It<X = U>, U> J for W<T> {}
+
+fn F<T: J>(t: T) {}
+
+fn G<T: It<X = [u8]>>(t: T) {
+    F(W { V: t });
+}
+
+fn Main() {}

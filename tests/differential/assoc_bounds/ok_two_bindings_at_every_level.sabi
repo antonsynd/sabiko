@@ -1,0 +1,22 @@
+// Blocks with two bindings, nested: while inference leaves the innermost type open, each
+// type is decided once, not once per path to it, which doubles at every level.
+enum Op<T> { No, So(T) }
+trait A { type X; fn Ga(&self) -> i32; }
+trait B { type Y; }
+trait M { }
+struct W<T> { V: T }
+struct S;
+impl M for S { }
+impl A for S { type X = S; fn Ga(&self) -> i32 { 1 } }
+impl B for S { type Y = S; }
+impl<T> A for Op<T> where T: A { type X = T::X; fn Ga(&self) -> i32 { 2 } }
+impl<T> B for Op<T> where T: B { type Y = T::Y; }
+fn Same<T>(a: &T, b: &T) { }
+impl<T: A<X = U> + B<Y = V>, U: M, V: M> A for W<T> { type X = U; fn Ga(&self) -> i32 { self.V.Ga() } }
+impl<T: A<X = U> + B<Y = V>, U: M, V: M> B for W<T> { type Y = V; }
+fn Main() {
+    let a = W { V: W { V: W { V: W { V: W { V: W { V: W { V: W { V: W { V: W { V: W { V: W { V: W { V: W { V: Op::No } } } } } } } } } } } } } };
+    let r = a.Ga();
+    Same(&a, &W { V: W { V: W { V: W { V: W { V: W { V: W { V: W { V: W { V: W { V: W { V: W { V: W { V: W { V: Op::So(S) } } } } } } } } } } } } } });
+    PrintLine(r);
+}

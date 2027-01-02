@@ -1,0 +1,19 @@
+// A parameter given in the call is not what the block gives.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait It {
+    type X;
+}
+
+struct S;
+
+impl It for S {
+    type X = u8;
+}
+
+fn F<T: It<X = U>, U>(t: T) {}
+
+fn Main() {
+    F::<S, i32>(S);
+}

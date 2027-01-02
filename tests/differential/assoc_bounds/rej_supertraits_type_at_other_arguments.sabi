@@ -1,0 +1,13 @@
+// At two arguments, the name may be either's.
+//@ rustc: E0222
+//@ sabiko: E0342
+
+trait It<A> {
+    type X;
+}
+
+trait B<P, Q>: It<P> + It<Q> {}
+
+fn F<T: B<u8, u16, X = i32>>(t: T) {}
+
+fn Main() {}

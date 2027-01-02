@@ -1,0 +1,29 @@
+// What a trait says of its supertrait's type holds in its provided methods.
+
+trait A {
+    type X;
+
+    fn G(&self) -> Self::X;
+}
+
+trait B: A<X = i32> {
+    fn H(&self) -> i32 {
+        self.G() + 1
+    }
+}
+
+struct S;
+
+impl A for S {
+    type X = i32;
+
+    fn G(&self) -> i32 {
+        3
+    }
+}
+
+impl B for S {}
+
+fn Main() {
+    PrintLine(S.H());
+}

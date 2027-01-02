@@ -1,0 +1,21 @@
+// The trait's bound says another type.
+//@ rustc: E0276
+//@ sabiko: E0344
+
+trait A {
+    type X;
+}
+
+trait P<B> {}
+
+trait M {
+    fn Go<I: A<X = u8> + P<u16>>(&self, i: I);
+}
+
+struct Z {}
+
+impl M for Z {
+    fn Go<I: A + P<I::X>>(&self, i: I) {}
+}
+
+fn Main() {}

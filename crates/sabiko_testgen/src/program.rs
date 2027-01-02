@@ -364,7 +364,9 @@ fn GenOr<T>(o: GenOpt<T>, d: T) -> T { match o { GenOpt::Yes(v) => v, GenOpt::No
 /// 136): `GenNum { V: e } - f` and `1i32 << GenNum { V: e }` are `e`, `GenNum { V: e } + f`
 /// is `f` and `-GenNum { V: e }` is `e`, with its loans; `n += f` makes `n.V` `f` (decision
 /// 137). `GenBits(a, b)`, `GenMasked(a, b)` and `GenNot(a)` are the operators of a type
-/// parameter. One line each, at column 0, so no statement is ever
+/// parameter. `GenTakenAs`, `GenThrough`, `GenSubOf` and `GenEither` do so through bounds
+/// that say what the associated type is (decision 138): `GenSubOf(GenNum { V: e }, f)` is
+/// `e` and `GenEither(a, b)` is `a | b`. One line each, at column 0, so no statement is ever
 /// inserted into them.
 pub const TRAIT_HELPERS: &str = "trait GenKeep { fn Keep(self) -> Self; fn KeepRef(&self) -> &Self { self } }\n\
 impl<T> GenKeep for T { fn Keep(self) -> Self { self } }\n\
@@ -396,6 +398,9 @@ struct GenVia<I> { I: I }\n\
 impl<T> GenIt for GenOnce<T> { type Item = T; fn Take(self) -> T { self.V } }\n\
 impl<I: GenIt> GenIt for GenVia<I> { type Item = I::Item; fn Take(self) -> Self::Item { let v: I::Item = self.I.Take(); v } }\n\
 fn GenTaken<I: GenIt>(i: I) -> I::Item { i.Take() }\n\
+struct GenThrough<I> { I: I }\n\
+impl<I: GenIt<Item = T>, T> GenIt for GenThrough<I> { type Item = T; fn Take(self) -> T { self.I.Take() } }\n\
+fn GenTakenAs<I: GenIt<Item = T>, T>(i: I) -> T { i.Take() }\n\
 struct GenNum<T> { V: T }\n\
 impl<T> Add<T> for GenNum<T> { type Output = T; fn add(self, o: T) -> T { PrintLine(\"add\"); o } }\n\
 impl<T> Sub<T> for GenNum<T> { type Output = T; fn sub(self, o: T) -> T { PrintLine(\"sub\"); self.V } }\n\
@@ -405,6 +410,8 @@ impl<T> AddAssign<T> for GenNum<T> { fn add_assign(&mut self, o: T) { PrintLine(
 impl<T> Not for GenNum<T> { type Output = GenNum<T>; fn not(self) -> GenNum<T> { self } }\n\
 fn GenBits<T: BitXor>(a: T, b: T) -> T::Output { a ^ b }\n\
 fn GenMasked<T: BitXorAssign<U> + BitAndAssign<U>, U: Copy>(mut a: T, b: U) -> T { a ^= b; a &= b; a }\n\
+fn GenSubOf<T: Sub<U, Output = R>, U, R>(a: T, b: U) -> R { a - b }\n\
+fn GenEither<T: Copy + BitXor<Output = T> + BitAnd<Output = T>>(a: T, b: T) -> T { (a ^ b) ^ (a & b) }\n\
 fn GenNot<T: Not>(a: T) -> T::Output { !a }\n";
 
 /// Generic functions using `?` (decision 93) that the bodies of a program with

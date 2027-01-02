@@ -1,0 +1,15 @@
+// Nor as the receiver of a method.
+//@ rustc: E0161
+//@ sabiko: E0208
+
+trait It {
+    type X;
+
+    fn G(&self) -> Self::X;
+}
+
+fn F<T: It<X = str>>(t: T) -> usize {
+    t.G().len()
+}
+
+fn Main() {}

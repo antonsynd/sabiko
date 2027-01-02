@@ -1,0 +1,16 @@
+// A signature's type that two bounds say differently.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait It {
+    type X;
+}
+
+fn F<T>(t: T, x: T::X)
+where
+    T: It<X = u8>,
+    T: It<X = i32>,
+{
+}
+
+fn Main() {}

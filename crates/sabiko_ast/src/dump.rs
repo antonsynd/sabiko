@@ -645,12 +645,10 @@ pub fn path_text(p: &Path, sep: &str) -> String {
         if let Some(args) = p.args_of(i) {
             s.push_str(sep);
             s.push('<');
-            for (j, a) in args.args.iter().enumerate() {
-                if j > 0 {
-                    s.push_str(", ");
-                }
-                s.push_str(&crate::pretty::type_str(a));
-            }
+            let bindings = (args.bindings.iter())
+                .map(|b| format!("{} = {}", b.name.name, crate::pretty::type_str(&b.ty)));
+            let types = args.args.iter().map(crate::pretty::type_str);
+            s.push_str(&types.chain(bindings).collect::<Vec<_>>().join(", "));
             s.push('>');
         }
     }

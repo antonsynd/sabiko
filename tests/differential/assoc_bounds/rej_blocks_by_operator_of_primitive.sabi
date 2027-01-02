@@ -1,0 +1,11 @@
+// Another crate could add one for a primitive type.
+//@ rustc: E0119
+//@ sabiko: E0215
+
+trait J {}
+
+impl J for i32 {}
+
+impl<T: Add<Output = u8>> J for T {}
+
+fn Main() {}

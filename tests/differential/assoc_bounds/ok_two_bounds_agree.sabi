@@ -1,0 +1,13 @@
+// Two bounds that say the same are one.
+
+trait It {
+    type X;
+
+    fn G(&self) -> Self::X;
+}
+
+fn F<T: It<X = u8> + It<X = u8>>(t: T) -> u8 {
+    t.G()
+}
+
+fn Main() {}

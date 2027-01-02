@@ -1,0 +1,9 @@
+// An associated type bound to an unsized type, as no value of it is needed.
+
+trait It {
+    type X;
+}
+
+fn F<T: It<X = [i32]>>(a: T) {}
+
+fn Main() {}

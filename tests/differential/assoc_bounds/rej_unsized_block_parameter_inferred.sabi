@@ -1,0 +1,28 @@
+// The type is only known after the block was chosen.
+//@ rustc: E0277
+//@ sabiko: E0341
+
+trait It {
+    type X;
+}
+
+trait J {}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: It<X = U>, U> J for W<T> {}
+
+fn F<T: J>(t: &T, u: T) {}
+
+fn M<T>() -> T {
+    loop {}
+}
+
+fn G<T: It<X = str>>(t: T) {
+    let w = M();
+    F(&w, W { V: t });
+}
+
+fn Main() {}
