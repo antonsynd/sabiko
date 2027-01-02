@@ -166,4 +166,9 @@ Tests: `tests/differential/compound_assignment/`, `tests/differential/run/operat
 tests `compound_assignment` of `typeck` and `borrowck`, and the MIR and IL fixtures
 `operator_traits`.
 
-Not done: a benchmark of the operators, and their mutation scores (#117).
+Update (2027-01-02): the `operators` benchmark (`benchmarks/`) runs operators on a residue
+type and on a generic `Vec3<T>` at residues and `f64`, with a generic dot product and maximum.
+In process it takes as long as the C# with overloaded operators and `System.Numerics`'
+interfaces (p50 within 2% in both configurations) and allocates nothing.
+
+Not done: the operators' mutation scores (#117).

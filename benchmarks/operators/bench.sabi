@@ -1,0 +1,116 @@
+// Operators on user types and generic arithmetic (#117): residues modulo a prime with their
+// own `+`, `-`, `*`, unary `-` and `+=`, a generic vector whose operators ask the element
+// type for them (`T: Add<Output = T>`), at residues and at `f64`, and a generic dot product
+// and maximum. One loop folds residue vectors, the other steps a point on a spring. The C#
+// program overloads the operators and takes the generic ones from `System.Numerics`'
+// interfaces. Products of residues stay below 2^40, so nothing overflows in a checked build.
+
+const Folds: i64 = 2_000_000;
+const Steps: i64 = 8_000_000;
+const Prime: i64 = 1_000_003;
+
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+struct Residue { Value: i64 }
+
+impl Residue {
+    fn New(value: i64) -> Residue { Residue { Value: value } }
+}
+
+impl Add for Residue {
+    type Output = Residue;
+    fn add(self, other: Residue) -> Residue { Residue::New((self.Value + other.Value) % Prime) }
+}
+
+impl Sub for Residue {
+    type Output = Residue;
+    fn sub(self, other: Residue) -> Residue {
+        Residue::New((self.Value - other.Value + Prime) % Prime)
+    }
+}
+
+impl Mul for Residue {
+    type Output = Residue;
+    fn mul(self, other: Residue) -> Residue { Residue::New(self.Value * other.Value % Prime) }
+}
+
+impl Neg for Residue {
+    type Output = Residue;
+    fn neg(self) -> Residue { Residue::New((Prime - self.Value) % Prime) }
+}
+
+impl AddAssign for Residue {
+    fn add_assign(&mut self, other: Residue) { self.Value = (self.Value + other.Value) % Prime; }
+}
+
+#[derive(Clone, Copy)]
+struct Vec3<T> { X: T, Y: T, Z: T }
+
+impl<T: Add<Output = T>> Add for Vec3<T> {
+    type Output = Vec3<T>;
+    fn add(self, other: Vec3<T>) -> Vec3<T> {
+        Vec3 { X: self.X + other.X, Y: self.Y + other.Y, Z: self.Z + other.Z }
+    }
+}
+
+impl<T: Copy + Mul<Output = T>> Mul<T> for Vec3<T> {
+    type Output = Vec3<T>;
+    fn mul(self, by: T) -> Vec3<T> { Vec3 { X: self.X * by, Y: self.Y * by, Z: self.Z * by } }
+}
+
+impl<T: Neg<Output = T>> Neg for Vec3<T> {
+    type Output = Vec3<T>;
+    fn neg(self) -> Vec3<T> { Vec3 { X: -self.X, Y: -self.Y, Z: -self.Z } }
+}
+
+impl<T: AddAssign> AddAssign for Vec3<T> {
+    fn add_assign(&mut self, other: Vec3<T>) {
+        self.X += other.X;
+        self.Y += other.Y;
+        self.Z += other.Z;
+    }
+}
+
+fn Dot<T: Copy + Add<Output = T> + Mul<Output = T>>(a: Vec3<T>, b: Vec3<T>) -> T {
+    a.X * b.X + a.Y * b.Y + a.Z * b.Z
+}
+
+fn Larger<T: PartialOrd>(a: T, b: T) -> T { if b > a { b } else { a } }
+
+fn Fold() {
+    let step = Vec3 { X: Residue::New(48271), Y: Residue::New(69621), Z: Residue::New(16807) };
+    let mut v = Vec3 { X: Residue::New(1), Y: Residue::New(2), Z: Residue::New(3) };
+    let mut sum = Residue::New(0);
+    let mut largest = sum;
+    let mut i = 0;
+    while i < Folds {
+        let dot = Dot(v, step);
+        v = -v * dot + step;
+        sum += dot - v.X;
+        largest = Larger(largest, sum);
+        i += 1;
+    }
+    PrintLine(sum.Value);
+    PrintLine(largest.Value);
+    PrintLine(Dot(v, v).Value);
+}
+
+fn Spring() {
+    let dt = 0.001;
+    let mut position = Vec3 { X: 1.0, Y: 2.0, Z: -0.5 };
+    let mut velocity = Vec3 { X: 0.0, Y: 0.5, Z: 1.0 };
+    let mut largest = 0.0;
+    let mut i = 0;
+    while i < Steps {
+        velocity += -position * dt;
+        position += velocity * dt;
+        largest = Larger(largest, Dot(position, position));
+        i += 1;
+    }
+    PrintLine((Dot(velocity, velocity) * 1000000.0) as i64);
+    PrintLine((largest * 1000000.0) as i64);
+}
+
+fn Main() {
+    Fold();
+    Spring();
+}
