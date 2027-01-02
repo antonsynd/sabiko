@@ -30,7 +30,7 @@ neither has a current score (#315). The same in run 78; decision 139 is the answ
 
 ## Timeouts and shards
 
-Each mutant's tests get an explicit `--timeout` (300 seconds, 600 for `sabiko_codegen`,
+Each mutant's tests get an explicit `--timeout` (600 seconds,
 `test_timeout` in the script; `MUTANTS_TEST_TIMEOUT` overrides it), beside each test's own
 limit ([below](#the-order-of-the-tests-315-decision-139)). cargo-mutants' own limit scales
 its baseline test run, and that run tests only the mutated package, not the `--test-package`
@@ -95,7 +95,8 @@ truncates its arguments first, `usefulness.rs`' `ids` loop's `<` as `>` is exclu
 such a mutant now: the script passes `--caught --unviable`, so every finished mutant is
 printed, where only the missed and the timed-out ones were and the last line was 12 to
 25 mutants before the killer. And each test process runs under `prlimit --as`
-(`MUTANTS_MEMORY_LIMIT_GIB`, default 8 GiB, 0 turns it off), set as cargo's target runner
+(`MUTANTS_MEMORY_LIMIT_GIB`, 0 turns it off; 8 GiB until decision 139, now 3, and 4 for
+`sabiko_codegen`), set as cargo's target runner
 so that it covers the test binaries and the `sabikoc` and `dotnet` processes they start
 but not the `rustc` and linker that build a mutant, whose failure would count it as
 unviable: a test that reaches the cap aborts on a failed allocation, which counts as
@@ -103,14 +104,14 @@ caught, instead of taking the runner down. Measured on the unmutated tree, the l
 Rust test binary peaks at 1.8 GiB of address space (under 0.1 GiB resident) and every
 suite of the three crates passes under the cap; `dotnet` reserves 54 GiB of address
 space uncapped and sizes its reservation to the limit. Core dumps are off under the cap.
-The cap is per process, not per run. It reliably contains a runaway inside one test
-process, which both `sabiko_types` killers were, but `sabikoc`'s suites run up to eight
-`sabikoc` and `dotnet` processes at once (`parallel_map` in
-`crates/sabikoc/tests/common/mod.rs`, at `--test-threads=2`), each allowed the full 8 GiB,
-so a `sabiko_codegen` runaway reached only through them could still exhaust a 16 GB
-runner. A cap on the whole run, a cgroup's `MemoryMax` (`systemd-run --scope -p
-MemoryMax=…` around `cargo mutants`), is a possible follow-up once it is shown to work
-non-interactively on a GitHub ubuntu runner (it needs a user systemd instance or `sudo`).
+The cap is per process, not per run. nextest gives each test a process, so a runaway
+that every test reaches runs in four at once on a runner; the caps are a quarter of its
+16 GB or less for that reason. `sabikoc`'s suites run up to eight `sabikoc` and `dotnet`
+processes at once (`parallel_map`), each allowed the full cap, so a `sabiko_codegen`
+runaway reached only through them could still exhaust a 16 GB runner. A cap on the whole
+run, a cgroup's `MemoryMax` (`systemd-run --scope -p MemoryMax=…` around `cargo
+mutants`), is a possible follow-up once it is shown to work non-interactively on a
+GitHub ubuntu runner (it needs a user systemd instance or `sudo`).
 Without `prlimit` (macOS) the tests run uncapped, with a warning. The time budget (part 1
 of #165): since #153 (decision 98) a `sabiko_types` mutant's test command (`cargo test -p
 sabiko_types -p sabiko_driver -p sabiko_mir -- --test-threads=2`) takes 91 to 109 s on the
@@ -134,7 +135,7 @@ Sabiko on them, 19.5 s) and `run_corpus` (8.7 s). They now compile in parallel
 rustc's answers ([oracles](oracles.md)), which cannot change under a mutant. Measured on the
 development machine (four cores), the mutant test command takes 34 s where it took 85 s
 (`no_panic` 11 s, `differential` 2.2 s with a warm cache and 6.8 s cold, `run_corpus`
-2.5 s). `sabiko_types` now runs as twelve shards and its test timeout is 150 s, still
+2.5 s). `sabiko_types` then ran as twelve shards with a test timeout of 150 s, still
 four times the slowest passing run measured on a runner. The `sabiko_borrowck` mutants
 run the same `sabiko_driver` suites and get faster too.
 
@@ -161,32 +162,38 @@ Now cargo-nextest runs the tests, with the `mutants` profile of `.config/nextest
 (`NEXTEST_PROFILE`, set by the script):
 
 - The quick tests of every crate go first, four at a time. The slow ones follow by
-  `priority`: `ui`, then the suites that run or compile a corpus, then the single tests that
+  `priority`: the IL snapshots, `ui`, then the suites that run or compile a corpus, then the single tests that
   take seconds, and last the ones that catch little that the others do not
   (`differential_run`, `no_panic`'s `unmodified_corpus_never_panics`).
 - The first failure ends the run.
 - A suite that compiles its corpus on every core has the machine to itself.
 - Each test has its own limit: 60 seconds, 120 for the corpus suites, 240 for the three
-  slowest. The longest passing times on four cores are 10, 8 and 44 seconds. A mutant that
+  slowest. The longest passing times on four cores are 10, 10 and 44 seconds. A mutant that
   loops stops there instead of at `--timeout` and **counts as caught, not as a timeout**;
   `mutants.out/log` says `TIMEOUT` and names the test.
 
-The script also builds without debug information (`CARGO_PROFILE_DEV_DEBUG=0`), and three
-suites that used one core use them all: `ui` takes 3 seconds (9 before), `validate_corpus` 9
-(15), and codegen's `layout` 8 (34).
+The script also builds without debug information (`CARGO_PROFILE_DEV_DEBUG=0`) and
+incrementally (`CARGO_INCREMENTAL=1`): the nightly's toolchain action turns that off, and a
+mutant's build then takes 9 seconds instead of 5. Four suites that used one core use them
+all: `ui` takes 3 seconds (9 before), `validate_corpus` 9 (15), and codegen's `layout` 8 (34)
+and `snapshots` 4 (6).
+
+Before the mutants, the script runs all their suites on the unmutated tree. cargo-mutants'
+own baseline tests the mutated package only, so a broken suite of another crate used to
+count every mutant as caught.
 
 Measured through the script on the development machine (four cores), on random shards:
 
 | Crate | Mutants | Seconds each | Nightly 78, seconds each | All mutants, runner-hours |
 | --- | ---: | ---: | ---: | --- |
 | `sabiko_types` | 31 | 9 | 44 | 45 before, about 11 now |
-| `sabiko_codegen` | 17 | 20 | 47 | 9 before, about 4 now |
+| `sabiko_codegen` | 17 | 18 | 47 | 9 before, about 4 now |
 | `sabiko_borrowck` | 13 | 7 | 14 | 3 before, about 1.5 now |
 
 (The estimate for `sabiko_types` allows for as many survivors as run 78 found, 6.5% of the
-mutants that build, and for its 3955 mutants after #369. A runner takes about 15% longer.) A
-mutant that survives costs most, 65 seconds in `sabiko_types` and 130 in `sabiko_codegen`, so
-tests for survivors make the run shorter too.
+mutants that build, and for its 3955 mutants after #369. Runners differ: the next nightly
+tells.) A mutant that survives costs most, 65 seconds in `sabiko_types` and 130 in
+`sabiko_codegen`, so tests for survivors make the run shorter too.
 
 The verdicts are the same. Run 78 had tested 26 of the 30 sampled mutants of `sabiko_codegen`
 and `sabiko_borrowck`, whose sources have hardly changed since, and each got the same verdict.

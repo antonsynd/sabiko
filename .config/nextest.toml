@@ -1,58 +1,41 @@
 # cargo-nextest (https://nexte.st), which only mutation testing uses: cargo-mutants runs it
-# for every mutant, with this profile (scripts/mutants.sh, decision 139). `cargo test` is
-# the way to run the tests otherwise.
+# for every mutant, with this profile (.cargo/mutants.toml). `cargo test` is the way to run
+# the tests otherwise.
 #
-# A mutant is caught by the first test that fails, so what counts is how soon that one runs.
-# `cargo test` goes through the test binaries by package and name, one after another: the
-# 1-second unit tests of `sabiko_types` came last, after 90 seconds of other suites. Here
-# the quick tests go first, in parallel, and then the slow ones from the one that catches
-# most for its time to the one that catches least.
+# A mutant is caught by the first test that fails, so the quick tests go first, and then the
+# slow ones from the one that catches most for its time to the one that catches least
+# (decision 139; measurements in docs/testing/mutation-testing.md).
 #
 # A test that takes longer than its `slow-timeout` fails, which catches a mutant that
 # loops. Each limit is at least four times the longest passing time measured on four cores,
-# so that a slow machine does not pass off a survivor as caught. They are given in
-# docs/testing/mutation-testing.md.
+# so that a slow machine does not pass off a survivor as caught.
 
 [profile.mutants]
 fail-fast = { max-fail = 1, terminate = "immediate" }
-test-threads = "num-cpus"
 slow-timeout = { period = "60s", terminate-after = 1, grace-period = "0s" }
 status-level = "fail"
 final-status-level = "none"
-failure-output = "immediate"
 
-# The suites that compile a corpus on every core (`parallel_map`) run one at a time.
-[[profile.mutants.overrides]]
-filter = '''
-binary(ui) + binary(differential) + binary(run_corpus) + binary(run_pass) + binary(interop)
-+ binary(layout) + test(=validator_accepts_corpus) + test(=structural_properties)
-'''
-threads-required = "num-cpus"
-slow-timeout = { period = "120s", terminate-after = 1, grace-period = "0s" }
+# A test takes each setting from the first override below that matches it and has that
+# setting. A test that no override names has priority 0, the highest here.
+#
+# scripts/mutants.sh checks that the tests named with `test(=…)` exist: nextest itself
+# only complains about a `binary(…)` that does not.
 
 [[profile.mutants.overrides]]
-filter = 'binary(generated) + test(=differential_run) + test(=unmodified_corpus_never_panics)'
-threads-required = "num-cpus"
-slow-timeout = { period = "240s", terminate-after = 1, grace-period = "0s" }
-
-# The order: the highest priority first, 0 for every test not named here.
-[[profile.mutants.overrides]]
-filter = 'binary(ui)'
+filter = 'test(=fixtures_debug)'
 priority = -10
 
 [[profile.mutants.overrides]]
-filter = 'binary(run_pass) + binary(interop)'
+filter = 'binary(ui)'
 priority = -20
 
 [[profile.mutants.overrides]]
-filter = 'binary(differential)'
+filter = 'binary(run_pass) + binary(interop)'
 priority = -30
 
 [[profile.mutants.overrides]]
-filter = '''
-binary(run_corpus) + binary(layout) + test(=validator_accepts_corpus)
-+ test(=structural_properties)
-'''
+filter = 'binary(differential)'
 priority = -40
 
 # Slow on one core: programs that grow, and edits to the corpus.
@@ -61,16 +44,33 @@ filter = '''
 binary(selection_scaling) + binary(bound_chains) + binary(nesting) + binary(supertrait_cycles)
 + test(=corpus_mutations_never_panic)
 '''
-priority = -50
-
-[[profile.mutants.overrides]]
-filter = 'binary(generated)'
 priority = -60
 
 [[profile.mutants.overrides]]
-filter = 'test(=differential_run)'
-priority = -70
+filter = 'binary(differential_run)'
+priority = -80
 
 [[profile.mutants.overrides]]
 filter = 'test(=unmodified_corpus_never_panics)'
-priority = -80
+priority = -90
+
+# The suites that keep every core busy (`parallel_map`) for a second or more run one at a
+# time. They have a wider margin than the rule above asks for, because the first run on a
+# machine finds rustc's answers uncached and .NET cold.
+[[profile.mutants.overrides]]
+filter = '''
+test(=fixtures_debug) + binary(ui) + binary(run_pass) + binary(interop) + binary(differential)
++ binary(run_corpus) + binary(layout) + test(=validator_accepts_corpus)
++ test(=structural_properties)
+'''
+priority = -50
+threads-required = "num-cpus"
+slow-timeout = { period = "120s", terminate-after = 1, grace-period = "0s" }
+
+[[profile.mutants.overrides]]
+filter = '''
+binary(generated) + binary(differential_run) + test(=unmodified_corpus_never_panics)
+'''
+priority = -70
+threads-required = "num-cpus"
+slow-timeout = { period = "240s", terminate-after = 1, grace-period = "0s" }

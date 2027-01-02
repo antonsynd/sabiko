@@ -1,5 +1,5 @@
-//! Helpers shared by the corpus-wide integration tests of `sabiko_driver`, `sabiko_mir` and
-//! `sabiko_codegen`.
+//! Helpers shared by the corpus-wide integration tests of `sabiko_driver`, `sabiko_mir`,
+//! `sabiko_codegen` and `sabikoc`.
 
 // Each test binary uses a part of them.
 #![allow(dead_code)]

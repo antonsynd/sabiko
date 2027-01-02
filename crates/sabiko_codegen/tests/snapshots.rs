@@ -9,6 +9,10 @@
 //! can never be accepted with unverifiable IL in it. Without the toolchain that step is
 //! skipped with a notice, unless `SABIKO_REQUIRE_DOTNET` is set.
 
+#[path = "../../sabiko_driver/tests/common/mod.rs"]
+mod common;
+
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -188,11 +192,22 @@ fn assemble_and_verify(name: &str, il: &str) {
 
 #[test]
 fn fixtures_debug() {
-    insta::glob!("fixtures/*.sabi", |path| {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let paths: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|e| e == "sabi"))
+        .collect();
+    // All of them are verified, in parallel, before a snapshot can be accepted.
+    let il: BTreeMap<_, _> = common::parallel_map(&paths, |path| {
         let il = lower(path, true);
-        let stem = path.file_stem().unwrap().to_string_lossy();
-        assemble_and_verify(&stem, &il);
-        insta::assert_snapshot!(il);
+        assemble_and_verify(&path.file_stem().unwrap().to_string_lossy(), &il);
+        (path.file_name().unwrap().to_owned(), il)
+    })
+    .into_iter()
+    .collect();
+    insta::glob!("fixtures/*.sabi", |path| {
+        insta::assert_snapshot!(il[path.file_name().unwrap()]);
     });
 }
 

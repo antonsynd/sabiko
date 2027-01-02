@@ -166,5 +166,4 @@ Review-Codex: done; gpt-6.2-sol; no findings
   4-core machine.
 - The nightly (03:17 UTC, on `mainline`) is where mutation scores, fuzzing and thousands of
   generated seeds run. Check its result the morning after a merge; a failure there is an
-  issue to file, not noise. Known: `sabiko_types` scores about 93.5%, below its minimum of
-  98%, since its shards finish again (#315, decision 139).
+  issue to file, not noise. Known: `sabiko_types` is below its minimum score (#315).

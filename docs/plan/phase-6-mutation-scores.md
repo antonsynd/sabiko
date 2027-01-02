@@ -160,7 +160,7 @@ itself to differ from rustc. The list is in the [January log](../testing/mutatio
 Status (2027-01-02): in nightly run 78 all twelve `sabiko_types` shards and two of four
 `sabiko_codegen` ones were cancelled at the 150-minute limit. cargo-nextest now runs the tests
 of each mutant, the ones that catch most first, and three corpus suites use every core. In
-samples a `sabiko_types` mutant takes 9 seconds instead of 44, a `sabiko_codegen` one 20
+samples a `sabiko_types` mutant takes 9 seconds instead of 44, a `sabiko_codegen` one 18
 instead of 47, with the same verdicts
 ([how](../testing/mutation-testing.md#the-order-of-the-tests-315-decision-139)). `cargo test`
 gets faster too: `ui` takes 3 seconds instead of 9, codegen's `layout` 8 instead of 34.

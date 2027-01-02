@@ -191,9 +191,8 @@ jobs:
   # ran as eight shards from run 25 (2026-11-10), when its 1786 mutants took up to 2h18m
   # per shard of four and ran one into the 150-minute limit (#125), and as twelve since
   # 2026-11-25, when its 2577 mutants needed about 27 runner-hours and eight shards
-  # finished 68 to 72% of them (#165, decision 108); the other crates run as four. In run
-  # 78 (2027-01-02) 3707 mutants needed 45 runner-hours; decision 139 makes that about 12.
-  # Keep `shards` here and in mutants-score in step.
+  # finished 68 to 72% of them (#165, decision 108); the other crates run as four. Keep
+  # `shards` here and in mutants-score in step.
   mutants:
     name: mutation testing (${{ matrix.crate }}, shard ${{ matrix.shard }}/${{ matrix.crate == 'sabiko_types' && 12 || 4 }})
     runs-on: ubuntu-latest

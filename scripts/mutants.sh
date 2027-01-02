@@ -13,8 +13,7 @@
 #
 # The tests run through cargo-nextest, with the `mutants` profile of .config/nextest.toml:
 # the tests that catch most for their time go first, and the first failure ends the run
-# (decision 139). The builds carry no debug information (CARGO_PROFILE_DEV_DEBUG=0), which
-# takes linking the test binaries from 10 seconds to 3.
+# (decision 139).
 #
 # Each mutant's tests get an explicit timeout, test_timeout below (MUTANTS_TEST_TIMEOUT
 # overrides it), beside the limit that the nextest profile sets for each test: a mutant that
@@ -37,8 +36,10 @@
 # finished m of n mutants" rather than judge the part that finished. Reading the JSON
 # takes python3. A run also fails when cargo-mutants exits with anything but 0, 2
 # (missed mutants) or 3 (timeouts): 1 when interrupted (it stops there), 4 when the
-# unmutated tree fails its tests (no mutant tested; it goes on to the next crate). A
-# mutants.out that cannot be read, or whose total_mutants is not a count, fails too.
+# unmutated tree fails its tests (no mutant tested; it goes on to the next crate). Before
+# that, the script runs every suite that the mutants run on the unmutated tree, and fails
+# the crate when one fails. A mutants.out that cannot be read, or whose total_mutants is not
+# a count, fails too.
 #
 # Every finished mutant is printed (--caught --unviable), not only the missed and the
 # timed-out ones: when a runner dies, the last line names the mutant before the one that
@@ -52,12 +53,11 @@
 # (sabikoc, ilasm, dotnet: .NET sizes its heap reservation to the limit) but not rustc or
 # the linker, whose failure would count a mutant as unviable. A test process that reaches
 # it aborts on a failed allocation, which cargo-mutants counts as caught. The cap is per
-# process, not per run: it reliably contains a runaway inside one test process, as both
-# sabiko_types killers of #165 were, but sabikoc's suites run up to eight sabikoc and
-# dotnet processes at once (parallel_map in crates/sabikoc/tests/common), each allowed the
-# full cap, so a runaway reached only through those could still exhaust a runner. A cap
-# on the whole run (a cgroup's MemoryMax) is a possible follow-up,
-# docs/testing/mutation-testing.md.
+# process, not per run, and a runaway that every test reaches runs in four processes at once
+# on a runner, as nextest gives each test its own: hence caps of a quarter of its memory or
+# less. sabikoc's suites run up to eight sabikoc and dotnet processes at once (parallel_map),
+# so a runaway reached only through those could still exhaust a runner. A cap on the whole
+# run (a cgroup's MemoryMax) is a possible follow-up, docs/testing/mutation-testing.md.
 # Without prlimit (util-linux; macOS has none) the tests run uncapped, with a warning.
 #
 # The mutation score of a crate is (caught + timeout) / (caught + missed + timeout): a
@@ -72,7 +72,7 @@
 # Runs on macOS's bash 3.2 (no associative arrays, no empty "${a[@]}" under `set -u`). When
 # rustup is installed, the bin/ of the toolchain pinned in rust-toolchain.toml goes first
 # on PATH, so a Homebrew or distro `cargo` earlier on PATH cannot silently replace it:
-# cargo-mutants runs `cargo build` and `cargo test` through PATH for every mutant.
+# cargo-mutants runs `cargo nextest run` through PATH for every mutant.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -104,29 +104,27 @@ minimum_score() {
         sabiko_types) echo 98 ;;
     esac
 }
-# Seconds, per mutant's test run, so that a slow but passing suite is not mistaken for a
-# hang. It is the last resort: a test that hangs is stopped by its own limit in
-# .config/nextest.toml. On a four-core machine all tests pass in 65 s for sabiko_types and
-# in 130 s for sabiko_codegen (sabikoc's suites compile and run programs with both
-# compilers); these limits are over four times that.
-test_timeout() {
-    if [ -n "${MUTANTS_TEST_TIMEOUT:-}" ]; then
-        echo "$MUTANTS_TEST_TIMEOUT"
+# Seconds, for all tests of one mutant. It is the last resort: a test that hangs is stopped by
+# its own limit in .config/nextest.toml. On a four-core machine all tests pass in 65 s for
+# sabiko_types and in 130 s for sabiko_codegen (sabikoc's suites compile and run programs
+# with both compilers).
+test_timeout=${MUTANTS_TEST_TIMEOUT:-600}
+
+# memory_limit_gib <crate>: gibibytes of address space per test process (see the header).
+# Measured 2027-01-02 on the unmutated tree, four cores: the tests of sabiko_types and
+# sabiko_borrowck pass under 2, those of sabiko_codegen under 4 but not under 2.5 (csc, in
+# the interop test, needs more). A cap that the unmutated tree reaches would count every
+# mutant as caught; the run below on the unmutated tree finds that.
+memory_limit_gib() {
+    if [ -n "${MUTANTS_MEMORY_LIMIT_GIB:-}" ]; then
+        echo "$MUTANTS_MEMORY_LIMIT_GIB"
         return
     fi
     case "$1" in
-        sabiko_borrowck | sabiko_types) echo 300 ;;
-        sabiko_codegen) echo 600 ;;
+        sabiko_borrowck | sabiko_types) echo 3 ;;
+        sabiko_codegen) echo 4 ;;
     esac
 }
-
-# Gibibytes of address space per test process (see the header). Measured 2026-11-17 on the
-# unmutated tree: the largest Rust test binary peaks at 1.8 GiB of address space (under
-# 0.1 GiB resident), a rustc that a differential test starts at 0.9 GiB; dotnet reserves
-# 54 GiB uncapped and sizes that to the cap (6.8 GiB under 8). All suites of the three
-# crates pass under 8 GiB, and one runaway process stops at half a 16 GB runner's memory
-# (several capped processes at once can still add up to more, see the header).
-memory_limit_gib() { echo "${MUTANTS_MEMORY_LIMIT_GIB:-8}"; }
 
 # count <file>: its number of lines, 0 when it does not exist.
 count() { if [ -f "$1" ]; then grep -c . "$1" || true; else echo 0; fi; }
@@ -335,19 +333,31 @@ if ! cargo nextest --version >/dev/null 2>&1; then
     echo "cargo-nextest is not installed: cargo install cargo-nextest --locked --version 0.9.155" >&2
     exit 1
 fi
-export NEXTEST_PROFILE=mutants
+# nextest ignores a `test(=name)` that matches nothing, so a renamed test would silently lose
+# its place and its time limit.
+for name in $(sed '/^#/d' .config/nextest.toml | grep -o 'test(=[a-z0-9_]*)' | sed 's/test(=//; s/)//' | sort -u); do
+    if ! grep -rqE "^ *fn $name\(" crates/*/tests; then
+        echo "mutants.sh: .config/nextest.toml names the test $name, which does not exist" >&2
+        exit 1
+    fi
+done
+# No debug information: linking the test binaries takes 3 seconds instead of 10. Incremental
+# builds: the nightly's toolchain action turns them off, which doubles a mutant's build.
 export CARGO_PROFILE_DEV_DEBUG=0
+export CARGO_INCREMENTAL=1
+# `insta::glob!` otherwise goes on after a snapshot that differs.
+export INSTA_GLOB_FAIL_FAST=1
 
 # The memory cap (see the header): nextest runs each test through the host target's
 # runner, and the binary's children inherit prlimit's limits. No core dumps: a process
 # aborting at the cap would write gigabytes.
-limit_gib=$(memory_limit_gib)
-if ! [[ "$limit_gib" =~ ^(0|[1-9][0-9]*)$ ]]; then
+if ! [[ "${MUTANTS_MEMORY_LIMIT_GIB:-0}" =~ ^(0|[1-9][0-9]*)$ ]]; then
     echo "mutants.sh: MUTANTS_MEMORY_LIMIT_GIB must be a whole number of GiB, or 0 for no" \
-        "cap, not '$limit_gib'" >&2
+        "cap, not '$MUTANTS_MEMORY_LIMIT_GIB'" >&2
     exit 1
 fi
-if [ "$limit_gib" != 0 ]; then
+runner_var=
+if [ "${MUTANTS_MEMORY_LIMIT_GIB:-}" != 0 ]; then
     if command -v prlimit >/dev/null 2>&1; then
         host=$(rustc -vV | sed -n 's/^host: //p')
         runner_var="CARGO_TARGET_$(printf '%s' "$host" | tr 'a-z.-' 'A-Z__')_RUNNER"
@@ -356,8 +366,6 @@ if [ "$limit_gib" != 0 ]; then
                 "MUTANTS_MEMORY_LIMIT_GIB=0 to run without the memory cap" >&2
             exit 1
         fi
-        export "$runner_var=prlimit --as=$((limit_gib << 30)) --core=0 --"
-        echo "== each test process capped at $limit_gib GiB of address space ($runner_var)"
     else
         echo "mutants.sh: warning: prlimit (util-linux) not found: the tests run without a" \
             "memory cap, so a runaway mutant can exhaust the machine's memory" >&2
@@ -376,10 +384,25 @@ for crate in "${crates[@]}"; do
         echo "mutants.sh: no test packages configured for $crate" >&2
         exit 1
     fi
-    timeout=$(test_timeout "$crate")
     out="target/mutants/$crate"
     mkdir -p "$out"
-    echo "== cargo mutants -p $crate (tests: $packages; test timeout ${timeout}s${shard:+; shard $shard})"
+    if [ -n "$runner_var" ]; then
+        limit_gib=$(memory_limit_gib "$crate")
+        export "$runner_var=prlimit --as=$((limit_gib << 30)) --core=0 --"
+        echo "== each test process capped at $limit_gib GiB of address space ($runner_var)"
+    fi
+    # cargo-mutants' own baseline tests only the mutated package. A failure in the other
+    # suites would count every mutant as caught, so all of them run here first, built as
+    # cargo-mutants builds them (cap_lints) so that it reuses the build.
+    echo "== the unmutated tree (tests: $packages)"
+    # shellcheck disable=SC2046
+    if ! RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--cap-lints=warn" \
+        cargo nextest run --profile=mutants $(printf -- '-p %s ' ${packages//,/ }); then
+        echo "mutants.sh: the unmutated tree fails the tests of $crate; no mutant tested" >&2
+        status=1
+        continue
+    fi
+    echo "== cargo mutants -p $crate (tests: $packages; test timeout ${test_timeout}s${shard:+; shard $shard})"
     # The exclusions of .cargo/mutants.toml match names (file:line:column, mutation,
     # function), so an edit can change what they exclude: list what they exclude now, to
     # compare between runs (listing takes about a second).
@@ -395,7 +418,7 @@ for crate in "${crates[@]}"; do
     # The build timeout is fixed rather than derived from the baseline: with a warm
     # target/ the baseline builds in no time and the derived limit kills every mutant build.
     rc=0
-    cargo mutants --in-place --build-timeout 900 --timeout "$timeout" -p "$crate" \
+    cargo mutants --in-place --build-timeout 900 --timeout "$test_timeout" -p "$crate" \
         --test-package "$packages" -o "$out" --caught --unviable \
         ${extra_args[@]+"${extra_args[@]}"} || rc=$?
     elapsed=$(( $(date +%s) - start ))
