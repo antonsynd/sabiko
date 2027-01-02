@@ -29,7 +29,7 @@ Part of [SPEC.md](../SPEC.md).
   with `Self` replaced by the block's type and the trait method's type parameters by its
   own: the same receiver (E0321, rustc's E0185/E0186), number of parameters (E0322,
   E0050) and of type parameters (E0343, E0049), the same types (E0321, E0053), and no
-  bound on its own type parameters the trait's do not imply (E0344, E0276, or E0357, E0271,
+  bound that the trait method's and the block's do not imply (E0344, E0276, or E0357, E0271,
   for what it says of an associated type); the trait's
   parameters are the block's arguments there. Two blocks of one trait whose types and
   trait arguments some trait reference matches both are E0215 (rustc's E0119), unless a

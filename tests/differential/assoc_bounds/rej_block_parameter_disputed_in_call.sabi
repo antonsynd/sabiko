@@ -1,0 +1,23 @@
+// As for a method of that block.
+//@ rustc: E0284
+//@ sabiko: E0313
+
+trait It {
+    type X;
+
+    fn G(&self) -> i32;
+}
+struct W<T> {
+    V: T,
+}
+impl<T: It<X = U>, U> It for W<T> {
+    type X = U;
+
+    fn G(&self) -> i32 {
+        1
+    }
+}
+fn F<T: It<X = bool> + It<X = i32>>(w: &W<T>) -> i32 {
+    w.G()
+}
+fn Main() {}

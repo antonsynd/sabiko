@@ -321,8 +321,8 @@ can now be written as in Rust: `a.X * b.X + a.Y * b.Y` for a `T: Copy + Add<Outp
 Mul<Output = T>`. Three older leniencies went with it: an unsized type as a trait's argument in
 a bound or a supertrait, and a reference in a supertrait's arguments (valid in no Rust
 program, E0106 there), were accepted. Compared with rustc 1.99.1 (accepted or rejected): about
-210 hand-written programs, which agree but for syntax that is not supported yet and one older
-bug (#367), and about 66,000 random ones over trait systems with bindings in functions, blocks and
+300 hand-written programs, which agree but for syntax that is not supported yet and #370, and about
+80,000 random ones over trait systems with bindings in functions, blocks and
 supertraits. The random ones found five mistakes, since fixed: two bounds that say the
 same once their types are known counted as different, a trait's `impl` block whose own
 bounds say two types was accepted unused, a binding of an open type took seconds to give up
@@ -331,7 +331,9 @@ check did not use what a binding decides (the same for other bounds is older and
 #368). The reviews found more: values of a type that a binding says is unsized were accepted,
 and so were supertraits of one trait that say two types and a binding in a method call's
 turbofish; a block method's bound that names what the trait's bound says was rejected; and
-blocks with two bindings took exponential time where the type was open. Tests: 148 programs in
+blocks with two bindings took exponential time where the type was open. A method of a
+trait's `impl` block that asks for more of the block's own parameter than the block does is
+now E0344 (rustc's E0276), or E0357 for a binding (#367). Tests: 162 programs in
 `tests/differential/assoc_bounds`, `tests/differential/run/traits/associated_types_in_bounds.sabi`,
 `tests/ui/typeck/assoc_type_bindings.sabi`, `tests/ui/parse/assoc_types.sabi`, the round-trip
 test and the generator's `GenTakenAs`, `GenThrough`, `GenSubOf` and `GenEither`. Not yet: a

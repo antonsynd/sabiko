@@ -1,0 +1,40 @@
+// A method's binding of the block's parameter must follow from the block's bounds.
+//@ rustc: E0271
+//@ sabiko: E0357
+
+trait It {
+    type X;
+
+    fn G(&self) -> Self::X;
+}
+
+trait Tr {
+    fn F(self) -> i32;
+}
+
+struct W<T> {
+    V: T,
+}
+
+struct S;
+
+impl It for S {
+    type X = bool;
+
+    fn G(&self) -> bool {
+        true
+    }
+}
+
+impl<T: It> Tr for W<T> {
+    fn F(self) -> i32
+    where
+        T: It<X = i32>,
+    {
+        self.V.G()
+    }
+}
+
+fn Main() {
+    PrintLine((W { V: S }).F());
+}

@@ -1,0 +1,19 @@
+// The block's bound implies it.
+
+trait Tr {
+    fn F();
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T: Copy> Tr for W<T> {
+    fn F()
+    where
+        T: Clone,
+    {
+    }
+}
+
+fn Main() {}

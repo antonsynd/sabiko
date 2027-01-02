@@ -1,0 +1,15 @@
+// A `str` has no size either.
+//@ rustc: E0161
+//@ sabiko: E0208
+
+trait It {
+    type X;
+
+    fn G(&self) -> Self::X;
+}
+
+fn F<T: It<X = str>>(t: T) {
+    t.G();
+}
+
+fn Main() {}

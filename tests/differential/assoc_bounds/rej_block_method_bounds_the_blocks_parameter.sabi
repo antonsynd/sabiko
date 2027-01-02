@@ -1,0 +1,21 @@
+// And so must a bound (E0276).
+//@ rustc: E0276
+//@ sabiko: E0344
+
+trait Tr {
+    fn F();
+}
+
+struct W<T> {
+    V: T,
+}
+
+impl<T> Tr for W<T> {
+    fn F()
+    where
+        T: Copy,
+    {
+    }
+}
+
+fn Main() {}

@@ -1172,7 +1172,13 @@ impl<'a> FnCtxt<'a> {
                 | ExprKind::Binary(..)
                 | ExprKind::Unary(..)
         );
-        if called && !matches!(ty, Ty::Unit | Ty::Param(_) | Ty::Prim(_)) {
+        let sized = match ty {
+            Ty::Prim(p) => p != PrimTy::Str,
+            Ty::Param(p) => self.unsized_self != Some(p),
+            Ty::Unit => true,
+            _ => false,
+        };
+        if called && !sized {
             self.returned.push((expr.span, ty.clone()));
         }
         ty
@@ -6861,7 +6867,12 @@ impl<'a> FnCtxt<'a> {
             }
             if let Some((item, want)) = &goal.output {
                 let shown = self.ty_str(&goal.projection(*item));
-                let d = conflict_error(ob.span, &shown, &self.ty_str(want));
+                let want = if want.references_error() {
+                    "_".to_owned()
+                } else {
+                    self.ty_str(want)
+                };
+                let d = conflict_error(ob.span, &shown, &want);
                 // As `report_stuck` notes it, which may have reported the same.
                 let of = Goal::new(goal.ty, goal.trait_, goal.args);
                 if self.judged.insert((of, ob.span)) {
@@ -6871,7 +6882,13 @@ impl<'a> FnCtxt<'a> {
             }
             let nested = (self.items).nested_goals(&goal.ty, goal.trait_, &goal.args, &self.env);
             for nested in nested.into_iter().flatten() {
-                if self.judge(&nested, depth + 1) == Solution::Ambiguous {
+                // Nor is known what a parameter is that only such a type would say.
+                let disputed = nested.output.as_ref().is_some_and(|(item, _)| {
+                    let whole = nested.projection(*item);
+                    let normal = self.items.normalize_at(&whole, &self.env, depth + 1);
+                    normal == Err(Stuck::Conflicting)
+                });
+                if disputed || self.judge(&nested, depth + 1) == Solution::Ambiguous {
                     pending.push((nested, depth + 1));
                 }
             }
@@ -7351,19 +7368,8 @@ impl<'a> FnCtxt<'a> {
         spans.sort_by_key(|s| (s.start, s.end));
         spans.dedup();
         for span in spans {
-            self.unsized_self_error(span);
+            self.error(unsized_self_error(span));
         }
-    }
-
-    fn unsized_self_error(&mut self, span: Span) {
-        self.error(
-            Diagnostic::error(
-                ErrorCode::UNSIZED_TYPE,
-                "the size for values of type `Self` cannot be known at compilation time",
-            )
-            .with_label(span, "doesn't have a size known at compile-time")
-            .with_note("in a trait's provided method, `Self` is taken and returned behind a reference; `where Self: Sized` is not supported yet"),
-        );
     }
 
     /// `-e` where `e` was still `{integer}` and became unsigned (E0307).
@@ -7566,6 +7572,10 @@ impl<'a> FnCtxt<'a> {
     /// once per span.
     fn report_unsized_values(&mut self) {
         let mut reported: HashSet<Span> = HashSet::default();
+        for span in std::mem::take(&mut self.unsized_moves) {
+            reported.insert(span);
+            self.error(unsized_self_error(span));
+        }
         for (span, ty) in std::mem::take(&mut self.must_be_sized) {
             let ty = self.infer.resolve(&ty);
             if crate::traits::is_unsized(&ty) && reported.insert(span) {
@@ -7573,8 +7583,17 @@ impl<'a> FnCtxt<'a> {
             }
         }
         for (span, ty) in std::mem::take(&mut self.returned) {
-            if !reported.contains(&span) {
-                collect::check_sized(&self.infer.resolve(&ty), span, self.sink);
+            let ty = self.infer.resolve(&ty);
+            let of_self = self
+                .unsized_self
+                .is_some_and(|param| is_unsized_self(&ty, param) || needs_sized_arg(&ty, param));
+            if reported.contains(&span) {
+                continue;
+            }
+            if of_self {
+                self.error(unsized_self_error(span));
+            } else {
+                collect::check_sized(&ty, span, self.sink);
             }
         }
     }
@@ -7664,9 +7683,6 @@ impl<'a> FnCtxt<'a> {
         // A move of an unsized `Self` (rustc's E0161) is the borrow checker's, which
         // does not run on a body with errors.
         if self.sink.error_count() == self.errors_before {
-            for span in std::mem::take(&mut self.unsized_moves) {
-                self.unsized_self_error(span);
-            }
             self.report_unsized_values();
         }
 
@@ -8048,7 +8064,11 @@ pub fn is_place_expr(resolve: &ResolveResults, expr: &Expr) -> bool {
 
 /// The `Self` of the trait `tr`, if it may be unsized: that of `Clone` (and so of `Copy`),
 /// `From` and `Into` has a size, as in rustc, and so has a subtrait's.
-fn unsized_trait_self(resolve: &ResolveResults, items: &ItemTypes, tr: DefId) -> Option<DefId> {
+pub(crate) fn unsized_trait_self(
+    resolve: &ResolveResults,
+    items: &ItemTypes,
+    tr: DefId,
+) -> Option<DefId> {
     let mut closure = items.trait_closure(tr).into_iter();
     let sized = closure.any(|t| resolve.is_sized_trait(t));
     (!sized).then(|| resolve.trait_self(tr))
@@ -8091,10 +8111,20 @@ fn is_unsized_self(ty: &Ty, param: DefId) -> bool {
     }
 }
 
+/// E0208 (rustc's E0277) for a trait's `Self`, which may be unsized.
+pub(crate) fn unsized_self_error(span: Span) -> Diagnostic {
+    Diagnostic::error(
+        ErrorCode::UNSIZED_TYPE,
+        "the size for values of type `Self` cannot be known at compilation time",
+    )
+    .with_label(span, "doesn't have a size known at compile-time")
+    .with_note("in a trait's provided method, `Self` is taken and returned behind a reference; `where Self: Sized` is not supported yet")
+}
+
 /// Whether `ty` names, anywhere (behind references too), a struct or enum, an array or
 /// a slice with an element or argument that holds a value of the type parameter
 /// `param`: what is well-formed only for a sized `param` (`&W<Self>`).
-fn needs_sized_arg(ty: &Ty, param: DefId) -> bool {
+pub(crate) fn needs_sized_arg(ty: &Ty, param: DefId) -> bool {
     match ty {
         Ty::Ref(_, inner) => needs_sized_arg(inner, param),
         Ty::Array(inner, _) | Ty::Slice(inner) => {

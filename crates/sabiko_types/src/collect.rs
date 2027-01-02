@@ -2851,6 +2851,22 @@ fn check_said_bindings(resolve: &ResolveResults, items: &ItemTypes, sink: &mut D
         // One for a block: each of two that differ fails.
         report((imp.preds.iter()).find_map(|pred| failed(pred, &pred.bindings, env)));
     }
+    for tr in resolve.defs_of_kind(DefKind::Trait) {
+        // Where the trait's `Self` may be unsized, a binding may be it, but not hold it.
+        let Some(own) = crate::check::unsized_trait_self(resolve, items, tr) else {
+            continue;
+        };
+        let methods = resolve.trait_members(tr).iter();
+        let bounds = methods.flat_map(|&m| items.predicates(m));
+        for pred in items.traits[&tr].supertraits.iter().chain(bounds) {
+            if (pred.bindings.iter()).any(|b| crate::check::needs_sized_arg(&b.ty, own)) {
+                report(Some((
+                    pred.span,
+                    crate::check::unsized_self_error(pred.span),
+                )));
+            }
+        }
+    }
     // Nothing more is said in most programs.
     if !items.supertraits_say_types {
         return;
@@ -3161,32 +3177,36 @@ fn check_impl_types(
     }
     // A bound of the method's own parameters must follow from the trait method's, with
     // the trait's parameters the block's arguments and the method's own the block
-    // method's.
+    // method's; any other, from the block's or from what holds everywhere.
     for pred in items.predicates(def) {
-        let Some(k) = have_own.iter().position(|&p| pred.self_ty == Ty::Param(p)) else {
-            continue;
-        };
+        let own = have_own.iter().position(|&p| pred.self_ty == Ty::Param(p));
         if pred.args.iter().any(Ty::references_error) {
             continue;
         }
         let pred_args: Vec<Ty> = pred.args.iter().map(|a| at_block(items, a, env)).collect();
-        let implied = items.predicates(decl).iter().any(|w| {
-            let w_args: Vec<Ty> = w
-                .args
-                .iter()
-                .map(|a| at_block(items, &a.subst(&decl_params, &args), env))
-                .collect();
-            w.self_ty == Ty::Param(want_own[k])
-                && items
-                    .elaborate(w.trait_, &pred.self_ty, &w_args)
+        let follows = |k: usize| {
+            items.predicates(decl).iter().any(|w| {
+                let w_args: Vec<Ty> = w
+                    .args
                     .iter()
-                    .any(|(t, a)| {
-                        let same = |(x, y): (&Ty, &Ty)| at_block(items, x, env) == *y;
-                        *t == pred.trait_
-                            && (a.iter().any(Ty::references_error)
-                                || a.iter().zip(&pred_args).all(same))
-                    })
-        });
+                    .map(|a| at_block(items, &a.subst(&decl_params, &args), env))
+                    .collect();
+                w.self_ty == Ty::Param(want_own[k])
+                    && items
+                        .elaborate(w.trait_, &pred.self_ty, &w_args)
+                        .iter()
+                        .any(|(t, a)| {
+                            let same = |(x, y): (&Ty, &Ty)| at_block(items, x, env) == *y;
+                            *t == pred.trait_
+                                && (a.iter().any(Ty::references_error)
+                                    || a.iter().zip(&pred_args).all(same))
+                        })
+            })
+        };
+        let implied = match own {
+            Some(k) => follows(k),
+            None => items.implements(&pred.self_ty, pred.trait_, &pred_args, env) == Solution::Yes,
+        };
         if !implied {
             let bound = crate::traits::trait_ref_str(resolve, pred.trait_, &pred.args);
             let param = pred.self_ty.display(resolve);
