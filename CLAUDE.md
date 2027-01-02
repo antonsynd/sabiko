@@ -71,7 +71,8 @@ update a dependency (a new licence must be added to `deny.toml`'s allow list on 
 - Fuzzing (nightly Rust): `scripts/fuzz.sh pipeline 600`; crashes land in `fuzz/artifacts`.
   Setup for fuzzing and mutation testing, and the Homebrew `cargo`-shadows-rustup pitfall,
   are in `docs/testing/fuzzing.md` and `docs/testing/mutation-testing.md`.
-- Mutation testing: `scripts/mutants.sh sabiko_borrowck` (slow; thresholds inside);
+- Mutation testing: `scripts/mutants.sh sabiko_borrowck` (slow; thresholds inside; needs
+  cargo-mutants and cargo-nextest);
   triage survivors into tests or the equivalent mutants of the latest
   `docs/testing/mutation-log-*.md` (and `.cargo/mutants.toml`).
 - Hand-built MIR unit tests for the borrow checker live in `crates/sabiko_borrowck/tests`.
@@ -165,6 +166,4 @@ Review-Codex: done; gpt-6.2-sol; no findings
   4-core machine.
 - The nightly (03:17 UTC, on `mainline`) is where mutation scores, fuzzing and thousands of
   generated seeds run. Check its result the morning after a merge; a failure there is an
-  issue to file, not noise. Known: the `sabiko_types` mutation shards, and some of
-  `sabiko_codegen`'s, run into the 150-minute job limit (#315), so an incomplete score there
-  is not a new failure.
+  issue to file, not noise. Known: `sabiko_types` is below its minimum score (#315).

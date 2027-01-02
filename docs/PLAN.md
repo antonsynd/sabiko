@@ -31,8 +31,9 @@ Left in it:
 - `for` loops and range values, `contains` and `split_at_mut` (#45).
 - The interop test in which C# consumes generic instances (`Pair<i32, bool>`,
   `Option<i32>`).
-- Complete mutation scores: the nightly's `sabiko_types` shards run into the 150-minute job
-  limit (#315), so that crate is not judged at the moment.
+- Complete mutation scores: the nightly's `sabiko_types` shards ran into the 150-minute job
+  limit until decision 139 (#315). The first complete run will show that crate below its
+  minimum: about 6.5% of its mutants survive, where 2% may.
 
 Every known difference from rustc and every missing feature is an open
 [GitHub issue](https://github.com/antonsynd/sabiko/issues); the "still open" and "not done"

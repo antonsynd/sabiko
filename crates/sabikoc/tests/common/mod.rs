@@ -4,6 +4,12 @@
 
 #![allow(dead_code)]
 
+#[path = "../../../sabiko_driver/tests/common/mod.rs"]
+mod corpus;
+
+#[allow(unused_imports)]
+pub use corpus::parallel_map;
+
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -214,29 +220,6 @@ pub fn run_dll(tc: &Toolchain, dll: &Path) -> Result<Output, String> {
         .env("DOTNET_NOLOGO", "1")
         .output()
         .map_err(|e| format!("cannot run `{}`: {e}", dll.display()))
-}
-
-/// Runs `job` over `items` on a few threads, collecting one result per item in order.
-pub fn parallel_map<T: Sync, R: Send>(items: &[T], job: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let n = std::thread::available_parallelism().map_or(2, |n| n.get().min(8));
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let results: Vec<std::sync::Mutex<Option<R>>> =
-        items.iter().map(|_| std::sync::Mutex::new(None)).collect();
-    std::thread::scope(|s| {
-        for _ in 0..n {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                if i >= items.len() {
-                    break;
-                }
-                *results[i].lock().unwrap() = Some(job(&items[i]));
-            });
-        }
-    });
-    results
-        .into_iter()
-        .map(|m| m.into_inner().unwrap().expect("job ran"))
-        .collect()
 }
 
 // ----- rustc as an oracle ---------------------------------------------------------------

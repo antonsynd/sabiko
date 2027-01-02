@@ -225,6 +225,8 @@ jobs:
       # toolchain fails the baseline instead of silently lowering the codegen score.
       SABIKO_REQUIRE_DOTNET: 1
       SABIKO_REQUIRE_RUSTC: 1
+      # As scripts/mutants.sh sets it; here too, so that the cache below is of such builds.
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.99.1
@@ -241,6 +243,9 @@ jobs:
       # relies on cargo-mutants' exit codes, as 27.1.0 writes them.
       - name: Install cargo-mutants
         run: cargo install cargo-mutants --locked --version 27.1.0
+      # It runs the tests of each mutant (.config/nextest.toml).
+      - name: Install cargo-nextest
+        run: cargo install cargo-nextest --locked --version 0.9.155
       - name: Mutation testing (one shard; mutants-score judges the crate)
         run: scripts/mutants.sh --shard ${{ matrix.shard }}/${{ matrix.crate == 'sabiko_types' && 12 || 4 }} ${{ matrix.crate }}
       - name: Upload mutants.out
